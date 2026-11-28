@@ -1,7 +1,7 @@
 -- [[ mcplaunch ]]
 --!optimize 2
 local Launch = {}
-local aerial, native, units, utils
+local aerial, native, units, utils, geometry
 local cycle, result, serial, message = nil, nil, 0, "Pronto"
 local UP = Vector3.yAxis
 Launch.__config = {
@@ -20,7 +20,7 @@ local function transition(snap, phase, text)
   message = text
 end
 function Launch.setup(deps)
-  aerial, native, units, utils = deps.Aerial, deps.Native, deps.Units, deps.Utils
+  aerial, native, units, utils, geometry = deps.Aerial, deps.Native, deps.Units, deps.Utils, deps.Geometry
   return true
 end
 function Launch.reset(reason)
@@ -58,6 +58,9 @@ function Launch.start(snap, mode, target)
   end
   if mode == "rocket" and (not aerial.hasArmour(snap, true) or not native.find(snap, "FireworkRocket", true)) then
     return false, "Coloque elytra e foguete na hotbar."
+  end
+  if mode == "rocket" and not geometry.rocketClear(snap) then
+    return false, "Foguete bloqueado pelo teto."
   end
   Launch.reset()
   local looking = native.realAim(snap)
@@ -146,6 +149,10 @@ function Launch.step(snap)
     return
   end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
+  if cycle.mode == "rocket" and phase ~= "boost" and not geometry.rocketClear(snap) then
+    Launch.reset("Foguete bloqueado pelo teto")
+    return
+  end
   if elapsed > (phase == "teleport" and 30 or 3) then
     Launch.reset("Lançamento não confirmou — reinicie")
     return
@@ -196,6 +203,10 @@ function Launch.aim(snap, dt)
     return
   end
   local phase = cycle.phase
+  if cycle.mode == "rocket" and not geometry.rocketClear(snap) then
+    aerial.release()
+    return
+  end
   local direction = cycle.initial
   if phase == "wind" then
     direction = -UP
@@ -210,11 +221,12 @@ function Launch.aim(snap, dt)
 end
 Launch.__contract = {
   provides = { "setup", "reset", "busy", "holdsControls", "active", "outcome", "status", "start", "projectile", "step", "aim" },
-  requires = { Aerial = "mcpaerial", Native = "mcpnative", Units = "mcpunits", Utils = "utils" },
+  requires = { Aerial = "mcpaerial", Native = "mcpnative", Units = "mcpunits", Utils = "utils", Geometry = "mcpgeometry" },
   requiresMethods = {
     Aerial = { "release", "hasArmour", "armour", "gliding", "aim" },
     Native = { "snapshot", "blocked", "find", "realAim", "jump", "use" },
     Units = { "toBlocks", "toWorld", "distance" },
+    Geometry = { "rocketClear" },
     Utils = { "getConfigValue" },
   },
 }

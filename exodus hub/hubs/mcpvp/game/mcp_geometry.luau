@@ -120,6 +120,16 @@ function Geometry.exposed(snap, value)
   local height = math.max(units.toWorld(24), snap.eye.Y - head.Y + units.toWorld(1))
   return world:Raycast(head, Vector3.new(0, height, 0), params(snap, true)) == nil
 end
+function Geometry.rocketClear(snap)
+  local ray = params(snap, true)
+  for _, offset in ipairs({ Vector3.zero, Vector3.new(0.28, 0, 0), Vector3.new(-0.28, 0, 0), Vector3.new(0, 0, 0.28), Vector3.new(0, 0, -0.28) }) do
+    local origin = snap.root.Position + units.toWorld(offset + Vector3.new(0, 0.65, 0))
+    if world:Raycast(origin, units.offset(0, 24, 0), ray) then
+      return false
+    end
+  end
+  return true
+end
 function Geometry.point(character, root)
   local rear = Vector3.zero
   if shields and shields.IsBlocking(character) then
@@ -317,6 +327,7 @@ Geometry.__contract = {
     "falling",
     "visible",
     "exposed",
+    "rocketClear",
     "point",
     "hit",
     "direction",

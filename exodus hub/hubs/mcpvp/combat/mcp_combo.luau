@@ -236,6 +236,10 @@ local function fly(snap, retrying)
     cycle.forceBoost = not above(snap, cycle.target)
     cycle.rocketDirection = cycle.forceBoost and "up" or "down"
     if cycle.forceBoost then
+      if not geometry.rocketClear(snap) then
+        stop("Foguete bloqueado pelo teto")
+        return
+      end
       cycle.upDeadline = snap.now + 2.5
     elseif aerial.gliding(snap) then
       transition(snap, "travel", "Aproximando do alvo")
@@ -266,21 +270,24 @@ function Combo.step(snap)
   end
   local value = opponent(snap)
   if not mace.confirming() then
+    local limit = get("MCMaceChaseMargin") + 3
     local phase = cycle.phase
-    local descending = not geometry.grounded(snap)
-      and snap.root.AssemblyLinearVelocity.Y < 0
+    local descending = not geometry.grounded(snap) and snap.root.AssemblyLinearVelocity.Y < 0
       and (phase == "face" or phase == "approach-equip" or phase == "approach-open" or phase == "travel" or phase == "cut" or phase == "air")
-    if descending or not aerial.feasible(snap, value) then
-      local nearest = aerial.nearest(snap, get("MCMaceChaseMargin") + 3)
+    local valid = value and aerial.feasible(snap, value) and aerial.horizontal(snap, value) <= limit
+      and (not descending or snap.root.Position.Y > value.root.Position.Y)
+    if not valid then
+      aerial.release()
+      local nearest = aerial.nearest(snap, limit)
       if nearest then
         if nearest.character ~= cycle.target.character then
           mace.lock(snap, nearest)
           cycle.approachGap, cycle.approachAt = nil, snap.now
         end
         value = nearest
-      elseif not aerial.feasible(snap, value) or descending then
+      else
         mace.reset(false)
-        stop("Nenhum alvo exposto na descida")
+        stop("Nenhum alvo acessível")
         return
       end
     end
@@ -347,6 +354,11 @@ function Combo.step(snap)
   end
   local pace = get("MCMaceTempo")
   local upward = phase == "climb" or cycle.rocketDirection == "up" and (phase == "equip" or phase == "open" or phase == "rocket" or phase == "rocket-confirm")
+  if (upward or phase == "rocket") and not geometry.rocketClear(snap) then
+    mace.reset(false)
+    stop("Foguete bloqueado pelo teto")
+    return
+  end
   if upward and snap.now > (cycle.upDeadline or cycle.at + 2.5) then
     stop("Subida não confirmou")
     return
@@ -559,7 +571,7 @@ function Combo.aim(snap, dt)
     return
   end
   local value = opponent(snap)
-  if not value or not aerial.feasible(snap, value) then
+  if not value or not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > get("MCMaceChaseMargin") + 3 then
     aerial.release()
     return
   end
@@ -573,6 +585,10 @@ function Combo.aim(snap, dt)
     return
   end
   local upward = phase == "climb" or cycle.rocketDirection == "up" and (phase == "rocket" or phase == "rocket-confirm" or phase == "open" or phase == "equip")
+  if (upward or phase == "rocket") and not geometry.rocketClear(snap) then
+    aerial.release()
+    return
+  end
   if upward and snap.now > (cycle.upDeadline or cycle.at + 2.5) then
     aerial.release()
     return
@@ -630,7 +646,7 @@ Combo.__contract = {
     },
     Mace = { "busy", "confirming", "reset", "resume", "outcome", "status", "selected", "lock", "committed" },
     Native = { "snapshot", "blocked", "find", "realAim", "jump", "use", "equip", "charge", "attack" },
-    Geometry = { "grounded", "stats" },
+    Geometry = { "grounded", "stats", "rocketClear" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Target = { "recent", "abandon" },
     Utils = { "getConfigValue" },

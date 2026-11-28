@@ -129,7 +129,12 @@ function Mace.observe(snap, automaticAim)
     current = nil
   end
   if not automaticAim and not pending and not geometry.grounded(snap) and velocity(snap).Y < 0 then
-    focus = aerial.nearest(snap, get("MCMaceChaseMargin") + 3)
+    local limit = get("MCMaceChaseMargin") + 3
+    if current and current.root.Position.Y < snap.root.Position.Y and aerial.horizontal(snap, current) <= limit then
+      focus = current
+    else
+      focus = aerial.nearest(snap, limit)
+    end
     other, otherAt = nil, nil
     return
   end
@@ -244,9 +249,12 @@ function Mace.prepare(snap, requested)
     Mace.reset(false)
   end
   if not Mace.confirming() and falling(snap) then
-    local chosen = requested or aerial.nearest(snap, get("MCMaceChaseMargin") + 3)
-    if not aerial.feasible(snap, chosen) then
-      chosen = nil
+    local limit = get("MCMaceChaseMargin") + 3
+    local selected = requested or pending and pending.target or focus
+    local chosen = selected and aerial.target(snap, selected.player, math.huge) or nil
+    if not chosen or chosen.character ~= selected.character or not aerial.feasible(snap, chosen)
+      or aerial.horizontal(snap, chosen) > limit or chosen.root.Position.Y >= snap.root.Position.Y then
+      chosen = not requested and aerial.nearest(snap, limit) or nil
     end
     if pending and (not chosen or pending.target.character ~= chosen.character) then
       pending = nil
@@ -269,7 +277,7 @@ function Mace.prepare(snap, requested)
       return false
     end
     local reach = geometry.stats(mace).reach or 3
-    local selected = requested or aerial.nearest(snap, reach + get("MCMaceChaseMargin"))
+    local selected = requested or focus or aerial.nearest(snap, reach + get("MCMaceChaseMargin"))
     local value = selected and aerial.target(snap, selected.player, math.huge) or nil
     if
       not value
