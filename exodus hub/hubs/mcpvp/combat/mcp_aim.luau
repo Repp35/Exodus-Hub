@@ -37,7 +37,8 @@ function Aim.setup(deps)
   if ok and type(base) == "table" and type(base.Adjust) == "function" then
     local original = base.Adjust
     local function adjust(frame)
-      if utils.isActive() and (exclusive or utils.getConfigValue("MCSwordAimMode") ~= "none") then
+      local mode = utils.getConfigValue("MCSwordAimMode")
+      if utils.isActive() and (exclusive or mode == "assist" or mode == "lock") then
         return frame
       end
       return original(frame)
@@ -209,7 +210,9 @@ local function direction(snap, model, range, point)
   return delta.Unit, distance, visible and projected.Z > 0
 end
 local function assist(snap)
-  if snap.now < resumeAt then
+  -- Assistance must follow the player\'s input, not steer an idle camera.
+  if snap.now < resumeAt or not stick and snap.now - manualAt > 0.2 then
+    held = nil
     return nil
   end
   local look = snap.camera.CFrame.LookVector
@@ -224,7 +227,7 @@ local function assist(snap)
           return nil
         end
       end
-      if distance <= utils.getConfigValue("MCSwordFocus") or visible and look:Dot(aim) >= math.cos(math.rad(20)) then
+      if visible and look:Dot(aim) >= math.cos(math.rad(15)) then
         return aim
       end
     end
@@ -234,18 +237,18 @@ local function assist(snap)
   for human in pairs(humanoids) do
     local aim, _, visible = direction(snap, human.Parent, utils.getConfigValue("MCSwordAssistRange"))
     local rank = aim and look:Dot(aim)
-    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score) then
+    if visible and rank >= math.cos(math.rad(15)) and (not score or rank > score) then
       held, best, score = human.Parent, aim, rank
     end
   end
   return best
 end
-function Aim.step(snap, focus, dt, recovery)
+function Aim.step(snap, focus, dt, recovery, weakOnly)
   if exclusive then
     return
   end
-  local mode = utils.getConfigValue("MCSwordAimMode")
-  local lock, enabled = mode == "lock", mode ~= "none"
+  local mode = weakOnly and "assist" or utils.getConfigValue("MCSwordAimMode")
+  local lock, enabled = mode == "lock", mode == "lock" or mode == "assist"
   if snap.now < resumeAt then
     return
   end
@@ -255,9 +258,17 @@ function Aim.step(snap, focus, dt, recovery)
   end
   local aim, pull, speed, radius
   if lock and focus then
+    if Aim.yielding(snap, focus) then
+      Aim.pause(snap)
+      return
+    end
     local point = lockPoint(snap, focus)
     local distance
     aim, distance = direction(snap, focus.character, utils.getConfigValue("MCSwordFocus"), point)
+    if aim and not Aim.looking(snap, focus) then
+      Aim.pause(snap)
+      return
+    end
     if aim then
       held, pull = focus.character, 24
       -- Close crossings must not whip the camera around and redirect forward input into an orbit.
@@ -268,20 +279,10 @@ function Aim.step(snap, focus, dt, recovery)
     lockRoot, lockSide = nil, nil
   end
   if not aim and enabled then
-    if recovery then
-      if snap.now - manualAt < 0.15 or stick then
-        return
-      end
-      local root = recovery:FindFirstChild("HumanoidRootPart")
-      local delta = root and geometry.point(recovery, root) - snap.camera.CFrame.Position
-      aim = delta and delta.Magnitude > 0.001 and delta.Unit or nil
-      radius = math.rad(6)
-    else
-      aim = assist(snap)
-    end
-    pull, speed = 10, math.rad(84)
+    aim = assist(snap)
+    pull, speed = 3, math.rad(30)
     if input.PreferredInput == Enum.PreferredInput.Gamepad then
-      pull, speed = 2.9, math.rad(24)
+      pull, speed = 2, math.rad(20)
     end
   end
   local frame = snap.camera.CFrame
@@ -290,6 +291,9 @@ function Aim.step(snap, focus, dt, recovery)
     local elapsed = math.clamp(dt or 1 / 60, 0, 1 / 15)
     local strength = utils.getConfigValue("MCSwordAimStrength")
     local turn = math.min(math.max(0, angle - (radius or 0)) * (1 - math.exp(-pull * strength * elapsed)), speed * strength * elapsed)
+    if not radius then
+      turn = math.min(turn, math.rad(30) * elapsed)
+    end
     local axis = frame.LookVector:Cross(aim)
     if axis.Magnitude < 1e-6 then
       axis = frame.UpVector

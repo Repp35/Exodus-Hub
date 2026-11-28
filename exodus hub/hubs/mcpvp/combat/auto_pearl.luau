@@ -350,7 +350,7 @@ function Pearl.aim(snap, dt)
     if shot and (shot.escape or shot.requestAt and snap.now - shot.requestAt < 0.5) then
       return shot.phase == "confirm"
     end
-    if not follow or not utils.getConfigValue("MCAimAssist") then
+    if not follow or not utils.getConfigValue("MCAutoPearl") or utils.getConfigValue("MCSwordAimMode") == "none" then
       return false
     end
     local current = target.tracked(snap)
@@ -363,14 +363,16 @@ function Pearl.aim(snap, dt)
       or not root
       or not human
       or human.Health <= 0
-      or current and current.character ~= follow.character
+      or not current
+      or current.character ~= follow.character
+      or current.distance > utils.getConfigValue("MCSwordAssistRange")
       or aim.paused(snap)
       or aim.yielding(snap, { root = root })
     then
       follow = nil
       return false
     end
-    if current and current.distance <= tuning.focusRangeBlocks and utils.getConfigValue("MCAimLock") then
+    if current and current.distance <= utils.getConfigValue("MCSwordFocus") and utils.getConfigValue("MCSwordAimMode") == "lock" then
       return false
     end
     aim.step(snap, nil, dt, follow.character)

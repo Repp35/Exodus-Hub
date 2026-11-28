@@ -60,7 +60,7 @@ function Runtime.bind(loaded)
     if follow.character ~= snap.character then
       follow = nil
     else
-      combo.signal(snap, follow.mode, follow.target)
+      combo.signal(snap, follow.mode, follow.target, true)
       follow = nil
     end
   end
@@ -72,7 +72,7 @@ function Runtime.bind(loaded)
       elseif name == "melee" then
         melee.reset()
       elseif name == "aim" then
-        aim.reset()
+        Runtime.reset(true)
       else
         Runtime.reset(true)
         supplies.reset()
@@ -288,6 +288,7 @@ function Runtime.bind(loaded)
       end
       if aerialBusy() then
         target.observeCombat(snap)
+        target.observeView(snap)
       else
         target.observe(snap)
       end
@@ -378,6 +379,11 @@ function Runtime.bind(loaded)
       if snap then
         aim.exclusive(aerialBusy())
         if aerialBusy() then
+          if native.blocked(snap) or survival.busy() or supplies.busy() then
+            loaded.mcpaerial.release()
+            aim.observe(snap)
+            return
+          end
           if mace.committed(snap) and not launcher.holdsControls() then
             mace.aim(snap, dt)
             local current = native.snapshot()
@@ -394,6 +400,7 @@ function Runtime.bind(loaded)
           aim.observe(snap)
           return
         end
+        loaded.mcpaerial.release()
         target.observeView(snap)
         survival.move(snap)
         if not supplies.busy() and not native.blocked(snap) then
@@ -402,12 +409,17 @@ function Runtime.bind(loaded)
             local weapon = loaded.mcpgeometry.stats(snap.tool).type
             if weapon == "sword" or weapon == "axe" then
               aim.step(snap, target.near(snap), dt)
+            elseif weapon == "mace" and loaded.utils.getConfigValue("MCAutoMace") then
+              aim.step(snap, nil, dt, nil, true)
             else
               aim.reset()
             end
           end
         end
         aim.observe(snap)
+      else
+        loaded.mcpaerial.release()
+        aim.reset()
       end
     end)
   end)
@@ -419,11 +431,12 @@ function Runtime.createAPI(loaded)
     if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.autopearl.pending() then
       return false, "Aguarde a ação atual."
     end
-    local selected = loaded.mcpmace.selected(snap)
-    if selected and not loaded.mcpaerial.feasible(snap, selected) then
+    local selected = loaded.mcptarget.current(snap) or loaded.mcptarget.recent(snap, loaded.utils.getConfigValue("MCMaceMemory"))
+    local range = loaded.utils.getConfigValue("MCMaceChaseMargin") + 3
+    if selected and (not loaded.mcpaerial.feasible(snap, selected) or selected.distance > range) then
       selected = nil
     end
-    selected = selected or loaded.mcpaerial.choose(snap, math.huge, 60)
+    selected = selected or loaded.mcpaerial.choose(snap, range, 35, nil, nil, true)
     local accepted, reason = loaded.mcplaunch.start(snap, mode, selected)
     if accepted then
       loaded.mcpcombo.reset()

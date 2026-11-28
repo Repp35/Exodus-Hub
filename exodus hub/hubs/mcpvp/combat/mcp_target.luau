@@ -52,9 +52,19 @@ function Target.tracked(snap)
 end
 function Target.current(snap)
   local value = Target.tracked(snap)
-  return fight and not fight.suspended and value or nil
+  if not value or fight.suspended then
+    return nil
+  end
+  if snap.now - math.max(fight.at, fight.replyAt, fight.hurtAt or -math.huge) > utils.getConfigValue("MCSwordForget") then
+    Target.abandon(snap, value)
+    return nil
+  end
+  return value
 end
 function Target.recent(snap, seconds)
+  if fight and fight.suspended then
+    return nil
+  end
   if recent and recent.character == snap.character and snap.now - recent.at <= seconds then
     local value = candidate(recent.player, snap, math.huge)
     if value and value.character == recent.opponent then
@@ -78,7 +88,13 @@ local function suspend(snap, value)
   end
 end
 function Target.abandon(snap, value)
-  if fight and (not value or value.id == fight.id) and owner == snap.character then
+  if owner ~= snap.character then
+    return
+  end
+  if recent and (not value or recent.opponent == value.character) then
+    recent = nil
+  end
+  if fight and (not value or value.id == fight.id) then
     fight, attempted, swings = nil, nil, {}
     aim.pause(snap)
   end
@@ -86,6 +102,11 @@ end
 function Target.observeView(snap)
   local value = Target.tracked(snap)
   if not value then
+    return
+  end
+  local lastCombat = math.max(fight.at, fight.replyAt, fight.hurtAt or -math.huge)
+  if snap.now - lastCombat > utils.getConfigValue("MCSwordForget") then
+    Target.abandon(snap, value)
     return
   end
   if fight.suspended then
