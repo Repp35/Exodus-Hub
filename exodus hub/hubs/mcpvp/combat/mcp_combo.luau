@@ -670,7 +670,12 @@ function Combo.step(snap)
       -- Use the 4–5 block pre-swap pattern, with bounded compensation for rapid closing.
       local lead = math.max(EQUIP_SETTLE, get("MCMaceSwapLead"))
       local window = reach + math.clamp(closing * lead, 1.5, 4)
-      if initialFlightReady and aerial.distance(snap, value) <= window and snap.root.Position.Y > value.root.Position.Y and snap.root.AssemblyLinearVelocity.Y < 0 then
+      if
+        initialFlightReady
+        and aerial.distance(snap, value) <= window
+        and snap.root.Position.Y > value.root.Position.Y
+        and snap.root.AssemblyLinearVelocity.Y < 0
+      then
         transition(snap, "cut", "Trocando para o peitoral")
         aerial.armour(snap, false)
       else
