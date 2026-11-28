@@ -90,6 +90,14 @@ local CONFIG = {
 }
 
 local function read(key) return utils and utils.getConfigValue(key) or CONFIG.defaults[key] end
+local function playerList()
+  local service = utils and utils.getPlayers()
+  if not service then
+    return {}
+  end
+  local ok, result = pcall(function() return service:GetPlayers() end)
+  return ok and type(result) == "table" and result or {}
+end
 local function finite(value) return type(value) == "number" and value == value and value > -math.huge and value < math.huge end
 local function vec3(value) return typeof(value) == "Vector3" and finite(value.X) and finite(value.Y) and finite(value.Z) end
 local function toColor(value)
@@ -565,7 +573,7 @@ local function update()
   scan()
   local perspective, camera = cameraSubjectPosition(), workspace.CurrentCamera
   if not sourceSuppresses("player") then
-    for _, player in ipairs(utils.getPlayers()) do
+    for _, player in ipairs(playerList()) do
       local target = playerTarget(player)
       if target then
         safeRender("player:" .. tostring(player.UserId), target, perspective, camera)
@@ -659,7 +667,7 @@ function ESP.unregisterSource(id)
 end
 function ESP.getPlayerChoices()
   local result = { { value = "", label = "Nenhum player específico" } }
-  for _, player in ipairs(utils and utils.getPlayers() or {}) do
+  for _, player in ipairs(playerList()) do
     result[#result + 1] = { value = player.Name, label = string.format("%s (@%s)", player.DisplayName or player.Name, player.Name) }
   end
   return result
@@ -709,7 +717,7 @@ function ESP.setup(deps)
   for _, child in ipairs(workspace:GetChildren()) do
     enqueue(child)
   end
-  for _, player in ipairs(utils.getPlayers()) do
+  for _, player in ipairs(playerList()) do
     if player.Character then
       characterOwners[player.Character] = player
     end
