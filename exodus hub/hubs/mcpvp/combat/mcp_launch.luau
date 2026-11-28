@@ -44,10 +44,6 @@ function Launch.holdsControls() return cycle ~= nil and cycle.phase ~= "teleport
 function Launch.active(mode) return cycle ~= nil and cycle.mode == mode end
 function Launch.outcome() return result end
 function Launch.status() return message end
-local function grounded(snap)
-  local value = snap.character:GetAttribute("VoxelGrounded")
-  return value == true or value == nil and snap.humanoid.FloorMaterial ~= Enum.Material.Air
-end
 function Launch.start(snap, mode, target)
   if mode ~= "wind" and mode ~= "rocket" and mode ~= "pearl" then
     return false
@@ -66,20 +62,7 @@ function Launch.start(snap, mode, target)
   end
   Launch.reset()
   local looking = native.realAim(snap)
-  local flat = looking * Vector3.new(1, 0, 1)
-  flat = flat.Magnitude > 0.001 and flat.Unit or Vector3.new(0, 0, -1)
-  local pitch = math.rad(get("MCMaceClimbPitch"))
-  local direction = looking
-  if mode == "rocket" and not grounded(snap) then
-    if target and target.root and target.root.Parent then
-      local delta = target.root.Position - snap.eye
-      direction = delta.Magnitude > 0.001 and delta.Unit or -UP
-    else
-      direction = -UP
-    end
-  elseif mode == "rocket" then
-    direction = flat * math.cos(pitch) + UP * math.sin(pitch)
-  end
+  local direction = mode == "rocket" and UP or looking
   cycle = {
     character = snap.character,
     mode = mode,

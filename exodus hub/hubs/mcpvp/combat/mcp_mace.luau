@@ -194,15 +194,21 @@ function Mace.committed(snap)
   if not pending or geometry.grounded(snap) then
     return false
   end
-  if pending.phase == "confirm" or pending.shieldAt then
+  if pending.phase == "confirm" then
     return true
   end
   local value = pending.target
+  if not falling(snap) or snap.root.Position.Y <= value.root.Position.Y then
+    return false
+  end
+  if pending.shieldAt then
+    return true
+  end
   local reach = geometry.stats(pending.tool).reach or 3
   local gap = aerial.distance(snap, value)
   local window = math.clamp(units.toBlocks(velocity(snap)).Magnitude * get("MCMaceSwapLead"), 1, 8)
   return falling(snap)
-    and snap.eye.Y > value.root.Position.Y
+    and snap.root.Position.Y > value.root.Position.Y
     and gap <= reach + window
     and (gap <= reach + 1 or aerial.gliding(snap) or aerial.intercept(snap, value))
 end
@@ -227,7 +233,7 @@ function Mace.prepare(snap, requested)
     local reach = geometry.stats(mace).reach or 3
     local selected = requested or focus
     local value = selected and aerial.target(snap, selected.player, math.huge) or aerial.choose(snap, math.huge, get("MCMaceCone"))
-    if not value or not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > reach + get("MCMaceChaseMargin") then
+    if not value or not aerial.feasible(snap, value) or snap.root.Position.Y <= value.root.Position.Y or aerial.horizontal(snap, value) > reach + get("MCMaceChaseMargin") then
       return false
     end
     Mace.lock(snap, value)
@@ -238,7 +244,7 @@ function Mace.prepare(snap, requested)
       at = snap.now,
       phase = "prepare",
       requested = requested ~= nil,
-      wasAbove = snap.eye.Y > value.root.Position.Y,
+      wasAbove = snap.root.Position.Y > value.root.Position.Y,
     }
     message = "Preparando golpe"
   end
@@ -272,11 +278,11 @@ function Mace.prepare(snap, requested)
   end
   local gap = aerial.distance(snap, value)
   local reach = geometry.stats(pending.tool).reach or 3
-  if pending.wasAbove and snap.eye.Y < value.root.Position.Y and gap > reach then
+  if pending.wasAbove and snap.root.Position.Y <= value.root.Position.Y then
     finish(snap, false, false, "Janela perdida — reinicie")
     return true
   end
-  pending.wasAbove = pending.wasAbove or snap.eye.Y > value.root.Position.Y
+  pending.wasAbove = pending.wasAbove or snap.root.Position.Y > value.root.Position.Y
   if not Mace.committed(snap) then
     if not requested and not aerial.gliding(snap) and snap.character:GetAttribute("ArmorChest") ~= "Elytra" then
       native.equip(snap, pending.tool)
@@ -347,7 +353,11 @@ function Mace.strike(snap)
   if not pending or pending.phase ~= "prepare" or pending.character ~= snap.character or native.blocked(snap) then
     return
   end
-  local value, tool = pending.target, pending.tool
+  local value = aerial.target(snap, pending.target.player, math.huge)
+  local tool = pending.tool
+  if not value or value.character ~= pending.target.character or snap.root.Position.Y <= value.root.Position.Y then
+    return
+  end
   local follow = shield.canFollow(snap, value, get("MCMaceShieldGap"))
   if shield.busy() and not follow or not falling(snap) or aerial.gliding(snap) or snap.character:GetAttribute("ArmorChest") == "Elytra" then
     return

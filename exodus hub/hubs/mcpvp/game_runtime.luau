@@ -358,7 +358,7 @@ function Runtime.bind(loaded)
       if not snap or survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
         return
       end
-      if launcher.holdsControls() then
+      if launcher.holdsControls() or combo.launching() then
         return
       elseif aerialBusy() then
         mace.strike(snap)
@@ -378,7 +378,7 @@ function Runtime.bind(loaded)
       if snap then
         aim.exclusive(aerialBusy())
         if aerialBusy() then
-          if mace.committed(snap) and not launcher.holdsControls() then
+          if mace.committed(snap) and not launcher.holdsControls() and not combo.launching() then
             mace.aim(snap, dt)
             local current = native.snapshot()
             if current then

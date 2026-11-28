@@ -130,7 +130,7 @@ function Combo.start(snap, mode, preferred, attack)
     character = snap.character,
     mode = mode,
     rocketCombo = mode == "rocket",
-    rocketDirection = mode == "rocket" and (not geometry.grounded(snap) and "down" or "up") or nil,
+    rocketDirection = mode == "rocket" and "up" or nil,
     target = value,
     attack = attack == true,
     continuation = attack == true and preferred ~= nil,
@@ -141,14 +141,10 @@ function Combo.start(snap, mode, preferred, attack)
     at = snap.now,
   }
   if mode == "rocket" and get("MCMaceElytra") then
-    if aerial.gliding(snap) and cycle.rocketDirection == "down" then
-      transition(snap, "travel", "Descendo no alvo")
-    elseif not geometry.grounded(snap) and cycle.rocketDirection == "down" then
-      transition(snap, "equip", "Preparando elytra")
-    elseif geometry.grounded(snap) then
-      transition(snap, "equip", "Preparando subida")
-    else
+    if aerial.gliding(snap) then
       transition(snap, "climb", "Ganhando altura")
+    else
+      transition(snap, "equip", "Preparando subida")
     end
   elseif mode == "pearl" and get("MCMaceElytra") and aerial.hasArmour(snap, true) then
     transition(snap, "equip", "Equipando elytra")
@@ -166,9 +162,6 @@ function Combo.signal(snap, mode, preferred)
   return false
 end
 function Combo.observe(snap)
-  if cycle and geometry.grounded(snap) then
-    retry(snap, "Pousou — recuperando altura")
-  end
   if cycle and cycle.continuation and not get("MCMaceContinue") then
     Combo.reset("Continuação desligada")
   end
@@ -176,7 +169,12 @@ function Combo.observe(snap)
   if outcome and outcome.serial > seen then
     seen = outcome.serial
     if not cycle and outcome.hit and get("MCMaceContinue") and not paused then
-      Combo.start(snap, "air", outcome.target, true)
+      local rocket = get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true)
+      if Combo.start(snap, rocket and "rocket" or "air", outcome.target, true) and rocket then
+        cycle.forceBoost = true
+        cycle.rocketDirection = "up"
+        transition(snap, aerial.gliding(snap) and "rocket" or "equip", "Reiniciando subida")
+      end
     end
   end
   local current = {
@@ -207,6 +205,9 @@ local function aimPoint(snap, lead)
   return point, (point - snap.eye).Unit
 end
 local function climb(snap)
+  if cycle.rocketCombo or cycle.rocketDirection == "up" then
+    return UP
+  end
   local flat = (cycle.target.root.Position - snap.root.Position) * FLAT
   flat = flat.Magnitude > 0.001 and flat.Unit or Vector3.new(0, 0, -1)
   local pitch = math.rad(get("MCMaceClimbPitch"))
@@ -217,9 +218,12 @@ local function use(snap, kind, direction)
   local tool = native.find(snap, kind, true)
   return tool and aligned(snap, direction) and native.use(snap, tool, direction)
 end
-local function fly(snap, retry)
+local function fly(snap, retrying)
   if get("MCMaceElytra") and aerial.hasArmour(snap, true) then
-    cycle.forceBoost = retry == true or snap.eye.Y < cycle.target.root.Position.Y + units.toWorld(3)
+    cycle.forceBoost = retrying == true or snap.root.Position.Y < cycle.target.root.Position.Y + units.toWorld(3)
+    if cycle.forceBoost then
+      cycle.rocketDirection = "up"
+    end
     if cycle.forceBoost and not native.find(snap, "FireworkRocket", true) then
       if snap.eye.Y < cycle.target.root.Position.Y + units.toWorld(3) then
         retry(snap, "Sem foguete para recuperar altura")
@@ -238,10 +242,6 @@ function Combo.step(snap)
   end
   if cycle.character ~= snap.character then
     stop("Combo encerrado")
-    return
-  end
-  if geometry.grounded(snap) then
-    retry(snap, "Pousou — recuperando altura")
     return
   end
   local value = opponent(snap)
@@ -276,18 +276,28 @@ function Combo.step(snap)
     end
     cycle.attack, cycle.continuation = true, true
     cycle.lunges, cycle.boosted = 0, nil
-    if cycle.rocketCombo then
-      cycle.riseY = snap.root.Position.Y
-      cycle.rocketDirection = "down"
-      transition(snap, "recover", "Preparando próximo foguete")
+    if cycle.moving then
+      snap.humanoid:Move(Vector3.zero, false)
+      cycle.moving = nil
+    end
+    if cycle.rocketCombo or get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true) then
+      cycle.rocketCombo = true
+      cycle.forceBoost, cycle.rocketDirection = true, "up"
+      cycle.climbFrom, cycle.jumpAt = nil, nil
+      aerial.release()
+      transition(snap, aerial.gliding(snap) and "rocket" or "equip", "Reiniciando subida")
     else
       transition(snap, "air", "Continuando combo")
     end
   end
-  if mace.committed(snap) then
+  local phase, elapsed = cycle.phase, snap.now - cycle.at
+  if geometry.grounded(snap) and phase ~= "equip" and phase ~= "open" and phase ~= "rocket" and phase ~= "recover" then
+    retry(snap, "Pousou — recuperando altura")
     return
   end
-  local phase, elapsed = cycle.phase, snap.now - cycle.at
+  if not Combo.launching() and mace.committed(snap) then
+    return
+  end
   local pace = get("MCMaceTempo")
   if not cycle.rocketCombo and phase ~= "air" and phase ~= "travel" and elapsed > 3 then
     stop("Ação não confirmou — reinicie")
@@ -320,12 +330,18 @@ function Combo.step(snap)
       direction = climb(snap)
     end
     if use(snap, "FireworkRocket", direction) then
+      cycle.climbFrom = cycle.rocketDirection == "up" and snap.root.Position.Y or nil
       cycle.boosted, cycle.forceBoost = true, nil
       transition(snap, cycle.rocketDirection == "up" and "climb" or "travel", cycle.rocketDirection == "up" and "Ganhando altura" or "Descendo no alvo")
     end
   elseif phase == "climb" then
-    if elapsed >= 0.25 / pace and snap.eye.Y > value.root.Position.Y + units.toWorld(2) then
+    local above = snap.root.Position.Y > value.root.Position.Y + units.toWorld(2)
+    local gained = not cycle.climbFrom or snap.root.Position.Y > cycle.climbFrom + units.toWorld(1)
+    if elapsed >= 0.25 / pace and above and gained then
+      cycle.rocketDirection = "down"
       transition(snap, "travel", "Planando até o alvo")
+    elseif elapsed > 3 then
+      retry(snap, "Altura insuficiente")
     end
   elseif phase == "cut" then
     if aerial.armour(snap, false) and not aerial.gliding(snap) then
@@ -363,6 +379,15 @@ function Combo.step(snap)
       snap.humanoid:Move(flat.Unit, false)
       cycle.moving = true
     end
+    if snap.root.Position.Y <= value.root.Position.Y and (cycle.rocketCombo or get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true)) then
+      if cycle.moving then
+        snap.humanoid:Move(Vector3.zero, false)
+        cycle.moving = nil
+      end
+      cycle.rocketDirection = "up"
+      fly(snap, true)
+      return
+    end
     if phase == "air" then
       local reachable = aerial.intercept(snap, value)
       local horizontal = units.toBlocks(flat).Magnitude
@@ -380,9 +405,10 @@ function Combo.step(snap)
       end
     elseif phase == "travel" then
       local reach = 3 + math.clamp(units.toBlocks(snap.root.AssemblyLinearVelocity).Magnitude * get("MCMaceSwapLead"), 1, 8)
-      if aerial.distance(snap, value) <= reach and snap.eye.Y > value.root.Position.Y then
+      if aerial.distance(snap, value) <= reach and snap.root.Position.Y > value.root.Position.Y then
         transition(snap, "cut", "Trocando para o peitoral")
       elseif get("MCMaceApproachRocket") and not cycle.boosted and elapsed > 0.1 / pace and aerial.distance(snap, value) > 8 then
+        cycle.rocketDirection = "down"
         transition(snap, "rocket", "Usando foguete no alvo")
       end
     end
@@ -398,13 +424,12 @@ function Combo.aim(snap, dt)
     aerial.release()
     return
   end
-  if geometry.grounded(snap) then
-    retry(snap, "Pousou — recuperando altura")
+  local phase, direction, point = cycle.phase
+  if geometry.grounded(snap) and phase ~= "equip" and phase ~= "open" and phase ~= "rocket" and phase ~= "recover" then
     aerial.release()
     return
   end
-  local phase, direction, point = cycle.phase
-  if phase == "climb" or phase == "rocket" and cycle.rocketDirection == "up" or cycle.forceBoost and (phase == "open" or phase == "equip") then
+  if phase == "climb" or phase == "recover" and cycle.rocketCombo or cycle.rocketDirection == "up" and (phase == "rocket" or phase == "open" or phase == "equip") then
     direction = climb(snap)
   else
     point, direction = aimPoint(snap, phase == "travel" and 0.12 or 0.05)
