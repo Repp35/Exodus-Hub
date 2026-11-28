@@ -48,7 +48,9 @@ local function releasePending(snap)
   aerial.release()
   if snap and snap.character == action.character and action.previous then
     local held = snap.character:FindFirstChildOfClass("Tool")
-    if held == action.tool or held and (held:GetAttribute("ClassItem") == "SwapChestplate" or action.shieldAttempted and geometry.stats(held).type == "axe") then
+    if
+      held == action.tool or held and (held:GetAttribute("ClassItem") == "SwapChestplate" or action.shieldAttempted and geometry.stats(held).type == "axe")
+    then
       native.restore(snap, action.previous, true)
     end
   end
