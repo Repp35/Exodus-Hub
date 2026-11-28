@@ -15,7 +15,7 @@ return {
     modules = {
       { name = "autopearl", path = "hubs/mcpvp/combat/auto_pearl.luau", hash = "2d01a40473201dc85365842f292a1054f19ea9d4ea6b022a3b063ed5567ee827" },
       { name = "mcpaim", path = "hubs/mcpvp/combat/mcp_aim.luau", hash = "3a60e6f1df4b3fdda14c9f0eb020a4b43e060b3cd33eb974d1a1cae21081eedd" },
-      { name = "mcpcombo", path = "hubs/mcpvp/combat/mcp_combo.luau", hash = "ff206193e3c2f97e2cbd14bff7bdb90b6bf72ec6214b88429bb193bfe79080e1" },
+      { name = "mcpcombo", path = "hubs/mcpvp/combat/mcp_combo.luau", hash = "975ec21f21622f47a99685c76ae0ca16a103209565d7de452a24d1a9ab1ef4c5" },
       { name = "mcplaunch", path = "hubs/mcpvp/combat/mcp_launch.luau", hash = "fbb913d341e58350f9321f2ae8ac5f9547f5b081413be045cf89cf3ff23cfe23" },
       { name = "mcpmace", path = "hubs/mcpvp/combat/mcp_mace.luau", hash = "c093d4c1f7753a3d78c9a57b8314fc6d33ec5239945942207df15b83a57dcb3a" },
       { name = "mcpmelee", path = "hubs/mcpvp/combat/mcp_melee.luau", hash = "03e533fbc63287c8e0dc1ccefd06897e35b125f8afd386853c230e825ef31c4e" },
@@ -26,7 +26,7 @@ return {
       { name = "mcpgeometry", path = "hubs/mcpvp/game/mcp_geometry.luau", hash = "5adef6bb194d10e5f7ad2a2fdcb0ef182a8765fe0f47d6c5f518833e28dc8c10" },
       { name = "mcpmotion", path = "hubs/mcpvp/game/mcp_motion.luau", hash = "1a128fad60ddc883b90cd8b0afb7b81eec1f9851a071555d74ed208c60e3a9cc" },
       { name = "mcpunits", path = "hubs/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },
-      { name = "gameruntime", path = "hubs/mcpvp/game_runtime.luau", hash = "fb716640a23f3bff5efa8038246bf948dce330b71e63b03b4e5ee390a4d3850f" },
+      { name = "gameruntime", path = "hubs/mcpvp/game_runtime.luau", hash = "c7219d6ea07898c976841638f0639e9bccb0cadb9736f9d3f0d3e41d422175eb" },
       { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "461f35b98400c24ea876247c0794a7eaf8a4e4abed51f2ed5a982e5da82ea317" },
       { name = "mcpbridge", path = "hubs/mcpvp/input/mcp_bridge.luau", hash = "44b2fab642bf263f9cf9943ea9cf31eb316fd96b77774a4ef639aee0a909025f" },
       { name = "mcpnative", path = "hubs/mcpvp/input/mcp_native.luau", hash = "6e2bebbf1002692fbc7732dabc074f239499b912c23dcb9bbc7880c8d8aa97c8" },
