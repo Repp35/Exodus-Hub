@@ -313,7 +313,11 @@ function Runtime.bind(loaded)
         if not launcher.busy() then
           combo.observe(snap)
         end
-        if not launcher.busy() and not combo.launching() then
+        if not launcher.busy() and not combo.busy() and not mace.busy() and combo.restoreArmour(snap) then
+          melee.reset()
+          return
+        end
+        if not launcher.busy() and (mace.confirming() or not combo.launching()) then
           mace.prepare(snap, combo.attackTarget())
         end
       end

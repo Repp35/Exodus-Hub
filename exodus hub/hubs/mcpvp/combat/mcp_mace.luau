@@ -38,7 +38,7 @@ Mace.__config = {
   },
 }
 local function get(key) return utils.getConfigValue(key) end
-local function releasePending(snap)
+local function releasePending(snap, keepWeapon)
   local action = pending
   pending = nil
   if not action then
@@ -46,7 +46,7 @@ local function releasePending(snap)
   end
   shield.reset()
   aerial.release()
-  if snap and snap.character == action.character and action.previous then
+  if not keepWeapon and snap and snap.character == action.character and action.previous then
     local held = snap.character:FindFirstChildOfClass("Tool")
     if
       held == action.tool or held and (held:GetAttribute("ClassItem") == "SwapChestplate" or action.shieldAttempted and geometry.stats(held).type == "axe")
@@ -66,7 +66,7 @@ local function finish(snap, hit, launched, reason)
   if hit and pending and snap then
     target.remember(snap, pending.target)
   end
-  releasePending(snap)
+  releasePending(snap, hit and pending and pending.requested)
   spent = not launched
 end
 function Mace.setup(deps)
