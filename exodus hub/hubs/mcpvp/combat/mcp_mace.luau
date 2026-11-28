@@ -133,7 +133,11 @@ function Mace.observe(snap, automaticAim)
       manualHit = nil
     else
       serial += 1
-      result = { serial = serial, hit = true, launched = units.toBlocks(velocity(snap).Y) > 1, target = manualHit.target, at = snap.now }
+      result = { serial = serial, hit = true, launched = units.toBlocks(velocity(snap).Y) > 1, target = manualHit.target, at = snap.now, attackAt = manualHit.attackAt }
+      if manualHit.target then
+        target.remember(snap, manualHit.target)
+      end
+      spent = false
       manualHit = nil
     end
   end
@@ -219,16 +223,36 @@ function Mace.feedback(kind, value, target, serial, magnitude)
     end
     return
   end
-  if kind == "HitConfirm" and pending and pending.phase == "confirm" then
-    -- Feedback may arrive on the same frame as the attack. Keep it latched
-    -- until the confirm phase consumes it instead of requiring a timing race.
-    pending.confirmed = value ~= true
-    pending.blocked = value == true
-  elseif kind == "HitConfirm" and not value and not pending then
-    local snap = native.snapshot()
-    if snap and not geometry.grounded(snap) and snap.tool and (tonumber(snap.tool:GetAttribute("Density")) or 0) > 0 then
-      manualHit = { character = snap.character, at = snap.now, target = aerial.choose(snap, 12, get("MCMaceCone")) }
+  if kind ~= "HitConfirm" then
+    return
+  end
+  if pending and pending.phase == "confirm" then
+    if not value then
+      pending.confirmed = true
     end
+    return
+  end
+  -- VoxelCombatClient also performs native touch/gamepad mace swings.
+  -- Its HitConfirm second argument suppresses the hit indicator; the third
+  -- chooses the indicator color, so neither identifies an opponent.
+  if value then
+    return
+  end
+  local snap = native.snapshot()
+  if not snap or not snap.tool or geometry.stats(snap.tool).type ~= "mace" or (tonumber(snap.tool:GetAttribute("Density")) or 0) <= 0 then
+    return
+  end
+  local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing"))
+  if not swing or snap.now - swing > 1.2 or swing > snap.now then
+    return
+  end
+  if result and result.attackAt and math.abs(result.attackAt - swing) < 0.15 then
+    return
+  end
+  if pending and pending.phase == "prepare" and snap.tool == pending.tool and swing >= pending.at - 0.05 then
+    pending.attackAt, pending.phase, pending.confirmed = swing, "confirm", true
+  elseif not pending and focus and focus.character and focus.humanoid.Health > 0 then
+    manualHit = { character = snap.character, at = snap.now, attackAt = swing, target = focus }
   end
 end
 local function falling(snap)
@@ -346,10 +370,10 @@ function Mace.prepare(snap, requested)
   if pending.phase == "confirm" then
     pending.launched = pending.launched or units.toBlocks(velocity(snap).Y) > 1
     local healthHit = pending.health and value.humanoid.Health < pending.health
-    if not pending.blocked and (pending.confirmed or healthHit or pending.impulse) then
+    if pending.confirmed or healthHit or pending.impulse then
       finish(snap, true, pending.launched)
-    elseif pending.blocked or snap.now - pending.attackAt > 1.2 then
-      finish(snap, not pending.blocked and (pending.confirmed or healthHit), false)
+    elseif snap.now - pending.attackAt > 1.2 then
+      finish(snap, false, false)
     end
     return true
   end

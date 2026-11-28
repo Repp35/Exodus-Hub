@@ -319,15 +319,22 @@ function Native.attack(snap, target, direction, interval)
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
-  if type(class) ~= "string" or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or not Native.equip(snap, tool) or Native.blocked(snap) then
+  if type(class) ~= "string" or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or Native.blocked(snap) then
     return false
   end
   local config = library("GameConfig")
-  local cooldown = config and config.Items and config.Items[class] and config.Items[class].cooldown or 0.36
+  local item = config and config.Items and config.Items[class]
+  local cooldown = math.max(item and tonumber(item.useDelay) and item.useDelay + 0.01 or 0.36, item and (tonumber(item.cooldown) or 0) - 0.02 or 0)
   if snap.now - (lastUse[class] or -math.huge) < cooldown then
     return false
   end
   if (tonumber(player:GetAttribute("ItemCooldown_" .. class)) or 0) > workspace:GetServerTimeNow() then
+    return false
+  end
+  if class == "FireworkRocket" and (snap.player:GetAttribute("LocalGliding") ~= true or snap.character:GetAttribute("ArmorChest") ~= "Elytra") then
+    return false
+  end
+  if not Native.equip(snap, tool) then
     return false
   end
   snap.tool = tool
@@ -342,7 +349,9 @@ function Native.jump(snap)
     return false
   end
   snap.humanoid.Jump = true
-  snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+  if geometry.grounded(snap) then
+    snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+  end
   return true
 end
 function Native.sprint(snap, stop, force)

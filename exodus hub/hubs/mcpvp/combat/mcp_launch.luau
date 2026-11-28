@@ -59,6 +59,12 @@ function Launch.start(snap, mode, target)
   if mode == "rocket" and (not aerial.hasArmour(snap, true) or not native.find(snap, "FireworkRocket", true)) then
     return false, "Coloque elytra e foguete na hotbar."
   end
+  if mode == "rocket" then
+    target = aerial.acquire(snap, get("MCMaceChaseMargin") + 3, target)
+    if not target then
+      return false, "Nenhum oponente acessível."
+    end
+  end
   if mode == "rocket" and not geometry.rocketClear(snap) then
     return false, "Foguete bloqueado pelo teto."
   end
@@ -149,6 +155,16 @@ function Launch.step(snap)
     return
   end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
+  if cycle.mode == "rocket" and phase ~= "boost" then
+    local value = aerial.acquire(snap, get("MCMaceChaseMargin") + 3, cycle.target)
+    if not value then
+      Launch.reset("Nenhum oponente acessível")
+      return
+    end
+    cycle.target = value
+    local delta = aerial.point(value, 0, false) - snap.eye
+    cycle.initial = snap.root.Position.Y >= value.root.Position.Y + units.toWorld(1.5) and delta.Magnitude > 0.001 and delta.Unit or UP
+  end
   if cycle.mode == "rocket" and phase ~= "boost" and not geometry.rocketClear(snap) then
     Launch.reset("Foguete bloqueado pelo teto")
     return
@@ -189,6 +205,10 @@ function Launch.step(snap)
       cycle.jumpAt = snap.now
     end
   elseif phase == "rocket" then
+    if not aerial.gliding(snap) then
+      transition(snap, "open", "Reabrindo elytra")
+      return
+    end
     local previous = snap.character:GetAttribute("RocketBoostSerial")
     if use(snap, "FireworkRocket", cycle.initial) then
       cycle.rocketSerial = previous
@@ -223,7 +243,7 @@ Launch.__contract = {
   provides = { "setup", "reset", "busy", "holdsControls", "active", "outcome", "status", "start", "projectile", "step", "aim" },
   requires = { Aerial = "mcpaerial", Native = "mcpnative", Units = "mcpunits", Utils = "utils", Geometry = "mcpgeometry" },
   requiresMethods = {
-    Aerial = { "release", "hasArmour", "armour", "gliding", "aim" },
+    Aerial = { "release", "hasArmour", "armour", "gliding", "aim", "acquire", "point" },
     Native = { "snapshot", "blocked", "find", "realAim", "jump", "use" },
     Units = { "toBlocks", "toWorld", "distance" },
     Geometry = { "rocketClear" },

@@ -132,9 +132,9 @@ function Runtime.bind(loaded)
       return false
     end
     local density = snap.tool and (tonumber(snap.tool:GetAttribute("Density")) or 0) > 0
-    local manual = controller and controller.IsHeld("Attack") or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-    if density and (loaded.utils.getConfigValue("MCAutoMace") or mace.suspended() and not manual) then
-      return false
+    if density then
+      melee.reset()
+      return true
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
       -- Item automation must never swallow the player's own native input.
@@ -343,6 +343,10 @@ function Runtime.bind(loaded)
       end
       snap = native.snapshot()
       if snap then
+        if snap.tool and (tonumber(snap.tool:GetAttribute("Density")) or 0) > 0 then
+          melee.reset()
+          return
+        end
         local chosen = target.near(snap) or loaded.mcpaerial.choose(snap, 6, 35)
         if chosen and (loaded.utils.getConfigValue("MCShieldBreak") or shield.busy()) then
           local weapon = native.weapon(snap, chosen)
@@ -424,11 +428,10 @@ function Runtime.createAPI(loaded)
     if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.autopearl.pending() then
       return false, "Aguarde a ação atual."
     end
-    local selected = loaded.mcpmace.selected(snap)
-    if selected and not loaded.mcpaerial.feasible(snap, selected) then
-      selected = nil
+    local selected = loaded.mcpaerial.acquire(snap, loaded.utils.getConfigValue("MCMaceChaseMargin") + 3)
+    if mode == "rocket" and not selected then
+      return false, "Nenhum oponente acessível."
     end
-    selected = selected or loaded.mcpaerial.choose(snap, math.huge, 60)
     local accepted, reason = loaded.mcplaunch.start(snap, mode, selected)
     if accepted then
       loaded.mcpcombo.reset()

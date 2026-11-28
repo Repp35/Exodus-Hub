@@ -108,7 +108,35 @@ function Aerial.choose(snap, range, cone, preferred, maxGap, strict)
   end
   return best or not strict and nearest or nil
 end
-function Aerial.gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
+-- ItemClient checks the local glide state, not the delayed server attribute.
+function Aerial.gliding(snap)
+  return snap.character:GetAttribute("ArmorChest") == "Elytra" and snap.player:GetAttribute("LocalGliding") == true
+end
+function Aerial.acquire(snap, limit, preferred)
+  if preferred then
+    local value = Aerial.target(snap, preferred.player, math.huge)
+    if value and value.character == preferred.character and Aerial.horizontal(snap, value) <= limit and Aerial.feasible(snap, value) then
+      return value
+    end
+  end
+  local look = native.realAim(snap)
+  local aimed, aimedDot, nearest, distance = nil, math.cos(math.rad(20)), nil, math.huge
+  for _, player in ipairs(players:GetPlayers()) do
+    local value = Aerial.target(snap, player, math.huge)
+    if value and Aerial.horizontal(snap, value) <= limit and Aerial.feasible(snap, value) then
+      local gap = Aerial.distance(snap, value)
+      if gap < distance then
+        nearest, distance = value, gap
+      end
+      local delta = Aerial.point(value, 0, false) - snap.eye
+      local dot = delta.Magnitude > 0.001 and look:Dot(delta.Unit) or -1
+      if dot > aimedDot then
+        aimed, aimedDot = value, dot
+      end
+    end
+  end
+  return aimed or nearest
+end
 function Aerial.armour(snap, elytra)
   local chest = snap.character:GetAttribute("ArmorChest")
   if elytra and chest == "Elytra" or not elytra and (tonumber(chest) or 0) > 0 then
@@ -210,6 +238,7 @@ Aerial.__contract = {
     "distance",
     "choose",
     "nearest",
+    "acquire",
     "gliding",
     "armour",
     "hasArmour",
