@@ -31,6 +31,41 @@ local profiles = {
   { id = "phantom-ball", title = "Phantom Ball", placeIds = { 30 }, universeIds = { 40 } },
 }
 assert(registry.resolve(profiles, 99, 0, {}, {}).id == "universal")
+local mm2
+for _, candidate in ipairs(catalog) do
+  if candidate.id == "mm2" then mm2 = candidate end
+end
+assert(mm2 and table.find(mm2.placeIds, 107863754821263) and table.find(mm2.universeIds, 7330597503))
+assert(registry.select({ mm2 }, 107863754821263, 0).id == "mm2")
+local function fakeInstance(className, children)
+  local instance = { ClassName = className, children = children or {} }
+  function instance:FindFirstChild(name, recursive)
+    local direct = self.children[name]
+    if direct then return direct end
+    if recursive then
+      for _, child in pairs(self.children) do
+        local nested = child:FindFirstChild(name, true)
+        if nested then return nested end
+      end
+    end
+    return nil
+  end
+  function instance:IsA(class) return self.ClassName == class end
+  return instance
+end
+local replicatedStorage = fakeInstance("ReplicatedStorage", {
+  Database = fakeInstance("Folder", { Sync = fakeInstance("ModuleScript") }),
+  Modules = fakeInstance("Folder", { CurrentRoundClient = fakeInstance("ModuleScript") }),
+  Remotes = fakeInstance("Folder", {
+    Gameplay = fakeInstance("Folder", {
+      GetCurrentPlayerData = fakeInstance("RemoteFunction"),
+      RoundStart = fakeInstance("RemoteEvent"),
+    }),
+  }),
+})
+assert(registry.select({ mm2 }, 0, 0, function(service)
+  return service == "ReplicatedStorage" and replicatedStorage or nil
+end).id == "mm2")
 local owner = { userId = 123, username = "renannnhh" }
 local other = { userId = 456, username = "another" }
 assert(registry.resolve(profiles, 10, 0, owner, access).id == "mcpvp")

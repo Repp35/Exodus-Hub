@@ -35,9 +35,9 @@ return {
   {
     id = "mm2",
     title = "Murder Mystery 2 / MMV",
-    placeIds = { 142823291, 115744583613781, 89259651049585, 131563127340874, 137173049886119, 127066479584274, 12928877533 },
-    universeIds = { 66654135 },
-    version = "1.1.0",
+    placeIds = { 142823291, 115744583613781, 89259651049585, 131563127340874, 137173049886119, 127066479584274, 12928877533, 107863754821263 },
+    universeIds = { 66654135, 7330597503 },
+    version = "1.1.1",
     fingerprint = {
       all = {
         {
@@ -46,10 +46,16 @@ return {
           recursive = true,
           class = "RemoteFunction",
         },
-        { service = "ReplicatedStorage", path = { "Remotes", "Gameplay", "RoundStart" }, class = "RemoteEvent" },
-        { service = "ReplicatedStorage", path = { "Remotes", "Gameplay", "RoundEndFade" }, class = "RemoteEvent" },
+        { service = "ReplicatedStorage", paths = { { "Database", "Sync" }, { "Modules", "Sync" }, { "Sync" } }, recursive = true, class = "ModuleScript" },
+        { service = "ReplicatedStorage", paths = { { "Modules", "CurrentRoundClient" }, { "CurrentRoundClient" } }, recursive = true, class = "ModuleScript" },
       },
       any = {
+        {
+          service = "ReplicatedStorage",
+          paths = { { "Remotes", "Gameplay", "RoundStart" }, { "Remotes", "Gameplay", "RoundEndFade" } },
+          recursive = true,
+          class = "RemoteEvent",
+        },
         { service = "Workspace", path = { "RegularLobby" }, class = "Model" },
         { service = "ReplicatedStorage", path = { "Modules", "ItemID" }, class = "ModuleScript" },
       },

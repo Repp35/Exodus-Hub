@@ -8,12 +8,14 @@
     131563127340874,
     137173049886119,
     127066479584274,
-    12928877533
+    12928877533,
+    107863754821263
   ],
   "universeIds": [
-    66654135
+    66654135,
+    7330597503
   ],
-  "version": "1.1.0",
+  "version": "1.1.1",
   "fingerprint": {
     "all": [
       {
@@ -36,24 +38,55 @@
       },
       {
         "service": "ReplicatedStorage",
-        "path": [
-          "Remotes",
-          "Gameplay",
-          "RoundStart"
+        "paths": [
+          [
+            "Database",
+            "Sync"
+          ],
+          [
+            "Modules",
+            "Sync"
+          ],
+          [
+            "Sync"
+          ]
         ],
-        "class": "RemoteEvent"
+        "recursive": true,
+        "class": "ModuleScript"
       },
       {
         "service": "ReplicatedStorage",
-        "path": [
-          "Remotes",
-          "Gameplay",
-          "RoundEndFade"
+        "paths": [
+          [
+            "Modules",
+            "CurrentRoundClient"
+          ],
+          [
+            "CurrentRoundClient"
+          ]
         ],
-        "class": "RemoteEvent"
+        "recursive": true,
+        "class": "ModuleScript"
       }
     ],
     "any": [
+      {
+        "service": "ReplicatedStorage",
+        "paths": [
+          [
+            "Remotes",
+            "Gameplay",
+            "RoundStart"
+          ],
+          [
+            "Remotes",
+            "Gameplay",
+            "RoundEndFade"
+          ]
+        ],
+        "recursive": true,
+        "class": "RemoteEvent"
+      },
       {
         "service": "Workspace",
         "path": [
