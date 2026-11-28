@@ -223,7 +223,7 @@ local function assist(snap)
           return nil
         end
       end
-      if distance <= tuning.focusRangeBlocks or visible and look:Dot(aim) >= math.cos(math.rad(20)) then
+      if visible and look:Dot(aim) >= math.cos(math.rad(20)) then
         return aim
       end
     end
@@ -249,7 +249,8 @@ function Aim.step(snap, focus, dt, recovery)
     return
   end
   local aim, pull, speed, radius
-  if lock and focus then
+  local locking = lock and focus and geometry.direction(snap, focus, snap.tool) ~= nil
+  if locking then
     local point = lockPoint(snap, focus)
     local distance
     aim, distance = direction(snap, focus.character, tuning.focusRangeBlocks, point)
@@ -270,6 +271,9 @@ function Aim.step(snap, focus, dt, recovery)
       local root = recovery:FindFirstChild("HumanoidRootPart")
       local delta = root and geometry.point(recovery, root) - snap.camera.CFrame.Position
       aim = delta and delta.Magnitude > 0.001 and delta.Unit or nil
+      if aim and snap.camera.CFrame.LookVector:Dot(aim) < math.cos(math.rad(20)) then
+        aim = nil
+      end
       radius = math.rad(6)
     else
       aim = assist(snap)
@@ -279,7 +283,7 @@ function Aim.step(snap, focus, dt, recovery)
       pull, speed = 2.9, math.rad(24)
     end
   end
-  if lock and focus and aim and held == focus.character and not recovery then
+  if locking and aim and held == focus.character and not recovery then
     local root = held:FindFirstChild("HumanoidRootPart")
     if root then
       local _, inside = geometry.aimPoint(snap, held, root)
@@ -311,7 +315,7 @@ Aim.__contract = {
   provides = { "setup", "reset", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused" },
   requires = { Geometry = "mcpgeometry", Utils = "utils", Units = "mcpunits", Options = "mcpoptions", Lifetime = "lifetime" },
   requiresMethods = {
-    Geometry = { "point", "visible", "blocking", "aimPoint" },
+    Geometry = { "point", "visible", "blocking", "aimPoint", "direction" },
     Utils = { "getWorkspace", "isActive", "getConfigValue" },
     Units = { "distance", "toBlocks", "toWorld", "offset" },
     Lifetime = { "scope" },
