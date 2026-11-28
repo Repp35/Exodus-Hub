@@ -204,8 +204,15 @@ end
 function Mace.feedback(kind, value, target, serial, magnitude)
   if (kind == "ApplyImpulse" or kind == "ApplyKnockback") and typeof(value) == "Vector3" then
     local snap = native.snapshot()
-    if snap and (target == nil or target == snap.character) and pending and pending.phase == "confirm"
-      and kind == "ApplyImpulse" and value.Y > 0 and (tonumber(pending.tool:GetAttribute("WindBurst")) or 0) > 0 then
+    if
+      snap
+      and (target == nil or target == snap.character)
+      and pending
+      and pending.phase == "confirm"
+      and kind == "ApplyImpulse"
+      and value.Y > 0
+      and (tonumber(pending.tool:GetAttribute("WindBurst")) or 0) > 0
+    then
       pending.impulse = true
       pending.impulseAt = snap.now
       pending.impulseVector = value

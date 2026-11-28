@@ -91,7 +91,12 @@ function Combo.restoreArmour(snap)
   local chest = snap.character:GetAttribute("ArmorChest")
   if (tonumber(chest) or 0) > 0 and not aerial.gliding(snap) then
     local held = snap.character:FindFirstChildOfClass("Tool")
-    if held and (held:GetAttribute("ClassItem") == "SwapChestplate" or geometry.stats(held).type == "mace") and cleanup.previous and held ~= cleanup.previous then
+    if
+      held
+      and (held:GetAttribute("ClassItem") == "SwapChestplate" or geometry.stats(held).type == "mace")
+      and cleanup.previous
+      and held ~= cleanup.previous
+    then
       if not native.restore(snap, cleanup.previous, true) then
         return true
       end
