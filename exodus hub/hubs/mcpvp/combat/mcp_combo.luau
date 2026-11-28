@@ -532,7 +532,11 @@ function Combo.aim(snap, dt)
       aerial.release()
       return
     end
-    if get("MCMaceAimMode") == "assist" and (phase == "air" or phase == "travel" and not cycle.rocketCombo) and snap.camera.CFrame.LookVector:Dot(direction) < math.cos(math.rad(25)) then
+    if
+      get("MCMaceAimMode") == "assist"
+      and (phase == "air" or phase == "travel" and not cycle.rocketCombo)
+      and snap.camera.CFrame.LookVector:Dot(direction) < math.cos(math.rad(25))
+    then
       aerial.release()
       return
     end
