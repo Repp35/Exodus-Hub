@@ -389,7 +389,13 @@ function Combo.step(snap)
   end
 end
 function Combo.aim(snap, dt)
-  if not cycle then
+  if not cycle or cycle.character ~= snap.character or native.blocked(snap) then
+    aerial.release()
+    return
+  end
+  local value = opponent(snap)
+  if not value then
+    aerial.release()
     return
   end
   if geometry.grounded(snap) then
@@ -402,11 +408,20 @@ function Combo.aim(snap, dt)
     direction = climb(snap)
   else
     point, direction = aimPoint(snap, phase == "travel" and 0.12 or 0.05)
-    if get("MCMaceAimMode") == "assist" and (phase == "air" or phase == "travel") and native.realAim(snap):Dot(direction) < math.cos(math.rad(25)) then
+    if not aerial.feasible(snap, value) or value.distance > get("MCMaceChaseMargin") + 3 then
+      aerial.release()
+      return
+    end
+    if get("MCMaceAimMode") == "assist" and (phase == "air" or phase == "travel") and snap.camera.CFrame.LookVector:Dot(direction) < math.cos(math.rad(25)) then
+      aerial.release()
       return
     end
   end
-  aerial.aim(snap, direction, dt, get("MCMaceAimSpeed") * get("MCMaceTempo"), point)
+  local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
+  if get("MCMaceAimMode") == "assist" and (phase == "air" or phase == "travel") then
+    speed = math.min(speed, 84)
+  end
+  aerial.aim(snap, direction, dt, speed, point)
 end
 Combo.__contract = {
   provides = { "setup", "reset", "resume", "busy", "active", "status", "start", "attackTarget", "launching", "signal", "observe", "step", "aim" },

@@ -308,14 +308,21 @@ function Mace.prepare(snap, requested)
   return true
 end
 function Mace.aim(snap, dt)
-  if not pending or pending.character ~= snap.character then
-    return false
-  end
-  if geometry.grounded(snap) then
+  if not pending or pending.character ~= snap.character or geometry.grounded(snap) or native.blocked(snap) then
     aerial.release()
     return false
   end
-  local value = pending.target
+  local value = aerial.target(snap, pending.target.player, math.huge)
+  if not value or value.character ~= pending.target.character or not aerial.feasible(snap, value) then
+    aerial.release()
+    return false
+  end
+  local reach = geometry.stats(pending.tool).reach or 3
+  local window = math.min(12, units.toBlocks(velocity(snap)).Magnitude * get("MCMaceSwapLead") + 1)
+  if aerial.distance(snap, value) > reach + window then
+    aerial.release()
+    return false
+  end
   local point = aerial.point(value, 0, get("MCMaceHead"))
   local direction = point - snap.eye
   if direction.Magnitude < 0.001 then
@@ -326,7 +333,15 @@ function Mace.aim(snap, dt)
     direction = reachable
     point = snap.eye + direction * (value.root.Position - snap.eye).Magnitude
   end
-  return aerial.aim(snap, direction.Unit, dt, get("MCMaceAimSpeed") * get("MCMaceTempo"), point)
+  local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
+  if not Mace.committed(snap) then
+    if snap.camera.CFrame.LookVector:Dot(direction.Unit) < math.cos(math.rad(25)) then
+      aerial.release()
+      return false
+    end
+    speed = math.min(speed, 84)
+  end
+  return aerial.aim(snap, direction.Unit, dt, speed, point)
 end
 function Mace.strike(snap)
   if not pending or pending.phase ~= "prepare" or pending.character ~= snap.character or native.blocked(snap) then
