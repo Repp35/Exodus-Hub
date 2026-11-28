@@ -48,13 +48,13 @@ GameUI.definition = {
               kind = "toggle",
               title = "Ataque automático",
               key = "MCAutoSword",
-              description = "Continua o PvP que você iniciar, usando sua arma.",
+              description = "Continua o combate após os ataques de confirmação.",
             },
             {
               kind = "toggle",
               title = "Crítico automático",
               key = "MCAutoCrit",
-              description = "Tenta críticos nos ataques automáticos e manuais.",
+              description = "Prepara um crítico para cada ataque solicitado.",
             },
 
           },
@@ -135,7 +135,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Fuga automática",
               key = "MCAutoEscape",
-              description = "Foge com pouca vida e sem totem; antecipa a maçã no PvP.",
+              description = "Usa pérola e maçã para escapar com pouca vida.",
             },
           },
         },
@@ -143,8 +143,19 @@ GameUI.definition = {
     },
   },
 }
-local miniComponents = {}
-GameUI.__config = { schema = {}, defaults = {} }
+local miniComponents = {
+  {
+    kind = "toggle",
+    title = "Configurar atalhos",
+    key = "MCMiniSettings",
+    mobileOnly = true,
+    description = "Escolha os botões flutuantes e ajuste sua aparência.",
+  },
+}
+GameUI.__config = {
+  schema = { MCMiniSettings = "boolean", MCAdvancedSettings = "boolean" },
+  defaults = { MCMiniSettings = false, MCAdvancedSettings = false },
+}
 for _, ball in ipairs(miniBalls) do
   local visibleKey = ball.prefix .. "Visible"
   GameUI.__config.schema[visibleKey] = "boolean"
@@ -159,6 +170,7 @@ for _, ball in ipairs(miniBalls) do
     kind = "toggle",
     title = ball.title,
     key = visibleKey,
+    parentKey = "MCMiniSettings",
     description = ball.description or (ball.action == "onStopPvP" and "Encerra o combate atual." or "Mostra o botão flutuante desta função."),
     mobileOnly = true,
   }
@@ -176,16 +188,55 @@ for _, ball in ipairs(miniBalls) do
   miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
 
 end
-local miniSections = {}
-for index = 1, #miniComponents, 3 do
-  miniSections[#miniSections + 1] =
-    { column = (#miniSections % 2) + 1, components = { miniComponents[index], miniComponents[index + 1], miniComponents[index + 2] } }
-end
 GameUI.definition.pages[#GameUI.definition.pages + 1] = {
   id = "mcpvp-mini",
   title = "Atalhos na tela",
-  columns = 2,
-  sections = miniSections,
+  columns = 1,
+  sections = { { components = miniComponents } },
+}
+local sections = GameUI.definition.pages[1].sections
+sections[#sections + 1] = {
+  title = "Ações",
+  column = 1,
+  components = {
+    { kind = "button", title = "Lançar pérola", action = "onThrowPearl", description = "Lança na direção da mira." },
+    { kind = "button", title = "Encerrar PvP", action = "onStopPvP", description = "Cancela as ações e libera o alvo." },
+  },
+}
+sections[#sections + 1] = {
+  title = "Ajustes",
+  column = 2,
+  components = {
+    { kind = "toggle", title = "Avançado", key = "MCAdvancedSettings", description = "Ajuste o início do combate e os críticos." },
+    {
+      kind = "slider",
+      title = "Ataques para iniciar",
+      key = "MCCombatStartHits",
+      parentKey = "MCAdvancedSettings",
+      min = 2,
+      max = 5,
+      increment = 1,
+      description = "Acertos manuais confirmados no mesmo alvo.",
+    },
+    {
+      kind = "slider",
+      title = "Intervalo de confirmação",
+      key = "MCCombatStartWindow",
+      parentKey = "MCAdvancedSettings",
+      min = 0.5,
+      max = 3,
+      increment = 0.1,
+      valueName = "s",
+      description = "Tempo máximo entre os acertos iniciais.",
+    },
+    {
+      kind = "toggle",
+      title = "Pular para o crítico",
+      key = "MCCritJump",
+      parentKey = "MCAdvancedSettings",
+      description = "Permite um pulo por ataque, com a arma carregada.",
+    },
+  },
 }
 function GameUI.setup() return true end
 GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }

@@ -86,7 +86,7 @@ function Native.find(snap, kind, hotbarOnly)
     return nil
   end
   for _, parent in ipairs({ snap.character, player:FindFirstChild("Backpack") }) do
-    for _, tool in ipairs(parent:GetChildren()) do
+    for _, tool in ipairs(parent and parent:GetChildren() or {}) do
       if
         tool:IsA("Tool")
         and (geometry.stats(tool).type == kind or tool:GetAttribute("ClassItem") == kind)
@@ -271,6 +271,9 @@ local function call(action, snap, direction)
     utils.recordError("mcpvp.native." .. action, tostring(accepted))
     return false
   end
+  if action == "Attack" and fn then
+    return snap.character:GetAttribute("LocalAttackSwing") ~= marker
+  end
   if action == "Use" and fn then
     local class = snap.tool and snap.tool:GetAttribute("ClassItem")
     local config = library("GameConfig")
@@ -309,8 +312,11 @@ function Native.attack(snap, target, direction)
   if not direction then
     return false
   end
-  lastAttack = snap.now
-  return call("Attack", snap, direction)
+  local sent = call("Attack", snap, direction)
+  if sent then
+    lastAttack = snap.now
+  end
+  return sent
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
@@ -421,6 +427,7 @@ function Native.reset()
   if snap then
     Native.sprint(snap, false)
   end
+  sprintOwner, sprintWasOn, sprintAt = nil, nil, nil
   lastAttack, lastUse, observed, heldTool, equippedAt = -math.huge, {}, nil, nil, -math.huge
 end
 function Native.teardown()

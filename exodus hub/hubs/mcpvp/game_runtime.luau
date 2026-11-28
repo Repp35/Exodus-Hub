@@ -7,11 +7,12 @@ function Runtime.reset()
   if not modules then
     return
   end
-  modules.mcpmelee.reset()
+  modules.mcpcombat.reset()
   modules.autopearl.reset()
   modules.mcptarget.reset()
   modules.mcpaim.reset()
   modules.mcpsurvival.reset()
+  modules.mcpsupplies.reset()
 end
 function Runtime.teardown()
   if scope then
@@ -29,7 +30,7 @@ function Runtime.bind(loaded)
   Runtime.teardown()
   modules, scope = loaded, loaded.lifetime.scope()
   local native, target, melee, pearl, supplies, aim, survival =
-    loaded.mcpnative, loaded.mcptarget, loaded.mcpmelee, loaded.autopearl, loaded.mcpsupplies, loaded.mcpaim, loaded.mcpsurvival
+    loaded.mcpnative, loaded.mcptarget, loaded.mcpcombat, loaded.autopearl, loaded.mcpsupplies, loaded.mcpaim, loaded.mcpsurvival
   local function run(name, fn, ...)
     local ok, reason = pcall(fn, ...)
     if not ok then
@@ -101,15 +102,10 @@ function Runtime.bind(loaded)
       return true
     end
     synchronize(snap)
-    local chosen
-    if controller and controller.IsHeld("Attack") then
-      chosen = target.manual(snap, direction)
-    else
-      chosen = target.near(snap)
-      direction = direction or snap.player:GetAttribute("FrontCameraAimDirection") or snap.camera.CFrame.LookVector
-      if chosen and not loaded.mcpgeometry.hit(snap, chosen, snap.tool, direction) then
-        chosen = nil
-      end
+    local chosen = target.manual(snap, direction, false)
+    direction = direction or native.realAim(snap)
+    if chosen and not loaded.mcpgeometry.hit(snap, chosen, snap.tool, direction) then
+      chosen = nil
     end
     return not melee.request(snap, chosen)
   end
@@ -127,7 +123,10 @@ function Runtime.bind(loaded)
       if not snap then
         return
       end
-      target.manual(snap)
+      if type(event) == "table" and event.RepeatedAttack then
+        return
+      end
+      target.manual(snap, nil, true)
       if loaded.utils.getConfigValue("MCAutoCrit") and not warned then
         local ready, reason = native.gate(gate)
         if not ready and reason then
@@ -168,7 +167,7 @@ function Runtime.bind(loaded)
           run("input", function()
             local snap = snapshot()
             if snap then
-              target.manual(snap)
+              target.manual(snap, nil, true)
             end
           end)
         end
@@ -226,27 +225,7 @@ function Runtime.bind(loaded)
         bindRemote("Remotes", "ItemAction", pearl.projectile)
       end
       target.observe(snap)
-      if pearl.observe(snap) then
-        snap = native.snapshot()
-        if not snap then
-          return
-        end
-      end
-      local surviving = survival.step(snap, not supplies.busy() and not native.busy())
-      supplies.step(snap, not pearl.busy() and not surviving)
-      if surviving or supplies.busy() or native.blocked(snap) then
-        melee.reset()
-        return
-      end
-      run("pearl", pearl.prepare, snap)
-      if pearl.busy() or native.busy() then
-        melee.reset()
-        return
-      end
-      snap = native.snapshot()
-      if snap then
-        run("melee", melee.prepare, snap)
-      end
+      run("combat", melee.prepare, snap)
     end)
   end)
   scope.connect(service.PostSimulation, function()

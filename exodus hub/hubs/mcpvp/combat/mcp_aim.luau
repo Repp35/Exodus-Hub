@@ -226,7 +226,7 @@ local function assist(snap)
   for human in pairs(humanoids) do
     local aim, _, visible = direction(snap, human.Parent, tuning.assistRangeBlocks)
     local rank = aim and look:Dot(aim)
-    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score) then
+    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score or rank == score and human.Parent:GetFullName() < held:GetFullName()) then
       held, best, score = human.Parent, aim, rank
     end
   end

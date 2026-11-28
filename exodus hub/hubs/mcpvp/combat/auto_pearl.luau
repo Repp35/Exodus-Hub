@@ -27,10 +27,6 @@ end
 function Pearl.reset()
   follow = nil
   local snap = native.snapshot()
-  if shot and (shot.phase == "confirm" or shot.phase == "restore") and snap and shot.character == snap.character then
-    motion = nil
-    return
-  end
   restore(snap)
   shot, motion, retryAt = nil, nil, 0
 end
@@ -50,7 +46,10 @@ function Pearl.observe(snap)
   else
     motion = nil
   end
-  if not shot or shot.character ~= snap.character then
+  if shot and shot.character ~= snap.character then
+    shot, follow = nil, nil
+  end
+  if not shot then
     return
   end
   if shot.phase == "confirm" then
@@ -401,7 +400,7 @@ function Pearl.prepare(snap)
     advance(snap)
     return
   end
-  local value = target.current(snap)
+  local value = target.active(snap)
   if shot and shot.phase ~= "equip" then
     return
   end
@@ -484,7 +483,7 @@ Pearl.__contract = {
   requiresMethods = {
     Native = { "snapshot", "find", "weapon", "restore", "equip", "use", "useState", "blocked", "realAim" },
     Geometry = { "direction" },
-    Target = { "current", "tracked", "near", "attacked", "abandon", "isCurrent" },
+    Target = { "active", "tracked", "near", "attacked", "abandon", "isCurrent" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept" },
     Utils = { "getConfigValue" },

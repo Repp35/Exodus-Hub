@@ -1,12 +1,13 @@
 -- [[ mcptarget ]]
 --!optimize 2
 local Target = {}
-local geometry, native, units, tuning, players, aim
+local geometry, native, units, tuning, players, aim, utils
 local owner, fight, health, attempted
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
-  geometry, native, units, tuning, players, aim = deps.Geometry, deps.Native, deps.Units, deps.Options.tuning, game:GetService("Players"), deps.Aim
+  geometry, native, units, tuning, players, aim, utils =
+    deps.Geometry, deps.Native, deps.Units, deps.Options.tuning, game:GetService("Players"), deps.Aim, deps.Utils
   return true
 end
 function Target.reset()
@@ -70,6 +71,10 @@ function Target.observeView(snap)
   if not value then
     return
   end
+  if not fight.confirmed and snap.now - fight.at > (utils.getConfigValue("MCCombatStartWindow") or 1.5) then
+    Target.abandon(snap, value)
+    return
+  end
   if fight.suspended then
     if snap.now > fight.resumeUntil then
       Target.abandon(snap, value)
@@ -96,9 +101,10 @@ function Target.observeView(snap)
     Target.abandon(snap, value)
   end
 end
+function Target.active(snap) return fight and fight.confirmed and Target.current(snap) or nil end
 function Target.near(snap)
   local value = Target.current(snap)
-  return value and fight.manualCount >= 2 and value.distance <= tuning.focusRangeBlocks and value or nil
+  return value and fight.confirmed and value.distance <= tuning.focusRangeBlocks and value or nil
 end
 function Target.isCurrent(snap, value)
   local current = Target.current(snap)
@@ -119,12 +125,12 @@ local function select(snap, value)
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
-function Target.manual(snap, direction)
+function Target.manual(snap, direction, confirm)
   if owner ~= snap.character then
     Target.reset()
     owner = snap.character
   end
-  if native.blocked(snap) then
+  if native.blocked(snap) or not geometry.melee(snap.tool) then
     return nil
   end
   direction = direction or snap.player:GetAttribute("FrontCameraAimDirection") or snap.camera.CFrame.LookVector
@@ -132,7 +138,7 @@ function Target.manual(snap, direction)
   for _, player in ipairs(players:GetPlayers()) do
     local value = candidate(player, snap, tuning.focusRangeBlocks)
     local distance = value and geometry.hit(snap, value, snap.tool, direction)
-    if distance and (not nearest or distance < nearest) then
+    if distance and (not nearest or distance < nearest or distance == nearest and value.player.UserId < chosen.player.UserId) then
       chosen, nearest = value, distance
     end
   end
@@ -146,11 +152,10 @@ function Target.manual(snap, direction)
   else
     chosen.id = current.id
   end
-  if snap.now - fight.manualAt >= 0.12 then
-    fight.manualCount += 1
+  if confirm and snap.now - fight.manualAt >= 0.12 then
     fight.manualAt = snap.now
   end
-  fight.at, attempted = snap.now, { at = snap.now, id = fight.id }
+  fight.at, attempted = snap.now, { at = snap.now, id = fight.id, manualAt = fight.manualAt }
   return chosen
 end
 function Target.noteSwing(source)
@@ -178,7 +183,11 @@ function Target.threat(snap)
       swings[player] = nil
     else
       local value = candidate(player, snap, tuning.focusRangeBlocks)
-      if value and geometry.incoming(snap, value) and (not best or value.distance < best.distance) then
+      if
+        value
+        and geometry.incoming(snap, value)
+        and (not best or (value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId))
+      then
         best = value
       end
     end
@@ -204,37 +213,28 @@ function Target.observe(snap)
     end
   end
   if current then
-    local best = current
-    for player, at in pairs(swings) do
-      if snap.now - at > 0.35 then
-        swings[player] = nil
-        continue
-      end
-      local value = candidate(player, snap, tuning.focusRangeBlocks)
-      local responding = current.distance > tuning.focusRangeBlocks or fight.hurtAt and math.abs(at - fight.hurtAt) <= 0.35
-      if value and responding and value.distance < best.distance and geometry.visible(snap, value.root.Position, value.character) then
-        best = value
-      end
-      if value and value.player == current.player then
-        fight.replyAt = snap.now
-      end
-    end
-    if best ~= current then
-      select(snap, best)
+    local at = swings[current.player]
+    if at and snap.now - at <= 0.35 then
       fight.replyAt = snap.now
     end
   end
   Target.observeView(snap)
 end
 function Target.hit(now)
-  if fight and attempted and attempted.id == fight.id and now - attempted.at < 1 then
+  if fight and attempted and attempted.id == fight.id and now - attempted.at < 2.5 then
     fight.at, activity = now, now
+    if attempted.manualAt and attempted.manualAt > (fight.countedAt or -math.huge) then
+      local window = utils.getConfigValue("MCCombatStartWindow") or 1.5
+      fight.manualCount = now - (fight.hitAt or -math.huge) <= window and fight.manualCount + 1 or 1
+      fight.hitAt, fight.countedAt = now, attempted.manualAt
+      fight.confirmed = fight.confirmed or fight.manualCount >= (utils.getConfigValue("MCCombatStartHits") or 2)
+    end
   end
   attempted = nil
 end
 function Target.attacked(snap, value)
   if Target.isCurrent(snap, value) then
-    fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id }
+    fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id, manualAt = fight.manualAt }
   end
 end
 function Target.quiet(snap, seconds) return snap.now - activity >= seconds end
@@ -245,6 +245,7 @@ Target.__contract = {
     "manual",
     "observe",
     "current",
+    "active",
     "tracked",
     "near",
     "isCurrent",
@@ -256,9 +257,10 @@ Target.__contract = {
     "threat",
     "observeView",
   },
-  requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
+  requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim", Utils = "utils" },
   requiresMethods = {
-    Geometry = { "allowed", "hit", "incoming", "visible" },
+    Geometry = { "allowed", "hit", "incoming", "visible", "melee" },
+    Utils = { "getConfigValue" },
     Native = { "snapshot", "blocked" },
     Units = { "distance" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },

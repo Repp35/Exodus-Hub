@@ -22,9 +22,6 @@ local function stopWalking(snap)
 end
 function Survival.reset()
   local snap = native.snapshot()
-  if apple and snap and owner == snap.character and snap.character:GetAttribute("EatingApple") then
-    return
-  end
   native.holdUse(nil, false)
   stopWalking(snap)
   owner, apple, escape, routeJob, health = nil, nil, nil, nil, nil
@@ -372,7 +369,6 @@ function Survival.step(snap, available)
   if escape.launched and not pearl.pending() and not far and (escape.position or not moved) then
     escape.launched = false
   end
-  Survival.move(snap)
   return true
 end
 Survival.__contract = {

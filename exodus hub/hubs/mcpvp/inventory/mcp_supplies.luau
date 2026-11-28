@@ -30,7 +30,7 @@ end
 function Supplies.reset()
   local snap = native.snapshot()
   if potion and snap and potion.character == snap.character then
-    return
+    native.restore(snap, potion.previous)
   end
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
   inventory.reset()
@@ -131,6 +131,9 @@ function Supplies.step(snap, allowBackground)
       potion = nil
     end
     return
+  end
+  if potion and not enabled("MCAutoPotion") and potion.phase == "use" then
+    potion.phase = "cleanup"
   end
   if potion then
     servicePotion(snap, slots)
