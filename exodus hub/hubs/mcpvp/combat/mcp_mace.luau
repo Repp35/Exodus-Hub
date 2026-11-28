@@ -263,6 +263,10 @@ function Mace.aim(snap, dt)
   if not pending or pending.character ~= snap.character then
     return false
   end
+  if geometry.grounded(snap) then
+    aerial.release()
+    return false
+  end
   local value = pending.target
   local point = aerial.point(value, 0, get("MCMaceHead"))
   local direction = point - snap.eye

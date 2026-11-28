@@ -111,7 +111,7 @@ function Combo.start(snap, mode, preferred, attack)
   if mode ~= "wind" and mode ~= "rocket" and mode ~= "pearl" and mode ~= "air" then
     return false
   end
-  if native.blocked(snap) or paused then
+  if native.blocked(snap) or paused or geometry.grounded(snap) then
     return false, "Aguarde a ação atual."
   end
   local value = preferred or get("MCMaceRecent") and target.recent(snap, get("MCMaceMemory")) or nil
@@ -125,6 +125,7 @@ function Combo.start(snap, mode, preferred, attack)
     mode = mode,
     target = value,
     attack = attack == true,
+    continuation = attack == true and preferred ~= nil,
     lunges = 0,
     outcome = outcome and outcome.serial or 0,
     phase = aerial.gliding(snap) and "travel" or "air",
@@ -137,15 +138,18 @@ function Combo.start(snap, mode, preferred, attack)
   end
   return true
 end
-function Combo.attackTarget() return cycle and cycle.attack and get("MCMaceContinue") and cycle.target or nil end
+function Combo.attackTarget() return cycle and cycle.attack and cycle.target or nil end
 function Combo.signal(snap, mode)
   if get("MCMaceLance") or get("MCMaceElytra") or get("MCMaceApproachRocket") then
-    return Combo.start(snap, mode)
+    return Combo.start(snap, mode, nil, true)
   end
   return false
 end
 function Combo.observe(snap)
-  if cycle and cycle.attack and not get("MCMaceContinue") then
+  if cycle and geometry.grounded(snap) then
+    stop("Pousou — reinicie")
+  end
+  if cycle and cycle.continuation and not get("MCMaceContinue") then
     Combo.reset("Continuação desligada")
   end
   local outcome = mace.outcome()
@@ -204,7 +208,7 @@ function Combo.step(snap)
   if not cycle then
     return
   end
-  if cycle.character ~= snap.character then
+  if cycle.character ~= snap.character or geometry.grounded(snap) then
     stop("Combo encerrado")
     return
   end
@@ -229,7 +233,7 @@ function Combo.step(snap)
       Combo.reset("Concluído")
       return
     end
-    cycle.attack = true
+    cycle.attack, cycle.continuation = true, true
     cycle.lunges, cycle.boosted = 0, nil
     transition(snap, "air", "Continuando combo")
   end
@@ -284,7 +288,7 @@ function Combo.step(snap)
       transition(snap, "air", "Recalculando aproximação")
     end
   elseif phase == "air" or phase == "travel" then
-    if elapsed > 0.3 and geometry.grounded(snap) then
+    if geometry.grounded(snap) then
       stop("Pousou sem acertar — reinicie")
       return
     end
@@ -314,6 +318,10 @@ function Combo.step(snap)
 end
 function Combo.aim(snap, dt)
   if not cycle then
+    return
+  end
+  if geometry.grounded(snap) then
+    stop("Pousou — reinicie")
     return
   end
   local phase, direction, point = cycle.phase
