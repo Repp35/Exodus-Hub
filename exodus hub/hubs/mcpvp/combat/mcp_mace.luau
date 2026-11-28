@@ -5,13 +5,12 @@ local aerial, native, geometry, units, shield, utils, options, scope, target
 local pending, paused, spent = nil, false, false
 local focus, focusOwner, sourceAt, other, otherAt, observedAt = nil, nil, -math.huge, nil, nil, 0
 local serial, result, message = 0, nil, "Pronto"
-local manualHit
+local manualHit, motion
 Mace.__config = {
   schema = {
     MCAutoMace = "boolean",
     MCMaceCone = "rate",
     MCMaceSwapLead = "rate",
-    MCMaceHitMargin = "rate",
     MCMaceShieldGap = "rate",
     MCMaceAimSpeed = "rate",
     MCMaceAimMode = "text",
@@ -21,16 +20,15 @@ Mace.__config = {
     MCAutoMace = false,
     MCMaceCone = 35,
     MCMaceSwapLead = 0.18,
-    MCMaceHitMargin = 0.1,
     MCMaceShieldGap = 0.07,
     MCMaceAimSpeed = 900,
     MCMaceAimMode = "auto",
     MCMaceHead = true,
   },
+  legacy = { "MCMaceHitMargin" },
   constraints = {
     MCMaceCone = { min = 5, max = 75 },
     MCMaceSwapLead = { min = 0.05, max = 0.5 },
-    MCMaceHitMargin = { min = 0, max = 0.5 },
     MCMaceShieldGap = { min = 1 / 15, max = 0.3 },
     MCMaceAimSpeed = { min = 90, max = 1800 },
     MCMaceAimMode = { choices = { "assist", "auto" } },
@@ -64,7 +62,7 @@ function Mace.setup(deps)
   return true
 end
 function Mace.reset(pause)
-  pending, spent, paused, manualHit = nil, false, pause == true, nil
+  pending, spent, paused, manualHit, motion = nil, false, pause == true, nil, nil
   focus, focusOwner, sourceAt, other, otherAt, observedAt = nil, nil, -math.huge, nil, nil, 0
   message = pause and "Parado" or "Pronto"
   shield.reset()
@@ -84,11 +82,32 @@ function Mace.busy() return pending ~= nil end
 function Mace.suspended() return paused end
 function Mace.outcome() return result end
 function Mace.status() return message end
+local function velocity(snap)
+  local reported = snap.root.AssemblyLinearVelocity
+  if reported.Magnitude > 0.1 then
+    return reported
+  end
+  return motion and motion.character == snap.character and snap.now - motion.at < 0.12 and motion.velocity or reported
+end
 function Mace.observe(snap)
+  local position, reported = snap.root.Position, snap.root.AssemblyLinearVelocity
+  local teleport = snap.character:GetAttribute("PearlTeleportAt")
+  local epoch = snap.character:GetAttribute("MovementCorrectionEpoch")
+  if not motion or motion.character ~= snap.character or motion.teleport ~= teleport or motion.epoch ~= epoch then
+    motion = { character = snap.character, position = position, at = snap.now, velocity = reported, teleport = teleport, epoch = epoch }
+  else
+    local elapsed = snap.now - motion.at
+    local offset = position - motion.position
+    if elapsed >= 0.01 and (offset.Magnitude > 0.001 or reported.Magnitude > 0.1 or elapsed > 0.1) then
+      local observed = offset / elapsed
+      motion.velocity = reported.Magnitude > 0.1 and reported or observed.Magnitude < units.toWorld(160) and observed or Vector3.zero
+      motion.position, motion.at = position, snap.now
+    end
+  end
   if manualHit then
     if manualHit.character ~= snap.character or snap.now - manualHit.at > 0.8 then
       manualHit = nil
-    elseif units.toBlocks(snap.root.AssemblyLinearVelocity.Y) > 1 then
+    elseif units.toBlocks(velocity(snap).Y) > 1 then
       serial += 1
       result = { serial = serial, hit = true, launched = true, target = manualHit.target, at = snap.now }
       manualHit = nil
@@ -138,7 +157,14 @@ function Mace.feedback(kind, blocked)
     end
   end
 end
-local function falling(snap) return not geometry.grounded(snap) and units.toBlocks(snap.root.AssemblyLinearVelocity.Y) < -1 / 32 end
+local function falling(snap)
+  return not geometry.grounded(snap)
+    and units.toBlocks(velocity(snap).Y) < -1 / 32
+    and not snap.humanoid.Sit
+    and not snap.humanoid.PlatformStand
+    and snap.character:GetAttribute("LocalInWater") ~= true
+    and snap.character:GetAttribute("InLava") ~= true
+end
 function Mace.prepare(snap, requested)
   if pending and pending.character ~= snap.character then
     Mace.reset(false)
@@ -147,7 +173,7 @@ function Mace.prepare(snap, requested)
     Mace.reset(false)
   end
   if not pending then
-    if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y > 0 then
+    if geometry.grounded(snap) or velocity(snap).Y > 0 then
       spent = false
     end
     if paused or spent or not requested and get("MCAutoMace") ~= true or native.blocked(snap) or not falling(snap) then
@@ -157,7 +183,7 @@ function Mace.prepare(snap, requested)
     if not mace then
       return false
     end
-    local speed = units.toBlocks(snap.root.AssemblyLinearVelocity).Magnitude
+    local speed = units.toBlocks(velocity(snap)).Magnitude
     local reach = geometry.stats(mace).reach or 3
     local lead = get("MCMaceSwapLead")
     local flight = aerial.gliding(snap) or snap.character:GetAttribute("ArmorChest") == "Elytra"
@@ -190,7 +216,7 @@ function Mace.prepare(snap, requested)
   end
   pending.target = value
   if pending.phase == "confirm" then
-    local rise = units.toBlocks(snap.root.AssemblyLinearVelocity.Y) > 1
+    local rise = units.toBlocks(velocity(snap).Y) > 1
     local healthHit = pending.health and value.humanoid.Health < pending.health
     if not pending.blocked and rise and (pending.confirmed or healthHit) then
       finish(snap, true, true)
@@ -199,13 +225,13 @@ function Mace.prepare(snap, requested)
     end
     return true
   end
-  if geometry.grounded(snap) or not falling(snap) or snap.now - pending.at > 1.5 then
+  if geometry.grounded(snap) then
     finish(snap, false, false)
     return true
   end
   local gap = aerial.distance(snap, value)
   local reach = geometry.stats(pending.tool).reach or 3
-  if gap > reach + 0.5 and gap > pending.lastGap + 0.25 and snap.now - pending.at > 0.15 then
+  if snap.eye.Y < value.root.Position.Y and gap > reach then
     finish(snap, false, false, "Janela perdida — reinicie")
     return true
   end
@@ -215,6 +241,8 @@ function Mace.prepare(snap, requested)
     message = "Trocando peitoral"
     return true
   end
+  -- Keep the mace selected throughout the descent; shield breaking can briefly borrow the hotbar.
+  native.equip(snap, pending.tool)
   local breaking = shield.prepare(snap, value, pending.tool)
   if shield.busy() then
     pending.shieldAt = pending.shieldAt or shield.attackAt()
@@ -227,21 +255,12 @@ function Mace.prepare(snap, requested)
     message = "Quebrando escudo"
     return true
   end
-  if shield.needed(snap, value) and not follow and (pending.shieldAttempted or not native.find(snap, "axe", true)) then
-    -- Never spend the smash into an intact blocking shield after a failed break.
-    finish(snap, false, false, "Escudo não abriu — reinicie")
-    return true
-  end
-  if shield.needed(snap, value) and not follow then
-    message = "Aguardando alcance do machado"
-    return true
-  end
   native.equip(snap, pending.tool)
   message = "Alinhando golpe"
   return true
 end
 function Mace.aim(snap, dt)
-  if not pending or pending.character ~= snap.character or pending.phase == "confirm" then
+  if not pending or pending.character ~= snap.character then
     return false
   end
   local value = pending.target
@@ -263,7 +282,7 @@ function Mace.strike(snap)
   end
   local value, tool = pending.target, pending.tool
   local follow = shield.canFollow(snap, value, get("MCMaceShieldGap"))
-  if (shield.busy() or shield.needed(snap, value)) and not follow or snap.tool ~= tool or not geometry.falling(snap) then
+  if shield.busy() and not follow or not falling(snap) or aerial.gliding(snap) or snap.character:GetAttribute("ArmorChest") == "Elytra" then
     return
   end
   if pending.shieldAt and snap.now - pending.shieldAt < get("MCMaceShieldGap") then
@@ -272,7 +291,10 @@ function Mace.strike(snap)
   local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
   local direction = native.realAim(snap)
   local hit = geometry.hit(snap, value, tool, direction)
-  if fall <= 1.5 or not hit or hit > (geometry.stats(tool).reach or 3) - get("MCMaceHitMargin") then
+  if fall <= 1.5 or not hit then
+    return
+  end
+  if not native.equip(snap, tool) then
     return
   end
   pending.health = value.humanoid.Health

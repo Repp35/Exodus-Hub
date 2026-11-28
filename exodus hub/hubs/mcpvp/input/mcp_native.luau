@@ -262,6 +262,15 @@ local function call(action, snap, direction)
     utils.recordError("mcpvp.native." .. action, tostring(accepted))
     return false
   end
+  if action == "Attack" and fn then
+    if snap.character:GetAttribute("LocalAttackSwing") ~= marker then
+      return accepted == true
+    end
+    -- Native attacks return nil on rejection too. A successful first swing must
+    -- advance the marker; chained swings inside its 0.15 s animation reuse it.
+    local previous = tonumber(marker)
+    return accepted == true and previous ~= nil and snap.now - previous < 0.15
+  end
   if action == "Use" and fn then
     local class = snap.tool and snap.tool:GetAttribute("ClassItem")
     local config = library("GameConfig")
@@ -293,15 +302,19 @@ function Native.useState(snap, action, effect)
   return nil
 end
 function Native.attack(snap, target, direction, interval)
-  if snap.now - lastAttack < math.max(1 / 15, interval or 1 / 7) or Native.blocked(snap) then
+  local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
+  if snap.now - lastAttack < math.max(1 / 15, interval or 1 / 7) or snap.now - swing < 1 / 15 or Native.blocked(snap) then
     return false
   end
   direction = direction or geometry.direction(snap, target, snap.tool)
   if not direction then
     return false
   end
-  lastAttack = snap.now
-  return call("Attack", snap, direction)
+  local sent = call("Attack", snap, direction)
+  if sent then
+    lastAttack = snap.now
+  end
+  return sent
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")

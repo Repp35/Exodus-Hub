@@ -378,6 +378,10 @@ function Runtime.bind(loaded)
         if aerialBusy() then
           if mace.busy() and not launcher.holdsControls() then
             mace.aim(snap, dt)
+            local current = native.snapshot()
+            if current then
+              mace.strike(current)
+            end
           elseif launcher.busy() then
             launcher.aim(snap, dt)
           elseif combo.busy() then

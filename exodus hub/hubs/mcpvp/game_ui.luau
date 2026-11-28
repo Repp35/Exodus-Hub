@@ -97,7 +97,6 @@ toggle(mace, "Trocar ao mirar em outro jogador", "MCMaceRetarget", "MCMaceTarget
 slider(mace, "Tempo mirando em outro jogador", "MCMaceSwitchDelay", 0.3, 3, 0.1, "s", "MCMaceTargetSettings")
 fold(mace, "Momento do golpe", "MCMaceHitSettings", "MCMaceAdvanced")
 slider(mace, "Antecedência do peitoral", "MCMaceSwapLead", 0.05, 0.5, 0.01, "s", "MCMaceHitSettings")
-slider(mace, "Margem dentro do alcance", "MCMaceHitMargin", 0, 0.5, 0.05, "blocos", "MCMaceHitSettings")
 slider(mace, "Intervalo entre machado e mace", "MCMaceShieldGap", 0.07, 0.3, 0.01, "s", "MCMaceHitSettings")
 slider(mace, "Priorizar região da mira", "MCMaceCone", 5, 75, 5, "°", "MCMaceHitSettings")
 slider(mace, "Velocidade da mira", "MCMaceAimSpeed", 90, 1800, 90, "°/s", "MCMaceHitSettings")
