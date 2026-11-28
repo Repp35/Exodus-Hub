@@ -248,6 +248,18 @@ local function aimPoint(snap, lead)
   local delta = point - snap.eye
   return point, delta.Magnitude > 0.001 and delta.Unit or snap.camera.CFrame.LookVector
 end
+local function aimOpponent(snap, value)
+  local tool = aerial.mace(snap, false)
+  local direction = tool and geometry.direction(snap, value, tool)
+  if not direction then
+    local delta = aerial.point(value, 0, false) - snap.eye
+    if delta.Magnitude < 0.001 then
+      return false
+    end
+    direction = delta.Unit
+  end
+  return aerial.aim(snap, direction, 1 / 15, 3600)
+end
 local function climb(snap)
   if cycle.rocketCombo or cycle.rocketDirection == "up" then
     return UP
@@ -375,7 +387,7 @@ function Combo.step(snap)
     local valid = value
       and aerial.feasible(snap, value)
       and aerial.horizontal(snap, value) <= limit
-      and (not descending or snap.root.Position.Y > value.root.Position.Y or cycle.rocketRequired or cycle.continuation)
+      and (not descending or snap.root.Position.Y > value.root.Position.Y or cycle.strikePass or cycle.rocketRequired or cycle.continuation)
     if not valid then
       aerial.release()
       if value and value.humanoid.Health > 0 and aerial.horizontal(snap, value) <= limit then
@@ -511,20 +523,19 @@ function Combo.step(snap)
       cycle.rocketDirection, cycle.climbFrom = "down", nil
       cycle.boosted = nil
       cycle.rocketRequired = true
-      aerial.release()
       transition(snap, "rise-cut", "Encerrando subida")
+      aimOpponent(snap, value)
     elseif elapsed >= climbLimit then
       stop("Altura insuficiente")
     end
   elseif phase == "rise-cut" then
-    -- Cut the upward glide before turning back toward the same opponent.
+    -- Keep aiming at the opponent throughout the armor swap.
+    aimOpponent(snap, value)
     if aerial.armour(snap, false) and not aerial.gliding(snap) then
       transition(snap, "face", "Mirando no alvo")
     end
   elseif phase == "face" then
-    local point = aerial.point(value, 0, false)
-    local delta = point - snap.eye
-    if delta.Magnitude < 0.001 or aligned(snap, delta.Unit) then
+    if aimOpponent(snap, value) then
       local tool = aerial.mace(snap, false)
       local reach = tool and geometry.stats(tool).reach or 3
       local reachable = aerial.intercept(snap, value)
@@ -570,6 +581,7 @@ function Combo.step(snap)
       end
     end
   elseif phase == "cut" then
+    aimOpponent(snap, value)
     if aerial.armour(snap, false) and not aerial.gliding(snap) then
       local tool = aerial.mace(snap, false)
       if tool and native.equip(snap, tool) then
@@ -613,7 +625,8 @@ function Combo.step(snap)
       cycle.moving = true
     end
     if
-      snap.root.Position.Y <= value.root.Position.Y
+      not cycle.strikePass
+      and snap.root.Position.Y <= value.root.Position.Y
       and (cycle.rocketCombo or get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true))
     then
       if cycle.moving then
@@ -672,6 +685,7 @@ function Combo.step(snap)
         and snap.root.AssemblyLinearVelocity.Y < 0
       then
         transition(snap, "cut", "Trocando para o peitoral")
+        aimOpponent(snap, value)
         aerial.armour(snap, false)
       else
         local gap = aerial.distance(snap, value)
@@ -690,8 +704,11 @@ function Combo.step(snap)
   end
 end
 function Combo.aim(snap, dt)
-  if not cycle or cycle.character ~= snap.character or native.blocked(snap) then
+  if not cycle or cycle.character ~= snap.character then
     aerial.release()
+    return
+  end
+  if native.blocked(snap) then
     return
   end
   local value = opponent(snap)
@@ -713,8 +730,8 @@ function Combo.aim(snap, dt)
     aerial.release()
     return
   end
-  if phase == "rise-cut" then
-    aerial.release()
+  if phase == "rise-cut" or phase == "face" or phase == "cut" or phase == "air" then
+    aimOpponent(snap, value)
     return
   end
   if phase == "recover" and snap.now < (cycle.restartAt or cycle.at + RESTART_DELAY) then
@@ -737,12 +754,6 @@ function Combo.aim(snap, dt)
     if phase == "rocket" or phase == "rocket-confirm" then
       -- The camera and actual firework input must agree on exactly the same vector.
       point = nil
-    elseif phase == "air" or phase == "cut" then
-      local tool = aerial.mace(snap, false)
-      local hitDirection = tool and geometry.direction(snap, value, tool)
-      if hitDirection then
-        direction, point = hitDirection, nil
-      end
     end
     if not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > get("MCMaceChaseMargin") + 3 then
       aerial.release()

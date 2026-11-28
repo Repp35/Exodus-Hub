@@ -441,7 +441,14 @@ function Mace.prepare(snap, requested)
   return true
 end
 function Mace.aim(snap, dt)
-  if not pending or pending.phase == "confirm" or not Mace.committed(snap) or native.blocked(snap) then
+  if not pending or pending.phase == "confirm" then
+    aerial.release()
+    return false
+  end
+  if native.blocked(snap) then
+    return false
+  end
+  if not pending.requested and not Mace.committed(snap) then
     aerial.release()
     return false
   end
