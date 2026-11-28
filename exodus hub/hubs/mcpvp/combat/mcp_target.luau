@@ -2,7 +2,7 @@
 --!optimize 2
 local Target = {}
 local geometry, native, units, tuning, players, aim, utils
-local owner, fight, health, attempted
+local owner, fight, health, attempted, hurtAt
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
@@ -11,7 +11,7 @@ function Target.setup(deps)
   return true
 end
 function Target.reset()
-  owner, fight, health, attempted, swings = nil, nil, nil, nil, {}
+  owner, fight, health, attempted, hurtAt, swings = nil, nil, nil, nil, nil, {}
   serial, activity = serial + 1, -math.huge
 end
 local function candidate(player, snap, range)
@@ -63,14 +63,24 @@ function Target.observeView(snap)
   if not value then
     return
   end
-  if value.distance <= tuning.targetRetentionRangeBlocks or aim.looking(snap, value) then
+  local nearby = value.distance <= tuning.targetRetentionRangeBlocks
+  if nearby then
+    fight.nearAt = snap.now
+  end
+  local looking = aim.looking(snap, value)
+  if looking then
     fight.lookAt = snap.now
+    if fight.suspended and nearby then
+      fight.suspended = false
+      aim.reset()
+    end
+  elseif aim.yielding(snap, value) and not fight.suspended then
+    -- Preserve the opponent in memory while respecting an intentional look away.
+    fight.suspended = true
+    aim.pause(snap)
   end
-  local untilAt = math.max(fight.lookAt, fight.at, fight.replyAt)
-  if fight.pursuitUntil then
-    untilAt = math.max(untilAt, fight.pursuitUntil)
-  end
-  if snap.now - untilAt > tuning.lookAwaySeconds then
+  -- Nearby, autonomous attacks and pearl retries cannot renew this deadline.
+  if snap.now - fight.lookAt > tuning.lookAwaySeconds or snap.now - fight.nearAt > tuning.lookAwaySeconds then
     Target.abandon(snap, value)
   end
 end
@@ -91,6 +101,7 @@ local function select(snap, value)
     id = serial,
     at = snap.now,
     lookAt = snap.now,
+    nearAt = snap.now,
     replyAt = -math.huge,
     manualAt = -math.huge,
   }
@@ -176,9 +187,17 @@ function Target.observe(snap)
   local hurt = health and snap.humanoid.Health < health
   health = snap.humanoid.Health
   if hurt then
-    activity = snap.now
+    activity, hurtAt = snap.now, snap.now
     if fight then
       fight.hurtAt = snap.now
+    end
+  end
+  if hurtAt and snap.now - hurtAt <= 0.35 then
+    local aggressor = Target.threat(snap)
+    if aggressor and (not fight or fight.player ~= aggressor.player) and (not fight or snap.now - fight.manualAt >= 0.2) then
+      select(snap, aggressor)
+      fight.confirmed, fight.replyAt = true, snap.now
+      current, hurtAt = aggressor, nil
     end
   end
   if current then
@@ -233,7 +252,7 @@ Target.__contract = {
     Utils = { "getConfigValue" },
     Native = { "snapshot", "blocked" },
     Units = { "distance" },
-    Aim = { "reset", "pause", "looking" },
+    Aim = { "reset", "pause", "looking", "yielding" },
   },
   requiresData = { Options = { "tuning" } },
 }
