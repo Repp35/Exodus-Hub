@@ -152,7 +152,7 @@ function Combo.start(snap, mode, preferred, attack)
   return true
 end
 function Combo.launching()
-  return cycle ~= nil and (cycle.phase == "recover" or cycle.phase == "equip" or cycle.phase == "open" or cycle.phase == "rocket" or cycle.phase == "climb")
+  return cycle ~= nil and (cycle.phase == "recover" or cycle.phase == "equip" or cycle.phase == "open" or cycle.phase == "rocket" or cycle.phase == "climb" or cycle.phase == "rise-cut" or cycle.phase == "face" or cycle.phase == "approach-equip" or cycle.phase == "approach-open")
 end
 function Combo.attackTarget() return cycle and cycle.attack and cycle.target or nil end
 function Combo.signal(snap, mode, preferred)
@@ -170,10 +170,13 @@ function Combo.observe(snap)
     seen = outcome.serial
     if not cycle and outcome.hit and get("MCMaceContinue") and not paused then
       local rocket = get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true)
-      if Combo.start(snap, rocket and "rocket" or "air", outcome.target, true) and rocket then
-        cycle.forceBoost = true
-        cycle.rocketDirection = "up"
-        transition(snap, aerial.gliding(snap) and "rocket" or "equip", "Reiniciando subida")
+      if Combo.start(snap, rocket and "rocket" or "air", outcome.target, true) then
+        mace.resume()
+        if rocket then
+          cycle.forceBoost = true
+          cycle.rocketDirection = "up"
+          transition(snap, aerial.gliding(snap) and "rocket" or "equip", "Reiniciando subida")
+        end
       end
     end
   end
@@ -202,7 +205,8 @@ function Combo.observe(snap)
 end
 local function aimPoint(snap, lead)
   local point = aerial.point(cycle.target, lead or 0.08, true)
-  return point, (point - snap.eye).Unit
+  local delta = point - snap.eye
+  return point, delta.Magnitude > 0.001 and delta.Unit or snap.camera.CFrame.LookVector
 end
 local function climb(snap)
   if cycle.rocketCombo or cycle.rocketDirection == "up" then
@@ -299,8 +303,8 @@ function Combo.step(snap)
     return
   end
   local pace = get("MCMaceTempo")
-  if not cycle.rocketCombo and phase ~= "air" and phase ~= "travel" and elapsed > 3 then
-    stop("Ação não confirmou — reinicie")
+  if phase ~= "air" and phase ~= "travel" and phase ~= "climb" and elapsed > 3 then
+    retry(snap, "Ação não confirmou — reinicie")
     return
   end
   if phase == "recover" then
@@ -336,12 +340,45 @@ function Combo.step(snap)
     end
   elseif phase == "climb" then
     local above = snap.root.Position.Y > value.root.Position.Y + units.toWorld(2)
-    local gained = not cycle.climbFrom or snap.root.Position.Y > cycle.climbFrom + units.toWorld(1)
-    if elapsed >= 0.25 / pace and above and gained then
-      cycle.rocketDirection = "down"
-      transition(snap, "travel", "Planando até o alvo")
-    elseif elapsed > 3 then
+    local gained = not cycle.climbFrom or snap.root.Position.Y > cycle.climbFrom + units.toWorld(0.5)
+    if above and (gained or elapsed >= 0.2) then
+      cycle.rocketDirection, cycle.climbFrom = "down", nil
+      cycle.boosted = nil
+      aerial.release()
+      transition(snap, "rise-cut", "Encerrando subida")
+    elseif elapsed > 1.5 then
       retry(snap, "Altura insuficiente")
+    end
+  elseif phase == "rise-cut" then
+    -- Cut the upward glide before turning back toward the same opponent.
+    if aerial.armour(snap, false) and not aerial.gliding(snap) then
+      transition(snap, "face", "Mirando no alvo")
+    end
+  elseif phase == "face" then
+    local point = aerial.point(value, 0.05, true)
+    local delta = point - snap.eye
+    if delta.Magnitude < 0.001 or aligned(snap, delta.Unit) or elapsed > 0.35 then
+      if aerial.distance(snap, value) <= 3 and snap.root.Position.Y > value.root.Position.Y then
+        transition(snap, "air", "Alinhando golpe")
+      else
+        transition(snap, "approach-equip", "Equipando elytra para aproximar")
+      end
+    end
+  elseif phase == "approach-equip" then
+    if aerial.armour(snap, true) then
+      cycle.jumpAt = nil
+      transition(snap, "approach-open", "Abrindo elytra para aproximar")
+    end
+  elseif phase == "approach-open" then
+    if aerial.gliding(snap) then
+      if get("MCMaceApproachRocket") and aerial.distance(snap, value) > 6 and snap.root.Position.Y > value.root.Position.Y then
+        transition(snap, "rocket", "Voando até o alvo")
+      else
+        transition(snap, "travel", "Voando até o alvo")
+      end
+    elseif not cycle.jumpAt or snap.now - cycle.jumpAt >= 0.1 then
+      native.jump(snap)
+      cycle.jumpAt = snap.now
     end
   elseif phase == "cut" then
     if aerial.armour(snap, false) and not aerial.gliding(snap) then
@@ -432,6 +469,10 @@ function Combo.aim(snap, dt)
     aerial.release()
     return
   end
+  if phase == "rise-cut" then
+    aerial.release()
+    return
+  end
   if
     phase == "climb"
     or phase == "recover" and cycle.rocketCombo
@@ -440,7 +481,7 @@ function Combo.aim(snap, dt)
     direction = climb(snap)
   else
     point, direction = aimPoint(snap, phase == "travel" and 0.12 or 0.05)
-    if not aerial.feasible(snap, value) or value.distance > get("MCMaceChaseMargin") + 3 then
+    if not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > get("MCMaceChaseMargin") + 3 then
       aerial.release()
       return
     end
@@ -467,7 +508,7 @@ Combo.__contract = {
     Utils = "utils",
   },
   requiresMethods = {
-    Aerial = { "choose", "mace", "feasible", "hasArmour", "point", "distance", "release", "target", "armour", "gliding", "intercept", "aim" },
+    Aerial = { "choose", "mace", "feasible", "hasArmour", "point", "distance", "horizontal", "release", "target", "armour", "gliding", "intercept", "aim" },
     Mace = { "busy", "resume", "outcome", "status", "selected", "lock", "committed" },
     Native = { "snapshot", "blocked", "find", "realAim", "jump", "use", "equip", "charge", "attack" },
     Geometry = { "grounded" },
