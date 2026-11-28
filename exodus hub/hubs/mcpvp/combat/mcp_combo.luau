@@ -388,7 +388,16 @@ function Combo.step(snap)
     return
   end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
-  if geometry.grounded(snap) and phase ~= "equip" and phase ~= "open" and phase ~= "rocket" and phase ~= "recover" and phase ~= "approach-equip" and phase ~= "approach-open" and phase ~= "rocket-confirm" then
+  if
+    geometry.grounded(snap)
+    and phase ~= "equip"
+    and phase ~= "open"
+    and phase ~= "rocket"
+    and phase ~= "recover"
+    and phase ~= "approach-equip"
+    and phase ~= "approach-open"
+    and phase ~= "rocket-confirm"
+  then
     retry(snap, "Pousou — recuperando altura")
     return
   end
@@ -638,7 +647,16 @@ function Combo.aim(snap, dt)
     return
   end
   local phase, direction, point = cycle.phase
-  if geometry.grounded(snap) and phase ~= "equip" and phase ~= "open" and phase ~= "rocket" and phase ~= "recover" and phase ~= "approach-equip" and phase ~= "approach-open" and phase ~= "rocket-confirm" then
+  if
+    geometry.grounded(snap)
+    and phase ~= "equip"
+    and phase ~= "open"
+    and phase ~= "rocket"
+    and phase ~= "recover"
+    and phase ~= "approach-equip"
+    and phase ~= "approach-open"
+    and phase ~= "rocket-confirm"
+  then
     aerial.release()
     return
   end
@@ -683,7 +701,22 @@ function Combo.aim(snap, dt)
   aerial.aim(snap, direction, dt, speed, point)
 end
 Combo.__contract = {
-  provides = { "setup", "reset", "restoreArmour", "resume", "busy", "active", "status", "start", "attackTarget", "launching", "signal", "observe", "step", "aim" },
+  provides = {
+    "setup",
+    "reset",
+    "restoreArmour",
+    "resume",
+    "busy",
+    "active",
+    "status",
+    "start",
+    "attackTarget",
+    "launching",
+    "signal",
+    "observe",
+    "step",
+    "aim",
+  },
   requires = {
     Aerial = "mcpaerial",
     Mace = "mcpmace",
