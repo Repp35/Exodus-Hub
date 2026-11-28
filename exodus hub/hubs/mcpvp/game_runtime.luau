@@ -4,7 +4,7 @@ local Runtime = {}
 local modules, scope, owner
 local clearFollow
 function Runtime.setup() return true end
-function Runtime.reset()
+function Runtime.reset(pause)
   if not modules then
     return
   end
@@ -12,8 +12,8 @@ function Runtime.reset()
     clearFollow()
   end
   modules.mcplaunch.reset()
-  modules.mcpcombo.reset()
-  modules.mcpmace.reset(true)
+  modules.mcpcombo.reset(nil, pause == true)
+  modules.mcpmace.reset(pause == true)
   modules.mcpshield.reset()
   modules.mcpaim.exclusive(false)
   modules.mcpmelee.reset()
@@ -28,7 +28,7 @@ function Runtime.teardown()
     scope = nil
   end
   if modules then
-    Runtime.reset()
+    Runtime.reset(true)
     modules.mcpsupplies.reset()
     modules.mcpnative.teardown()
   end
@@ -52,15 +52,15 @@ function Runtime.bind(loaded)
     local outcome = launcher.outcome()
     if outcome and outcome.serial > launchSerial then
       launchSerial = outcome.serial
-      follow = loaded.utils.getConfigValue("MCMaceAutoCombo") and outcome or nil
+      follow = outcome
     end
     if not follow or launcher.busy() then
       return
     end
-    if follow.character ~= snap.character or snap.now - follow.at > 1.5 or not loaded.utils.getConfigValue("MCMaceAutoCombo") then
+    if follow.character ~= snap.character or snap.now - follow.at > 1.5 then
       follow = nil
     elseif not loaded.mcpgeometry.grounded(snap) then
-      combo.start(snap, follow.mode)
+      combo.signal(snap, follow.mode)
       follow = nil
     end
   end
@@ -74,7 +74,7 @@ function Runtime.bind(loaded)
       elseif name == "aim" then
         aim.reset()
       else
-        Runtime.reset()
+        Runtime.reset(true)
         supplies.reset()
       end
       loaded.utils.recordError("mcpvp." .. name, tostring(reason))
@@ -169,12 +169,14 @@ function Runtime.bind(loaded)
       end
       if controller and (controller.Matches(event, "Use") or controller.Matches(event, "Jump")) then
         mace.resume()
+        combo.resume()
       end
       local attack = controller and controller.Matches(event, "Attack") or not controller and event.UserInputType == Enum.UserInputType.MouseButton1
       if not attack then
         return
       end
       mace.resume()
+      combo.resume()
       local snap = snapshot()
       if not snap then
         return
@@ -300,14 +302,17 @@ function Runtime.bind(loaded)
       if surviving and aerialBusy() then
         launcher.reset("Fuga de emergência")
         follow = nil
-        combo.reset("Fuga de emergência")
+        combo.reset("Fuga de emergência", true)
         mace.reset(true)
       end
       if not surviving and not supplies.busy() and not pearl.pending() then
         followLaunch(snap)
       end
-      if not surviving and not launcher.busy() and not combo.busy() and not supplies.busy() and not pearl.pending() then
-        mace.prepare(snap)
+      if not surviving and not launcher.holdsControls() and not supplies.busy() and not pearl.pending() then
+        if not launcher.busy() then
+          combo.observe(snap)
+        end
+        mace.prepare(snap, combo.attackTarget())
       end
       supplies.step(snap, not pearl.busy() and not surviving and not aerialBusy())
       aim.exclusive(aerialBusy())
@@ -319,7 +324,7 @@ function Runtime.bind(loaded)
         melee.reset()
         if launcher.busy() then
           launcher.step(snap)
-        elseif combo.busy() then
+        elseif not mace.busy() and combo.busy() then
           combo.step(snap)
         end
         return
@@ -331,8 +336,8 @@ function Runtime.bind(loaded)
       end
       snap = native.snapshot()
       if snap then
-        local chosen = target.near(snap)
-        if chosen and (loaded.utils.getConfigValue("MCAutoSword") or shield.busy()) then
+        local chosen = target.near(snap) or loaded.mcpaerial.choose(snap, 6, 35)
+        if chosen and (loaded.utils.getConfigValue("MCShieldBreak") or shield.busy()) then
           local weapon = native.weapon(snap, chosen)
           if shield.prepare(snap, chosen, weapon) then
             melee.reset()
@@ -351,7 +356,7 @@ function Runtime.bind(loaded)
       if not snap or survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
         return
       end
-      if launcher.busy() then
+      if launcher.holdsControls() then
         return
       elseif aerialBusy() then
         mace.strike(snap)
@@ -371,7 +376,9 @@ function Runtime.bind(loaded)
       if snap then
         aim.exclusive(aerialBusy())
         if aerialBusy() then
-          if launcher.busy() then
+          if mace.busy() and not launcher.holdsControls() then
+            mace.aim(snap, dt)
+          elseif launcher.busy() then
             launcher.aim(snap, dt)
           elseif combo.busy() then
             combo.aim(snap, dt)
@@ -410,6 +417,7 @@ function Runtime.createAPI(loaded)
     if accepted then
       loaded.mcpcombo.reset()
       loaded.mcpmace.reset(false)
+      loaded.mcpcombo.resume()
       loaded.mcpmelee.reset()
       loaded.mcpshield.reset()
       loaded.mcpaim.exclusive(true)
@@ -420,7 +428,7 @@ function Runtime.createAPI(loaded)
     getUIConfig = function() return loaded.gameui.definition end,
     resetState = Runtime.reset,
     controls = {
-      onStopPvP = Runtime.reset,
+      onStopPvP = function() Runtime.reset(true) end,
       onCycleSwordAim = loaded.mcpoptions.cycleAim,
       onMaceWind = function() return launch("wind") end,
       onMaceRocket = function() return launch("rocket") end,

@@ -42,6 +42,7 @@ local function finish(snap)
   Launch.reset("Lançamento concluído")
 end
 function Launch.busy() return cycle ~= nil end
+function Launch.holdsControls() return cycle ~= nil and cycle.phase ~= "teleport" and cycle.phase ~= "boost" end
 function Launch.active(mode) return cycle ~= nil and cycle.mode == mode end
 function Launch.outcome() return result end
 function Launch.status() return message end
@@ -225,7 +226,7 @@ function Launch.aim(snap, dt)
   aerial.aim(snap, direction, dt, 1800)
 end
 Launch.__contract = {
-  provides = { "setup", "reset", "busy", "active", "outcome", "status", "start", "projectile", "step", "aim" },
+  provides = { "setup", "reset", "busy", "holdsControls", "active", "outcome", "status", "start", "projectile", "step", "aim" },
   requires = { Aerial = "mcpaerial", Native = "mcpnative", Units = "mcpunits", Utils = "utils" },
   requiresMethods = {
     Aerial = { "release", "hasArmour", "armour", "gliding", "aim" },

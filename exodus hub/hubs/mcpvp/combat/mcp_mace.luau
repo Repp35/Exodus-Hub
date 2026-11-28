@@ -5,6 +5,7 @@ local aerial, native, geometry, units, shield, utils, options, scope, target
 local pending, paused, spent = nil, false, false
 local focus, focusOwner, sourceAt, other, otherAt, observedAt = nil, nil, -math.huge, nil, nil, 0
 local serial, result, message = 0, nil, "Pronto"
+local manualHit
 Mace.__config = {
   schema = {
     MCAutoMace = "boolean",
@@ -41,9 +42,6 @@ local function finish(snap, hit, launched, reason)
   result = { serial = serial, hit = hit == true, launched = launched == true, target = pending and pending.target, at = snap and snap.now or os.clock() }
   result.reason = reason
   message = reason or (hit and "Acertou" or "Errou — reinicie")
-  if not hit or not launched then
-    paused = true
-  end
   if not hit and snap then
     target.abandon(snap)
   end
@@ -59,14 +57,14 @@ function Mace.setup(deps)
   target = deps.Target
   scope = deps.Lifetime.scope()
   scope.add(options.observe({ "MCAutoMace" }, function()
-    if not pending or not pending.forced then
+    if not pending or not pending.requested then
       Mace.reset(false)
     end
   end))
   return true
 end
 function Mace.reset(pause)
-  pending, spent, paused = nil, false, pause == true
+  pending, spent, paused, manualHit = nil, false, pause == true, nil
   focus, focusOwner, sourceAt, other, otherAt, observedAt = nil, nil, -math.huge, nil, nil, 0
   message = pause and "Parado" or "Pronto"
   shield.reset()
@@ -87,6 +85,15 @@ function Mace.suspended() return paused end
 function Mace.outcome() return result end
 function Mace.status() return message end
 function Mace.observe(snap)
+  if manualHit then
+    if manualHit.character ~= snap.character or snap.now - manualHit.at > 0.8 then
+      manualHit = nil
+    elseif units.toBlocks(snap.root.AssemblyLinearVelocity.Y) > 1 then
+      serial += 1
+      result = { serial = serial, hit = true, launched = true, target = manualHit.target, at = snap.now }
+      manualHit = nil
+    end
+  end
   if snap.now < observedAt then
     return
   end
@@ -124,21 +131,29 @@ function Mace.feedback(kind, blocked)
   if kind == "HitConfirm" and pending and pending.phase == "confirm" then
     pending.confirmed = blocked ~= true
     pending.blocked = blocked == true
+  elseif kind == "HitConfirm" and not blocked and not pending then
+    local snap = native.snapshot()
+    if snap and not geometry.grounded(snap) and snap.tool and (tonumber(snap.tool:GetAttribute("Density")) or 0) > 0 then
+      manualHit = { character = snap.character, at = snap.now, target = aerial.choose(snap, 12, get("MCMaceCone")) }
+    end
   end
 end
 local function falling(snap) return not geometry.grounded(snap) and units.toBlocks(snap.root.AssemblyLinearVelocity.Y) < -1 / 32 end
-function Mace.prepare(snap, preferred, forced)
+function Mace.prepare(snap, requested)
   if pending and pending.character ~= snap.character then
+    Mace.reset(false)
+  end
+  if pending and pending.requested and not requested and get("MCAutoMace") ~= true then
     Mace.reset(false)
   end
   if not pending then
     if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y > 0 then
       spent = false
     end
-    if paused or spent or not forced and get("MCAutoMace") ~= true or native.blocked(snap) or not falling(snap) then
+    if paused or spent or not requested and get("MCAutoMace") ~= true or native.blocked(snap) or not falling(snap) then
       return false
     end
-    local mace = aerial.mace(snap, forced)
+    local mace = aerial.mace(snap, false)
     if not mace then
       return false
     end
@@ -146,15 +161,11 @@ function Mace.prepare(snap, preferred, forced)
     local reach = geometry.stats(mace).reach or 3
     local lead = get("MCMaceSwapLead")
     local flight = aerial.gliding(snap) or snap.character:GetAttribute("ArmorChest") == "Elytra"
-    local window = flight and math.min(8, speed * lead + 1) or math.min(1, speed * 0.05)
-    local selected = preferred or focus
+    local window = math.min(12, speed * lead + 1)
+    local selected = requested or focus
     local value = aerial.choose(snap, reach + window + 2, get("MCMaceCone"), selected, reach + window)
       or aerial.choose(snap, reach + window + 2, get("MCMaceCone"), nil, reach + window)
     if not value or flight and not aerial.hasArmour(snap, false) then
-      return false
-    end
-    local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
-    if fall < 1.5 and not flight then
       return false
     end
     pending = {
@@ -163,7 +174,7 @@ function Mace.prepare(snap, preferred, forced)
       tool = mace,
       at = snap.now,
       phase = "prepare",
-      forced = forced == true,
+      requested = requested ~= nil,
       lastGap = aerial.distance(snap, value),
     }
     message = "Preparando golpe"
@@ -239,8 +250,10 @@ function Mace.aim(snap, dt)
   if direction.Magnitude < 0.001 then
     return false
   end
-  if get("MCMaceAimMode") == "assist" and native.realAim(snap):Dot(direction.Unit) < math.cos(math.rad(25)) then
-    return false
+  local reachable = geometry.direction(snap, value, pending.tool)
+  if reachable and not geometry.hit(snap, value, pending.tool, direction.Unit) then
+    direction = reachable
+    point = snap.eye + direction * (value.root.Position - snap.eye).Magnitude
   end
   return aerial.aim(snap, direction.Unit, dt, get("MCMaceAimSpeed") * get("MCMaceTempo"), point)
 end
@@ -283,8 +296,8 @@ Mace.__contract = {
   },
   requiresMethods = {
     Aerial = { "mace", "target", "distance", "choose", "point", "hasArmour", "armour", "gliding", "release", "aim" },
-    Native = { "blocked", "realAim", "equip", "attack", "find" },
-    Geometry = { "grounded", "stats", "falling", "hit" },
+    Native = { "snapshot", "blocked", "realAim", "equip", "attack", "find" },
+    Geometry = { "grounded", "stats", "falling", "hit", "direction" },
     Units = { "toBlocks" },
     Shield = { "reset", "prepare", "needed", "busy", "attackAt", "canFollow" },
     Utils = { "getConfigValue" },
