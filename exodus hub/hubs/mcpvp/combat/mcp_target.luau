@@ -97,6 +97,10 @@ function Target.observeView(snap)
   if aim.looking(snap, value) then
     fight.lookAt = snap.now
   end
+  if fight.pursuitUntil and snap.now <= fight.pursuitUntil then
+    fight.lookAt = snap.now
+    return
+  end
   if snap.now - fight.lookAt > tuning.lookAwaySeconds and snap.now - fight.replyAt > tuning.retaliationSeconds then
     Target.abandon(snap, value)
   end
@@ -232,6 +236,11 @@ function Target.hit(now)
   end
   attempted = nil
 end
+function Target.pursue(snap, value, untilAt)
+  if Target.isCurrent(snap, value) then
+    fight.pursuitUntil = untilAt
+  end
+end
 function Target.attacked(snap, value)
   if Target.isCurrent(snap, value) then
     fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id, manualAt = fight.manualAt }
@@ -252,6 +261,7 @@ Target.__contract = {
     "hit",
     "noteSwing",
     "attacked",
+    "pursue",
     "quiet",
     "abandon",
     "threat",

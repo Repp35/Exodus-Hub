@@ -62,6 +62,7 @@ function Pearl.observe(snap)
       shot.untilAt = math.max(snap.now + 0.2, shot.requestAt + shot.plan.duration + 0.7)
       if shot.chosen then
         target.attacked(snap, shot.chosen)
+        target.pursue(snap, shot.chosen, shot.untilAt + 2)
       end
     end
   end
@@ -350,7 +351,7 @@ function Pearl.aim(snap, dt)
     return true
   end
   if not shot or shot.phase ~= "equip" then
-    if shot and (shot.escape or shot.requestAt and snap.now - shot.requestAt < 0.5) then
+    if shot and shot.escape then
       return shot.phase == "confirm"
     end
     if not follow or not utils.getConfigValue("MCAimAssist") then
@@ -366,14 +367,15 @@ function Pearl.aim(snap, dt)
       or not root
       or not human
       or human.Health <= 0
-      or current and current.character ~= follow.character
+      or not current
+      or current.character ~= follow.character
       or aim.paused(snap)
       or aim.yielding(snap, { root = root })
     then
       follow = nil
       return false
     end
-    if current and current.distance <= tuning.focusRangeBlocks and utils.getConfigValue("MCAimLock") then
+    if current and utils.getConfigValue("MCAimLock") and geometry.direction(snap, current, native.weapon(snap, current) or snap.tool) then
       return false
     end
     aim.step(snap, nil, dt, follow.character)
@@ -485,7 +487,7 @@ Pearl.__contract = {
   requiresMethods = {
     Native = { "snapshot", "find", "weapon", "restore", "equip", "use", "useState", "blocked", "realAim" },
     Geometry = { "direction" },
-    Target = { "active", "tracked", "near", "attacked", "abandon", "isCurrent" },
+    Target = { "active", "tracked", "near", "attacked", "abandon", "isCurrent", "pursue" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept" },
     Utils = { "getConfigValue" },
