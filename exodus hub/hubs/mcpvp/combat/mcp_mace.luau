@@ -58,6 +58,7 @@ end
 local function finish(snap, hit, launched, reason)
   serial += 1
   result = { serial = serial, hit = hit == true, launched = launched == true, target = pending and pending.target, at = snap and snap.now or os.clock() }
+  result.attackAt = pending and pending.attackAt
   result.reason = reason
   message = reason or (hit and "Acertou" or "Errou — reinicie")
   if not hit and snap then
@@ -203,14 +204,15 @@ end
 function Mace.feedback(kind, value, target, serial, magnitude)
   if (kind == "ApplyImpulse" or kind == "ApplyKnockback") and typeof(value) == "Vector3" then
     local snap = native.snapshot()
-    if snap and (target == nil or target == snap.character) and pending then
+    if snap and (target == nil or target == snap.character) and pending and pending.phase == "confirm"
+      and kind == "ApplyImpulse" and value.Y > 0 and (tonumber(pending.tool:GetAttribute("WindBurst")) or 0) > 0 then
       pending.impulse = true
       pending.impulseAt = snap.now
       pending.impulseVector = value
     end
     return
   end
-  if kind == "HitConfirm" and pending then
+  if kind == "HitConfirm" and pending and pending.phase == "confirm" then
     -- Feedback may arrive on the same frame as the attack. Keep it latched
     -- until the confirm phase consumes it instead of requiring a timing race.
     pending.confirmed = value ~= true
@@ -250,7 +252,7 @@ local function strikeWindow(snap, value, tool, requested)
   if not requested then
     return gap <= reach + window and reachable and time <= lead
   end
-  return gap <= reach + window and (reachable or aerial.gliding(snap) or gap <= reach + 1)
+  return gap <= reach + math.max(1.5, window) and (reachable or aerial.gliding(snap) or gap <= reach + 1.5)
 end
 function Mace.committed(snap)
   if not pending or pending.character ~= snap.character then
@@ -339,8 +341,8 @@ function Mace.prepare(snap, requested)
     local healthHit = pending.health and value.humanoid.Health < pending.health
     if not pending.blocked and (pending.confirmed or healthHit or pending.impulse) then
       finish(snap, true, pending.launched)
-    elseif pending.blocked or snap.now - pending.attackAt > 1.2 or geometry.grounded(snap) then
-      finish(snap, pending.confirmed or healthHit, false)
+    elseif pending.blocked or snap.now - pending.attackAt > 1.2 then
+      finish(snap, not pending.blocked and (pending.confirmed or healthHit), false)
     end
     return true
   end
@@ -417,7 +419,7 @@ function Mace.aim(snap, dt)
     point = snap.eye + direction * (value.root.Position - snap.eye).Magnitude
   end
   local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
-  if not Mace.committed(snap) and not pending.requested then
+  if get("MCMaceAimMode") == "assist" and not pending.requested then
     if snap.camera.CFrame.LookVector:Dot(direction.Unit) < math.cos(math.rad(25)) then
       aerial.release()
       return false
@@ -455,10 +457,14 @@ function Mace.strike(snap)
   if not native.equip(snap, tool) then
     return
   end
-  pending.health = value.humanoid.Health
-  if native.attack(snap, value, direction, 1 / 15) then
-    pending.phase, pending.attackAt = "confirm", snap.now
+  -- Arm confirmation before dispatch: feedback can arrive during the native call.
+  local action = pending
+  action.health, action.phase, action.attackAt = value.humanoid.Health, "confirm", snap.now
+  action.confirmed, action.blocked, action.impulse = nil, nil, nil
+  if native.attack(snap, value, direction, 1 / 15) or action.confirmed or action.impulse then
     message = "Confirmando golpe"
+  elseif pending == action then
+    action.phase, action.attackAt = "prepare", nil
   end
 end
 Mace.__contract = {
