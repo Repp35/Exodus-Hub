@@ -133,7 +133,14 @@ function Mace.observe(snap, automaticAim)
       manualHit = nil
     else
       serial += 1
-      result = { serial = serial, hit = true, launched = units.toBlocks(velocity(snap).Y) > 1, target = manualHit.target, at = snap.now, attackAt = manualHit.attackAt }
+      result = {
+        serial = serial,
+        hit = true,
+        launched = units.toBlocks(velocity(snap).Y) > 1,
+        target = manualHit.target,
+        at = snap.now,
+        attackAt = manualHit.attackAt,
+      }
       if manualHit.target then
         target.remember(snap, manualHit.target)
       end

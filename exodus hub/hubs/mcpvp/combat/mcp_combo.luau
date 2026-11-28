@@ -513,7 +513,12 @@ function Combo.step(snap)
       local reach = tool and geometry.stats(tool).reach or 3
       local reachable = aerial.intercept(snap, value)
       local redirect = cycle.redirectRebound and snap.root.AssemblyLinearVelocity.Y > 0 and get("MCMaceElytra") and aerial.hasArmour(snap, true)
-      if not cycle.rocketRequired and not redirect and (aerial.distance(snap, value) <= reach + 1 or reachable) and snap.root.Position.Y > value.root.Position.Y then
+      if
+        not cycle.rocketRequired
+        and not redirect
+        and (aerial.distance(snap, value) <= reach + 1 or reachable)
+        and snap.root.Position.Y > value.root.Position.Y
+      then
         cycle.redirectRebound = nil
         if tool then
           native.equip(snap, tool)

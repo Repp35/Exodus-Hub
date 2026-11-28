@@ -109,9 +109,7 @@ function Aerial.choose(snap, range, cone, preferred, maxGap, strict)
   return best or not strict and nearest or nil
 end
 -- ItemClient checks the local glide state, not the delayed server attribute.
-function Aerial.gliding(snap)
-  return snap.character:GetAttribute("ArmorChest") == "Elytra" and snap.player:GetAttribute("LocalGliding") == true
-end
+function Aerial.gliding(snap) return snap.character:GetAttribute("ArmorChest") == "Elytra" and snap.player:GetAttribute("LocalGliding") == true end
 function Aerial.acquire(snap, limit, preferred)
   if preferred then
     local value = Aerial.target(snap, preferred.player, math.huge)
