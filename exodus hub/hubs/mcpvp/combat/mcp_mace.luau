@@ -38,6 +38,21 @@ Mace.__config = {
   },
 }
 local function get(key) return utils.getConfigValue(key) end
+local function releasePending(snap)
+  local action = pending
+  pending = nil
+  if not action then
+    return
+  end
+  shield.reset()
+  aerial.release()
+  if snap and snap.character == action.character and action.previous then
+    local held = snap.character:FindFirstChildOfClass("Tool")
+    if held == action.tool or held and (held:GetAttribute("ClassItem") == "SwapChestplate" or action.shieldAttempted and geometry.stats(held).type == "axe") then
+      native.restore(snap, action.previous, true)
+    end
+  end
+end
 local function finish(snap, hit, launched, reason)
   serial += 1
   result = { serial = serial, hit = hit == true, launched = launched == true, target = pending and pending.target, at = snap and snap.now or os.clock() }
@@ -49,9 +64,8 @@ local function finish(snap, hit, launched, reason)
   if hit and pending and snap then
     target.remember(snap, pending.target)
   end
-  pending, spent = nil, not launched
-  shield.reset()
-  aerial.release()
+  releasePending(snap)
+  spent = not launched
 end
 function Mace.setup(deps)
   aerial, native, geometry, units, shield, utils, options = deps.Aerial, deps.Native, deps.Geometry, deps.Units, deps.Shield, deps.Utils, deps.Options
@@ -65,7 +79,10 @@ function Mace.setup(deps)
   return true
 end
 function Mace.reset(pause)
-  pending, spent, paused, manualHit, motion = nil, false, pause == true, nil, nil
+  if pending then
+    releasePending(native.snapshot())
+  end
+  spent, paused, manualHit, motion = false, pause == true, nil, nil
   focus, focusOwner, sourceAt, other, otherAt, observedAt = nil, nil, -math.huge, nil, nil, 0
   message = pause and "Parado" or "Pronto"
   shield.reset()
@@ -176,9 +193,7 @@ end
 function Mace.lock(snap, value)
   if value then
     if pending and pending.phase ~= "confirm" and pending.target.character ~= value.character then
-      pending = nil
-      shield.reset()
-      aerial.release()
+      releasePending(snap)
     end
     focus, focusOwner, other, otherAt = value, snap.character, nil, nil
   end
@@ -213,40 +228,44 @@ local function falling(snap)
     and snap.character:GetAttribute("LocalInWater") ~= true
     and snap.character:GetAttribute("InLava") ~= true
 end
+local function strikeWindow(snap, value, tool, requested)
+  if not value or not tool or not falling(snap) or snap.root.Position.Y <= value.root.Position.Y or not aerial.feasible(snap, value) then
+    return false
+  end
+  local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
+  -- Ordinary sword critical jumps must not reserve the mace attack.
+  if not requested and fall <= 1.5 then
+    return false
+  end
+  local reach = geometry.stats(tool).reach or 3
+  local gap = aerial.distance(snap, value)
+  if gap <= reach and geometry.direction(snap, value, tool) then
+    return true
+  end
+  local reachable, time = aerial.intercept(snap, value)
+  local lead = math.clamp(get("MCMaceSwapLead"), 0.05, 0.5)
+  local window = math.clamp(units.toBlocks(velocity(snap)).Magnitude * lead, 0.25, 8)
+  if not requested then
+    return gap <= reach + window and reachable and time <= lead
+  end
+  return gap <= reach + window and (reachable or aerial.gliding(snap) or gap <= reach + 1)
+end
 function Mace.committed(snap)
-  if not pending or geometry.grounded(snap) then
+  if not pending or pending.character ~= snap.character then
     return false
   end
   if pending.phase == "confirm" then
     return true
   end
   local value = aerial.target(snap, pending.target.player, math.huge)
-  if
-    not value
-    or value.character ~= pending.target.character
-    or not aerial.feasible(snap, value)
-    or not falling(snap)
-    or snap.root.Position.Y <= value.root.Position.Y
-  then
-    return false
-  end
-  if pending.shieldAt then
-    return true
-  end
-  local reach = geometry.stats(pending.tool).reach or 3
-  local gap = aerial.distance(snap, value)
-  local window = math.clamp(units.toBlocks(velocity(snap)).Magnitude * get("MCMaceSwapLead"), 1, 8)
-  return falling(snap)
-    and snap.root.Position.Y > value.root.Position.Y
-    and gap <= reach + window
-    and (gap <= reach + 1 or aerial.gliding(snap) or aerial.intercept(snap, value))
+  return value ~= nil and value.character == pending.target.character and strikeWindow(snap, value, pending.tool, pending.requested)
 end
 function Mace.prepare(snap, requested)
   if pending and pending.character ~= snap.character then
     Mace.reset(false)
   end
-  if pending and pending.requested and not requested and get("MCAutoMace") ~= true then
-    Mace.reset(false)
+  if pending and pending.phase ~= "confirm" and (pending.requested and not requested or not pending.requested and get("MCAutoMace") ~= true) then
+    releasePending(snap)
   end
   if not Mace.confirming() and falling(snap) then
     local limit = get("MCMaceChaseMargin") + 3
@@ -262,9 +281,7 @@ function Mace.prepare(snap, requested)
       chosen = not requested and aerial.nearest(snap, limit) or nil
     end
     if pending and (not chosen or pending.target.character ~= chosen.character) then
-      pending = nil
-      shield.reset()
-      aerial.release()
+      releasePending(snap)
     end
     if not requested then
       focus = chosen
@@ -289,6 +306,7 @@ function Mace.prepare(snap, requested)
       or not aerial.feasible(snap, value)
       or snap.root.Position.Y <= value.root.Position.Y
       or aerial.horizontal(snap, value) > reach + get("MCMaceChaseMargin")
+      or not strikeWindow(snap, value, mace, requested ~= nil)
     then
       return false
     end
@@ -297,6 +315,7 @@ function Mace.prepare(snap, requested)
       character = snap.character,
       target = value,
       tool = mace,
+      previous = geometry.melee(snap.tool) and snap.tool or native.weapon(snap, value),
       at = snap.now,
       phase = "prepare",
       requested = requested ~= nil,
@@ -325,9 +344,8 @@ function Mace.prepare(snap, requested)
   end
   pending.target = value
   if not aerial.feasible(snap, value) then
-    pending, focus = nil, nil
-    shield.reset()
-    aerial.release()
+    releasePending(snap)
+    focus = nil
     message = "Alvo coberto"
     return false
   end
@@ -343,11 +361,9 @@ function Mace.prepare(snap, requested)
   end
   pending.wasAbove = pending.wasAbove or snap.root.Position.Y > value.root.Position.Y
   if not Mace.committed(snap) then
-    if not aerial.gliding(snap) and snap.character:GetAttribute("ArmorChest") ~= "Elytra" then
-      native.equip(snap, pending.tool)
-    end
-    message = "Acompanhando alvo"
-    return true
+    releasePending(snap)
+    message = "Aguardando queda válida"
+    return false
   end
   local swapping = aerial.gliding(snap) or snap.character:GetAttribute("ArmorChest") == "Elytra"
   if swapping and (not aerial.armour(snap, false) or aerial.gliding(snap)) then
@@ -373,7 +389,7 @@ function Mace.prepare(snap, requested)
   return true
 end
 function Mace.aim(snap, dt)
-  if not pending or pending.character ~= snap.character or geometry.grounded(snap) or native.blocked(snap) then
+  if not pending or pending.phase == "confirm" or not Mace.committed(snap) or native.blocked(snap) then
     aerial.release()
     return false
   end
@@ -428,13 +444,13 @@ function Mace.strike(snap)
   if (tonumber(snap.character:GetAttribute("ArmorChest")) or 0) <= 0 then
     return
   end
-  if not native.equip(snap, tool) then
-    return
-  end
   local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
   local direction = native.realAim(snap)
   local hit = geometry.hit(snap, value, tool, direction)
-  if fall <= 1.5 or not hit then
+  if fall <= 1.5 or not hit or not Mace.committed(snap) then
+    return
+  end
+  if not native.equip(snap, tool) then
     return
   end
   pending.health = value.humanoid.Health
@@ -491,8 +507,8 @@ Mace.__contract = {
       "aim",
       "intercept",
     },
-    Native = { "snapshot", "blocked", "realAim", "equip", "attack", "find" },
-    Geometry = { "grounded", "stats", "falling", "hit", "direction" },
+    Native = { "snapshot", "blocked", "realAim", "equip", "attack", "find", "restore", "weapon" },
+    Geometry = { "grounded", "stats", "falling", "hit", "direction", "melee" },
     Units = { "toBlocks", "toWorld" },
     Shield = { "reset", "prepare", "needed", "busy", "attackAt", "canFollow" },
     Utils = { "getConfigValue" },
