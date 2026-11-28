@@ -112,6 +112,15 @@ function Runtime.bind(loaded)
   local warned = false
   local function onInput(event, processed)
     run("input", function()
+      if not native.isDispatching() and not input:GetFocusedTextBox() then
+        local inventoryInput = controller and controller.Matches(event, "Inventory") or not controller and event.KeyCode == Enum.KeyCode.E
+        if inventoryInput and not loaded.mcpinventory.isDispatching() then
+          loaded.mcpinventory.release()
+          loaded.mcpsupplies.release()
+          melee.reset()
+          return
+        end
+      end
       if processed or native.isDispatching() or input:GetFocusedTextBox() then
         return
       end
@@ -246,7 +255,7 @@ function Runtime.bind(loaded)
       if snap then
         target.observeView(snap)
         survival.move(snap)
-        if not supplies.busy() and not native.blocked(snap) then
+        if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then
           local aimingPearl = pearl.aim(snap, dt)
           if not aimingPearl and not pearl.busy() and not survival.busy() then
             aim.step(snap, target.active(snap), dt, pearl.recovery(snap))

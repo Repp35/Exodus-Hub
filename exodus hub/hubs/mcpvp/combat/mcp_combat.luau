@@ -35,6 +35,14 @@ function Combat.request(snap, chosen)
 end
 function Combat.prepare(snap)
   pearl.observe(snap)
+  if native.manualItem(snap) then
+    melee.reset()
+    pearl.cancelPrepared(snap)
+    survival.reset()
+    supplies.release()
+    phase = "manual"
+    return
+  end
   local surviving = survival.step(snap, not supplies.busy() and not native.busy())
   supplies.step(snap, not pearl.busy() and not surviving and not native.busy() and melee.state() == "idle")
   -- An active owner must keep advancing its state before it excludes other actions.
@@ -68,11 +76,11 @@ Combat.__contract = {
   provides = { "setup", "reset", "request", "prepare", "strike", "state" },
   requires = { Native = "mcpnative", Melee = "mcpmelee", Pearl = "autopearl", Supplies = "mcpsupplies", Survival = "mcpsurvival" },
   requiresMethods = {
-    Native = { "busy", "blocked", "snapshot" },
+    Native = { "busy", "blocked", "snapshot", "manualItem" },
     Melee = { "reset", "request", "prepare", "strike", "state" },
-    Pearl = { "busy", "observe", "prepare" },
-    Supplies = { "busy", "step" },
-    Survival = { "busy", "step" },
+    Pearl = { "busy", "observe", "prepare", "cancelPrepared" },
+    Supplies = { "busy", "step", "release" },
+    Survival = { "busy", "step", "reset" },
   },
 }
 return Combat

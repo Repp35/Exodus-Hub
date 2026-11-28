@@ -252,19 +252,20 @@ function Aim.step(snap, focus, dt, recovery)
   local locking = lock and focus and geometry.direction(snap, focus, snap.tool) ~= nil
   if locking then
     local _, inside = geometry.aimPoint(snap, focus.character, focus.root)
-    if not inside then
-      local point = lockPoint(snap, focus)
-      local desired = direction(snap, focus.character, tuning.focusRangeBlocks, point)
-      if desired then
-        snap.camera.CFrame = CFrame.lookAt(snap.camera.CFrame.Position, point)
-      end
+    if inside then
+      held = focus.character
+      Aim.observe(snap)
+      return
     end
-    held = focus.character
-    Aim.observe(snap)
-    return
+    local point = lockPoint(snap, focus)
+    aim = direction(snap, focus.character, tuning.focusRangeBlocks, point)
+    if aim then
+      held, pull, speed, radius = focus.character, 24, math.rad(540), 0
+    end
+  else
+    lockRoot, lockSide = nil, nil
   end
-  lockRoot, lockSide = nil, nil
-  recovery = recovery or (focus and focus.distance <= tuning.targetRetentionRangeBlocks and focus.character or nil)
+  recovery = recovery or (not locking and focus and focus.distance <= tuning.targetRetentionRangeBlocks and focus.character or nil)
   if not aim and enabled then
     if recovery then
       if snap.now - manualAt < 0.15 or stick then

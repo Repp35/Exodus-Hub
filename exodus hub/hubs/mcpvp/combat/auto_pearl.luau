@@ -19,7 +19,7 @@ local function restore(snap)
   if not shot.manual and previous == shot.tool then
     previous = nil
   end
-  shot.restored = native.restore(snap, previous, shot.manual)
+  shot.restored = native.restore(snap, previous, shot.manual, shot.selection)
   return shot.restored
 end
 function Pearl.reset()
@@ -346,6 +346,7 @@ function Pearl.launch(snap, route, escaping)
     character = snap.character,
     tool = tool,
     previous = snap.tool,
+    selection = snap.selection,
     escape = escaping == true,
     plan = route,
     deadline = snap.now + 1.5,
