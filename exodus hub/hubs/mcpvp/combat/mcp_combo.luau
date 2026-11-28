@@ -272,9 +272,12 @@ function Combo.step(snap)
   if not mace.confirming() then
     local limit = get("MCMaceChaseMargin") + 3
     local phase = cycle.phase
-    local descending = not geometry.grounded(snap) and snap.root.AssemblyLinearVelocity.Y < 0
+    local descending = not geometry.grounded(snap)
+      and snap.root.AssemblyLinearVelocity.Y < 0
       and (phase == "face" or phase == "approach-equip" or phase == "approach-open" or phase == "travel" or phase == "cut" or phase == "air")
-    local valid = value and aerial.feasible(snap, value) and aerial.horizontal(snap, value) <= limit
+    local valid = value
+      and aerial.feasible(snap, value)
+      and aerial.horizontal(snap, value) <= limit
       and (not descending or snap.root.Position.Y > value.root.Position.Y)
     if not valid then
       aerial.release()

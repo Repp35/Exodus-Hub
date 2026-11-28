@@ -252,8 +252,13 @@ function Mace.prepare(snap, requested)
     local limit = get("MCMaceChaseMargin") + 3
     local selected = requested or pending and pending.target or focus
     local chosen = selected and aerial.target(snap, selected.player, math.huge) or nil
-    if not chosen or chosen.character ~= selected.character or not aerial.feasible(snap, chosen)
-      or aerial.horizontal(snap, chosen) > limit or chosen.root.Position.Y >= snap.root.Position.Y then
+    if
+      not chosen
+      or chosen.character ~= selected.character
+      or not aerial.feasible(snap, chosen)
+      or aerial.horizontal(snap, chosen) > limit
+      or chosen.root.Position.Y >= snap.root.Position.Y
+    then
       chosen = not requested and aerial.nearest(snap, limit) or nil
     end
     if pending and (not chosen or pending.target.character ~= chosen.character) then
