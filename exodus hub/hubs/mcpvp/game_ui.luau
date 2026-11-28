@@ -48,13 +48,13 @@ GameUI.definition = {
               kind = "toggle",
               title = "Ataque automático",
               key = "MCAutoSword",
-              description = "Continua atacando no cooldown após seu primeiro ataque.",
+              description = "Continua o PvP que você iniciar, usando sua arma.",
             },
             {
               kind = "toggle",
               title = "Crítico automático",
               key = "MCAutoCrit",
-              description = "Pula a cada ataque previsto e ataca na descida.",
+              description = "Tenta críticos nos ataques automáticos e manuais.",
             },
 
           },
@@ -63,23 +63,18 @@ GameUI.definition = {
           title = "Mira",
           column = 2,
           components = {
-            {
-              kind = "toggle",
-              title = "Favorecer a lateral",
-              key = "MCAimSide",
-              description = "Favorece a lateral nas correções da trava de mira.",
-            },
+
             {
               kind = "toggle",
               title = "Trava de mira",
               key = "MCAimLock",
-              description = "Trava no PvP, dentro do alcance de ataque.",
+              description = "Mantém a mira no oponente próximo do PvP.",
             },
             {
               kind = "toggle",
               title = "Assistência de mira",
               key = "MCAimAssist",
-              description = "Ajuda no cone e recupera o oponente do PvP.",
+              description = "Ajuda a recuperar a mira no oponente próximo.",
             },
           },
         },

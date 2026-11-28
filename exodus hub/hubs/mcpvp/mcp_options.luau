@@ -2,10 +2,9 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength", "MCCritJump", "MCAutoApple", "MCCombatStartHits", "MCCombatStartWindow" },
+  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCAutoApple", "MCCombatStartHits", "MCCombatStartWindow" },
   defaults = {
     MCAimLock = true,
-    MCAimSide = false,
     MCAimAssist = true,
     MCAutoPotion = true,
     MCAutoStrength = true,
@@ -19,7 +18,6 @@ Options.__config = {
   },
   schema = {
     MCAimLock = "boolean",
-    MCAimSide = "boolean",
     MCAimAssist = "boolean",
     MCAutoPotion = "boolean",
     MCAutoStrength = "boolean",
@@ -36,10 +34,6 @@ Options.tuning = {
   focusRangeBlocks = 5,
   assistRangeBlocks = 6,
   lookAwaySeconds = 3,
-  targetRetentionRangeBlocks = 16,
-  pearlReengageSeconds = 2,
-  pearlRetrySeconds = 3,
-  pearlDepartureSeconds = 0.25,
   retaliationSeconds = 2.5,
   pursuitResumeSeconds = 3,
   pursuitScreenMargin = 0.15,
@@ -54,6 +48,7 @@ function Options.migrateConfig(data)
   local changed = false
   for _, key in ipairs({
     "MCAimStrength",
+    "MCAimSide",
     "MCCritJump",
     "MCAutoApple",
     "MCCombatStartHits",

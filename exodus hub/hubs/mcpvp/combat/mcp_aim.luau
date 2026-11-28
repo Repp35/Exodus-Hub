@@ -130,13 +130,13 @@ function Aim.pause(snap)
   resumeAt = snap.now + 0.75
   checkedSerial = manualSerial
 end
-function Aim.turn(snap, desired, dt, emergency, margin, degreesPerSecond)
+function Aim.turn(snap, desired, dt, emergency, margin)
   if snap.now < resumeAt or not emergency and not Aim.canTurn(snap, desired, margin) then
     return false
   end
   local frame = snap.camera.CFrame
   local angle = math.acos(math.clamp(frame.LookVector:Dot(desired), -1, 1))
-  local turn = math.min(angle, math.rad(degreesPerSecond or 360) * math.clamp(dt or 1 / 60, 0, 1 / 15))
+  local turn = math.min(angle, math.rad(360) * math.clamp(dt or 1 / 60, 0, 1 / 15))
   local axis = frame.LookVector:Cross(desired)
   if axis.Magnitude < 1e-6 and angle > 0.001 then
     axis = frame.UpVector
@@ -151,30 +151,23 @@ function Aim.observe(snap)
   lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
 end
 local function lockPoint(snap, focus)
-  local point = geometry.aimPoint(snap, focus.character, focus.root)
-  point = point or geometry.point(focus.character, focus.root)
-  if not utils.getConfigValue("MCAimSide") then
-    return point
+  local root = focus.root
+  local forward = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+  if forward.Magnitude < 1e-5 then
+    return geometry.point(focus.character, root)
   end
-  local player = game:GetService("Players"):GetPlayerFromCharacter(focus.character)
-  local head = focus.character:FindFirstChild("Head")
-  local look = player and player:GetAttribute("FrontCameraAimDirection")
-  if typeof(look) ~= "Vector3" or look.Magnitude < 0.001 then
-    look = head and head.CFrame.LookVector or focus.root.CFrame.LookVector
+  forward = forward.Unit
+  local facing = units.toBlocks(snap.root.Position - root.Position):Dot(forward)
+  if lockRoot ~= root then
+    lockRoot, lockSide = root, facing >= 0 and 1 or -1
+  elseif facing > 0.5 then
+    lockSide = 1
+  elseif facing < -0.5 then
+    lockSide = -1
   end
-  local flat = look * Vector3.new(1, 0, 1)
-  if flat.Magnitude < 0.001 then
-    return point
-  end
-  local right = Vector3.new(-flat.Z, 0, flat.X).Unit
-  local offset = units.toBlocks(snap.root.Position - focus.root.Position):Dot(right)
-  if lockRoot ~= focus.root then
-    lockRoot, lockSide = focus.root, offset >= 0 and 1 or -1
-  elseif math.abs(offset) > 0.35 then
-    lockSide = offset > 0 and 1 or -1
-  end
-  local side = right * units.toWorld(lockSide * 0.22)
-  return Vector3.new(focus.root.Position.X + side.X, point.Y, focus.root.Position.Z + side.Z)
+  local side = geometry.blocking(focus.character) and -1 or lockSide
+  -- Keep the torso point inside the body, without chasing its lateral edges.
+  return root.Position + units.offset(0, focus.character:GetAttribute("Sneaking") and 3 / 64 or 5 / 32, 0) + forward * units.toWorld(side / 8)
 end
 local function direction(snap, model, range, point)
   local human = model and model:FindFirstChildOfClass("Humanoid")
@@ -223,7 +216,7 @@ local function assist(snap)
           return nil
         end
       end
-      if visible and look:Dot(aim) >= math.cos(math.rad(20)) then
+      if distance <= tuning.focusRangeBlocks or visible and look:Dot(aim) >= math.cos(math.rad(20)) then
         return aim
       end
     end
@@ -233,7 +226,7 @@ local function assist(snap)
   for human in pairs(humanoids) do
     local aim, _, visible = direction(snap, human.Parent, tuning.assistRangeBlocks)
     local rank = aim and look:Dot(aim)
-    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score or rank == score and human.Parent:GetFullName() < held:GetFullName()) then
+    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score) then
       held, best, score = human.Parent, aim, rank
     end
   end
@@ -249,23 +242,19 @@ function Aim.step(snap, focus, dt, recovery)
     return
   end
   local aim, pull, speed, radius
-  local locking = lock and focus and geometry.direction(snap, focus, snap.tool) ~= nil
-  if locking then
-    local _, inside = geometry.aimPoint(snap, focus.character, focus.root)
-    if inside then
-      held = focus.character
-      Aim.observe(snap)
-      return
-    end
+  if lock and focus then
     local point = lockPoint(snap, focus)
-    aim = direction(snap, focus.character, tuning.focusRangeBlocks, point)
+    local distance
+    aim, distance = direction(snap, focus.character, tuning.focusRangeBlocks, point)
     if aim then
-      held, pull, speed, radius = focus.character, 24, math.rad(540), 0
+      held, pull = focus.character, 24
+      -- Close crossings must not whip the camera around and redirect forward input into an orbit.
+      speed = math.rad(360) * math.clamp((distance - 0.45) / 1.55, 0, 1)
+      radius = math.atan(0.1 / math.max(0.1, units.distance(point, snap.camera.CFrame.Position)))
     end
   else
     lockRoot, lockSide = nil, nil
   end
-  recovery = recovery or (not locking and focus and focus.distance <= tuning.targetRetentionRangeBlocks and focus.character or nil)
   if not aim and enabled then
     if recovery then
       if snap.now - manualAt < 0.15 or stick then
@@ -274,12 +263,12 @@ function Aim.step(snap, focus, dt, recovery)
       local root = recovery:FindFirstChild("HumanoidRootPart")
       local delta = root and geometry.point(recovery, root) - snap.camera.CFrame.Position
       aim = delta and delta.Magnitude > 0.001 and delta.Unit or nil
-      radius = 0
+      radius = math.rad(6)
     else
       aim = assist(snap)
     end
-    pull, speed = recovery and 14 or 10, math.rad(recovery and 540 or 84)
-    if not recovery and input.PreferredInput == Enum.PreferredInput.Gamepad then
+    pull, speed = 10, math.rad(84)
+    if input.PreferredInput == Enum.PreferredInput.Gamepad then
       pull, speed = 2.9, math.rad(24)
     end
   end
@@ -300,7 +289,7 @@ Aim.__contract = {
   provides = { "setup", "reset", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused" },
   requires = { Geometry = "mcpgeometry", Utils = "utils", Units = "mcpunits", Options = "mcpoptions", Lifetime = "lifetime" },
   requiresMethods = {
-    Geometry = { "point", "visible", "blocking", "aimPoint", "direction" },
+    Geometry = { "point", "visible", "blocking" },
     Utils = { "getWorkspace", "isActive", "getConfigValue" },
     Units = { "distance", "toBlocks", "toWorld", "offset" },
     Lifetime = { "scope" },

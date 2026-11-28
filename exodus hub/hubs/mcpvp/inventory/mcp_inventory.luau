@@ -5,7 +5,6 @@ local utils, bridge, cachedFn, values, lease, pending
 local retryAt, nextToggle = 0, 0
 local controller
 local nextControllerScan = 0
-local dispatching = false
 function Inventory.setup(deps)
   utils, bridge = deps.Utils, deps.Bridge
   controller, nextControllerScan = nil, 0
@@ -62,9 +61,6 @@ function Inventory.find(kind, first, last)
   return nil
 end
 function Inventory.select(snap, slot)
-  if Inventory.manual() then
-    return false
-  end
   local slots, select = Inventory.slots(), bridge.get("select")
   local tool = slots and slots[slot]
   if not owned(tool) or slot < 1 or slot > 9 then
@@ -101,15 +97,6 @@ local function visible()
   end
   return ancestor == gui
 end
-function Inventory.manual() return visible() and (not lease or not lease.owned) or utils.getLocalPlayer():GetAttribute("MenuOpen") == true and not lease end
-function Inventory.isDispatching() return dispatching end
-function Inventory.release()
-  -- Relinquish ownership without closing the player's inventory or restoring a tool.
-  lease = nil
-  if pending then
-    pending.hand = false
-  end
-end
 local function setOpen(value)
   if not controller and os.clock() >= nextControllerScan then
     nextControllerScan = os.clock() + 0.5
@@ -131,20 +118,15 @@ local function setOpen(value)
   -- Use the real inventory binding when direct access is unavailable.
   if controller and type(controller.BeginTouch) == "function" and type(controller.EndTouch) == "function" and os.clock() >= nextToggle then
     nextToggle = os.clock() + 0.2
-    dispatching = true
     pcall(function()
       if controller.BeginTouch("Inventory") then
         controller.EndTouch("Inventory")
       end
     end)
-    dispatching = false
   end
   return matches()
 end
 function Inventory.open(snap)
-  if Inventory.manual() then
-    return false
-  end
   if lease and lease.character ~= snap.character then
     Inventory.reset()
   end
@@ -311,24 +293,7 @@ function Inventory.teardown()
   cachedFn, values = nil, nil
 end
 Inventory.__contract = {
-  provides = {
-    "setup",
-    "manual",
-    "isDispatching",
-    "release",
-    "slots",
-    "find",
-    "select",
-    "open",
-    "present",
-    "close",
-    "move",
-    "step",
-    "totem",
-    "busy",
-    "reset",
-    "teardown",
-  },
+  provides = { "setup", "slots", "find", "select", "open", "present", "close", "move", "step", "totem", "busy", "reset", "teardown" },
   requires = { Utils = "utils", Bridge = "mcpbridge" },
   requiresMethods = { Utils = { "getLocalPlayer" }, Bridge = { "get", "upvalues" } },
 }

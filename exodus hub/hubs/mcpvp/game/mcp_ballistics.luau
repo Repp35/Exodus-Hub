@@ -126,7 +126,7 @@ local function actorHit(position, offset, actor, time, step, margin)
   )
 end
 local function hitsPlayer(origin, velocity, gravity, drag, duration, target, others, params, ownPosition, policy)
-  if policy and not policy.allowHigh and velocity.Unit.Y > policy.lowPitch then
+  if policy and policy.groundAim and velocity.Y >= 0 then
     return nil
   end
   local position, time, contact = origin, 0, nil
@@ -151,10 +151,7 @@ local function hitsPlayer(origin, velocity, gravity, drag, duration, target, oth
       local impact, impactTime = units.toBlocks(hit.Position), time + STEP * solid
       local expected = target.predict(impactTime)
       local gap = impact - expected
-      if policy and policy.fleeingDirection and gap:Dot(policy.fleeingDirection) < 0 then
-        return nil
-      end
-      local radius = policy and policy.landingRadius or 1.25
+      local radius = policy and policy.groundAim and 0.65 or policy and policy.landingRadius or 1.25
       local height = -(gap.Y + 1.25)
       local validHeight = math.abs(height) <= 0.5
       if policy and policy.groundAim then
@@ -181,7 +178,7 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
     local travel, drop = coefficients(time, drag)
     local destination = target.predict(time) + aimOffset
     if policy and policy.groundAim then
-      local feet = target.predict(time) - Vector3.new(0, 1.25, 0) + (policy.forwardLead or Vector3.zero)
+      local feet = target.predict(time) - Vector3.new(0, 1.25, 0)
       local floor = workspace:Raycast(units.toWorld(feet + Vector3.new(0, 1 / 32, 0)), units.offset(0, -2 - 1 / 32, 0), params)
       if not floor then
         return math.huge, Vector3.zero
@@ -211,7 +208,9 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
       local direction = velocity.Unit
       local launchVelocity = direction * speed + inherited
       local highShot = policy and (direction.Y > policy.lowPitch or launchVelocity.Unit.Y > policy.lowPitch)
-      if highShot and not policy.allowHigh then
+      local predictedGap = (target.predict(duration) - ownPosition) * Vector3.new(1, 0, 1)
+      -- Height never grants permission: both current and future horizontal range must be far.
+      if policy and policy.groundAim and direction.Y >= 0 or highShot and (not policy.allowHigh or predictedGap.Magnitude < policy.lobRange) then
         low, previous = high, error
         continue
       end
@@ -225,7 +224,7 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
             origin = origin,
             high = highShot == true,
             verify = function(actualDirection)
-              if policy and not policy.allowHigh and actualDirection.Y > policy.lowPitch then
+              if policy and policy.groundAim and actualDirection.Y >= 0 then
                 return nil
               end
               local body, point, at =
