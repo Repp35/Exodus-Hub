@@ -86,6 +86,9 @@ function Combo.status()
   end
   return message
 end
+local function above(snap, value)
+  return value and value.root and value.root.Parent and snap.root.Position.Y >= value.root.Position.Y + units.toWorld(1.5)
+end
 local function opponent(snap)
   local value = cycle and aerial.target(snap, cycle.target.player, math.huge)
   return value and value.character == cycle.target.character and value or nil
@@ -108,7 +111,8 @@ local function retry(snap, reason)
   mace.reset(false)
   mace.lock(snap, cycle.target)
   mace.resume()
-  cycle.boosted, cycle.forceBoost, cycle.rocketDirection = nil, true, "up"
+  local high = above(snap, cycle.target)
+  cycle.boosted, cycle.forceBoost, cycle.rocketDirection = nil, not high, high and "down" or "up"
   cycle.climbFrom, cycle.rocketRequest, cycle.jumpAt = nil, nil, nil
   cycle.approachGap, cycle.approachAt = nil, nil
   cycle.upDeadline = snap.now + 2.5
@@ -116,7 +120,7 @@ local function retry(snap, reason)
     snap.humanoid:Move(Vector3.zero, false)
     cycle.moving = nil
   end
-  transition(snap, aerial.gliding(snap) and "rocket" or "equip", reason or "Tentando novamente")
+  transition(snap, high and (aerial.gliding(snap) and "travel" or "face") or (aerial.gliding(snap) and "rocket" or "equip"), reason or "Tentando novamente")
 end
 function Combo.start(snap, mode, preferred, attack)
   if cycle then
@@ -155,7 +159,10 @@ function Combo.start(snap, mode, preferred, attack)
     upDeadline = snap.now + 2.5,
   }
   if mode == "rocket" and get("MCMaceElytra") then
-    if aerial.gliding(snap) then
+    if above(snap, value) then
+      cycle.rocketDirection = "down"
+      transition(snap, aerial.gliding(snap) and "travel" or "face", "Aproximando do alvo")
+    elseif aerial.gliding(snap) then
       transition(snap, "climb", "Ganhando altura")
     else
       transition(snap, "equip", "Preparando subida")
@@ -254,13 +261,19 @@ local function use(snap, kind, direction)
 end
 local function fly(snap, retrying)
   if get("MCMaceElytra") and aerial.hasArmour(snap, true) then
-    cycle.forceBoost = retrying == true or snap.root.Position.Y < cycle.target.root.Position.Y + units.toWorld(3)
+    cycle.forceBoost = not above(snap, cycle.target)
+    cycle.rocketDirection = cycle.forceBoost and "up" or "down"
     if cycle.forceBoost then
-      cycle.rocketDirection = "up"
       cycle.upDeadline = snap.now + 2.5
+    elseif aerial.gliding(snap) then
+      transition(snap, "travel", "Aproximando do alvo")
+      return
+    else
+      transition(snap, "face", "Mirando no alvo")
+      return
     end
     if cycle.forceBoost and not native.find(snap, "FireworkRocket", true) then
-      if snap.eye.Y < cycle.target.root.Position.Y + units.toWorld(3) then
+      if not above(snap, cycle.target) then
         retry(snap, "Sem foguete para recuperar altura")
         return
       end
@@ -373,11 +386,10 @@ function Combo.step(snap)
   if phase == "recover" then
     local vy = units.toBlocks(snap.root.AssemblyLinearVelocity.Y)
     cycle.rebound = cycle.rebound or vy > 1 or snap.root.Position.Y > cycle.riseY + units.toWorld(0.25)
-    local above = snap.root.Position.Y > value.root.Position.Y + units.toWorld(2)
-    if above and (cycle.rebound or elapsed >= 0.1) then
+    if above(snap, value) then
       cycle.rocketDirection, cycle.forceBoost = "down", nil
       transition(snap, "face", "Mirando após impulso")
-    elseif (elapsed > 0.45 and not cycle.rebound) or (elapsed > 0.15 and cycle.rebound and vy <= 0) or elapsed > 1.5 then
+    elseif (elapsed > 0.25 and not cycle.rebound) or (elapsed > 0.08 and cycle.rebound and vy <= 0) or elapsed > 1.0 then
       cycle.upDeadline = snap.now + 2.5
       fly(snap, true)
     end
@@ -394,12 +406,17 @@ function Combo.step(snap)
         rocket and "rocket" or "travel",
         rocket and (cycle.rocketDirection == "down" and "Descendo no alvo" or "Recuperando altura") or "Aproximando"
       )
-    elseif not cycle.jumpAt or snap.now - cycle.jumpAt >= 0.15 then
+    elseif not cycle.jumpAt or snap.now - cycle.jumpAt >= 0.1 then
       native.jump(snap)
       cycle.jumpAt = snap.now
     end
   elseif phase == "rocket" then
-    local _, direction = aimPoint(snap, 0.08)
+    if cycle.rocketDirection == "up" and above(snap, value) then
+      cycle.rocketDirection, cycle.forceBoost = "down", nil
+      transition(snap, "travel", "Aproximando do alvo")
+      return
+    end
+    local _, direction = aimPoint(snap, 0)
     if cycle.rocketDirection == "up" then
       direction = climb(snap)
     end
@@ -419,9 +436,7 @@ function Combo.step(snap)
       retry(snap, "Foguete não confirmou")
     end
   elseif phase == "climb" then
-    local above = snap.root.Position.Y > value.root.Position.Y + units.toWorld(2)
-    local gained = not cycle.climbFrom or snap.root.Position.Y > cycle.climbFrom + units.toWorld(0.5)
-    if above and (gained or units.toBlocks(snap.root.AssemblyLinearVelocity.Y) <= 0) then
+    if above(snap, value) then
       cycle.rocketDirection, cycle.climbFrom = "down", nil
       cycle.boosted = nil
       aerial.release()
@@ -435,12 +450,16 @@ function Combo.step(snap)
       transition(snap, "face", "Mirando no alvo")
     end
   elseif phase == "face" then
-    local point = aerial.point(value, 0.05, true)
+    local point = aerial.point(value, 0, true)
     local delta = point - snap.eye
     if delta.Magnitude < 0.001 or aligned(snap, delta.Unit) then
       local tool = aerial.mace(snap, false)
       local reach = tool and geometry.stats(tool).reach or 3
-      if aerial.distance(snap, value) <= reach + 1 and snap.root.Position.Y > value.root.Position.Y then
+      local reachable = aerial.intercept(snap, value)
+      if (aerial.distance(snap, value) <= reach + 1 or reachable) and snap.root.Position.Y > value.root.Position.Y then
+        if tool then
+          native.equip(snap, tool)
+        end
         transition(snap, "air", "Alinhando golpe")
       else
         transition(snap, "approach-equip", "Equipando elytra para aproximar")
@@ -514,6 +533,13 @@ function Combo.step(snap)
       return
     end
     if phase == "air" then
+      if cycle.continuation and snap.root.AssemblyLinearVelocity.Y > 0 and aerial.horizontal(snap, value) <= 3 then
+        local tool = aerial.mace(snap, false)
+        if tool then
+          native.equip(snap, tool)
+        end
+        return
+      end
       local reachable = aerial.intercept(snap, value)
       local horizontal = units.toBlocks(flat).Magnitude
       local relative = units.toBlocks(value.root.AssemblyLinearVelocity - snap.root.AssemblyLinearVelocity) * FLAT

@@ -62,7 +62,18 @@ function Launch.start(snap, mode, target)
   end
   Launch.reset()
   local looking = native.realAim(snap)
-  local direction = mode == "rocket" and UP or looking
+  local direction = looking
+  if mode == "rocket" then
+    if target and target.root and target.root.Parent then
+      local delta = target.root.Position - snap.eye
+      direction = snap.root.Position.Y >= target.root.Position.Y + units.toWorld(1.5) and delta.Magnitude > 0.001 and delta.Unit or UP
+    else
+      local grounded = snap.character:GetAttribute("VoxelGrounded")
+      if grounded == true or grounded == nil and snap.humanoid.FloorMaterial ~= Enum.Material.Air then
+        direction = UP
+      end
+    end
+  end
   cycle = {
     character = snap.character,
     mode = mode,
