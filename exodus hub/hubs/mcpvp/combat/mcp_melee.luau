@@ -16,7 +16,7 @@ function Melee.reset()
   cycle, retryAt = nil, 0
 end
 function Melee.request(snap, chosen)
-  if not chosen or not enabled("MCAutoCrit") or snap.tool and not geometry.melee(snap.tool) then
+  if not chosen or not enabled("MCAutoCrit") or not snap.tool or not geometry.melee(snap.tool) then
     return false
   end
   if cycle and cycle.chosen.id == chosen.id and cycle.tool == snap.tool then
@@ -32,7 +32,17 @@ function Melee.request(snap, chosen)
   return true
 end
 local function chosen(snap)
-  if cycle and (cycle.character ~= snap.character or not target.isCurrent(snap, cycle.chosen) or snap.now - cycle.at > 2) then
+  if
+    cycle
+    and (
+      cycle.character ~= snap.character
+      or cycle.tool ~= snap.tool
+      or not enabled("MCAutoCrit")
+      or not cycle.manual and not enabled("MCAutoSword")
+      or not target.isCurrent(snap, cycle.chosen)
+      or snap.now - cycle.at > 2
+    )
+  then
     Melee.reset()
   end
   if cycle then
@@ -42,7 +52,11 @@ local function chosen(snap)
 end
 function Melee.prepare(snap)
   local value = chosen(snap)
-  if not value or native.blocked(snap) or snap.now < retryAt then
+  if not value or native.blocked(snap) then
+    Melee.reset()
+    return
+  end
+  if snap.now < retryAt then
     return
   end
   local tool
@@ -51,7 +65,8 @@ function Melee.prepare(snap)
   else
     tool = native.weapon(snap, value)
   end
-  if not tool and not (cycle and cycle.manual) or not geometry.direction(snap, value, tool) then
+  if not tool or not geometry.melee(tool) or not geometry.direction(snap, value, tool) then
+    Melee.reset()
     return
   end
   if snap.tool ~= tool then
@@ -64,7 +79,7 @@ function Melee.prepare(snap)
   local speed = geometry.stats(tool).speed or 1.6
   local window = geometry.criticalWindow(snap)
   if not cycle then
-    if native.charge(snap) + speed * (window or 0) < 1 then
+    if native.charge(snap) < 1 then
       return
     end
     cycle = { chosen = value, character = snap.character, tool = tool, at = snap.now, phase = geometry.grounded(snap) and "ready" or "air" }
@@ -75,7 +90,7 @@ function Melee.prepare(snap)
   end
   cycle.tool = tool
   if cycle.phase == "ready" then
-    if native.charge(snap) + speed * (window or 0) < 1 then
+    if native.charge(snap) < 1 then
       return
     end
     if geometry.jumpRisk(snap) or window == nil then
@@ -102,7 +117,11 @@ function Melee.prepare(snap)
 end
 function Melee.strike(snap)
   local value = chosen(snap)
-  if not value or native.blocked(snap) or snap.now < retryAt then
+  if not value or native.blocked(snap) then
+    Melee.reset()
+    return
+  end
+  if snap.now < retryAt then
     return
   end
   local tool

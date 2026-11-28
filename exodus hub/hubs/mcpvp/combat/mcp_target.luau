@@ -98,7 +98,7 @@ function Target.observeView(snap)
 end
 function Target.near(snap)
   local value = Target.current(snap)
-  return value and value.distance <= tuning.focusRangeBlocks and value or nil
+  return value and fight.manualCount >= 2 and value.distance <= tuning.focusRangeBlocks and value or nil
 end
 function Target.isCurrent(snap, value)
   local current = Target.current(snap)
@@ -106,7 +106,16 @@ function Target.isCurrent(snap, value)
 end
 local function select(snap, value)
   serial += 1
-  fight = { player = value.player, character = value.character, id = serial, at = snap.now, lookAt = snap.now, replyAt = -math.huge }
+  fight = {
+    player = value.player,
+    character = value.character,
+    id = serial,
+    at = snap.now,
+    lookAt = snap.now,
+    replyAt = -math.huge,
+    manualCount = 0,
+    manualAt = -math.huge,
+  }
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
@@ -136,6 +145,10 @@ function Target.manual(snap, direction)
     select(snap, chosen)
   else
     chosen.id = current.id
+  end
+  if snap.now - fight.manualAt >= 0.12 then
+    fight.manualCount += 1
+    fight.manualAt = snap.now
   end
   fight.at, attempted = snap.now, { at = snap.now, id = fight.id }
   return chosen
