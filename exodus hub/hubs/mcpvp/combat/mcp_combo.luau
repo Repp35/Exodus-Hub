@@ -3,17 +3,15 @@
 local Combo = {}
 local aerial, mace, native, geometry, units, target, utils
 local cycle, message, cleanup = nil, "Pronto", nil
--- Java reference cadence: 10 ticks for rebound observation, then 5 ticks to loop.
--- Measured from the swing, not added after network confirmation.
-local RESTART_DELAY, EQUIP_SETTLE, GLIDE_RETRY, LOS_GRACE = 0.75, 0.1, 0.15, 0.15
-local FIRST_FLIGHT_MIN, FIRST_CLIMB_MAX = 0.25, 0.6
+-- Fixed combo cadence, measured from the swing, not added after confirmation.
+local RESTART_DELAY, EQUIP_SETTLE, GLIDE_RETRY, LOS_GRACE = 0.375, 0.1, 0.15, 0.15
+local FIRST_FLIGHT_MIN, FIRST_CLIMB_MAX = 0.125, 0.3
 local paused, seen, observed = false, 0, nil
 local FLAT, UP = Vector3.new(1, 0, 1), Vector3.yAxis
 Combo.__config = {
   schema = {
     MCMaceContinue = "boolean",
     MCMaceMaxErrors = "rate",
-    MCMaceTempo = "rate",
     MCMaceLance = "boolean",
     MCMaceElytra = "boolean",
     MCMaceLunges = "rate",
@@ -28,7 +26,6 @@ Combo.__config = {
   defaults = {
     MCMaceContinue = true,
     MCMaceMaxErrors = 3,
-    MCMaceTempo = 1,
     MCMaceLance = true,
     MCMaceElytra = true,
     MCMaceLunges = 2,
@@ -40,10 +37,9 @@ Combo.__config = {
     MCMaceStatus = true,
     MCMaceSwitchDelay = 1.2,
   },
-  legacy = { "MCMaceAutoCombo" },
+  legacy = { "MCMaceAutoCombo", "MCMaceTempo" },
   constraints = {
     MCMaceMaxErrors = { min = 1, max = 10 },
-    MCMaceTempo = { min = 0.5, max = 2 },
     MCMaceLunges = { min = 1, max = 2 },
     MCMaceClimbPitch = { min = 20, max = 85 },
     MCMaceMemory = { min = 0.5, max = 5 },
@@ -423,7 +419,6 @@ function Combo.step(snap)
   if phase == "air" and mace.committed(snap) then
     return
   end
-  local pace = get("MCMaceTempo")
   local upward = phase == "climb" or cycle.rocketDirection == "up" and (phase == "equip" or phase == "open" or phase == "rocket" or phase == "rocket-confirm")
   if (upward or phase == "rocket") and not geometry.rocketClear(snap) then
     if not upward then
@@ -684,7 +679,7 @@ function Combo.step(snap)
           cycle.approachGap, cycle.approachAt = gap, snap.now
         end
         local idle = snap.now - (cycle.approachAt or cycle.at)
-        if get("MCMaceApproachRocket") and not cycle.boosted and idle > 0.25 / pace and gap > 6 then
+        if get("MCMaceApproachRocket") and not cycle.boosted and idle > 0.25 and gap > 6 then
           cycle.rocketDirection = "down"
           transition(snap, "rocket", "Usando foguete no alvo")
         elseif idle > 1.5 and snap.root.AssemblyLinearVelocity.Y <= 0 then
@@ -754,7 +749,7 @@ function Combo.aim(snap, dt)
       return
     end
   end
-  local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
+  local speed = get("MCMaceAimSpeed")
   aerial.aim(snap, direction, dt, speed, point)
 end
 Combo.__contract = {

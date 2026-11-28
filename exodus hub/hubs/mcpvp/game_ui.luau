@@ -76,7 +76,6 @@ for _, entry in ipairs({
   mace[#mace + 1] = { kind = "button", title = entry[1], action = entry[2], shortcutKey = entry[3], silentShortcut = true }
 end
 toggle(mace, "Continuar após acertar", "MCMaceContinue")
-slider(mace, "Velocidade do combo", "MCMaceTempo", 0.5, 2, 0.1, "x")
 toggle(mace, "Aproximar com lança", "MCMaceLance")
 toggle(mace, "Aproximar com elytra", "MCMaceElytra")
 choice(mace, "Mira na aproximação", "MCMaceAimMode", { { "assist", "Assistida" }, { "auto", "Automática" } })

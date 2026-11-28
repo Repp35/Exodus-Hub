@@ -466,7 +466,7 @@ function Mace.aim(snap, dt)
     -- Exact legal hitbox direction takes priority over passive aim assistance.
     return aerial.aim(snap, reachable, 1 / 15, 3600)
   end
-  local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
+  local speed = get("MCMaceAimSpeed")
   -- During a committed descent the mace owns its aim, even in assist mode.
   -- Sword aiming remains independent outside this window.
   return aerial.aim(snap, direction.Unit, dt, speed, point)
