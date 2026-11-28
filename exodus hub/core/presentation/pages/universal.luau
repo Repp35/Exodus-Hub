@@ -5,7 +5,7 @@ local UIPage = {}
 UIPage.definition = {
   id = "indeed",
   title = "Universal",
-  columns = 2,
+  columns = 1,
 
   sections = {},
 }

@@ -3,7 +3,7 @@
 -- @modules sectionvisual
 local Section = {}
 Section.definition = {
-  column = 2,
+  column = 1,
   title = "Visual",
   components = {
     { kind = "toggle", title = "Fullbright", key = "UniversalFullbright" },

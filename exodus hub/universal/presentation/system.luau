@@ -3,7 +3,7 @@
 -- @modules sectionsystem
 local Section = {}
 Section.definition = {
-  column = 2,
+  column = 1,
   title = "Sistema",
   components = {
     { kind = "toggle", title = "Anti AFK", key = "AntiAFK", shortcutKey = "AntiAFKKeybind" },
