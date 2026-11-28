@@ -38,7 +38,6 @@ Mace.__config = {
   },
 }
 local function get(key) return utils.getConfigValue(key) end
-local function combatTarget(snap) return target.current(snap) or target.recent(snap, get("MCMaceMemory")) end
 local function finish(snap, hit, launched, reason)
   serial += 1
   result = { serial = serial, hit = hit == true, launched = launched == true, target = pending and pending.target, at = snap and snap.now or os.clock() }
@@ -124,22 +123,16 @@ function Mace.observe(snap, automaticAim)
   if focusOwner ~= snap.character then
     focusOwner, focus, sourceAt = snap.character, nil, -math.huge
   end
-  local evidence = combatTarget(snap)
-  if not pending and not automaticAim and not evidence then
-    focus, other, otherAt = nil, nil, nil
-    return
-  end
   local current = pending and aerial.target(snap, pending.target.player, math.huge) or focus and aerial.target(snap, focus.player, math.huge)
-  local recent = evidence and aerial.target(snap, evidence.player, math.huge) or nil
+  local recent = get("MCMaceRecent") and target.recent(snap, get("MCMaceMemory")) or nil
   if not current then
-    current = recent
+    current = recent and aerial.target(snap, recent.player, math.huge) or aerial.choose(snap, math.huge, get("MCMaceCone"))
     other, otherAt = nil, nil
-  elseif
-    not automaticAim
-    and not pending
-    and (not recent or current.character ~= recent.character or aerial.horizontal(snap, current) > get("MCMaceChaseMargin"))
-  then
-    current = recent
+  elseif not automaticAim and geometry.grounded(snap) and aerial.horizontal(snap, current) > get("MCMaceChaseMargin") then
+    local nearer = aerial.choose(snap, math.huge, get("MCMaceCone"))
+    if nearer and aerial.horizontal(snap, nearer) < aerial.horizontal(snap, current) then
+      current = nearer
+    end
   end
   if not current then
     focus = nil
@@ -147,17 +140,8 @@ function Mace.observe(snap, automaticAim)
   end
   focus = current
   local point, visible = snap.camera:WorldToViewportPoint(current.root.Position)
-  local chosen = aerial.choose(snap, get("MCMaceChaseMargin") + 3, 25, nil, nil, true)
-  if
-    not automaticAim
-    and not pending
-    and get("MCMaceRetarget")
-    and chosen
-    and recent
-    and chosen.character == recent.character
-    and chosen.character ~= current.character
-    and (not visible or point.Z <= 0)
-  then
+  local chosen = aerial.choose(snap, math.huge, 25, nil, nil, true)
+  if not automaticAim and not pending and get("MCMaceRetarget") and chosen and chosen.character ~= current.character and (not visible or point.Z <= 0) then
     if other ~= chosen.character then
       other, otherAt = chosen.character, snap.now
     elseif snap.now - otherAt >= get("MCMaceSwitchDelay") then
@@ -194,10 +178,7 @@ function Mace.feedback(kind, value, target, serial, magnitude)
   elseif kind == "HitConfirm" and not value and not pending then
     local snap = native.snapshot()
     if snap and not geometry.grounded(snap) and snap.tool and (tonumber(snap.tool:GetAttribute("Density")) or 0) > 0 then
-      local value = combatTarget(snap)
-      if value and value.distance <= 12 then
-        manualHit = { character = snap.character, at = snap.now, target = value }
-      end
+      manualHit = { character = snap.character, at = snap.now, target = aerial.choose(snap, 12, get("MCMaceCone")) }
     end
   end
 end
@@ -210,7 +191,7 @@ local function falling(snap)
     and snap.character:GetAttribute("InLava") ~= true
 end
 function Mace.committed(snap)
-  if not pending or pending.character ~= snap.character or geometry.grounded(snap) then
+  if not pending or geometry.grounded(snap) then
     return false
   end
   if pending.phase == "confirm" or pending.shieldAt then
@@ -229,7 +210,7 @@ function Mace.prepare(snap, requested)
   if pending and pending.character ~= snap.character then
     Mace.reset(false)
   end
-  if pending and pending.requested and not requested then
+  if pending and pending.requested and not requested and get("MCAutoMace") ~= true then
     Mace.reset(false)
   end
   if not pending then
@@ -244,8 +225,8 @@ function Mace.prepare(snap, requested)
       return false
     end
     local reach = geometry.stats(mace).reach or 3
-    local selected = requested or combatTarget(snap)
-    local value = selected and aerial.target(snap, selected.player, math.huge)
+    local selected = requested or focus
+    local value = selected and aerial.target(snap, selected.player, math.huge) or aerial.choose(snap, math.huge, get("MCMaceCone"))
     if not value or not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > reach + get("MCMaceChaseMargin") then
       return false
     end
@@ -281,32 +262,14 @@ function Mace.prepare(snap, requested)
     return true
   end
   pending.target = value
-  if
-    geometry.grounded(snap)
-    or snap.now - pending.at > 8
-    or aerial.horizontal(snap, value) > (geometry.stats(pending.tool).reach or 3) + get("MCMaceChaseMargin")
-  then
-    finish(snap, false, false, "Aproximação encerrada — reinicie")
-    return true
-  end
-  if not requested and not pending.requested then
-    local evidence = combatTarget(snap)
-    if not evidence or evidence.character ~= value.character then
-      finish(snap, false, false, "Combate encerrado")
-      return true
-    end
-  end
   if not aerial.feasible(snap, value) then
-    aerial.release()
-    pending.hiddenAt = pending.hiddenAt or snap.now
-    if snap.now - pending.hiddenAt > 0.5 then
-      finish(snap, false, false, "Alvo perdido — reinicie")
-    else
-      message = "Aguardando linha de ataque"
-    end
+    message = "Aguardando linha de ataque"
     return true
   end
-  pending.hiddenAt = nil
+  if geometry.grounded(snap) then
+    finish(snap, false, false)
+    return true
+  end
   local gap = aerial.distance(snap, value)
   local reach = geometry.stats(pending.tool).reach or 3
   if pending.wasAbove and snap.eye.Y < value.root.Position.Y and gap > reach then
@@ -345,28 +308,14 @@ function Mace.prepare(snap, requested)
   return true
 end
 function Mace.aim(snap, dt)
-  if not pending or pending.character ~= snap.character or pending.phase == "confirm" or native.blocked(snap) or geometry.grounded(snap) then
+  if not pending or pending.character ~= snap.character then
+    return false
+  end
+  if geometry.grounded(snap) then
     aerial.release()
     return false
   end
-  local value = aerial.target(snap, pending.target.player, math.huge)
-  local reach = geometry.stats(pending.tool).reach or 3
-  if
-    not value
-    or value.character ~= pending.target.character
-    or not aerial.feasible(snap, value)
-    or aerial.distance(snap, value) > reach + get("MCMaceChaseMargin")
-  then
-    aerial.release()
-    return false
-  end
-  if not pending.requested then
-    local evidence = combatTarget(snap)
-    if not evidence or evidence.character ~= value.character then
-      aerial.release()
-      return false
-    end
-  end
+  local value = pending.target
   local point = aerial.point(value, 0, get("MCMaceHead"))
   local direction = point - snap.eye
   if direction.Magnitude < 0.001 then
@@ -377,19 +326,10 @@ function Mace.aim(snap, dt)
     direction = reachable
     point = snap.eye + direction * (value.root.Position - snap.eye).Magnitude
   end
-  local committed = Mace.committed(snap)
-  if not committed and snap.camera.CFrame.LookVector:Dot(direction.Unit) < math.cos(math.rad(15)) then
-    aerial.release()
-    return false
-  end
-  local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
-  return aerial.aim(snap, direction.Unit, dt, committed and speed or math.min(speed, 30), point)
+  return aerial.aim(snap, direction.Unit, dt, get("MCMaceAimSpeed") * get("MCMaceTempo"), point)
 end
 function Mace.strike(snap)
   if not pending or pending.phase ~= "prepare" or pending.character ~= snap.character or native.blocked(snap) then
-    return
-  end
-  if not Mace.committed(snap) then
     return
   end
   local value, tool = pending.target, pending.tool
@@ -454,7 +394,7 @@ Mace.__contract = {
     Utils = { "getConfigValue" },
     Options = { "observe" },
     Lifetime = { "scope" },
-    Target = { "current", "recent", "remember", "abandon" },
+    Target = { "recent", "remember", "abandon" },
   },
 }
 return Mace
