@@ -5,7 +5,7 @@ local utils, bridge, geometry, inventory, player, storage, controller, charge
 local dispatching, callback, hooked, original, hooker, restoreAim
 local lastAttack, lastUse, nextHook = -math.huge, {}, 0
 local observed, heldTool, equippedAt = nil, nil, -math.huge
-local preferred, expected, holdingUse
+local preferred, expected
 local sprintOwner, sprintWasOn, sprintAt
 local nextLibraryScan = 0
 local dispatchUntil = 0
@@ -170,29 +170,6 @@ function Native.weapon(snap, target)
     end
   end
   return tool
-end
-function Native.holdUse(snap, begin)
-  if not controller or type(controller.BeginTouch) ~= "function" or type(controller.EndTouch) ~= "function" then
-    return false
-  end
-  if begin then
-    if holdingUse == snap.character then
-      return true
-    end
-    if Native.blocked(snap) then
-      return false
-    end
-    dispatching, dispatchUntil = true, os.clock() + 0.5
-    local ok, accepted = pcall(controller.BeginTouch, "Use")
-    dispatching = false
-    holdingUse = ok and accepted and snap.character or nil
-    return holdingUse ~= nil
-  end
-  if holdingUse then
-    pcall(controller.EndTouch, "Use")
-    holdingUse = nil
-  end
-  return true
 end
 function Native.charge(snap)
   local speed = geometry.stats(snap.tool).speed or 1.6
@@ -411,7 +388,6 @@ function Native.busy()
   return dispatching == true
 end
 function Native.reset()
-  Native.holdUse(nil, false)
   preferred, expected = nil, nil
   if restoreAim then
     restoreAim()
@@ -441,7 +417,6 @@ Native.__contract = {
     "charge",
     "weapon",
     "restore",
-    "holdUse",
     "attack",
     "use",
     "useState",

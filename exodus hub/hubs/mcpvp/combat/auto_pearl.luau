@@ -5,7 +5,7 @@ local native, geometry, target, units, ballistics, tuning, utils, aim, predictio
 local shot, motion, retryAt = nil, nil, 0
 local speed, gravity, drag, inheritance = 30, 12, 0.99, 0
 local renderLead, measuredLatency = 1 / 60, nil
-local escapeEvidence, fleeing
+local escapeEvidence, fleeing, recoveryTarget, outside
 function Pearl.setup(deps)
   native, geometry, target, units, ballistics, tuning, utils, aim, prediction =
     deps.Native, deps.Geometry, deps.Target, deps.Units, deps.Ballistics, deps.Options.tuning, deps.Utils, deps.Aim, deps.Prediction
@@ -23,7 +23,7 @@ local function restore(snap)
   return shot.restored
 end
 function Pearl.reset()
-  escapeEvidence, fleeing = nil, nil
+  escapeEvidence, fleeing, recoveryTarget, outside = nil, nil, nil, nil
   local snap = native.snapshot()
   restore(snap)
   shot, motion, retryAt = nil, nil, 0
@@ -81,7 +81,10 @@ function Pearl.observe(snap)
       shot.failed, shot.restoreAt, shot.phase = false, snap.now, "restore"
       shot.untilAt = math.max(snap.now + 0.2, shot.requestAt + shot.plan.duration + 0.7)
       if shot.chosen then
-        target.attacked(snap, shot.chosen)
+        recoveryTarget =
+          { character = shot.chosen.character, id = shot.chosen.id, owner = snap.character, untilAt = shot.untilAt + tuning.pearlReengageSeconds }
+      end
+      if shot.chosen then
         target.pursue(snap, shot.chosen, shot.untilAt + 2)
       end
     end
@@ -89,7 +92,7 @@ function Pearl.observe(snap)
   if shot.phase == "restore" and not native.blocked(snap) then
     if restore(snap) or snap.now - shot.restoreAt >= 1 then
       if shot.failed or shot.manual then
-        local delay = shot.failed and 1 or 0.15
+        local delay = shot.failed and tuning.pearlRetrySeconds or 0.15
         shot, retryAt = nil, snap.now + delay
       else
         shot.phase = "flight"
@@ -97,10 +100,18 @@ function Pearl.observe(snap)
       return true
     end
   elseif shot.phase == "flight" then
-    local moved = units.distance(snap.root.Position, shot.requestRoot) >= 2
-    local arrived = moved and units.distance(snap.root.Position, units.toWorld(shot.plan.landing)) < 3
-    if arrived or snap.now >= shot.untilAt then
-      shot, retryAt = nil, snap.now + 0.15
+    local marker = snap.character:GetAttribute("PearlTeleportAt")
+    local elapsed = math.max(0, snap.now - shot.positionAt)
+    local travelled = units.distance(snap.root.Position, shot.position)
+    local expected = units.toBlocks(snap.root.AssemblyLinearVelocity).Magnitude * elapsed
+    local teleported = marker ~= nil and marker ~= shot.teleport or travelled > math.max(2, expected * 2 + 0.5)
+    shot.position, shot.positionAt = snap.root.Position, snap.now
+    if teleported or snap.now >= shot.untilAt then
+      local delay = teleported and tuning.pearlReengageSeconds or tuning.pearlRetrySeconds
+      if recoveryTarget then
+        recoveryTarget.untilAt = snap.now + tuning.pearlReengageSeconds
+      end
+      shot, retryAt, outside = nil, snap.now + delay, nil
     end
   end
 end
@@ -311,7 +322,9 @@ local function advance(snap)
     shot.plan.direction, shot.plan.landing, shot.plan.duration = direction, verified.landing, verified.duration
   end
   shot.count, shot.requestAt = tonumber(shot.tool:GetAttribute("Count")) or 0, snap.now
-  shot.requestRoot, shot.requestVelocity = snap.root.Position, units.toBlocks(snap.root.AssemblyLinearVelocity)
+  shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
+  shot.teleport = snap.character:GetAttribute("PearlTeleportAt")
+  shot.position, shot.positionAt = snap.root.Position, snap.now
   shot.phase = "confirm"
   shot.failed = not native.use(snap, shot.tool, shot.plan.direction)
 
@@ -366,6 +379,23 @@ function Pearl.aim(snap, dt)
   end
   return false
 end
+function Pearl.recovery(snap)
+  if not recoveryTarget then
+    return nil
+  end
+  local value = target.active(snap)
+  if
+    snap.character ~= recoveryTarget.owner
+    or snap.now > recoveryTarget.untilAt
+    or not value
+    or value.id ~= recoveryTarget.id
+    or value.character ~= recoveryTarget.character
+  then
+    recoveryTarget = nil
+    return nil
+  end
+  return recoveryTarget.character
+end
 function Pearl.prepare(snap)
   if shot and shot.character ~= snap.character then
     shot, motion = nil, nil
@@ -386,7 +416,20 @@ function Pearl.prepare(snap)
   local weapon = native.weapon(snap, value) or snap.tool
   local near = target.near(snap)
   if near and geometry.direction(snap, near, weapon) then
+    outside = nil
     Pearl.cancelPrepared(snap)
+    return
+  end
+  local reach = geometry.stats(weapon).reach or 3
+  if value.distance <= reach + 0.75 then
+    outside = nil
+    Pearl.cancelPrepared(snap)
+    return
+  end
+  if not outside or outside.id ~= value.id then
+    outside = { id = value.id, at = snap.now }
+  end
+  if snap.now - outside.at < tuning.pearlDepartureSeconds then
     return
   end
   if not motion or not motion.ready then
@@ -438,6 +481,7 @@ Pearl.__contract = {
     "cancelPrepared",
     "aim",
     "throw",
+    "recovery",
   },
   requires = {
     Native = "mcpnative",

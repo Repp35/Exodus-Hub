@@ -1,14 +1,14 @@
 -- [[ mcpsurvival ]]
 --!optimize 2
 local Survival = {}
-local native, geometry, target, pearl, inventory, units, utils
-local owner, apple, escape, routeJob, walking
-local health, damage, interval, hurtAt, hits = nil, 0, 0.6, nil, 0
-local nextApple, nextRoute, episode = 0, 0, false
-local generation, eatingDuration = 0, 1.6
+local native, geometry, target, pearl, units, utils
+local owner, escape, routeJob, walking
+local health
+local nextRoute, episode = 0, false
+local generation = 0
 local FLAT = Vector3.new(1, 0, 1)
 function Survival.setup(deps)
-  native, geometry, target, pearl, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Pearl, deps.Inventory, deps.Units, deps.Utils
+  native, geometry, target, pearl, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Pearl, deps.Units, deps.Utils
   return true
 end
 local function stopWalking(snap)
@@ -22,94 +22,12 @@ local function stopWalking(snap)
 end
 function Survival.reset()
   local snap = native.snapshot()
-  native.holdUse(nil, false)
   stopWalking(snap)
-  owner, apple, escape, routeJob, health = nil, nil, nil, nil, nil
-  damage, interval, hurtAt, hits, nextApple, nextRoute, episode = 0, 0.6, nil, 0, 0, 0, false
+  owner, escape, routeJob, health = nil, nil, nil, nil
+  nextRoute, episode = 0, false
   generation += 1
 end
-function Survival.busy() return apple ~= nil or escape ~= nil end
-local function findApple()
-  local slots = inventory.slots()
-  for slot = 1, 9 do
-    local tool = slots and slots[slot]
-    if tool and tool.Parent and tool.Name == "Gold Apple" and (tonumber(tool:GetAttribute("Count")) or 1) > 0 then
-      return tool
-    end
-  end
-  return nil
-end
-local function finishApple(snap, completed)
-  native.holdUse(nil, false)
-  apple.finishedAt = apple.finishedAt or snap.now
-  if not native.restore(snap, apple.previous) and snap.now - apple.finishedAt < 1 then
-    return false
-  end
-  apple, nextApple = nil, snap.now + (completed and eatingDuration or 0.8)
-  if escape then
-    escape.fed = completed == true
-    if completed then
-      escape.progressAt = snap.now
-    end
-  end
-  return true
-end
-local function eat(snap)
-  if not apple then
-    return false
-  end
-  local tool = apple.tool
-  local consumed = not tool.Parent or (tonumber(tool:GetAttribute("Count")) or apple.count) < apple.count
-  if consumed then
-    finishApple(snap, true)
-    return true
-  end
-  if apple.started then
-    local untilAt = tonumber(tool:GetAttribute("EatingUntil")) or 0
-    local since = tonumber(tool:GetAttribute("EatingStarted")) or 0
-    local duration = tonumber(tool:GetAttribute("EatingDuration")) or untilAt - since
-    if duration > 0 and duration < 10 then
-      eatingDuration = duration
-    end
-    local serverNow = workspace:GetServerTimeNow()
-    local active = untilAt > serverNow or snap.character:GetAttribute("EatingApple") == true
-    local expired = untilAt > 0 and serverNow > untilAt + 0.5 or untilAt <= 0 and snap.now - apple.started > math.max(3, eatingDuration + 1)
-    if active and not expired then
-      apple.ack = true
-      if escape then
-        escape.progressAt = snap.now
-      end
-      return true
-    end
-    if active and expired then
-      -- Cancel a stale native hold, never a still-running first apple.
-      finishApple(snap)
-      return true
-    end
-    -- No synthetic release or equipment change while the native eating action is active.
-    if snap.tool ~= tool or apple.ack or snap.now - apple.started > 2.5 then
-      finishApple(snap)
-    end
-    return true
-  end
-  if snap.now > apple.deadline then
-    finishApple(snap)
-  elseif native.equip(snap, tool) and native.holdUse(snap, true) then
-    apple.started = snap.now
-  end
-  return true
-end
-local function beginApple(snap)
-  if apple or snap.now < nextApple or native.blocked(snap) then
-    return false
-  end
-  local tool = findApple()
-  if not tool then
-    return false
-  end
-  apple = { tool = tool, previous = snap.tool, count = tonumber(tool:GetAttribute("Count")) or 1, deadline = snap.now + 1 }
-  return eat(snap)
-end
+function Survival.busy() return escape ~= nil end
 local function rayParams(snap)
   local ray = RaycastParams.new()
   local ignored = { snap.character, snap.camera }
@@ -236,36 +154,10 @@ function Survival.move(snap)
   end
 end
 local function observeHealth(snap)
-  if health and snap.humanoid.Health < health then
-    local loss = health - snap.humanoid.Health
-    if hurtAt and snap.now - hurtAt >= 0.15 and snap.now - hurtAt <= 3 then
-      interval = interval * 0.5 + (snap.now - hurtAt) * 0.5
-      hits += 1
-    else
-      hits = 1
-    end
-    damage = damage > 0 and damage * 0.5 + loss * 0.5 or loss
-    hurtAt = snap.now
-    if not escape then
-      episode = false
-    end
+  if health and snap.humanoid.Health < health and not escape then
+    episode = false
   end
   health = snap.humanoid.Health
-end
-local function appleDue(snap, value)
-  if not value or hits < 2 or not hurtAt or snap.now - hurtAt > 3 or damage <= 0 then
-    return false
-  end
-  if geometry.stats(value.character:FindFirstChildOfClass("Tool")).type ~= "sword" then
-    return false
-  end
-  local absorption = tonumber(snap.character:GetAttribute("Absorption")) or tonumber(snap.player:GetAttribute("Absorption")) or 0
-  local hitsLeft = math.max(1, math.ceil((snap.humanoid.Health + absorption) / damage))
-  local nextHit = math.max(0, interval - (snap.now - hurtAt))
-  local timeToPop = nextHit + (hitsLeft - 1) * interval
-  local tool = findApple()
-  local duration = tool and tonumber(tool:GetAttribute("EatingDuration")) or eatingDuration
-  return timeToPop <= duration + 0.2
 end
 function Survival.step(snap, available)
   if owner ~= snap.character then
@@ -275,10 +167,6 @@ function Survival.step(snap, available)
   observeHealth(snap)
   if escape and escape.foe and escape.foe.Parent then
     escape.position = escape.foe.Position
-  end
-  if apple then
-    eat(snap)
-    return true
   end
   if utils.getConfigValue("MCAutoEscape") ~= true then
     if escape or routeJob or walking then
@@ -301,16 +189,11 @@ function Survival.step(snap, available)
       origin = snap.root.Position,
       progressPosition = snap.root.Position,
       progressAt = snap.now,
-      fed = false,
     }
     pearl.cancelPrepared(snap)
-    target.abandon(snap)
     generation += 1
   end
   if not escape then
-    if available and not pearl.busy() and hasTotem and appleDue(snap, value) then
-      return beginApple(snap)
-    end
     return false
   end
   if units.distance(snap.root.Position, escape.progressPosition) >= 0.5 or pearl.escaping() then
@@ -333,14 +216,6 @@ function Survival.step(snap, available)
   if pearl.escaping() then
     escape.launched = true
   end
-  if (escape.launched or pearl.pending() or walking or not native.find(snap, "Pearl", true)) and not escape.fed then
-    if beginApple(snap) then
-      return true
-    end
-    if not findApple() then
-      escape.fed = true
-    end
-  end
   if (escape.search or snap.now >= nextRoute) and not pearl.pending() and not escape.launched then
     nextRoute = snap.now + 0.5
     local route, searching
@@ -352,14 +227,11 @@ function Survival.step(snap, available)
       pearl.launch(snap, route, true)
     elseif not searching then
       requestWalk(snap)
-      if not escape.fed and beginApple(snap) then
-        return true
-      end
     end
   end
   local far = escape.position and units.distance(snap.root.Position, escape.position) >= 12
   local moved = units.distance(snap.root.Position, escape.origin) >= 8
-  if escape.fed and (far or not escape.position and moved or snap.humanoid.Health > snap.humanoid.MaxHealth * 0.6 or hasTotem) then
+  if far or not escape.position and moved or snap.humanoid.Health > snap.humanoid.MaxHealth * 0.6 or hasTotem then
     escape, episode, routeJob = nil, true, nil
     generation += 1
     stopWalking(snap)
@@ -378,16 +250,14 @@ Survival.__contract = {
     Geometry = "mcpgeometry",
     Target = "mcptarget",
     Pearl = "autopearl",
-    Inventory = "mcpinventory",
     Units = "mcpunits",
     Utils = "utils",
   },
   requiresMethods = {
-    Native = { "snapshot", "restore", "equip", "holdUse", "blocked", "find", "jump" },
-    Geometry = { "stats", "grounded", "headroom", "jumpRisk" },
-    Target = { "current", "threat", "abandon" },
+    Native = { "snapshot", "find", "jump" },
+    Geometry = { "grounded", "headroom", "jumpRisk" },
+    Target = { "current", "threat" },
     Pearl = { "route", "launch", "advance", "busy", "pending", "escaping", "cancelPrepared" },
-    Inventory = { "slots" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Utils = { "getConfigValue", "recordError" },
   },

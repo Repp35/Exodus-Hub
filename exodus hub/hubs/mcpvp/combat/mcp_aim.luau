@@ -251,18 +251,20 @@ function Aim.step(snap, focus, dt, recovery)
   local aim, pull, speed, radius
   local locking = lock and focus and geometry.direction(snap, focus, snap.tool) ~= nil
   if locking then
-    local point = lockPoint(snap, focus)
-    local distance
-    aim, distance = direction(snap, focus.character, tuning.focusRangeBlocks, point)
-    if aim then
-      held, pull = focus.character, 24
-      -- Close crossings must not whip the camera around and redirect forward input into an orbit.
-      speed = math.rad(360) * math.clamp((distance - 0.45) / 1.55, 0, 1)
-      radius = math.atan(0.1 / math.max(0.1, units.distance(point, snap.camera.CFrame.Position)))
+    local _, inside = geometry.aimPoint(snap, focus.character, focus.root)
+    if not inside then
+      local point = lockPoint(snap, focus)
+      local desired = direction(snap, focus.character, tuning.focusRangeBlocks, point)
+      if desired then
+        snap.camera.CFrame = CFrame.lookAt(snap.camera.CFrame.Position, point)
+      end
     end
-  else
-    lockRoot, lockSide = nil, nil
+    held = focus.character
+    Aim.observe(snap)
+    return
   end
+  lockRoot, lockSide = nil, nil
+  recovery = recovery or (focus and focus.distance <= tuning.targetRetentionRangeBlocks and focus.character or nil)
   if not aim and enabled then
     if recovery then
       if snap.now - manualAt < 0.15 or stick then
@@ -271,31 +273,13 @@ function Aim.step(snap, focus, dt, recovery)
       local root = recovery:FindFirstChild("HumanoidRootPart")
       local delta = root and geometry.point(recovery, root) - snap.camera.CFrame.Position
       aim = delta and delta.Magnitude > 0.001 and delta.Unit or nil
-      if aim and snap.camera.CFrame.LookVector:Dot(aim) < math.cos(math.rad(20)) then
-        aim = nil
-      end
-      radius = math.rad(6)
+      radius = 0
     else
       aim = assist(snap)
     end
-    pull, speed = 10, math.rad(84)
-    if input.PreferredInput == Enum.PreferredInput.Gamepad then
+    pull, speed = recovery and 14 or 10, math.rad(recovery and 540 or 84)
+    if not recovery and input.PreferredInput == Enum.PreferredInput.Gamepad then
       pull, speed = 2.9, math.rad(24)
-    end
-  end
-  if locking and aim and held == focus.character and not recovery then
-    local root = held:FindFirstChild("HumanoidRootPart")
-    if root then
-      local _, inside = geometry.aimPoint(snap, held, root)
-      if inside then
-        Aim.observe(snap)
-        return
-      end
-      local point = lockPoint(snap, { character = held, root = root })
-      local delta = point - snap.camera.CFrame.Position
-      if delta.Magnitude > 0.001 and geometry.visible(snap, point, held, snap.camera.CFrame.Position) then
-        aim = delta.Unit
-      end
     end
   end
   local frame = snap.camera.CFrame

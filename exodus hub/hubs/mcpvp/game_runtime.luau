@@ -102,7 +102,7 @@ function Runtime.bind(loaded)
       return true
     end
     synchronize(snap)
-    local chosen = target.manual(snap, direction, false)
+    local chosen = target.manual(snap, direction, true)
     direction = direction or native.realAim(snap)
     if chosen and not loaded.mcpgeometry.hit(snap, chosen, snap.tool, direction) then
       chosen = nil
@@ -249,7 +249,7 @@ function Runtime.bind(loaded)
         if not supplies.busy() and not native.blocked(snap) then
           local aimingPearl = pearl.aim(snap, dt)
           if not aimingPearl and not pearl.busy() and not survival.busy() then
-            aim.step(snap, target.near(snap), dt)
+            aim.step(snap, target.active(snap), dt, pearl.recovery(snap))
           end
         end
         aim.observe(snap)

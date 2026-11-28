@@ -52,55 +52,25 @@ function Target.current(snap)
   local value = Target.tracked(snap)
   return fight and not fight.suspended and value or nil
 end
-local function suspend(snap, value)
-  if fight and value.distance > tuning.focusRangeBlocks then
-    fight.suspended, fight.resumeUntil, fight.sawOutside = true, snap.now + tuning.pursuitResumeSeconds, not aim.looking(snap, value)
-    aim.pause(snap)
-  else
-    Target.abandon(snap, value)
-  end
-end
 function Target.abandon(snap, value)
   if fight and (not value or value.id == fight.id) and owner == snap.character then
     fight, attempted, swings = nil, nil, {}
     aim.pause(snap)
   end
 end
-local function continuing(snap, value)
-  return fight and fight.confirmed and utils.getConfigValue("MCAutoSword") == true and value and geometry.direction(snap, value, snap.tool) ~= nil
-end
 function Target.observeView(snap)
   local value = Target.tracked(snap)
   if not value then
     return
   end
-  if fight.suspended then
-    if snap.now > fight.resumeUntil then
-      Target.abandon(snap, value)
-      return
-    end
-    local looking = aim.looking(snap, value)
-    if not looking then
-      fight.sawOutside = true
-    end
-    if looking and (fight.sawOutside or aim.returning(snap, value)) then
-      fight.suspended, fight.lookAt = false, snap.now
-      aim.reset()
-    end
-    return
-  end
-  if not continuing(snap, value) and aim.yielding(snap, value) then
-    suspend(snap, value)
-    return
-  end
-  if aim.looking(snap, value) then
+  if value.distance <= tuning.targetRetentionRangeBlocks or aim.looking(snap, value) then
     fight.lookAt = snap.now
   end
-  if fight.pursuitUntil and snap.now <= fight.pursuitUntil then
-    fight.lookAt = snap.now
-    return
+  local untilAt = math.max(fight.lookAt, fight.at, fight.replyAt)
+  if fight.pursuitUntil then
+    untilAt = math.max(untilAt, fight.pursuitUntil)
   end
-  if snap.now - fight.lookAt > tuning.lookAwaySeconds and snap.now - fight.replyAt > tuning.retaliationSeconds then
+  if snap.now - untilAt > tuning.lookAwaySeconds then
     Target.abandon(snap, value)
   end
 end
@@ -122,7 +92,6 @@ local function select(snap, value)
     at = snap.now,
     lookAt = snap.now,
     replyAt = -math.huge,
-    manualCount = 0,
     manualAt = -math.huge,
   }
   aim.reset()
@@ -204,10 +173,6 @@ function Target.observe(snap)
     owner = snap.character
   end
   local current = Target.current(snap)
-  if current and not continuing(snap, current) and aim.yielding(snap, current) then
-    suspend(snap, current)
-    current = nil
-  end
   local hurt = health and snap.humanoid.Health < health
   health = snap.humanoid.Health
   if hurt then
@@ -268,7 +233,7 @@ Target.__contract = {
     Utils = { "getConfigValue" },
     Native = { "snapshot", "blocked" },
     Units = { "distance" },
-    Aim = { "reset", "pause", "looking", "yielding", "returning" },
+    Aim = { "reset", "pause", "looking" },
   },
   requiresData = { Options = { "tuning" } },
 }
