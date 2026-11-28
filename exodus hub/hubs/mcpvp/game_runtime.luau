@@ -72,6 +72,7 @@ function Runtime.bind(loaded)
       elseif name == "melee" then
         melee.reset()
       elseif name == "aim" then
+        loaded.mcpaerial.release()
         aim.reset()
       else
         Runtime.reset(true)

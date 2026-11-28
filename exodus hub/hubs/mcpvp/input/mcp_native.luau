@@ -237,7 +237,8 @@ local function call(action, snap, direction)
   local marker = snap.character:GetAttribute("LocalAttackSwing")
   local ok, accepted = pcall(function()
     if not visibleUse then
-      aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction)
+      local up = math.abs(direction.Y) > 0.98 and Vector3.new(0, 0, 1) or Vector3.yAxis
+      aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction, up)
       player:SetAttribute("FrontCameraAimDirection", direction)
       player:SetAttribute("FrontCameraAimCFrame", aimFrame)
     end
