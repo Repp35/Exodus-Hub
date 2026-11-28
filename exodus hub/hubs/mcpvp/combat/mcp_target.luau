@@ -66,13 +66,12 @@ function Target.abandon(snap, value)
     aim.pause(snap)
   end
 end
+local function continuing(snap, value)
+  return fight and fight.confirmed and utils.getConfigValue("MCAutoSword") == true and value and geometry.direction(snap, value, snap.tool) ~= nil
+end
 function Target.observeView(snap)
   local value = Target.tracked(snap)
   if not value then
-    return
-  end
-  if not fight.confirmed and snap.now - fight.at > (utils.getConfigValue("MCCombatStartWindow") or 1.5) then
-    Target.abandon(snap, value)
     return
   end
   if fight.suspended then
@@ -90,7 +89,7 @@ function Target.observeView(snap)
     end
     return
   end
-  if aim.yielding(snap, value) then
+  if not continuing(snap, value) and aim.yielding(snap, value) then
     suspend(snap, value)
     return
   end
@@ -158,6 +157,7 @@ function Target.manual(snap, direction, confirm)
   end
   if confirm and snap.now - fight.manualAt >= 0.12 then
     fight.manualAt = snap.now
+    fight.confirmed = true
   end
   fight.at, attempted = snap.now, { at = snap.now, id = fight.id, manualAt = fight.manualAt }
   return chosen
@@ -204,7 +204,7 @@ function Target.observe(snap)
     owner = snap.character
   end
   local current = Target.current(snap)
-  if current and aim.yielding(snap, current) then
+  if current and not continuing(snap, current) and aim.yielding(snap, current) then
     suspend(snap, current)
     current = nil
   end
@@ -227,12 +227,7 @@ end
 function Target.hit(now)
   if fight and attempted and attempted.id == fight.id and now - attempted.at < 2.5 then
     fight.at, activity = now, now
-    if attempted.manualAt and attempted.manualAt > (fight.countedAt or -math.huge) then
-      local window = utils.getConfigValue("MCCombatStartWindow") or 1.5
-      fight.manualCount = now - (fight.hitAt or -math.huge) <= window and fight.manualCount + 1 or 1
-      fight.hitAt, fight.countedAt = now, attempted.manualAt
-      fight.confirmed = fight.confirmed or fight.manualCount >= (utils.getConfigValue("MCCombatStartHits") or 2)
-    end
+
   end
   attempted = nil
 end
@@ -269,7 +264,7 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim", Utils = "utils" },
   requiresMethods = {
-    Geometry = { "allowed", "hit", "incoming", "visible", "melee" },
+    Geometry = { "allowed", "hit", "incoming", "visible", "melee", "direction" },
     Utils = { "getConfigValue" },
     Native = { "snapshot", "blocked" },
     Units = { "distance" },

@@ -2,7 +2,7 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength", "MCCritJump" },
+  legacy = { "MCAimStrength", "MCCritJump", "MCAutoApple", "MCCombatStartHits", "MCCombatStartWindow" },
   defaults = {
     MCAimLock = true,
     MCAimSide = false,
@@ -11,18 +11,11 @@ Options.__config = {
     MCAutoStrength = true,
     MCAutoSpeed = true,
     MCAutoEscape = true,
-    MCAutoApple = false,
     MCAutoCrit = true,
-    MCCombatStartHits = 2,
-    MCCombatStartWindow = 1.5,
     MCAutoSword = true,
     MCAutoPearl = true,
     MCAutoRefill = true,
     MCAutoTotem = true,
-  },
-  constraints = {
-    MCCombatStartHits = { min = 2, max = 5, choices = { 2, 3, 4, 5 } },
-    MCCombatStartWindow = { min = 0.5, max = 3 },
   },
   schema = {
     MCAimLock = "boolean",
@@ -32,10 +25,7 @@ Options.__config = {
     MCAutoStrength = "boolean",
     MCAutoSpeed = "boolean",
     MCAutoEscape = "boolean",
-    MCAutoApple = "boolean",
     MCAutoCrit = "boolean",
-    MCCombatStartHits = "rate",
-    MCCombatStartWindow = "rate",
     MCAutoSword = "boolean",
     MCAutoPearl = "boolean",
     MCAutoRefill = "boolean",
@@ -57,8 +47,24 @@ Options.tuning = {
 }
 function Options.setup() return true end
 function Options.migrateConfig(data)
-  local changed = data.MCAimStrength ~= nil or data.MCCritJump ~= nil
-  data.MCAimStrength, data.MCCritJump = nil, nil
+  local changed = false
+  for _, key in ipairs({
+    "MCAimStrength",
+    "MCCritJump",
+    "MCAutoApple",
+    "MCCombatStartHits",
+    "MCCombatStartWindow",
+    "MCAdvancedSettings",
+    "MCAppleBallVisible",
+    "MCAppleBallScale",
+    "MCAppleBallSquare",
+    "MCAppleBallX",
+    "MCAppleBallY",
+  }) do
+    if data[key] ~= nil then
+      data[key], changed = nil, true
+    end
+  end
   return changed
 end
 Options.__contract = { provides = { "setup", "migrateConfig" }, data = { "tuning" }, requires = {} }

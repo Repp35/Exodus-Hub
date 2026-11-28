@@ -6,7 +6,6 @@ local owner, apple, escape, routeJob, walking
 local health, damage, interval, hurtAt, hits = nil, 0, 0.6, nil, 0
 local nextApple, nextRoute, episode = 0, 0, false
 local generation, eatingDuration = 0, 1.6
-local stationaryAt
 local FLAT = Vector3.new(1, 0, 1)
 function Survival.setup(deps)
   native, geometry, target, pearl, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Pearl, deps.Inventory, deps.Units, deps.Utils
@@ -27,7 +26,6 @@ function Survival.reset()
   stopWalking(snap)
   owner, apple, escape, routeJob, health = nil, nil, nil, nil, nil
   damage, interval, hurtAt, hits, nextApple, nextRoute, episode = 0, 0.6, nil, 0, 0, 0, false
-  stationaryAt = nil
   generation += 1
 end
 function Survival.busy() return apple ~= nil or escape ~= nil end
@@ -275,27 +273,11 @@ function Survival.step(snap, available)
     owner = snap.character
   end
   observeHealth(snap)
-  if snap.humanoid.MoveDirection.Magnitude <= 0.05 and units.toBlocks(snap.root.AssemblyLinearVelocity).Magnitude < 0.3 and geometry.grounded(snap) then
-    stationaryAt = stationaryAt or snap.now
-  else
-    stationaryAt = nil
-  end
   if escape and escape.foe and escape.foe.Parent then
     escape.position = escape.foe.Position
   end
   if apple then
     eat(snap)
-    return true
-  end
-  if
-    available
-    and utils.getConfigValue("MCAutoApple") == true
-    and stationaryAt
-    and snap.now - stationaryAt >= 0.5
-    and snap.humanoid.Health < snap.humanoid.MaxHealth
-    and not pearl.busy()
-    and beginApple(snap)
-  then
     return true
   end
   if utils.getConfigValue("MCAutoEscape") ~= true then

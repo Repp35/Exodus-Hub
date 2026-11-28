@@ -95,7 +95,9 @@ function Melee.prepare(snap)
       release(snap)
       return
     end
-    if native.charge(snap) < 1 then
+    local window = pending.critical and geometry.criticalWindow(snap) or 0
+    local speed = geometry.stats(pending.tool).speed or 1.6
+    if native.charge(snap) + speed * (window or 0) < 1 then
       return
     end
     if not pending.critical then
@@ -155,7 +157,7 @@ Melee.__contract = {
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "attack" },
-    Geometry = { "grounded", "direction", "jumpRisk", "criticalWindow", "melee", "falling" },
+    Geometry = { "grounded", "direction", "jumpRisk", "criticalWindow", "melee", "falling", "stats" },
     Target = { "isCurrent", "near", "attacked" },
     Utils = { "getConfigValue" },
   },

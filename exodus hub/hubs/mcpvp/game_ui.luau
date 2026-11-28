@@ -2,7 +2,6 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
-  { title = "Maçã ao parar", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
   { title = "Assistência de mira", label = "MIRA", key = "MCAimAssist", prefix = "MCAimAssistBall" },
   { title = "Ataque automático", label = "ATAQUE", key = "MCAutoSword", prefix = "MCSwordBall" },
@@ -49,7 +48,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Ataque automático",
               key = "MCAutoSword",
-              description = "Continua o combate após os ataques de confirmação.",
+              description = "Continua atacando no cooldown após seu primeiro ataque.",
             },
             {
               kind = "toggle",
@@ -118,7 +117,6 @@ GameUI.definition = {
           title = "Sobrevivência",
           column = 2,
           components = {
-            { kind = "toggle", title = "Maçã ao parar", key = "MCAutoApple", description = "Come parado, no chão e com vida incompleta." },
             {
               kind = "toggle",
               title = "Poções automáticas",
@@ -161,8 +159,9 @@ local miniComponents = {
   },
 }
 GameUI.__config = {
-  schema = { MCMiniSettings = "boolean", MCAdvancedSettings = "boolean" },
-  defaults = { MCMiniSettings = false, MCAdvancedSettings = false },
+  schema = { MCMiniSettings = "boolean" },
+  legacy = { "MCAdvancedSettings", "MCAppleBallVisible", "MCAppleBallScale", "MCAppleBallSquare", "MCAppleBallX", "MCAppleBallY" },
+  defaults = { MCMiniSettings = false },
 }
 for _, ball in ipairs(miniBalls) do
   local visibleKey = ball.prefix .. "Visible"
@@ -202,44 +201,6 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
   columns = 1,
   sections = { { components = miniComponents } },
 }
-local sections = GameUI.definition.pages[1].sections
-sections[#sections + 1] = {
-  title = "Ações",
-  column = 1,
-  components = {
-    { kind = "button", title = "Lançar pérola", action = "onThrowPearl", description = "Lança na direção da mira." },
-    { kind = "button", title = "Encerrar PvP", action = "onStopPvP", description = "Cancela as ações e libera o alvo." },
-  },
-}
-local sword = sections[1].components
-table.insert(sword, 2, {
-  kind = "toggle",
-  title = "Avançado",
-  key = "MCAdvancedSettings",
-  parentKey = "MCAutoSword",
-  description = "Ajuste a confirmação de início do combate.",
-})
-table.insert(sword, 3, {
-  kind = "slider",
-  title = "Acertos para iniciar",
-  key = "MCCombatStartHits",
-  parentKey = "MCAdvancedSettings",
-  min = 2,
-  max = 5,
-  increment = 1,
-  description = "Acertos manuais confirmados no mesmo alvo.",
-})
-table.insert(sword, 4, {
-  kind = "slider",
-  title = "Intervalo de confirmação",
-  key = "MCCombatStartWindow",
-  parentKey = "MCAdvancedSettings",
-  min = 0.5,
-  max = 3,
-  increment = 0.1,
-  valueName = "s",
-  description = "Tempo máximo entre os acertos iniciais.",
-})
 function GameUI.setup() return true end
 GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
 return GameUI
