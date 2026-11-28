@@ -348,10 +348,10 @@ function Native.jump(snap)
   if Native.blocked(snap) or snap.humanoid.Sit or snap.humanoid.PlatformStand then
     return false
   end
+  -- VoxelAirMovement listens to StateChanged as well as the Jump property.
+  -- Preserve the native jump pulse for opening Elytra in midair.
   snap.humanoid.Jump = true
-  if geometry.grounded(snap) then
-    snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-  end
+  snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
   return true
 end
 function Native.sprint(snap, stop, force)
