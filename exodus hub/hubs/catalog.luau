@@ -15,8 +15,8 @@ return {
     modules = {
       { name = "autopearl", path = "hubs/mcpvp/combat/auto_pearl.luau", hash = "2d01a40473201dc85365842f292a1054f19ea9d4ea6b022a3b063ed5567ee827" },
       { name = "mcpaim", path = "hubs/mcpvp/combat/mcp_aim.luau", hash = "3a60e6f1df4b3fdda14c9f0eb020a4b43e060b3cd33eb974d1a1cae21081eedd" },
-      { name = "mcpcombo", path = "hubs/mcpvp/combat/mcp_combo.luau", hash = "d3ceb3c5560e10b0fcc877ed40f524a7c34d2611e12dc535da8112260a79182d" },
-      { name = "mcplaunch", path = "hubs/mcpvp/combat/mcp_launch.luau", hash = "3f8d2df31b2482ddd62cd0ebf05ff8125a3c485f93cbbbffc5a98fe520f315e2" },
+      { name = "mcpcombo", path = "hubs/mcpvp/combat/mcp_combo.luau", hash = "ff206193e3c2f97e2cbd14bff7bdb90b6bf72ec6214b88429bb193bfe79080e1" },
+      { name = "mcplaunch", path = "hubs/mcpvp/combat/mcp_launch.luau", hash = "a1ac042b05d5dd38234a5ddd3327a19314f1c404f801b3bbd4797d20805486b8" },
       { name = "mcpmace", path = "hubs/mcpvp/combat/mcp_mace.luau", hash = "c093d4c1f7753a3d78c9a57b8314fc6d33ec5239945942207df15b83a57dcb3a" },
       { name = "mcpmelee", path = "hubs/mcpvp/combat/mcp_melee.luau", hash = "03e533fbc63287c8e0dc1ccefd06897e35b125f8afd386853c230e825ef31c4e" },
       { name = "mcpshield", path = "hubs/mcpvp/combat/mcp_shield.luau", hash = "539920be72d062bdef9a540051f6d4c948337fb8edca1f92006127b358abc17b" },

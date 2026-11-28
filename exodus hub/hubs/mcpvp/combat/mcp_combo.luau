@@ -86,9 +86,7 @@ function Combo.status()
   end
   return message
 end
-local function above(snap, value)
-  return value and value.root and value.root.Parent and snap.root.Position.Y >= value.root.Position.Y + units.toWorld(1.5)
-end
+local function above(snap, value) return value and value.root and value.root.Parent and snap.root.Position.Y >= value.root.Position.Y + units.toWorld(1.5) end
 local function opponent(snap)
   local value = cycle and aerial.target(snap, cycle.target.player, math.huge)
   return value and value.character == cycle.target.character and value or nil
