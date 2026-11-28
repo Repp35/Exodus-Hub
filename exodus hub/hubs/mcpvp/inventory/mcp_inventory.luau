@@ -6,6 +6,7 @@ local retryAt, nextToggle = 0, 0
 local controller
 local nextControllerScan = 0
 local dispatching = false
+local selectionSerial, selectionCharacter, selectionTool = 0, nil, nil
 function Inventory.setup(deps)
   utils, bridge = deps.Utils, deps.Bridge
   controller, nextControllerScan = nil, 0
@@ -61,6 +62,15 @@ function Inventory.find(kind, first, last)
   end
   return nil
 end
+local function selected(snap, tool)
+  selectionSerial += 1
+  selectionCharacter, selectionTool = snap.character, tool
+  return true
+end
+function Inventory.selection()
+  local consumed = pending and pending.hand and (not owned(pending.tool) or (tonumber(pending.tool:GetAttribute("Count")) or 0) < pending.count)
+  return selectionSerial, selectionCharacter, selectionTool, consumed == true
+end
 function Inventory.select(snap, slot)
   if Inventory.manual() then
     return false
@@ -70,12 +80,15 @@ function Inventory.select(snap, slot)
   if not owned(tool) or slot < 1 or slot > 9 then
     return false
   end
+  if snap.character:FindFirstChildOfClass("Tool") == tool then
+    return true
+  end
   if select then
     pcall(select, slot)
   end
   snap.tool = snap.character:FindFirstChildOfClass("Tool")
   if snap.tool == tool then
-    return true
+    return selected(snap, tool)
   end
   -- EquipTool is a fallback only for an item already proved to be in the hotbar.
   if slots[slot] ~= tool or not owned(tool) then
@@ -83,7 +96,10 @@ function Inventory.select(snap, slot)
   end
   pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
   snap.tool = snap.character:FindFirstChildOfClass("Tool")
-  return snap.tool == tool
+  if snap.tool == tool then
+    return selected(snap, tool)
+  end
+  return false
 end
 local function visible()
   local gui = utils.getLocalPlayer():FindFirstChildOfClass("PlayerGui")
@@ -261,17 +277,17 @@ function Inventory.totem(snap)
   if not tool then
     return false
   end
+  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+  local remote = folder and folder:FindFirstChild("InventoryAction")
+  if not remote then
+    return false
+  end
   local previous = snap.tool
   if slot <= 9 then
     if not Inventory.select(snap, slot) then
       return false
     end
   elseif not Inventory.open(snap) then
-    return false
-  end
-  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-  local remote = folder and folder:FindFirstChild("InventoryAction")
-  if not remote then
     return false
   end
   local operation = {
@@ -332,6 +348,7 @@ Inventory.__contract = {
     "slots",
     "find",
     "select",
+    "selection",
     "open",
     "present",
     "close",

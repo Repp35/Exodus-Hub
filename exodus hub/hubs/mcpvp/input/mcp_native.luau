@@ -7,6 +7,7 @@ local lastAttack, lastUse, nextHook = -math.huge, {}, 0
 local observed, heldTool, equippedAt = nil, nil, -math.huge
 local preferred, expected
 local selectionRevision, manualChoice = 0, false
+local inventorySelection = 0
 local sprintOwner, sprintWasOn, sprintAt
 local nextLibraryScan = 0
 local dispatchUntil = 0
@@ -48,6 +49,7 @@ function Native.snapshot()
     return nil
   end
   local tool, now = character:FindFirstChildOfClass("Tool"), os.clock()
+  local automaticSerial, automaticCharacter, automaticTool, automaticEmpty = inventory.selection()
   if observed ~= character then
     observed, heldTool, equippedAt = character, tool, -math.huge
     preferred, expected = tool, nil
@@ -58,13 +60,15 @@ function Native.snapshot()
         expected and (not expected.Parent or (tonumber(expected:GetAttribute("Count")) or 1) <= 0)
         or heldTool and (not heldTool.Parent or (tonumber(heldTool:GetAttribute("Count")) or 1) <= 0)
       )
-    if (tool ~= expected or tool == nil) and not consumed then
+    local automatic = automaticCharacter == character and (automaticSerial ~= inventorySelection and tool == automaticTool or tool == nil and automaticEmpty)
+    if (tool ~= expected or tool == nil) and not consumed and not automatic then
       preferred = tool
       manualChoice = true
       selectionRevision += 1
     end
     heldTool, equippedAt, expected = tool, now, nil
   end
+  inventorySelection = automaticSerial
   return {
     player = player,
     character = character,
@@ -442,6 +446,7 @@ end
 function Native.reset()
   preferred, expected = nil, nil
   selectionRevision, manualChoice = 0, false
+  inventorySelection = 0
   if restoreAim then
     restoreAim()
   end
@@ -488,7 +493,7 @@ Native.__contract = {
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
     Geometry = { "ready", "allowed", "eye", "stats", "direction", "melee", "blocking" },
-    Inventory = { "slots", "select", "manual" },
+    Inventory = { "slots", "select", "manual", "selection" },
   },
 }
 return Native
