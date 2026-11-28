@@ -36,6 +36,7 @@ local sharedServices = {
   },
   hubapi = { getAbilityAvailability = true },
   universalcontroller = { connectPhysics = true },
+  esp = { registerSource = true, unregisterSource = true, setEnabled = true },
   options = { get = true, isEnabled = true, describe = true, observe = true },
   lifetime = { scope = true, connections = true },
   profiler = { begin = true, finish = true, count = true },
@@ -48,7 +49,9 @@ local sharedServices = {
     createWorldLabel = true,
     createWorldBillboard = true,
     createWorldHighlight = true,
+    createWorldMarker = true,
     destroyWorldMarker = true,
+    openModal = true,
   },
   uinativeability = { create = true, reveal = true },
   propertybinding = { create = true, apply = true, release = true, getOriginal = true },
@@ -311,7 +314,17 @@ function GameScope.create(loaded, profile, bindings)
     local result = copy(definition)
     for field in pairs(result) do
       assert(
-        ({ pages = true, pageOrder = true, miniBalls = true, additions = true, createActions = true, input = true, abilityKeys = true, combatUI = true })[field],
+        ({
+          pages = true,
+          pageOrder = true,
+          miniBalls = true,
+          additions = true,
+          sharedSections = true,
+          createActions = true,
+          input = true,
+          abilityKeys = true,
+          combatUI = true,
+        })[field],
         "Unknown game UI field: " .. tostring(field)
       )
     end
@@ -334,6 +347,11 @@ function GameScope.create(loaded, profile, bindings)
     end
     for _, addition in ipairs(result.additions or {}) do
       assert(addition.page == "indeed" and addition.sectionTitle, "Game extensions require a named universal section")
+    end
+    for _, shared in ipairs(result.sharedSections or {}) do
+      assert(type(shared) == "table" and type(shared.id) == "string" and shared.id ~= "", "Invalid shared UI fragment")
+      assert(shared.page == nil or type(shared.page) == "string", "Invalid shared UI page")
+      assert(shared.parentKey == nil or type(shared.parentKey) == "string", "Invalid shared UI parent")
     end
     local visited = {}
     local function validate(value)

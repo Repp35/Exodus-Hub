@@ -366,7 +366,12 @@ end
 function ExodusUI.createWorldLabel(...) return assert(configuredDependencies, "Initialize the UI library").Markers.label(...) end
 function ExodusUI.createWorldBillboard(...) return assert(configuredDependencies, "Initialize the UI library").Markers.billboard(...) end
 function ExodusUI.createWorldHighlight(...) return assert(configuredDependencies, "Initialize the UI library").Markers.highlight(...) end
+function ExodusUI.createWorldMarker(...) return assert(configuredDependencies, "Initialize the UI library").Markers.create(...) end
 function ExodusUI.destroyWorldMarker(...) return assert(configuredDependencies, "Initialize the UI library").Markers.destroy(...) end
+function ExodusUI.openModal(definition)
+  assert(active and active.scope.alive, "UI is not initialized")
+  return active.kit.openModal(definition)
+end
 function ExodusUI.setIcon(image)
   assert(image == nil or type(image) == "string" or type(image) == "number", "Icon must be an asset id or image URI")
   if type(image) == "number" or (type(image) == "string" and image:match("^%d+$")) then
@@ -408,7 +413,7 @@ ExodusUI.__contract = {
     NotificationPolicy = "uinotifications",
   },
   requiresMethods = {
-    Markers = { "label", "billboard", "highlight", "destroy" },
+    Markers = { "label", "billboard", "highlight", "create", "destroy" },
     UIKit = { "create" },
     UIPages = { "create" },
     Commands = { "create" },
@@ -442,7 +447,9 @@ ExodusUI.__contract = {
     "createWorldLabel",
     "createWorldBillboard",
     "createWorldHighlight",
+    "createWorldMarker",
     "destroyWorldMarker",
+    "openModal",
   },
 }
 return ExodusUI

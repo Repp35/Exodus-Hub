@@ -103,6 +103,8 @@ assert(loaded.config.validatePatch({ DesktopNotifications = true, CornerNotifica
 assert(loaded.config.isPersistentKey("MiniUIScale"))
 assert(loaded.config.validatePatch({ MiniUIScale = 1.5 }))
 assert(not loaded.config.validatePatch({ MiniUIScale = 0 }))
+assert(loaded.config.validatePatch({ UniversalESPPlayerColor = { r = 1, g = 0.5, b = 0, a = 0.8 }, UniversalESPTagList = { { name = "ball", kind = "any", enabled = true } } }))
+assert(not loaded.config.validatePatch({ UniversalESPPlayerColor = { r = 2, g = 0, b = 0, a = 1 } }))
 local saved = { MiniUIScale = 1.5, AntiLagFloorCull = true }
 assert(loaded.hubapi.migrateConfig(saved))
 assert(saved.MiniUIScale == 1.5 and saved.AntiLagFloorCull == nil)

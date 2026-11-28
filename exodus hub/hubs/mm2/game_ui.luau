@@ -3,6 +3,7 @@
 local GameUI = {}
 GameUI.definition = {
   pageOrder = { "mm2-farm", "mm2-combat", "mm2-map", "mm2-visuals", "mm2-alerts" },
+  sharedSections = { { id = "esp", page = "mm2-visuals", parentKey = "ESPEnabled", title = "Universal ESP" } },
   pages = {
     {
       id = "mm2-farm",
@@ -210,10 +211,6 @@ GameUI.definition = {
           title = "ESP de jogadores e objetos",
           components = {
             { kind = "checkbox", title = "ESP", key = "ESPEnabled" },
-            { kind = "checkbox", title = "Mostrar função ou tipo de objeto", key = "ESPShowIdentity", parentKey = "ESPEnabled" },
-            { kind = "checkbox", title = "Username", key = "ESPShowUsername", parentKey = "ESPEnabled" },
-            { kind = "checkbox", title = "Mostrar meu personagem", key = "ESPShowSelf", parentKey = "ESPEnabled" },
-            { kind = "checkbox", title = "Mostrar distância", key = "ESPShowDistance", parentKey = "ESPEnabled" },
             { kind = "checkbox", title = "Murderer", key = "ESPMurderer", parentKey = "ESPEnabled", tint = { 255, 65, 65 } },
             { kind = "checkbox", title = "Sheriff + Herói", key = "ESPSheriff", parentKey = "ESPEnabled", tint = { 70, 155, 255 } },
             { kind = "checkbox", title = "Inocentes", key = "ESPInnocent", parentKey = "ESPEnabled", tint = { 70, 220, 120 } },
@@ -342,7 +339,7 @@ GameUI.__config = {
     AutoTeleportToGun = false,
     MapTargetPlayer = "None",
     FavoriteMap = "None",
-    ESPEnabled = true,
+    ESPEnabled = false,
     ESPShowIdentity = true,
     ESPShowUsername = true,
     ESPShowSelf = true,

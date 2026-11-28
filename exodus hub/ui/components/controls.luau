@@ -91,6 +91,47 @@ function Components.install(context)
       kit.corner(thumb, Theme.RADIUS.pill)
     end
     local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
+    local swatch
+    local function colorFromValue(value)
+      if typeof(value) == "Color3" then
+        return value
+      end
+      if type(value) == "table" then
+        return Color3.new(math.clamp(tonumber(value.r) or 1, 0, 1), math.clamp(tonumber(value.g) or 1, 0, 1), math.clamp(tonumber(value.b) or 1, 0, 1))
+      end
+      return tint
+    end
+    if definition.colorKey then
+      swatch = inst("TextButton", {
+        Name = "ColorSwatch",
+        Size = UDim2.fromOffset(28, 28),
+        Position = UDim2.new(1, checkbox and -82 or -98, 0.5, -14),
+        BackgroundColor3 = colorFromValue(read(definition.colorKey, tint)),
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 12,
+      }, handle.Root)
+      kit.corner(swatch, 8)
+      kit.stroke(swatch, C.text, 1)
+      handle.scope.connect(swatch.Activated, function()
+        if not handle.enabled or kit.suspended or not kit.openColorModal then
+          return
+        end
+        local current = read(definition.colorKey, tint)
+        kit.openColorModal(current, function(value)
+          if options.write then
+            options.write(definition.colorKey, value)
+          end
+        end)
+      end)
+      function handle.setColor(value)
+        if swatch and swatch.Parent then
+          swatch.BackgroundColor3 = colorFromValue(value)
+        end
+      end
+      handle.setColor(read(definition.colorKey, tint))
+      bind(handle, definition.colorKey, handle.setColor)
+    end
     local value
     function handle.setValue(nextValue)
       nextValue = nextValue == true

@@ -23,6 +23,20 @@ for _, name in ipairs({ "mm2coin", "mm2map", "mm2match", "mm2drops", "mm2farm", 
   assert(type(loaded[name].create) == "function", name)
 end
 local configured = loaded.uiconfig.getPages(definition)
+local universalESP = false
+for _, page in ipairs(configured) do
+  if page.id == "mm2-visuals" then
+    for _, section in ipairs(page.sections) do
+      for _, component in ipairs(section.components or {}) do
+        if component.key == "UniversalESPEnabled" then
+          universalESP = true
+          assert(component.parentKey == "ESPEnabled")
+        end
+      end
+    end
+  end
+end
+assert(universalESP)
 for _, page in ipairs(configured) do
   if page.id == "config" then assert(page.title == "Configurações" and page.utility == true) end
 end
@@ -45,6 +59,9 @@ for _, page in ipairs(definition.pages) do
   end
 end
 assert(loaded.config.validatePatch({ AutoKnifeThrow = true, KnifeCone = 35, ShootMiniScale = 1.25 }))
+local legacyESP = { ESPEnabled = true, ESPShowIdentity = false, ESPShowUsername = false, ESPShowSelf = false, ESPShowDistance = false }
+assert(loaded.hubapi.migrateConfig(legacyESP))
+assert(legacyESP.UniversalESPEnabled == true and legacyESP.UniversalESPShowDisplayName == false and legacyESP.UniversalESPShowUsername == false)
 local boundary = loaded.gamescope.create(loaded, loaded.gamecontext.getProfile())
 local page = boundary.modules.ui.addPage({ id = "api-contract", title = "API", columns = 1, sections = {} })
 local section = page.addSection({ title = "Own controls" })

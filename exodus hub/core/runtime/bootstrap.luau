@@ -28,13 +28,16 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   end
   loaded.status.configure(loaded, utils.recordError)
   utils.setLifecyclePhase("configuring")
-  local installers, pages, sections = {}, {}, {}
+  local installers, pages, sections, fragments = {}, {}, {}, {}
   for _, name in ipairs(order) do
     if loaded[name].__contract.section then
       sections[#sections + 1] = { order = loaded[name].__contract.section, name = name, definition = loaded[name].definition }
     end
     if loaded[name].__contract.page then
       pages[#pages + 1] = { order = loaded[name].__contract.page, name = name, definition = loaded[name].definition }
+    end
+    if loaded[name].__contract.fragment then
+      fragments[loaded[name].__contract.fragment] = loaded[name].definition
     end
     if loaded[name].__contract.component == true then
       local path = assert(loaded.permissions.getPath(name))
@@ -54,7 +57,7 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   for _, section in ipairs(sections) do
     universal[#universal + 1] = section.definition
   end
-  loaded.uiconfig.configure(definitions, universal)
+  loaded.uiconfig.configure(definitions, universal, fragments)
   loaded.config.reset()
   for name, module in pairs(loaded) do
     if module.__config then

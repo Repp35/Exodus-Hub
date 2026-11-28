@@ -106,7 +106,7 @@ CONFIG.LAYERS = { panel = 30, outline = 1000 }
 CONFIG.CHILD_VERTICAL_PADDING = 6
 CONFIG.CONTROL_BLEED = 2
 CONFIG.DISPLAY_ORDER = 2147483647
-CONFIG.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 4 }
+CONFIG.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 4, modal = 5 }
 
 -- public-api
 Theme.tokens = CONFIG

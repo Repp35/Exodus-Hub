@@ -26,6 +26,8 @@ local CONFIG = {
     position = "posição inválida: %s",
     keyCode = "keybind inválido: %s",
     miniScale = "tamanho da Mini UI inválido",
+    color = "cor inválida: %s",
+    tagList = "lista de tags inválida: %s",
   },
 }
 
@@ -40,6 +42,37 @@ local function validKeyCode(value)
       or value == Enum.UserInputType.MouseButton3
     )
 end
+local function validColor(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  local function channel(name)
+    local item = value[name]
+    return isFiniteNumber(item) and item >= 0 and item <= 1
+  end
+  return channel("r") and channel("g") and channel("b") and channel("a")
+end
+local function validTagList(value)
+  if type(value) ~= "table" or #value > 64 then
+    return false
+  end
+  local kinds = { any = true, player = true, npc = true, item = true, part = true }
+  for index, tag in ipairs(value) do
+    if type(tag) ~= "table" or type(tag.name) ~= "string" or #tag.name == 0 or #tag.name > 64 then
+      return false
+    end
+    if tag.kind ~= nil and (type(tag.kind) ~= "string" or not kinds[tag.kind]) then
+      return false
+    end
+    if tag.enabled ~= nil and type(tag.enabled) ~= "boolean" then
+      return false
+    end
+    if index > 64 then
+      return false
+    end
+  end
+  return true
+end
 local validationErrors = CONFIG.ERRORS
 local validators = {
   text = function(value) return type(value) == "string" and #value <= 256 end,
@@ -50,6 +83,8 @@ local validators = {
   position = function(value) return isFiniteNumber(value) and value >= CONFIG.POSITION_MIN and value <= CONFIG.POSITION_MAX end,
   keyCode = validKeyCode,
   miniScale = function(value) return isFiniteNumber(value) and value >= 0.5 and value <= 2 end,
+  color = validColor,
+  tagList = validTagList,
 
 }
 
@@ -71,10 +106,18 @@ local function validateValue(key, kind, value, constraints)
   local message = validationErrors[kind] or "valor inválido: %s"
   return false, message:find("%s", 1, true) and message:format(key) or message
 end
-local function copy(source)
+local function copy(source, seen)
+  if type(source) ~= "table" or typeof(source) ~= "table" then
+    return source
+  end
+  seen = seen or {}
+  if seen[source] then
+    return seen[source]
+  end
   local result = {}
-  for key, value in pairs(source or {}) do
-    result[key] = value
+  seen[source] = result
+  for key, value in pairs(source) do
+    result[copy(key, seen)] = copy(value, seen)
   end
   return result
 end

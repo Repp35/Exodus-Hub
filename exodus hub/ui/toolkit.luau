@@ -435,6 +435,388 @@ function UIKit.create(options)
     end
     return root
   end
+  local modalScope, modalClose
+  function kit.openModal(definition)
+    definition = definition or {}
+    if modalClose then
+      modalClose(false)
+    end
+    kit.dismiss()
+    kit.suspend()
+    local scope = Runtime.scope()
+    modalScope = scope
+    local playerGui = options.parent and options.parent.Parent
+    if not playerGui then
+      modalScope = nil
+      scope.destroy()
+      kit.resume()
+      return nil
+    end
+    local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
+    local modalWidth = math.min(definition.width or 420, math.max(280, viewport.X - 24))
+    local modalHeight = math.min(definition.height or 280, math.max(220, viewport.Y - 24))
+    local portal = inst("ScreenGui", {
+      Name = definition.name or "ExodusModal",
+      ResetOnSpawn = false,
+      IgnoreGuiInset = true,
+      DisplayOrder = Theme.DISPLAY_ORDER,
+      ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }, playerGui)
+    scope.add(Runtime.mountLayer(portal, playerGui, Theme.SCREEN_LAYERS.modal))
+    local _overlay = inst("TextButton", {
+      Name = "ModalBlocker",
+      Size = UDim2.fromScale(1, 1),
+      BackgroundColor3 = Color3.new(0, 0, 0),
+      BackgroundTransparency = definition.overlayTransparency or 0.35,
+      Text = "",
+      AutoButtonColor = false,
+      Active = true,
+      ZIndex = 1,
+    }, portal)
+    local panel = inst("CanvasGroup", {
+      Name = "Panel",
+      AnchorPoint = Vector2.new(0.5, 0.5),
+      Position = UDim2.fromScale(0.5, 0.5),
+      Size = UDim2.fromOffset(modalWidth, modalHeight),
+      BackgroundColor3 = C.card,
+      BackgroundTransparency = 0.02,
+      ZIndex = 3,
+    }, portal)
+    kit.corner(panel, Theme.RADIUS.panel)
+    kit.stroke(panel)
+    local _titleLabel = text(panel, definition.title or "Modal", {
+      Name = "Title",
+      Position = UDim2.fromOffset(18, 14),
+      Size = UDim2.new(1, -80, 0, 30),
+      TextSize = 20,
+      Font = FONT.strong,
+      ZIndex = 5,
+    })
+    local close = button(panel, "×", { Name = "Close", Position = UDim2.new(1, -48, 0, 12), Size = UDim2.fromOffset(32, 30), TextSize = 20, ZIndex = 6 })
+    local content = inst("Frame", {
+      Name = "Content",
+      Position = UDim2.fromOffset(18, 54),
+      Size = UDim2.new(1, -36, 1, -122),
+      BackgroundTransparency = 1,
+      ZIndex = 4,
+    }, panel)
+    local function closeModal(commitValue)
+      if modalClose then
+        modalClose(commitValue == true)
+      end
+    end
+    if definition.render then
+      definition.render(content, { scope = scope, close = closeModal, kit = kit })
+    end
+    local actions = definition.actions or {
+      { id = "cancel", label = "Cancelar" },
+      { id = "confirm", label = "Concluir", primary = true },
+    }
+    local actionButtonsWidth = math.max(96, math.floor((modalWidth - 36 - (#actions - 1) * 8) / math.max(1, #actions)))
+    for index, action in ipairs(actions) do
+      local buttonWidth = action.width or actionButtonsWidth
+      local actionButton = button(panel, action.label or action.id, {
+        Name = "Action_" .. tostring(action.id),
+        Position = UDim2.new(0, 18 + (index - 1) * (actionButtonsWidth + 8), 1, -52),
+        Size = UDim2.fromOffset(buttonWidth, 34),
+        BackgroundColor3 = action.primary and C.accent or C.inputBg,
+        ZIndex = 6,
+      })
+      scope.connect(actionButton.Activated, function()
+        local result = definition.onAction and definition.onAction(action.id, closeModal)
+        if result ~= false then
+          closeModal(action.primary == true)
+        end
+      end)
+    end
+    local closed = false
+    modalClose = function(commitValue)
+      if closed then
+        return
+      end
+      closed = true
+      modalClose = nil
+      if definition.onClose then
+        definition.onClose(commitValue == true)
+      end
+      if modalScope == scope then
+        modalScope = nil
+      end
+      scope.destroy()
+      portal:Destroy()
+      kit.resume()
+    end
+    scope.add(function()
+      if not closed then
+        closed = true
+        if modalScope == scope then
+          modalScope = nil
+        end
+        if portal.Parent then
+          portal:Destroy()
+        end
+        kit.resume()
+      end
+    end)
+    scope.connect(close.Activated, function() closeModal(false) end)
+    return { close = closeModal, content = content, panel = panel }
+  end
+  local function hsvColor(hue, saturation, value) return Color3.fromHSV(math.clamp(hue, 0, 1), math.clamp(saturation, 0, 1), math.clamp(value, 0, 1)) end
+  local function safeHSV(value)
+    local colorValue = typeof(value) == "Color3" and value or Color3.new(1, 1, 1)
+    local ok, hue, saturation, brightness = pcall(function() return colorValue:ToHSV() end)
+    if not ok then
+      return 0, 0, 1
+    end
+    return hue, saturation, brightness
+  end
+  local function colorValue(value)
+    if type(value) ~= "table" then
+      value = { r = 1, g = 1, b = 1, a = 1 }
+    end
+    return Color3.new(math.clamp(tonumber(value.r) or 1, 0, 1), math.clamp(tonumber(value.g) or 1, 0, 1), math.clamp(tonumber(value.b) or 1, 0, 1)),
+      math.clamp(tonumber(value.a) or 1, 0, 1)
+  end
+  function kit.openColorModal(initial, onCommit)
+    if modalClose then
+      modalClose(false)
+    end
+    kit.dismiss()
+    kit.suspend()
+    local originalColor, originalAlpha = colorValue(initial)
+    local hue, saturation, brightness = safeHSV(originalColor)
+    local alpha = originalAlpha
+    local scope = Runtime.scope()
+    modalScope = scope
+    local playerGui = options.parent and options.parent.Parent
+    if not playerGui then
+      modalScope = nil
+      scope.destroy()
+      kit.resume()
+      return nil
+    end
+    local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
+    local panelWidth = math.min(410, math.max(300, viewport.X - 24))
+    local panelHeight = math.min(450, math.max(380, viewport.Y - 24))
+    local portal = inst("ScreenGui", {
+      Name = "ExodusModal",
+      ResetOnSpawn = false,
+      IgnoreGuiInset = true,
+      DisplayOrder = Theme.DISPLAY_ORDER,
+      ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }, playerGui)
+    scope.add(Runtime.mountLayer(portal, playerGui, Theme.SCREEN_LAYERS.modal))
+    local _overlay = inst("TextButton", {
+      Name = "ModalBlocker",
+      Size = UDim2.fromScale(1, 1),
+      BackgroundColor3 = Color3.new(0, 0, 0),
+      BackgroundTransparency = 0.35,
+      Text = "",
+      AutoButtonColor = false,
+      Active = true,
+      ZIndex = 1,
+    }, portal)
+    local panel = inst("CanvasGroup", {
+      Name = "ColorPickerModal",
+      AnchorPoint = Vector2.new(0.5, 0.5),
+      Position = UDim2.fromScale(0.5, 0.5),
+      Size = UDim2.fromOffset(panelWidth, panelHeight),
+      BackgroundColor3 = C.card,
+      BackgroundTransparency = 0.02,
+      ZIndex = 3,
+    }, portal)
+    kit.corner(panel, Theme.RADIUS.panel)
+    kit.stroke(panel)
+    local _titleLabel = text(
+      panel,
+      "Cor",
+      { Name = "Title", Position = UDim2.fromOffset(18, 14), Size = UDim2.new(1, -80, 0, 30), TextSize = 20, Font = FONT.strong, ZIndex = 5 }
+    )
+    local close = button(panel, "×", { Name = "Close", Position = UDim2.new(1, -48, 0, 12), Size = UDim2.fromOffset(32, 30), TextSize = 20, ZIndex = 6 })
+    local previewOld = inst(
+      "Frame",
+      { Name = "Previous", Position = UDim2.new(1, -116, 0, 16), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
+      panel
+    )
+    local previewNew = inst(
+      "Frame",
+      { Name = "Current", Position = UDim2.new(1, -70, 0, 16), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
+      panel
+    )
+    kit.corner(previewOld, 6)
+    kit.corner(previewNew, 6)
+    kit.stroke(previewOld)
+    kit.stroke(previewNew)
+    local wheel = inst(
+      "Frame",
+      { Name = "HueWheel", Position = UDim2.fromOffset(18, 58), Size = UDim2.fromOffset(210, 210), BackgroundTransparency = 1, Active = true, ZIndex = 4 },
+      panel
+    )
+    kit.corner(wheel, 105)
+    local wheelRadius = 91
+    for index = 0, 35 do
+      local angle = index / 36 * math.pi * 2
+      local dot = inst("Frame", {
+        Name = "Hue" .. index,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(105 + math.cos(angle) * wheelRadius, 105 + math.sin(angle) * wheelRadius),
+        Size = UDim2.fromOffset(28, 28),
+        BackgroundColor3 = hsvColor(index / 36, 1, 1),
+        ZIndex = 5,
+      }, wheel)
+      kit.corner(dot, 14)
+    end
+    local square = inst("Frame", {
+      Name = "SaturationValue",
+      Position = UDim2.fromOffset(48, 88),
+      Size = UDim2.fromOffset(150, 150),
+      BackgroundColor3 = hsvColor(hue, 1, 1),
+      Active = true,
+      ZIndex = 7,
+    }, panel)
+    local white = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0, ZIndex = 8 }, square)
+    local _whiteGradient = inst("UIGradient", {
+      Color = ColorSequence.new(Color3.new(1, 1, 1)),
+      Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+      Rotation = 0,
+    }, white)
+    local black = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 9 }, square)
+    inst("UIGradient", {
+      Color = ColorSequence.new(Color3.new(0, 0, 0)),
+      Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
+      Rotation = 90,
+    }, black)
+    kit.corner(square, 5)
+    local squareCursor = inst(
+      "Frame",
+      { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 11 },
+      square
+    )
+    kit.corner(squareCursor, 6)
+    kit.stroke(squareCursor, Color3.new(0, 0, 0), 2)
+    local wheelCursor = inst(
+      "Frame",
+      { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = originalColor, ZIndex = 12 },
+      wheel
+    )
+    kit.corner(wheelCursor, 7)
+    kit.stroke(wheelCursor, Color3.new(1, 1, 1), 2)
+    local opacityTrack = inst("Frame", {
+      Name = "Opacity",
+      Position = UDim2.fromOffset(18, 292),
+      Size = UDim2.fromOffset(panelWidth - 36, 18),
+      BackgroundColor3 = Color3.new(1, 1, 1),
+      Active = true,
+      ZIndex = 6,
+    }, panel)
+    kit.corner(opacityTrack, 9)
+    kit.stroke(opacityTrack)
+    local opacityGradient = inst("UIGradient", {
+      Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, originalColor), ColorSequenceKeypoint.new(1, originalColor) }),
+      Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
+    }, opacityTrack)
+    local opacityCursor = inst(
+      "Frame",
+      { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(18, 26), BackgroundColor3 = C.text, ZIndex = 8 },
+      opacityTrack
+    )
+    kit.corner(opacityCursor, 9)
+    kit.stroke(opacityCursor, Color3.new(0, 0, 0), 1)
+    local opacityText = text(panel, "Opacidade", { Position = UDim2.fromOffset(18, 316), Size = UDim2.new(1, -36, 0, 20), TextColor3 = C.subtext, ZIndex = 5 })
+    local cancel = button(panel, "Cancelar", { Position = UDim2.new(0, 18, 1, -52), Size = UDim2.fromOffset(120, 34), ZIndex = 6 })
+    local confirm =
+      button(panel, "Concluir", { Position = UDim2.new(1, -138, 1, -52), Size = UDim2.fromOffset(120, 34), BackgroundColor3 = C.accent, ZIndex = 6 })
+    local dragging
+    local function current()
+      local c = hsvColor(hue, saturation, brightness)
+      return { r = c.R, g = c.G, b = c.B, a = alpha }, c
+    end
+    local function refresh()
+      local _, c = current()
+      square.BackgroundColor3 = hsvColor(hue, 1, 1)
+      previewNew.BackgroundColor3, wheelCursor.BackgroundColor3 = c, c
+      squareCursor.Position = UDim2.fromScale(saturation, 1 - brightness)
+      wheelCursor.Position = UDim2.fromOffset(105 + math.cos(hue * math.pi * 2) * wheelRadius, 105 + math.sin(hue * math.pi * 2) * wheelRadius)
+      opacityCursor.Position = UDim2.new(alpha, 0, 0.5, 0)
+      opacityText.Text = string.format("Opacidade  %d%%", math.floor(alpha * 100 + 0.5))
+      opacityGradient.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, c), ColorSequenceKeypoint.new(1, c) })
+    end
+    local function drag(target, callback)
+      scope.connect(target.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+          dragging = { input = input, target = target }
+          callback(input.Position)
+        end
+      end)
+      scope.connect(UIS.InputChanged, function(input)
+        if not dragging then
+          return
+        end
+        if dragging.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.MouseMovement then
+          return
+        end
+        if dragging.input.UserInputType == Enum.UserInputType.Touch and input ~= dragging.input then
+          return
+        end
+        callback(input.Position)
+      end)
+      scope.connect(UIS.InputEnded, function(input)
+        if dragging and input == dragging.input then
+          dragging = nil
+        end
+      end)
+    end
+    drag(square, function(position)
+      local p, s = square.AbsolutePosition, square.AbsoluteSize
+      saturation = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
+      brightness = 1 - math.clamp((position.Y - p.Y) / math.max(1, s.Y), 0, 1)
+      refresh()
+    end)
+    drag(wheel, function(position)
+      local p, s = wheel.AbsolutePosition, wheel.AbsoluteSize
+      hue = (math.atan2(position.Y - p.Y - s.Y * 0.5, position.X - p.X - s.X * 0.5) / (math.pi * 2)) % 1
+      refresh()
+    end)
+    drag(opacityTrack, function(position)
+      local p, s = opacityTrack.AbsolutePosition, opacityTrack.AbsoluteSize
+      alpha = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
+      refresh()
+    end)
+    local closed = false
+    modalClose = function(commitValue)
+      if closed then
+        return
+      end
+      closed = true
+      modalClose = nil
+      if commitValue and onCommit then
+        onCommit(current())
+      end
+      if modalScope == scope then
+        modalScope = nil
+      end
+      scope.destroy()
+      portal:Destroy()
+      kit.resume()
+    end
+    scope.add(function()
+      if modalClose then
+        modalClose = nil
+      end
+      if not closed then
+        closed = true
+        if modalScope == scope then
+          modalScope = nil
+        end
+        kit.resume()
+      end
+    end)
+    scope.connect(close.Activated, function() modalClose(false) end)
+    scope.connect(cancel.Activated, function() modalClose(false) end)
+    scope.connect(confirm.Activated, function() modalClose(true) end)
+    refresh()
+    return { close = function(commitValue) modalClose(commitValue == true) end }
+  end
   local function hitbox(handle, callback, height)
     local root = button(handle.Root, "", {
       Name = "CardHitbox",
