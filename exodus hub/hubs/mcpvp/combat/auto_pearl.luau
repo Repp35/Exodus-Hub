@@ -14,9 +14,6 @@ local function restore(snap)
   if not shot or shot.restored or not snap or shot.character ~= snap.character then
     return false
   end
-  if shot.requestAt and snap.now - shot.requestAt < 0.5 then
-    return false
-  end
   local previous = shot.previous
   if not shot.manual and previous == shot.tool then
     previous = nil
@@ -54,9 +51,6 @@ function Pearl.observe(snap)
   end
   if shot.phase == "confirm" then
     local state = native.useState(snap, shot)
-    if snap.now - shot.requestAt < 0.5 then
-      return
-    end
     if state == nil and not shot.failed and not shot.calibrated then
       return
     end
@@ -227,6 +221,19 @@ local function plan(snap, value)
   end
   return route, reason
 end
+local function refreshPlan(snap)
+  local fresh = plan(snap, shot.chosen)
+  if not fresh then
+    return false
+  end
+  local stable = fresh.verify(shot.plan.direction)
+  if stable then
+    fresh.direction = shot.plan.direction
+    fresh.landing, fresh.duration = stable.landing, stable.duration
+  end
+  shot.plan, shot.planAt = fresh, snap.now
+  return true
+end
 local function rangeAllows(snap)
   if not shot or not shot.chosen then
     return true
@@ -263,22 +270,19 @@ local function advance(snap)
       Pearl.cancelPrepared(snap)
       return
     end
-    local fresh = plan(snap, shot.chosen)
-    if not fresh then
+    if snap.now - (shot.planAt or 0) >= 0.1 and not refreshPlan(snap) then
       Pearl.cancelPrepared(snap)
       return
     end
-    shot.plan, shot.planAt = fresh, snap.now
   end
   local real = native.realAim(snap)
   local tolerance = math.cos(shot.plan.tolerance or math.rad(0.5))
-  if real:Dot(shot.plan.direction) < tolerance or snap.camera.CFrame.LookVector:Dot(shot.plan.direction) < tolerance then
+  if not shot.chosen and (real:Dot(shot.plan.direction) < tolerance or snap.camera.CFrame.LookVector:Dot(shot.plan.direction) < tolerance) then
     return
   end
   if shot.chosen then
     local verified = shot.plan.verify(real)
     if not verified then
-      Pearl.cancelPrepared(snap)
       return
     end
     shot.plan.direction, shot.plan.landing, shot.plan.duration = real, verified.landing, verified.duration
@@ -384,7 +388,7 @@ function Pearl.aim(snap, dt)
     return false
   end
   if
-    aim.turn(snap, shot.plan.direction, dt, shot.escape, tuning.pursuitScreenMargin)
+    aim.turn(snap, shot.plan.direction, dt, shot.escape, tuning.pursuitScreenMargin, 720)
     and snap.camera.CFrame.LookVector:Dot(shot.plan.direction) >= math.cos(shot.plan.tolerance or math.rad(0.5))
   then
     shot.aimedAt = snap.now
@@ -423,13 +427,11 @@ function Pearl.prepare(snap)
       Pearl.cancelPrepared(snap)
       return
     end
-    if not shot.planAt or snap.now - shot.planAt >= 0.05 or shot.plan.revision ~= motion.revision then
-      local route = plan(snap, value)
-      if not route then
+    if not shot.planAt or snap.now - shot.planAt >= 0.1 then
+      if not refreshPlan(snap) then
         Pearl.cancelPrepared(snap)
         return
       end
-      shot.plan, shot.planAt = route, snap.now
     end
     advance(snap)
     return

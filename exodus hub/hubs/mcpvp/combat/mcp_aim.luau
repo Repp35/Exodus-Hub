@@ -130,13 +130,13 @@ function Aim.pause(snap)
   resumeAt = snap.now + 0.75
   checkedSerial = manualSerial
 end
-function Aim.turn(snap, desired, dt, emergency, margin)
+function Aim.turn(snap, desired, dt, emergency, margin, degreesPerSecond)
   if snap.now < resumeAt or not emergency and not Aim.canTurn(snap, desired, margin) then
     return false
   end
   local frame = snap.camera.CFrame
   local angle = math.acos(math.clamp(frame.LookVector:Dot(desired), -1, 1))
-  local turn = math.min(angle, math.rad(360) * math.clamp(dt or 1 / 60, 0, 1 / 15))
+  local turn = math.min(angle, math.rad(degreesPerSecond or 360) * math.clamp(dt or 1 / 60, 0, 1 / 15))
   local axis = frame.LookVector:Cross(desired)
   if axis.Magnitude < 1e-6 and angle > 0.001 then
     axis = frame.UpVector
