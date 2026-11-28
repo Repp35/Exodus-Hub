@@ -2,6 +2,7 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
+  { title = "Maçã ao parar", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
   { title = "Assistência de mira", label = "MIRA", key = "MCAimAssist", prefix = "MCAimAssistBall" },
   { title = "Ataque automático", label = "ATAQUE", key = "MCAutoSword", prefix = "MCSwordBall" },
@@ -111,6 +112,7 @@ GameUI.definition = {
           title = "Sobrevivência",
           column = 2,
           components = {
+            { kind = "toggle", title = "Maçã ao parar", key = "MCAutoApple", description = "Come parado, no chão e com vida incompleta." },
             {
               kind = "toggle",
               title = "Poções automáticas",

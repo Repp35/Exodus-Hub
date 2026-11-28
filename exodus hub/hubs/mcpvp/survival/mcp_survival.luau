@@ -6,6 +6,7 @@ local owner, apple, escape, routeJob, walking
 local health, damage, interval, hurtAt, hits = nil, 0, 0.6, nil, 0
 local nextApple, nextRoute, episode = 0, 0, false
 local generation, eatingDuration = 0, 1.6
+local stationaryAt
 local FLAT = Vector3.new(1, 0, 1)
 function Survival.setup(deps)
   native, geometry, target, pearl, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Pearl, deps.Inventory, deps.Units, deps.Utils
@@ -26,6 +27,7 @@ function Survival.reset()
   stopWalking(snap)
   owner, apple, escape, routeJob, health = nil, nil, nil, nil, nil
   damage, interval, hurtAt, hits, nextApple, nextRoute, episode = 0, 0.6, nil, 0, 0, 0, false
+  stationaryAt = nil
   generation += 1
 end
 function Survival.busy() return apple ~= nil or escape ~= nil end
@@ -133,7 +135,7 @@ local function turn(direction, angle)
   local sine, cosine = math.sin(math.rad(angle)), math.cos(math.rad(angle))
   return Vector3.new(direction.X * cosine - direction.Z * sine, 0, direction.X * sine + direction.Z * cosine)
 end
-local ESCAPE_DISTANCES, ESCAPE_ANGLES = { 24, 18, 12, 8, 4, 2 }, { 0, 35, -35, 70, -70, 110, -110, 180 }
+local ESCAPE_DISTANCES, ESCAPE_ANGLES = { 4, 6, 8, 12 }, { 0, 35, -35, 70, -70, 110, -110, 180 }
 local function escapeRoute(snap)
   local origin = units.toBlocks(snap.root.Position)
   if not escape.search or (escape.search.origin - origin).Magnitude > 0.5 then
@@ -151,7 +153,7 @@ local function escapeRoute(snap)
     local angle = ESCAPE_ANGLES[(search.index - 1) % #ESCAPE_ANGLES + 1]
     search.index += 1
     local route = pearl.route(snap, origin + turn(search.direction, angle) * distance, true)
-    if route and (not threat or (route.landing - threat).Magnitude > (origin - threat).Magnitude + 1) then
+    if route and route.duration <= 0.8 and (not threat or (route.landing - threat).Magnitude > (origin - threat).Magnitude + 1) then
       escape.search = nil
       return route, false
     end
@@ -273,11 +275,27 @@ function Survival.step(snap, available)
     owner = snap.character
   end
   observeHealth(snap)
+  if snap.humanoid.MoveDirection.Magnitude <= 0.05 and units.toBlocks(snap.root.AssemblyLinearVelocity).Magnitude < 0.3 and geometry.grounded(snap) then
+    stationaryAt = stationaryAt or snap.now
+  else
+    stationaryAt = nil
+  end
   if escape and escape.foe and escape.foe.Parent then
     escape.position = escape.foe.Position
   end
   if apple then
     eat(snap)
+    return true
+  end
+  if
+    available
+    and utils.getConfigValue("MCAutoApple") == true
+    and stationaryAt
+    and snap.now - stationaryAt >= 0.5
+    and snap.humanoid.Health < snap.humanoid.MaxHealth
+    and not pearl.busy()
+    and beginApple(snap)
+  then
     return true
   end
   if utils.getConfigValue("MCAutoEscape") ~= true then
@@ -333,7 +351,7 @@ function Survival.step(snap, available)
   if pearl.escaping() then
     escape.launched = true
   end
-  if (escape.launched or pearl.pending() or not native.find(snap, "Pearl", true)) and not escape.fed then
+  if (escape.launched or pearl.pending() or walking or not native.find(snap, "Pearl", true)) and not escape.fed then
     if beginApple(snap) then
       return true
     end
