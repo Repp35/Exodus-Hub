@@ -6,6 +6,7 @@ local cycle, message, cleanup = nil, "Pronto", nil
 -- Java reference cadence: 10 ticks for rebound observation, then 5 ticks to loop.
 -- Measured from the swing, not added after network confirmation.
 local RESTART_DELAY, EQUIP_SETTLE, GLIDE_RETRY, LOS_GRACE = 0.75, 0.1, 0.15, 0.15
+local FIRST_FLIGHT_MIN, FIRST_CLIMB_MAX = 0.25, 0.6
 local paused, seen, observed = false, 0, nil
 local FLAT, UP = Vector3.new(1, 0, 1), Vector3.yAxis
 Combo.__config = {
@@ -145,6 +146,8 @@ local function retry(snap, reason)
     return
   end
   cycle.retryAt = snap.now
+  cycle.airborne = not geometry.grounded(snap)
+  cycle.firstFlightAt = nil
   cycle.strikePass = nil
   cycle.errors += 1
   if cycle.errors >= get("MCMaceMaxErrors") then
@@ -194,6 +197,8 @@ function Combo.start(snap, mode, preferred, attack)
     target = value,
     attack = attack == true,
     continuation = false,
+    airborne = not geometry.grounded(snap),
+    firstFlightAt = aerial.gliding(snap) and snap.now or nil,
     lunges = 0,
     errors = 0,
     outcome = outcome and outcome.serial or 0,
@@ -308,6 +313,19 @@ function Combo.step(snap)
     stop("Combo encerrado")
     return
   end
+  -- A grounded frame only counts as a miss after this attempt has left the ground.
+  -- Do not count the initial preparation or every grounded frame as a new miss.
+  if geometry.grounded(snap) then
+    if cycle.airborne then
+      retry(snap, "Pousou — golpe perdido")
+      return
+    end
+  else
+    cycle.airborne = true
+    if not cycle.continuation and not cycle.firstFlightAt and aerial.gliding(snap) then
+      cycle.firstFlightAt = snap.now
+    end
+  end
   -- Consume confirmed hits before any transient movement or visibility checks.
   if mace.confirming() then
     return
@@ -401,19 +419,7 @@ function Combo.step(snap)
     return
   end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
-  if
-    geometry.grounded(snap)
-    and phase ~= "equip"
-    and phase ~= "open"
-    and phase ~= "rocket"
-    and phase ~= "recover"
-    and phase ~= "approach-equip"
-    and phase ~= "approach-open"
-    and phase ~= "rocket-confirm"
-  then
-    retry(snap, "Pousou — recuperando altura")
-    return
-  end
+  local initialFlightReady = cycle.continuation or cycle.firstFlightAt ~= nil and snap.now - cycle.firstFlightAt >= FIRST_FLIGHT_MIN
   if phase == "air" and mace.committed(snap) then
     return
   end
@@ -504,13 +510,15 @@ function Combo.step(snap)
       retry(snap, "Foguete não confirmou")
     end
   elseif phase == "climb" then
-    if above(snap, value) then
+    local first = not cycle.continuation
+    local climbLimit = first and FIRST_CLIMB_MAX or 1.2
+    if above(snap, value) and (not first or elapsed >= FIRST_FLIGHT_MIN) then
       cycle.rocketDirection, cycle.climbFrom = "down", nil
       cycle.boosted = nil
       cycle.rocketRequired = true
       aerial.release()
       transition(snap, "rise-cut", "Encerrando subida")
-    elseif elapsed > 1.2 then
+    elseif elapsed >= climbLimit then
       stop("Altura insuficiente")
     end
   elseif phase == "rise-cut" then
@@ -527,7 +535,8 @@ function Combo.step(snap)
       local reachable = aerial.intercept(snap, value)
       local redirect = cycle.redirectRebound and snap.root.AssemblyLinearVelocity.Y > 0 and get("MCMaceElytra") and aerial.hasArmour(snap, true)
       if
-        not cycle.rocketRequired
+        initialFlightReady
+        and not cycle.rocketRequired
         and not redirect
         and (aerial.distance(snap, value) <= reach + 1 or reachable)
         and snap.root.Position.Y > value.root.Position.Y
@@ -598,7 +607,8 @@ function Combo.step(snap)
     end
   elseif phase == "air" or phase == "travel" then
     if geometry.grounded(snap) then
-      retry(snap, "Pousou sem acertar — tentando novamente")
+      -- No airborne attempt yet: prepare the flight without registering a miss.
+      transition(snap, "approach-equip", "Preparando decolagem")
       return
     end
     local point = aerial.point(value, 0.1, true)
@@ -660,7 +670,7 @@ function Combo.step(snap)
       -- Use the 4–5 block pre-swap pattern, with bounded compensation for rapid closing.
       local lead = math.max(EQUIP_SETTLE, get("MCMaceSwapLead"))
       local window = reach + math.clamp(closing * lead, 1.5, 4)
-      if aerial.distance(snap, value) <= window and snap.root.Position.Y > value.root.Position.Y and snap.root.AssemblyLinearVelocity.Y < 0 then
+      if initialFlightReady and aerial.distance(snap, value) <= window and snap.root.Position.Y > value.root.Position.Y and snap.root.AssemblyLinearVelocity.Y < 0 then
         transition(snap, "cut", "Trocando para o peitoral")
         aerial.armour(snap, false)
       else
