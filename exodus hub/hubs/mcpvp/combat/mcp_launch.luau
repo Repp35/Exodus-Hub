@@ -240,7 +240,8 @@ function Launch.step(snap)
   end
 end
 function Launch.aim(snap, dt)
-  if not cycle then
+  if not cycle or cycle.character ~= snap.character or native.blocked(snap) then
+    aerial.release()
     return
   end
   local phase = cycle.phase
@@ -251,7 +252,8 @@ function Launch.aim(snap, dt)
     direction = UP
   elseif phase == "catch" then
     direction = catchDirection(snap)
-  elseif phase == "teleport" then
+  elseif phase == "teleport" or phase == "boost" then
+    aerial.release()
     return
   end
   aerial.aim(snap, direction, dt, 1800)
