@@ -110,9 +110,9 @@ function Mace.observe(snap, automaticAim)
   if manualHit then
     if manualHit.character ~= snap.character or snap.now - manualHit.at > 0.8 then
       manualHit = nil
-    elseif units.toBlocks(velocity(snap).Y) > 1 then
+    else
       serial += 1
-      result = { serial = serial, hit = true, launched = true, target = manualHit.target, at = snap.now }
+      result = { serial = serial, hit = true, launched = units.toBlocks(velocity(snap).Y) > 1, target = manualHit.target, at = snap.now }
       manualHit = nil
     end
   end
@@ -248,8 +248,8 @@ function Mace.prepare(snap, requested)
   if pending.phase == "confirm" then
     pending.launched = pending.launched or units.toBlocks(velocity(snap).Y) > 1
     local healthHit = pending.health and value.humanoid.Health < pending.health
-    if not pending.blocked and pending.launched and (pending.confirmed or healthHit) then
-      finish(snap, true, true)
+    if not pending.blocked and (pending.confirmed or healthHit) then
+      finish(snap, true, pending.launched)
     elseif pending.blocked or snap.now - pending.attackAt > 1.2 or geometry.grounded(snap) then
       finish(snap, pending.confirmed or healthHit, false)
     end

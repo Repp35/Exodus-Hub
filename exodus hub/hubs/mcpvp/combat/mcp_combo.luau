@@ -143,7 +143,7 @@ function Combo.observe(snap)
   local outcome = mace.outcome()
   if outcome and outcome.serial > seen then
     seen = outcome.serial
-    if not cycle and outcome.hit and outcome.launched and get("MCMaceContinue") and not paused then
+    if not cycle and outcome.hit and get("MCMaceContinue") and not paused then
       Combo.start(snap, "air", outcome.target, true)
     end
   end
@@ -235,11 +235,6 @@ function Combo.step(snap)
         stop("Limite de erros — clique para reiniciar")
         return
       end
-      cycle.lunges, cycle.boosted = 0, nil
-      fly(snap, true)
-      return
-    end
-    if not outcome.launched then
       cycle.lunges, cycle.boosted = 0, nil
       fly(snap, true)
       return
