@@ -237,8 +237,7 @@ local function call(action, snap, direction)
   local marker = snap.character:GetAttribute("LocalAttackSwing")
   local ok, accepted = pcall(function()
     if not visibleUse then
-      local up = math.abs(direction.Y) > 0.98 and Vector3.new(0, 0, 1) or Vector3.yAxis
-      aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction, up)
+      aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction)
       player:SetAttribute("FrontCameraAimDirection", direction)
       player:SetAttribute("FrontCameraAimCFrame", aimFrame)
     end
@@ -262,15 +261,6 @@ local function call(action, snap, direction)
   if not ok then
     utils.recordError("mcpvp.native." .. action, tostring(accepted))
     return false
-  end
-  if action == "Attack" and fn then
-    if snap.character:GetAttribute("LocalAttackSwing") ~= marker then
-      return accepted == true
-    end
-    -- Native attacks return nil on rejection too. A successful first swing must
-    -- advance the marker; chained swings inside its 0.15 s animation reuse it.
-    local previous = tonumber(marker)
-    return accepted == true and previous ~= nil and snap.now - previous < 0.15
   end
   if action == "Use" and fn then
     local class = snap.tool and snap.tool:GetAttribute("ClassItem")
@@ -303,8 +293,6 @@ function Native.useState(snap, action, effect)
   return nil
 end
 function Native.attack(snap, target, direction, interval)
-  -- The native combat client has its own attack interval. Item use also writes
-  -- LocalAttackSwing, so it is not an attack cooldown.
   if snap.now - lastAttack < math.max(1 / 15, interval or 1 / 7) or Native.blocked(snap) then
     return false
   end
@@ -312,30 +300,20 @@ function Native.attack(snap, target, direction, interval)
   if not direction then
     return false
   end
-  local sent = call("Attack", snap, direction)
-  if sent then
-    lastAttack = snap.now
-  end
-  return sent
+  lastAttack = snap.now
+  return call("Attack", snap, direction)
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
-  if type(class) ~= "string" or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or Native.blocked(snap) then
+  if type(class) ~= "string" or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or not Native.equip(snap, tool) or Native.blocked(snap) then
     return false
   end
   local config = library("GameConfig")
-  local item = config and config.Items and config.Items[class]
-  local cooldown = math.max(item and tonumber(item.useDelay) and item.useDelay + 0.01 or 0.36, item and (tonumber(item.cooldown) or 0) - 0.02 or 0)
+  local cooldown = config and config.Items and config.Items[class] and config.Items[class].cooldown or 0.36
   if snap.now - (lastUse[class] or -math.huge) < cooldown then
     return false
   end
   if (tonumber(player:GetAttribute("ItemCooldown_" .. class)) or 0) > workspace:GetServerTimeNow() then
-    return false
-  end
-  if class == "FireworkRocket" and (snap.player:GetAttribute("LocalGliding") ~= true or snap.character:GetAttribute("ArmorChest") ~= "Elytra") then
-    return false
-  end
-  if not Native.equip(snap, tool) then
     return false
   end
   snap.tool = tool
@@ -345,25 +323,10 @@ function Native.use(snap, tool, direction)
   end
   return sent
 end
-function Native.jump(snap, glide)
+function Native.jump(snap)
   if Native.blocked(snap) or snap.humanoid.Sit or snap.humanoid.PlatformStand then
     return false
   end
-  if glide then
-    if snap.character:GetAttribute("ArmorChest") ~= "Elytra" or snap.player:GetAttribute("LocalGliding") == true then
-      return false
-    end
-  else
-    local held = snap.character:FindFirstChildOfClass("Tool")
-    local kind = geometry.stats(held).type
-    local eligible = kind == "sword"
-      or kind == "axe"
-      or kind == "mace" and (tonumber(held:GetAttribute("Breach")) or 0) > 0 and (tonumber(held:GetAttribute("Density")) or 0) <= 0
-    if not geometry.grounded(snap) or held ~= snap.tool or not eligible then
-      return false
-    end
-  end
-  -- Only an explicit glide request may pulse jump in the air.
   snap.humanoid.Jump = true
   snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
   return true
@@ -486,7 +449,7 @@ Native.__contract = {
   requiresMethods = {
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "ready", "allowed", "eye", "stats", "direction", "melee", "blocking", "grounded" },
+    Geometry = { "ready", "allowed", "eye", "stats", "direction", "melee", "blocking" },
     Inventory = { "slots", "select" },
   },
 }

@@ -114,22 +114,6 @@ function Geometry.visible(snap, point, character, origin)
   local hit = world:Raycast(origin, point - origin, params(snap, false))
   return not hit or character and hit.Instance:IsDescendantOf(character)
 end
-function Geometry.exposed(snap, value)
-  local crouch = value.character:GetAttribute("Sneaking") and 0.3 or 0
-  local head = value.root.Position + units.offset(0, 0.5 - crouch, 0)
-  local height = math.max(units.toWorld(24), snap.eye.Y - head.Y + units.toWorld(1))
-  return world:Raycast(head, Vector3.new(0, height, 0), params(snap, true)) == nil
-end
-function Geometry.rocketClear(snap)
-  local ray = params(snap, true)
-  for _, offset in ipairs({ Vector3.zero, Vector3.new(0.28, 0, 0), Vector3.new(-0.28, 0, 0), Vector3.new(0, 0, 0.28), Vector3.new(0, 0, -0.28) }) do
-    local origin = snap.root.Position + units.toWorld(offset + Vector3.new(0, 0.65, 0))
-    if world:Raycast(origin, units.offset(0, 24, 0), ray) then
-      return false
-    end
-  end
-  return true
-end
 function Geometry.point(character, root)
   local rear = Vector3.zero
   if shields and shields.IsBlocking(character) then
@@ -326,8 +310,6 @@ Geometry.__contract = {
     "grounded",
     "falling",
     "visible",
-    "exposed",
-    "rocketClear",
     "point",
     "hit",
     "direction",
