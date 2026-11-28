@@ -196,11 +196,12 @@ function Supplies.step(snap, allowBackground)
   end
   inventory.close()
 end
+function Supplies.state() return potion and potion.phase or inventory.state() end
 Supplies.__contract = {
-  provides = { "setup", "reset", "step", "busy", "release" },
+  provides = { "state", "setup", "reset", "step", "busy", "release" },
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils" },
   requiresMethods = {
-    Inventory = { "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release" },
+    Inventory = { "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
     Native = { "snapshot", "equip", "restore", "use", "useState", "blocked", "manualItem" },
     Utils = { "getConfigValue" },
   },

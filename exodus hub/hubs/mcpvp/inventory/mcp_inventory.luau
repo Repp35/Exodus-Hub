@@ -310,8 +310,21 @@ function Inventory.teardown()
   Inventory.reset()
   cachedFn, values = nil, nil
 end
+function Inventory.state()
+  if pending then
+    return "offhand"
+  end
+  if not lease then
+    return "idle"
+  end
+  if lease.closeRequested then
+    return "closing"
+  end
+  return lease.visibleAt and "ready" or "opening"
+end
 Inventory.__contract = {
   provides = {
+    "state",
     "setup",
     "manual",
     "isDispatching",

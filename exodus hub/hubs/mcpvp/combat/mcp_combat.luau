@@ -2,10 +2,10 @@
 --!optimize 2
 -- The coordinator owns action priority. Modes own their requests and transitions.
 local Combat = {}
-local native, melee, pearl, supplies, survival
+local native, melee, pearl, supplies, survival, target
 local phase = "idle"
 function Combat.setup(deps)
-  native, melee, pearl, supplies, survival = deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival
+  native, melee, pearl, supplies, survival, target = deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target
   return true
 end
 function Combat.reset()
@@ -45,12 +45,8 @@ function Combat.prepare(snap)
   end
   local surviving = survival.step(snap, not supplies.busy() and not native.busy())
   supplies.step(snap, not pearl.busy() and not surviving and not native.busy() and melee.state() == "idle")
-  -- An active owner must keep advancing its state before it excludes other actions.
-  if pearl.busy() and not survival.busy() and not supplies.busy() and not native.busy() then
-    pearl.prepare(snap)
-  end
   phase = occupied() or "idle"
-  if phase ~= "idle" or native.blocked(snap) then
+  if (phase ~= "idle" and phase ~= "pearl") or native.blocked(snap) then
     melee.reset()
     return
   end
@@ -71,16 +67,26 @@ function Combat.strike(snap)
   end
   melee.strike(snap)
 end
-function Combat.state() return { owner = phase, melee = melee.state() } end
+function Combat.state()
+  return {
+    owner = phase,
+    target = target.state(),
+    melee = melee.state(),
+    pearl = pearl.state(),
+    supplies = supplies.state(),
+    survival = survival.state(),
+  }
+end
 Combat.__contract = {
   provides = { "setup", "reset", "request", "prepare", "strike", "state" },
-  requires = { Native = "mcpnative", Melee = "mcpmelee", Pearl = "autopearl", Supplies = "mcpsupplies", Survival = "mcpsurvival" },
+  requires = { Native = "mcpnative", Melee = "mcpmelee", Pearl = "autopearl", Supplies = "mcpsupplies", Survival = "mcpsurvival", Target = "mcptarget" },
   requiresMethods = {
+    Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem" },
     Melee = { "reset", "request", "prepare", "strike", "state" },
-    Pearl = { "busy", "observe", "prepare", "cancelPrepared" },
-    Supplies = { "busy", "step", "release" },
-    Survival = { "busy", "step", "reset" },
+    Pearl = { "busy", "observe", "prepare", "cancelPrepared", "state" },
+    Supplies = { "busy", "step", "release", "state" },
+    Survival = { "busy", "step", "reset", "state" },
   },
 }
 return Combat

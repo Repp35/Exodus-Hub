@@ -243,8 +243,20 @@ function Survival.step(snap, available)
   end
   return true
 end
+function Survival.state()
+  if not escape then
+    return "idle"
+  end
+  if pearl.busy() or pearl.escaping() then
+    return "pearl"
+  end
+  if walking then
+    return "walk"
+  end
+  return routeJob and "planning" or "escape"
+end
 Survival.__contract = {
-  provides = { "setup", "reset", "busy", "step", "move" },
+  provides = { "state", "setup", "reset", "busy", "step", "move" },
   requires = {
     Native = "mcpnative",
     Geometry = "mcpgeometry",

@@ -293,6 +293,9 @@ local function call(action, snap, direction)
     utils.recordError("mcpvp.native." .. action, tostring(accepted))
     return false
   end
+  if action == "Attack" and fn then
+    return snap.character:GetAttribute("LocalAttackSwing") ~= marker
+  end
   if action == "Use" and fn then
     local class = snap.tool and snap.tool:GetAttribute("ClassItem")
     local config = library("GameConfig")
@@ -331,8 +334,11 @@ function Native.attack(snap, target, direction)
   if not direction then
     return false
   end
-  lastAttack = snap.now
-  return call("Attack", snap, direction)
+  local sent = call("Attack", snap, direction)
+  if sent then
+    lastAttack = snap.now
+  end
+  return sent
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")

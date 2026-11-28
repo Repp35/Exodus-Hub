@@ -16,7 +16,7 @@ function Melee.reset()
   cycle, retryAt = nil, 0
 end
 function Melee.request(snap, chosen)
-  if not chosen or not enabled("MCAutoCrit") or snap.tool and not geometry.melee(snap.tool) then
+  if not chosen or not enabled("MCAutoCrit") or not snap.tool or not geometry.melee(snap.tool) then
     return false
   end
   if cycle and cycle.chosen.id == chosen.id and cycle.tool == snap.tool then
@@ -32,7 +32,16 @@ function Melee.request(snap, chosen)
   return true
 end
 local function chosen(snap)
-  if cycle and (cycle.character ~= snap.character or not target.isCurrent(snap, cycle.chosen) or snap.now - cycle.at > 2) then
+  if
+    cycle
+    and (
+      cycle.character ~= snap.character
+      or not target.isCurrent(snap, cycle.chosen)
+      or not enabled("MCAutoCrit")
+      or not cycle.manual and not enabled("MCAutoSword")
+      or snap.now - cycle.at > 2
+    )
+  then
     Melee.reset()
   end
   if cycle then
@@ -121,6 +130,9 @@ function Melee.strike(snap)
     end
     return
   end
+  if native.charge(snap) < 1 then
+    return
+  end
   if enabled("MCAutoCrit") then
     if not cycle then
       return
@@ -128,8 +140,7 @@ function Melee.strike(snap)
     if cycle.phase == "jump" and not geometry.grounded(snap) then
       cycle.phase = "air"
     end
-    local charged = native.charge(snap) + (geometry.stats(tool).speed or 1.6) * 0.025 >= 1
-    if not charged or not (cycle.phase == "ground" or geometry.falling(snap)) then
+    if not (cycle.phase == "ground" or geometry.falling(snap)) then
       return
     end
     -- Stop sprint immediately before the native attack; do not wait for replicated request flags.

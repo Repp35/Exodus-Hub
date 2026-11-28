@@ -65,9 +65,21 @@ function Target.abandon(snap, value)
     aim.pause(snap)
   end
 end
+local function observeTeleport(snap, value)
+  local teleport = value.character:GetAttribute("PearlTeleportAt")
+  if teleport ~= nil and teleport ~= fight.teleport then
+    fight.chasing, fight.suspended, fight.lookAt = true, false, snap.now
+    aim.reset()
+  end
+  fight.teleport = teleport
+end
 function Target.observeView(snap)
   local value = Target.tracked(snap)
   if not value then
+    return
+  end
+  observeTeleport(snap, value)
+  if fight.chasing then
     return
   end
   if fight.suspended then
@@ -85,7 +97,7 @@ function Target.observeView(snap)
     end
     return
   end
-  if aim.yielding(snap, value) then
+  if value.distance > tuning.focusRangeBlocks and aim.yielding(snap, value) then
     suspend(snap, value)
     return
   end
@@ -106,7 +118,15 @@ function Target.isCurrent(snap, value)
 end
 local function select(snap, value)
   serial += 1
-  fight = { player = value.player, character = value.character, id = serial, at = snap.now, lookAt = snap.now, replyAt = -math.huge }
+  fight = {
+    player = value.player,
+    character = value.character,
+    id = serial,
+    at = snap.now,
+    lookAt = snap.now,
+    replyAt = -math.huge,
+    teleport = value.character:GetAttribute("PearlTeleportAt"),
+  }
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
@@ -123,7 +143,7 @@ function Target.manual(snap, direction)
   for _, player in ipairs(players:GetPlayers()) do
     local value = candidate(player, snap, tuning.focusRangeBlocks)
     local distance = value and geometry.hit(snap, value, snap.tool, direction)
-    if distance and (not nearest or distance < nearest) then
+    if distance and (not nearest or distance < nearest or distance == nearest and value.player.UserId < chosen.player.UserId) then
       chosen, nearest = value, distance
     end
   end
@@ -165,7 +185,11 @@ function Target.threat(snap)
       swings[player] = nil
     else
       local value = candidate(player, snap, tuning.focusRangeBlocks)
-      if value and geometry.incoming(snap, value) and (not best or value.distance < best.distance) then
+      if
+        value
+        and geometry.incoming(snap, value)
+        and (not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId)
+      then
         best = value
       end
     end
@@ -178,7 +202,7 @@ function Target.observe(snap)
     owner = snap.character
   end
   local current = Target.current(snap)
-  if current and aim.yielding(snap, current) then
+  if current and not fight.chasing and current.distance > tuning.focusRangeBlocks and aim.yielding(snap, current) then
     suspend(snap, current)
     current = nil
   end
@@ -224,9 +248,20 @@ function Target.attacked(snap, value)
     fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id }
   end
 end
+function Target.chasing(snap, value) return Target.isCurrent(snap, value) and fight.chasing == true end
 function Target.quiet(snap, seconds) return snap.now - activity >= seconds end
+function Target.state()
+  if not fight then
+    return "idle"
+  end
+  if fight.suspended then
+    return "suspended"
+  end
+  return fight.chasing and "pursuit" or "combat"
+end
 Target.__contract = {
   provides = {
+    "state",
     "setup",
     "reset",
     "manual",
@@ -239,6 +274,7 @@ Target.__contract = {
     "noteSwing",
     "attacked",
     "quiet",
+    "chasing",
     "abandon",
     "threat",
     "observeView",
