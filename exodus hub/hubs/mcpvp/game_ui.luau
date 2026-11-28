@@ -211,40 +211,41 @@ sections[#sections + 1] = {
     { kind = "button", title = "Encerrar PvP", action = "onStopPvP", description = "Cancela as ações e libera o alvo." },
   },
 }
-sections[#sections + 1] = {
-  title = "Ajustes",
-  column = 2,
-  components = {
-    { kind = "toggle", title = "Avançado", key = "MCAdvancedSettings", description = "Ajuste o início do combate e os críticos." },
-    {
-      kind = "slider",
-      title = "Ataques para iniciar",
-      key = "MCCombatStartHits",
-      parentKey = "MCAdvancedSettings",
-      min = 2,
-      max = 5,
-      increment = 1,
-      description = "Acertos manuais confirmados no mesmo alvo.",
-    },
-    {
-      kind = "slider",
-      title = "Intervalo de confirmação",
-      key = "MCCombatStartWindow",
-      parentKey = "MCAdvancedSettings",
-      min = 0.5,
-      max = 3,
-      increment = 0.1,
-      valueName = "s",
-      description = "Tempo máximo entre os acertos iniciais.",
-    },
-    {
-      kind = "toggle",
-      title = "Pular para o crítico",
-      key = "MCCritJump",
-      parentKey = "MCAdvancedSettings",
-      description = "Permite um pulo por ataque, com a arma carregada.",
-    },
-  },
+local sword = sections[1].components
+table.insert(sword, 2, {
+  kind = "toggle",
+  title = "Avançado",
+  key = "MCAdvancedSettings",
+  parentKey = "MCAutoSword",
+  description = "Ajuste a confirmação de início do combate.",
+})
+table.insert(sword, 3, {
+  kind = "slider",
+  title = "Acertos para iniciar",
+  key = "MCCombatStartHits",
+  parentKey = "MCAdvancedSettings",
+  min = 2,
+  max = 5,
+  increment = 1,
+  description = "Acertos manuais confirmados no mesmo alvo.",
+})
+table.insert(sword, 4, {
+  kind = "slider",
+  title = "Intervalo de confirmação",
+  key = "MCCombatStartWindow",
+  parentKey = "MCAdvancedSettings",
+  min = 0.5,
+  max = 3,
+  increment = 0.1,
+  valueName = "s",
+  description = "Tempo máximo entre os acertos iniciais.",
+})
+sword[#sword + 1] = {
+  kind = "toggle",
+  title = "Pular para o crítico",
+  key = "MCCritJump",
+  parentKey = "MCAutoCrit",
+  description = "Permite um pulo por ataque, com a arma carregada.",
 }
 function GameUI.setup() return true end
 GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
