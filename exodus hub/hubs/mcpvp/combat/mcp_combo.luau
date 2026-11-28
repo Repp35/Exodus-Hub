@@ -152,7 +152,18 @@ function Combo.start(snap, mode, preferred, attack)
   return true
 end
 function Combo.launching()
-  return cycle ~= nil and (cycle.phase == "recover" or cycle.phase == "equip" or cycle.phase == "open" or cycle.phase == "rocket" or cycle.phase == "climb" or cycle.phase == "rise-cut" or cycle.phase == "face" or cycle.phase == "approach-equip" or cycle.phase == "approach-open")
+  return cycle ~= nil
+    and (
+      cycle.phase == "recover"
+      or cycle.phase == "equip"
+      or cycle.phase == "open"
+      or cycle.phase == "rocket"
+      or cycle.phase == "climb"
+      or cycle.phase == "rise-cut"
+      or cycle.phase == "face"
+      or cycle.phase == "approach-equip"
+      or cycle.phase == "approach-open"
+    )
 end
 function Combo.attackTarget() return cycle and cycle.attack and cycle.target or nil end
 function Combo.signal(snap, mode, preferred)
