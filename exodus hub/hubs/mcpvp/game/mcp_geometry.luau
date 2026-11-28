@@ -115,8 +115,10 @@ function Geometry.visible(snap, point, character, origin)
   return not hit or character and hit.Instance:IsDescendantOf(character)
 end
 function Geometry.exposed(snap, value)
-  local head = value.root.Position + units.offset(0, 0.9, 0)
-  return world:Raycast(head, units.offset(0, 24, 0), params(snap, true)) == nil
+  local crouch = value.character:GetAttribute("Sneaking") and 0.3 or 0
+  local head = value.root.Position + units.offset(0, 0.5 - crouch, 0)
+  local height = math.max(units.toWorld(24), snap.eye.Y - head.Y + units.toWorld(1))
+  return world:Raycast(head, Vector3.new(0, height, 0), params(snap, true)) == nil
 end
 function Geometry.point(character, root)
   local rear = Vector3.zero

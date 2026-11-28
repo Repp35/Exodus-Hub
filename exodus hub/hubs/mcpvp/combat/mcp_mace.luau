@@ -82,6 +82,7 @@ function Mace.teardown()
   Mace.reset(true)
 end
 function Mace.busy() return pending ~= nil end
+function Mace.confirming() return pending ~= nil and pending.phase == "confirm" end
 function Mace.suspended() return paused end
 function Mace.outcome() return result end
 function Mace.status() return message end
@@ -124,9 +125,20 @@ function Mace.observe(snap, automaticAim)
     focusOwner, focus, sourceAt = snap.character, nil, -math.huge
   end
   local current = pending and aerial.target(snap, pending.target.player, math.huge) or focus and aerial.target(snap, focus.player, math.huge)
+  if current and not aerial.feasible(snap, current) then
+    current = nil
+  end
+  if not automaticAim and not pending and not geometry.grounded(snap) and velocity(snap).Y < 0 then
+    focus = aerial.nearest(snap, get("MCMaceChaseMargin") + 3)
+    other, otherAt = nil, nil
+    return
+  end
   local recent = get("MCMaceRecent") and target.recent(snap, get("MCMaceMemory")) or nil
   if not current then
-    current = recent and aerial.target(snap, recent.player, math.huge) or aerial.choose(snap, math.huge, get("MCMaceCone"))
+    current = recent and aerial.target(snap, recent.player, math.huge) or nil
+    if not aerial.feasible(snap, current) then
+      current = aerial.choose(snap, math.huge, get("MCMaceCone"))
+    end
     other, otherAt = nil, nil
   elseif not automaticAim and geometry.grounded(snap) and aerial.horizontal(snap, current) > get("MCMaceChaseMargin") then
     local nearer = aerial.choose(snap, math.huge, get("MCMaceCone"))
@@ -153,10 +165,16 @@ function Mace.observe(snap, automaticAim)
 end
 function Mace.selected(snap)
   local selected = pending and pending.target or focus
-  return selected and aerial.target(snap, selected.player, math.huge) or nil
+  local value = selected and aerial.target(snap, selected.player, math.huge) or nil
+  return aerial.feasible(snap, value) and value or nil
 end
 function Mace.lock(snap, value)
   if value then
+    if pending and pending.phase ~= "confirm" and pending.target.character ~= value.character then
+      pending = nil
+      shield.reset()
+      aerial.release()
+    end
     focus, focusOwner, other, otherAt = value, snap.character, nil, nil
   end
 end
@@ -197,8 +215,8 @@ function Mace.committed(snap)
   if pending.phase == "confirm" then
     return true
   end
-  local value = pending.target
-  if not falling(snap) or snap.root.Position.Y <= value.root.Position.Y then
+  local value = aerial.target(snap, pending.target.player, math.huge)
+  if not value or value.character ~= pending.target.character or not aerial.feasible(snap, value) or not falling(snap) or snap.root.Position.Y <= value.root.Position.Y then
     return false
   end
   if pending.shieldAt then
@@ -219,6 +237,20 @@ function Mace.prepare(snap, requested)
   if pending and pending.requested and not requested and get("MCAutoMace") ~= true then
     Mace.reset(false)
   end
+  if not Mace.confirming() and falling(snap) then
+    local chosen = requested or aerial.nearest(snap, get("MCMaceChaseMargin") + 3)
+    if not aerial.feasible(snap, chosen) then
+      chosen = nil
+    end
+    if pending and (not chosen or pending.target.character ~= chosen.character) then
+      pending = nil
+      shield.reset()
+      aerial.release()
+    end
+    if not requested then
+      focus = chosen
+    end
+  end
   if not pending then
     if geometry.grounded(snap) or velocity(snap).Y > 0 then
       spent = false
@@ -231,8 +263,8 @@ function Mace.prepare(snap, requested)
       return false
     end
     local reach = geometry.stats(mace).reach or 3
-    local selected = requested or focus
-    local value = selected and aerial.target(snap, selected.player, math.huge) or aerial.choose(snap, math.huge, get("MCMaceCone"))
+    local selected = requested or aerial.nearest(snap, reach + get("MCMaceChaseMargin"))
+    local value = selected and aerial.target(snap, selected.player, math.huge) or nil
     if
       not value
       or not aerial.feasible(snap, value)
@@ -274,8 +306,11 @@ function Mace.prepare(snap, requested)
   end
   pending.target = value
   if not aerial.feasible(snap, value) then
-    message = "Aguardando linha de ataque"
-    return true
+    pending, focus = nil, nil
+    shield.reset()
+    aerial.release()
+    message = "Alvo coberto"
+    return false
   end
   if geometry.grounded(snap) then
     finish(snap, false, false)
@@ -360,7 +395,8 @@ function Mace.strike(snap)
   end
   local value = aerial.target(snap, pending.target.player, math.huge)
   local tool = pending.tool
-  if not value or value.character ~= pending.target.character or snap.root.Position.Y <= value.root.Position.Y then
+  if not value or value.character ~= pending.target.character or not aerial.feasible(snap, value) or snap.root.Position.Y <= value.root.Position.Y then
+    aerial.release()
     return
   end
   local follow = shield.canFollow(snap, value, get("MCMaceShieldGap"))
@@ -395,6 +431,7 @@ Mace.__contract = {
     "resume",
     "teardown",
     "busy",
+    "confirming",
     "suspended",
     "outcome",
     "status",
@@ -419,7 +456,7 @@ Mace.__contract = {
     Target = "mcptarget",
   },
   requiresMethods = {
-    Aerial = { "mace", "target", "feasible", "horizontal", "distance", "choose", "point", "hasArmour", "armour", "gliding", "release", "aim", "intercept" },
+    Aerial = { "mace", "target", "feasible", "horizontal", "distance", "choose", "nearest", "point", "hasArmour", "armour", "gliding", "release", "aim", "intercept" },
     Native = { "snapshot", "blocked", "realAim", "equip", "attack", "find" },
     Geometry = { "grounded", "stats", "falling", "hit", "direction" },
     Units = { "toBlocks", "toWorld" },

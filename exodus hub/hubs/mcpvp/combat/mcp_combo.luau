@@ -280,6 +280,25 @@ function Combo.step(snap)
     return
   end
   local value = opponent(snap)
+  if not mace.confirming() then
+    local phase = cycle.phase
+    local descending = not geometry.grounded(snap) and snap.root.AssemblyLinearVelocity.Y < 0
+      and (phase == "face" or phase == "approach-equip" or phase == "approach-open" or phase == "travel" or phase == "cut" or phase == "air")
+    if descending or not aerial.feasible(snap, value) then
+      local nearest = aerial.nearest(snap, get("MCMaceChaseMargin") + 3)
+      if nearest then
+        if nearest.character ~= cycle.target.character then
+          mace.lock(snap, nearest)
+          cycle.approachGap, cycle.approachAt = nil, snap.now
+        end
+        value = nearest
+      elseif not aerial.feasible(snap, value) or descending then
+        mace.reset(false)
+        stop("Nenhum alvo exposto na descida")
+        return
+      end
+    end
+  end
   if not value then
     if cycle.target and cycle.target.humanoid and cycle.target.humanoid.Health <= 0 then
       Combo.reset("Oponente derrotado")
@@ -541,7 +560,7 @@ function Combo.aim(snap, dt)
     return
   end
   local value = opponent(snap)
-  if not value then
+  if not value or not aerial.feasible(snap, value) then
     aerial.release()
     return
   end
@@ -562,7 +581,7 @@ function Combo.aim(snap, dt)
   if phase == "climb" or cycle.rocketDirection == "up" and (phase == "rocket" or phase == "rocket-confirm" or phase == "open" or phase == "equip") then
     direction = climb(snap)
   else
-    point, direction = aimPoint(snap, phase == "travel" and 0.12 or 0.05)
+    point, direction = aimPoint(snap, 0)
     if not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > get("MCMaceChaseMargin") + 3 then
       aerial.release()
       return
@@ -594,8 +613,8 @@ Combo.__contract = {
     Utils = "utils",
   },
   requiresMethods = {
-    Aerial = { "choose", "mace", "feasible", "hasArmour", "point", "distance", "horizontal", "release", "target", "armour", "gliding", "intercept", "aim" },
-    Mace = { "busy", "reset", "resume", "outcome", "status", "selected", "lock", "committed" },
+    Aerial = { "choose", "mace", "feasible", "hasArmour", "point", "distance", "horizontal", "nearest", "release", "target", "armour", "gliding", "intercept", "aim" },
+    Mace = { "busy", "confirming", "reset", "resume", "outcome", "status", "selected", "lock", "committed" },
     Native = { "snapshot", "blocked", "find", "realAim", "jump", "use", "equip", "charge", "attack" },
     Geometry = { "grounded", "stats" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },

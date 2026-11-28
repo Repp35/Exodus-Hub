@@ -40,7 +40,12 @@ function Aerial.target(snap, player, range)
   local distance = units.distance(root.Position, snap.root.Position)
   return distance <= range and { player = player, character = character, root = root, humanoid = human, distance = distance } or nil
 end
-function Aerial.feasible(snap, value) return value ~= nil and geometry.exposed(snap, value) end
+function Aerial.feasible(snap, value)
+  if not value or not value.root.Parent or not geometry.exposed(snap, value) then
+    return false
+  end
+  return geometry.visible(snap, Aerial.point(value, 0, true), value.character)
+end
 function Aerial.point(value, lead, head)
   local velocity = value.root.AssemblyLinearVelocity
   if velocity.Magnitude > units.toWorld(80) then
@@ -55,6 +60,19 @@ function Aerial.distance(snap, value)
   local low = value.root.Position + units.offset(-0.4, -1.35, -0.4)
   local high = value.root.Position + units.offset(0.4, 0.82 - crouch, 0.4)
   return units.distance(snap.eye, snap.eye:Max(low):Min(high))
+end
+function Aerial.nearest(snap, horizontalLimit)
+  local nearest, distance = nil, math.huge
+  for _, player in ipairs(players:GetPlayers()) do
+    local value = Aerial.target(snap, player, math.huge)
+    if value and value.root.Position.Y < snap.root.Position.Y and Aerial.horizontal(snap, value) <= horizontalLimit then
+      local gap = Aerial.distance(snap, value)
+      if gap < distance and Aerial.feasible(snap, value) then
+        nearest, distance = value, gap
+      end
+    end
+  end
+  return nearest
 end
 function Aerial.choose(snap, range, cone, preferred, maxGap, strict)
   if preferred then
@@ -191,6 +209,7 @@ Aerial.__contract = {
     "horizontal",
     "distance",
     "choose",
+    "nearest",
     "gliding",
     "armour",
     "hasArmour",
