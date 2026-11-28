@@ -60,7 +60,7 @@ function Launch.start(snap, mode, target)
     return false, "Coloque elytra e foguete na hotbar."
   end
   if mode == "rocket" then
-    target = aerial.acquire(snap, get("MCMaceChaseMargin") + 3, target)
+    target = aerial.acquire(snap, math.huge, target)
     if not target then
       return false, "Nenhum oponente acessível."
     end
@@ -174,7 +174,7 @@ function Launch.step(snap)
   end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
   if cycle.mode == "rocket" and phase ~= "boost" then
-    local value = aerial.acquire(snap, get("MCMaceChaseMargin") + 3, cycle.target)
+    local value = aerial.acquire(snap, math.huge, cycle.target)
     if not value then
       Launch.reset("Nenhum oponente acessível")
       return

@@ -428,7 +428,7 @@ function Runtime.createAPI(loaded)
     if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.autopearl.pending() then
       return false, "Aguarde a ação atual."
     end
-    local selected = loaded.mcpaerial.acquire(snap, loaded.utils.getConfigValue("MCMaceChaseMargin") + 3)
+    local selected = loaded.mcpaerial.acquire(snap, mode == "rocket" and math.huge or loaded.utils.getConfigValue("MCMaceChaseMargin") + 3)
     if mode == "rocket" and not selected then
       return false, "Nenhum oponente acessível."
     end

@@ -177,7 +177,7 @@ function Combo.start(snap, mode, preferred, attack)
   if native.blocked(snap) or paused then
     return false, "Aguarde a ação atual."
   end
-  local value = aerial.acquire(snap, get("MCMaceChaseMargin") + 3, preferred)
+  local value = aerial.acquire(snap, math.huge, preferred)
   if not value or not aerial.feasible(snap, value) then
     return false, "Nenhum oponente acessível."
   end
@@ -379,7 +379,7 @@ function Combo.step(snap)
   end
   local value = opponent(snap)
   if not mace.confirming() then
-    local limit = get("MCMaceChaseMargin") + 3
+    local limit = math.huge
     local phase = cycle.phase
     local descending = not geometry.grounded(snap)
       and snap.root.AssemblyLinearVelocity.Y < 0
@@ -422,10 +422,6 @@ function Combo.step(snap)
     return
   end
   cycle.target = value
-  if aerial.horizontal(snap, value) > get("MCMaceChaseMargin") + 3 then
-    stop("Alvo fora do alcance")
-    return
-  end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
   local initialFlightReady = cycle.continuation or cycle.firstFlightAt ~= nil and snap.now - cycle.firstFlightAt >= FIRST_FLIGHT_MIN
   if phase == "air" and mace.committed(snap) then
@@ -712,7 +708,7 @@ function Combo.aim(snap, dt)
     return
   end
   local value = opponent(snap)
-  if not value or not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > get("MCMaceChaseMargin") + 3 then
+  if not value or not aerial.feasible(snap, value) then
     aerial.release()
     return
   end
@@ -755,7 +751,7 @@ function Combo.aim(snap, dt)
       -- The camera and actual firework input must agree on exactly the same vector.
       point = nil
     end
-    if not aerial.feasible(snap, value) or aerial.horizontal(snap, value) > get("MCMaceChaseMargin") + 3 then
+    if not aerial.feasible(snap, value) then
       aerial.release()
       return
     end
