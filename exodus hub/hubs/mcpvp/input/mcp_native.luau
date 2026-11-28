@@ -160,6 +160,15 @@ function Native.weapon(snap, target)
     return nil
   end
   tool = tool or (geometry.melee(snap.tool) and snap.tool) or Native.find(snap, "sword", true)
+  if target and geometry.blocking(target.character) then
+    local slots = inventory.slots()
+    for slot = 1, 9 do
+      local axe = slots and slots[slot]
+      if selectable(snap, axe) and geometry.stats(axe).type == "axe" then
+        return axe
+      end
+    end
+  end
   return tool
 end
 function Native.holdUse(snap, begin)
@@ -292,8 +301,8 @@ function Native.useState(snap, action, effect)
   end
   return nil
 end
-function Native.attack(snap, target, direction, interval)
-  if snap.now - lastAttack < math.max(1 / 15, interval or 1 / 7) or Native.blocked(snap) then
+function Native.attack(snap, target, direction)
+  if snap.now - lastAttack < 1 / 7 or Native.blocked(snap) then
     return false
   end
   direction = direction or geometry.direction(snap, target, snap.tool)

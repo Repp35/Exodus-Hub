@@ -1,19 +1,16 @@
 -- [[ mcptarget ]]
 --!optimize 2
 local Target = {}
-local geometry, native, units, tuning, players, aim, utils
-local owner, fight, health, attempted, recent
+local geometry, native, units, tuning, players, aim
+local owner, fight, health, attempted
 local serial, activity = 0, -math.huge
 local swings = {}
-local contacts = {}
 function Target.setup(deps)
   geometry, native, units, tuning, players, aim = deps.Geometry, deps.Native, deps.Units, deps.Options.tuning, game:GetService("Players"), deps.Aim
-  utils = deps.Utils
   return true
 end
 function Target.reset()
-  owner, fight, health, attempted, swings, recent = nil, nil, nil, nil, {}, nil
-  contacts = {}
+  owner, fight, health, attempted, swings = nil, nil, nil, nil, {}
   serial, activity = serial + 1, -math.huge
 end
 local function candidate(player, snap, range)
@@ -54,23 +51,8 @@ function Target.current(snap)
   local value = Target.tracked(snap)
   return fight and not fight.suspended and value or nil
 end
-function Target.recent(snap, seconds)
-  if recent and recent.character == snap.character and snap.now - recent.at <= seconds then
-    local value = candidate(recent.player, snap, math.huge)
-    if value and value.character == recent.opponent then
-      value.recentAt = recent.at
-      return value
-    end
-  end
-  local value = Target.tracked(snap)
-  if value and fight then
-    value.recentAt = math.max(fight.at, fight.replyAt, fight.hurtAt or -math.huge)
-  end
-  return value and fight and snap.now - math.max(fight.at, fight.replyAt, fight.hurtAt or -math.huge) <= seconds and value or nil
-end
-function Target.remember(snap, value) recent = { character = snap.character, player = value.player, opponent = value.character, at = snap.now } end
 local function suspend(snap, value)
-  if fight and value.distance > utils.getConfigValue("MCSwordFocus") then
+  if fight and value.distance > tuning.focusRangeBlocks then
     fight.suspended, fight.resumeUntil, fight.sawOutside = true, snap.now + tuning.pursuitResumeSeconds, not aim.looking(snap, value)
     aim.pause(snap)
   else
@@ -110,13 +92,13 @@ function Target.observeView(snap)
   if aim.looking(snap, value) then
     fight.lookAt = snap.now
   end
-  if snap.now - fight.lookAt > utils.getConfigValue("MCSwordForget") and snap.now - fight.replyAt > tuning.retaliationSeconds then
+  if snap.now - fight.lookAt > tuning.lookAwaySeconds and snap.now - fight.replyAt > tuning.retaliationSeconds then
     Target.abandon(snap, value)
   end
 end
 function Target.near(snap)
   local value = Target.current(snap)
-  return value and value.distance <= utils.getConfigValue("MCSwordFocus") and value or nil
+  return value and value.distance <= tuning.focusRangeBlocks and value or nil
 end
 function Target.isCurrent(snap, value)
   local current = Target.current(snap)
@@ -139,7 +121,7 @@ function Target.manual(snap, direction)
   direction = direction or snap.player:GetAttribute("FrontCameraAimDirection") or snap.camera.CFrame.LookVector
   local chosen, nearest
   for _, player in ipairs(players:GetPlayers()) do
-    local value = candidate(player, snap, utils.getConfigValue("MCSwordFocus"))
+    local value = candidate(player, snap, tuning.focusRangeBlocks)
     local distance = value and geometry.hit(snap, value, snap.tool, direction)
     if distance and (not nearest or distance < nearest) then
       chosen, nearest = value, distance
@@ -149,7 +131,6 @@ function Target.manual(snap, direction)
   if not chosen then
     return nil
   end
-  Target.remember(snap, chosen)
   local current = Target.current(snap)
   if not current or current.character ~= chosen.character then
     select(snap, chosen)
@@ -172,10 +153,7 @@ function Target.noteSwing(source)
   end
   local player = players:GetPlayerFromCharacter(character)
   local snap = native.snapshot()
-  local value = snap and candidate(player, snap, utils.getConfigValue("MCSwordFocus"))
-  if value then
-    contacts[player] = snap.now
-  end
+  local value = snap and candidate(player, snap, tuning.focusRangeBlocks)
   if value and geometry.incoming(snap, value) then
     swings[player] = snap.now
   end
@@ -186,7 +164,7 @@ function Target.threat(snap)
     if snap.now - at > 0.35 then
       swings[player] = nil
     else
-      local value = candidate(player, snap, utils.getConfigValue("MCSwordFocus"))
+      local value = candidate(player, snap, tuning.focusRangeBlocks)
       if value and geometry.incoming(snap, value) and (not best or value.distance < best.distance) then
         best = value
       end
@@ -194,43 +172,23 @@ function Target.threat(snap)
   end
   return best
 end
-function Target.observeCombat(snap)
+function Target.observe(snap)
   if owner ~= snap.character then
     Target.reset()
     owner = snap.character
+  end
+  local current = Target.current(snap)
+  if current and aim.yielding(snap, current) then
+    suspend(snap, current)
+    current = nil
   end
   local hurt = health and snap.humanoid.Health < health
   health = snap.humanoid.Health
   if hurt then
     activity = snap.now
-    local threat = Target.threat(snap)
-    if not threat then
-      -- Aerial attackers can change pitch before the replicated hurt arrives.
-      for player, at in pairs(contacts) do
-        if snap.now - at > 0.35 then
-          contacts[player] = nil
-        else
-          local value = candidate(player, snap, utils.getConfigValue("MCSwordFocus"))
-          if value and (not threat or value.distance < threat.distance) and geometry.visible(snap, value.root.Position, value.character) then
-            threat = value
-          end
-        end
-      end
-    end
-    if threat then
-      Target.remember(snap, threat)
-    end
     if fight then
       fight.hurtAt = snap.now
     end
-  end
-end
-function Target.observe(snap)
-  Target.observeCombat(snap)
-  local current = Target.current(snap)
-  if current and aim.yielding(snap, current) then
-    suspend(snap, current)
-    current = nil
   end
   if current then
     local best = current
@@ -239,8 +197,8 @@ function Target.observe(snap)
         swings[player] = nil
         continue
       end
-      local value = candidate(player, snap, utils.getConfigValue("MCSwordFocus"))
-      local responding = current.distance > utils.getConfigValue("MCSwordFocus") or fight.hurtAt and math.abs(at - fight.hurtAt) <= 0.35
+      local value = candidate(player, snap, tuning.focusRangeBlocks)
+      local responding = current.distance > tuning.focusRangeBlocks or fight.hurtAt and math.abs(at - fight.hurtAt) <= 0.35
       if value and responding and value.distance < best.distance and geometry.visible(snap, value.root.Position, value.character) then
         best = value
       end
@@ -262,7 +220,6 @@ function Target.hit(now)
   attempted = nil
 end
 function Target.attacked(snap, value)
-  Target.remember(snap, value)
   if Target.isCurrent(snap, value) then
     fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id }
   end
@@ -275,9 +232,6 @@ Target.__contract = {
     "manual",
     "observe",
     "current",
-    "recent",
-    "remember",
-    "observeCombat",
     "tracked",
     "near",
     "isCurrent",
@@ -289,11 +243,10 @@ Target.__contract = {
     "threat",
     "observeView",
   },
-  requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim", Utils = "utils" },
+  requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
     Geometry = { "allowed", "hit", "incoming", "visible" },
     Native = { "snapshot", "blocked" },
-    Utils = { "getConfigValue" },
     Units = { "distance" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },
   },

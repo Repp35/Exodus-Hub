@@ -6,20 +6,12 @@ local humanoids, held, lastLook, lastCamera = {}, nil, nil, nil
 local manualAt, resumeAt, stick = -math.huge, 0, false
 local manualSerial, checkedSerial = 0, 0
 local lockRoot, lockSide
-local exclusive = false
-function Aim.exclusive(value)
-  if exclusive ~= (value == true) then
-    exclusive = value == true
-    Aim.reset()
-  end
-end
 function Aim.reset()
   held, lastLook, lastCamera, resumeAt = nil, nil, nil, 0
   checkedSerial = manualSerial
   lockRoot, lockSide = nil, nil
 end
 function Aim.teardown()
-  exclusive = false
   if scope then
     scope.destroy()
     scope = nil
@@ -37,7 +29,7 @@ function Aim.setup(deps)
   if ok and type(base) == "table" and type(base.Adjust) == "function" then
     local original = base.Adjust
     local function adjust(frame)
-      if utils.isActive() and (exclusive or utils.getConfigValue("MCSwordAimMode") ~= "none") then
+      if utils.isActive() and utils.getConfigValue("MCAimAssist") then
         return frame
       end
       return original(frame)
@@ -214,7 +206,7 @@ local function assist(snap)
   end
   local look = snap.camera.CFrame.LookVector
   if held then
-    local aim, distance, visible = direction(snap, held, utils.getConfigValue("MCSwordAssistRange"))
+    local aim, distance, visible = direction(snap, held, tuning.assistRangeBlocks)
     if aim then
       local manual = snap.now - manualAt < 0.15 or input.PreferredInput == Enum.PreferredInput.Gamepad and stick
       if manual and lastCamera == snap.camera and lastLook then
@@ -224,7 +216,7 @@ local function assist(snap)
           return nil
         end
       end
-      if distance <= utils.getConfigValue("MCSwordFocus") or visible and look:Dot(aim) >= math.cos(math.rad(20)) then
+      if distance <= tuning.focusRangeBlocks or visible and look:Dot(aim) >= math.cos(math.rad(20)) then
         return aim
       end
     end
@@ -232,7 +224,7 @@ local function assist(snap)
   end
   local best, score
   for human in pairs(humanoids) do
-    local aim, _, visible = direction(snap, human.Parent, utils.getConfigValue("MCSwordAssistRange"))
+    local aim, _, visible = direction(snap, human.Parent, tuning.assistRangeBlocks)
     local rank = aim and look:Dot(aim)
     if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score) then
       held, best, score = human.Parent, aim, rank
@@ -241,11 +233,7 @@ local function assist(snap)
   return best
 end
 function Aim.step(snap, focus, dt, recovery)
-  if exclusive then
-    return
-  end
-  local mode = utils.getConfigValue("MCSwordAimMode")
-  local lock, enabled = mode == "lock", mode ~= "none"
+  local lock, enabled = utils.getConfigValue("MCAimLock"), utils.getConfigValue("MCAimAssist")
   if snap.now < resumeAt then
     return
   end
@@ -257,7 +245,7 @@ function Aim.step(snap, focus, dt, recovery)
   if lock and focus then
     local point = lockPoint(snap, focus)
     local distance
-    aim, distance = direction(snap, focus.character, utils.getConfigValue("MCSwordFocus"), point)
+    aim, distance = direction(snap, focus.character, tuning.focusRangeBlocks, point)
     if aim then
       held, pull = focus.character, 24
       -- Close crossings must not whip the camera around and redirect forward input into an orbit.
@@ -288,8 +276,7 @@ function Aim.step(snap, focus, dt, recovery)
   if aim then
     local angle = math.acos(math.clamp(frame.LookVector:Dot(aim), -1, 1))
     local elapsed = math.clamp(dt or 1 / 60, 0, 1 / 15)
-    local strength = utils.getConfigValue("MCSwordAimStrength")
-    local turn = math.min(math.max(0, angle - (radius or 0)) * (1 - math.exp(-pull * strength * elapsed)), speed * strength * elapsed)
+    local turn = math.min(math.max(0, angle - (radius or 0)) * (1 - math.exp(-pull * elapsed)), speed * elapsed)
     local axis = frame.LookVector:Cross(aim)
     if axis.Magnitude < 1e-6 then
       axis = frame.UpVector
@@ -299,7 +286,7 @@ function Aim.step(snap, focus, dt, recovery)
   lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
 end
 Aim.__contract = {
-  provides = { "setup", "reset", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused", "exclusive" },
+  provides = { "setup", "reset", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused" },
   requires = { Geometry = "mcpgeometry", Utils = "utils", Units = "mcpunits", Options = "mcpoptions", Lifetime = "lifetime" },
   requiresMethods = {
     Geometry = { "point", "visible", "blocking" },
