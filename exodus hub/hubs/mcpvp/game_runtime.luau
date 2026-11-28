@@ -291,7 +291,7 @@ function Runtime.bind(loaded)
       else
         target.observe(snap)
       end
-      mace.observe(snap)
+      mace.observe(snap, aerialBusy())
       if pearl.observe(snap) then
         snap = native.snapshot()
         if not snap then
@@ -324,7 +324,7 @@ function Runtime.bind(loaded)
         melee.reset()
         if launcher.busy() then
           launcher.step(snap)
-        elseif not mace.busy() and combo.busy() then
+        elseif combo.busy() then
           combo.step(snap)
         end
         return
@@ -376,7 +376,7 @@ function Runtime.bind(loaded)
       if snap then
         aim.exclusive(aerialBusy())
         if aerialBusy() then
-          if mace.busy() and not launcher.holdsControls() then
+          if mace.committed(snap) and not launcher.holdsControls() then
             mace.aim(snap, dt)
             local current = native.snapshot()
             if current then

@@ -7,15 +7,13 @@ local UP = Vector3.yAxis
 Launch.__config = {
   schema = {
     MCMacePearlWind = "boolean",
-    MCMacePearlHeight = "rate",
-    MCMacePearlDelay = "rate",
+    MCMacePearlWindDelay = "rate",
   },
-  defaults = { MCMacePearlWind = true, MCMacePearlHeight = 5, MCMacePearlDelay = 0.35 },
+  defaults = { MCMacePearlWind = true, MCMacePearlWindDelay = 0.5 },
   constraints = {
-    MCMacePearlHeight = { min = 0, max = 16 },
-    MCMacePearlDelay = { min = 0.05, max = 1.5 },
+    MCMacePearlWindDelay = { min = 0.05, max = 1.5 },
   },
-  legacy = { "MCMaceWindJump", "MCMaceLaunchAim" },
+  legacy = { "MCMaceWindJump", "MCMaceLaunchAim", "MCMacePearlHeight", "MCMacePearlDelay" },
 }
 local function get(key) return utils.getConfigValue(key) end
 local function transition(snap, phase, text)
@@ -63,11 +61,15 @@ function Launch.start(snap, mode)
     return false, "Coloque elytra e foguete na hotbar."
   end
   Launch.reset()
+  local looking = native.realAim(snap)
+  local flat = looking * Vector3.new(1, 0, 1)
+  flat = flat.Magnitude > 0.001 and flat.Unit or Vector3.new(0, 0, -1)
+  local pitch = math.rad(get("MCMaceClimbPitch"))
   cycle = {
     character = snap.character,
     mode = mode,
     origin = snap.root.Position,
-    initial = native.realAim(snap),
+    initial = mode == "rocket" and (flat * math.cos(pitch) + UP * math.sin(pitch)) or looking,
     rotation = snap.camera.CFrame.Rotation,
     pearlTeleport = snap.character:GetAttribute("PearlTeleportAt"),
   }
@@ -147,7 +149,7 @@ function Launch.step(snap)
     return
   end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
-  if elapsed > (phase == "teleport" and 8 or 3) then
+  if elapsed > (phase == "teleport" and 30 or phase == "height" and 12 or 3) then
     Launch.reset("Lançamento não confirmou — reinicie")
     return
   end
@@ -157,19 +159,32 @@ function Launch.step(snap)
         finish(snap)
       else
         cycle.windAt, cycle.windEye = snap.now, snap.eye
+        cycle.peakY, cycle.lastY, cycle.lastRiseAt = snap.root.Position.Y, snap.root.Position.Y, snap.now
         transition(snap, "rise", "Subindo")
       end
     end
   elseif phase == "rise" then
-    if cycle.windAccepted and units.toBlocks(snap.root.AssemblyLinearVelocity.Y) > 1 then
-      transition(snap, "height", "Subindo")
-    elseif elapsed > 1 then
+    local height = units.toBlocks(snap.root.Position.Y - cycle.origin.Y)
+    if height > 0.25 then
+      cycle.peakY, cycle.lastY, cycle.lastRiseAt = snap.root.Position.Y, snap.root.Position.Y, snap.now
+      transition(snap, "height", "Aguardando o ápice")
+    elseif elapsed > 1.5 then
       Launch.reset("Vento não impulsionou — reinicie")
     end
   elseif phase == "height" then
-    local height = units.toBlocks(snap.root.Position.Y - cycle.origin.Y)
-    if height >= get("MCMacePearlHeight") or snap.root.AssemblyLinearVelocity.Y <= 0 and height > 1 then
-      transition(snap, "pearl", "Lançando pearl")
+    local height = snap.root.Position.Y
+    local vy = units.toBlocks(snap.root.AssemblyLinearVelocity.Y)
+    if height > cycle.peakY then
+      cycle.peakY = height
+    end
+    if height > cycle.lastY + 0.001 or vy > 0.25 then
+      cycle.lastRiseAt = snap.now
+    end
+    cycle.lastY = height
+    local descended = height < cycle.peakY - units.toWorld(0.04)
+    local apex = vy <= 0.25 and snap.now - cycle.lastRiseAt >= 0.08
+    if snap.now - cycle.windAt >= 0.25 and (descended or apex) then
+      transition(snap, "pearl", "Lançando pearl no ápice")
     end
   elseif phase == "pearl" then
     if use(snap, "Pearl", UP) then
@@ -177,10 +192,10 @@ function Launch.step(snap)
       transition(snap, "catch", "Preparando vento")
     end
   elseif phase == "catch" then
-    if cycle.projectile and elapsed >= get("MCMacePearlDelay") and use(snap, "WindCharge", catchDirection(snap)) then
-      transition(snap, "teleport", "Aguardando pearl")
-    elseif cycle.pearlEnded then
+    if cycle.pearlEnded then
       Launch.reset("Pearl encerrou — reinicie")
+    elseif snap.now - cycle.pearlAt >= get("MCMacePearlWindDelay") and use(snap, "WindCharge", catchDirection(snap)) then
+      transition(snap, "teleport", "Aguardando pearl")
     end
   elseif phase == "teleport" then
     local teleported = snap.character:GetAttribute("PearlTeleportAt")
@@ -214,9 +229,9 @@ function Launch.aim(snap, dt)
   end
   local phase = cycle.phase
   local direction = cycle.initial
-  if phase == "wind" or phase == "rise" then
+  if phase == "wind" then
     direction = -UP
-  elseif phase == "pearl" or phase == "height" then
+  elseif phase == "rise" or phase == "pearl" or phase == "height" then
     direction = UP
   elseif phase == "catch" then
     direction = catchDirection(snap)

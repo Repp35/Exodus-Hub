@@ -114,6 +114,10 @@ function Geometry.visible(snap, point, character, origin)
   local hit = world:Raycast(origin, point - origin, params(snap, false))
   return not hit or character and hit.Instance:IsDescendantOf(character)
 end
+function Geometry.exposed(snap, value)
+  local head = value.root.Position + units.offset(0, 0.9, 0)
+  return world:Raycast(head, units.offset(0, 24, 0), params(snap, true)) == nil
+end
 function Geometry.point(character, root)
   local rear = Vector3.zero
   if shields and shields.IsBlocking(character) then
@@ -310,6 +314,7 @@ Geometry.__contract = {
     "grounded",
     "falling",
     "visible",
+    "exposed",
     "point",
     "hit",
     "direction",

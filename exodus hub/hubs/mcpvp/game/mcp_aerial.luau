@@ -40,6 +40,7 @@ function Aerial.target(snap, player, range)
   local distance = units.distance(root.Position, snap.root.Position)
   return distance <= range and { player = player, character = character, root = root, humanoid = human, distance = distance } or nil
 end
+function Aerial.feasible(snap, value) return value ~= nil and geometry.exposed(snap, value) end
 function Aerial.point(value, lead, head)
   local velocity = value.root.AssemblyLinearVelocity
   if velocity.Magnitude > units.toWorld(80) then
@@ -48,6 +49,7 @@ function Aerial.point(value, lead, head)
   local crouch = value.character:GetAttribute("Sneaking") and 0.3 or 0
   return value.root.Position + velocity * math.clamp(lead or 0, 0, 0.5) + units.offset(0, (head and 0.5 or 0.15) - crouch, 0)
 end
+function Aerial.horizontal(snap, value) return units.toBlocks((snap.root.Position - value.root.Position) * FLAT).Magnitude end
 function Aerial.distance(snap, value)
   local crouch = value.character:GetAttribute("Sneaking") and 0.3 or 0
   local low = value.root.Position + units.offset(-0.4, -1.35, -0.4)
@@ -57,15 +59,26 @@ end
 function Aerial.choose(snap, range, cone, preferred, maxGap, strict)
   if preferred then
     local value = Aerial.target(snap, preferred.player, range)
-    return value and value.character == preferred.character and (not maxGap or Aerial.distance(snap, value) <= maxGap) and value or nil
+    return value
+        and value.character == preferred.character
+        and Aerial.feasible(snap, value)
+        and (not maxGap or Aerial.distance(snap, value) <= maxGap)
+        and value
+      or nil
   end
   local look, best, score = native.realAim(snap), nil, math.cos(math.rad(cone or 35))
   local nearest, distance = nil, math.huge
   for _, player in ipairs(players:GetPlayers()) do
     local value = Aerial.target(snap, player, range)
-    if value and (not maxGap or Aerial.distance(snap, value) <= maxGap) then
-      if value.distance < distance then
-        nearest, distance = value, value.distance
+    if
+      value
+      and Aerial.feasible(snap, value)
+      and geometry.visible(snap, Aerial.point(value, 0, true), value.character)
+      and (not maxGap or Aerial.distance(snap, value) <= maxGap)
+    then
+      local horizontal = Aerial.horizontal(snap, value)
+      if horizontal < distance then
+        nearest, distance = value, horizontal
       end
       local point = Aerial.point(value, 0, true)
       local delta = point - snap.eye
@@ -169,11 +182,26 @@ function Aerial.intercept(snap, value)
   return best <= 2.75, at, best
 end
 Aerial.__contract = {
-  provides = { "setup", "mace", "target", "point", "distance", "choose", "gliding", "armour", "hasArmour", "release", "aim", "intercept" },
+  provides = {
+    "setup",
+    "mace",
+    "target",
+    "feasible",
+    "point",
+    "horizontal",
+    "distance",
+    "choose",
+    "gliding",
+    "armour",
+    "hasArmour",
+    "release",
+    "aim",
+    "intercept",
+  },
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Inventory = "mcpinventory", Units = "mcpunits" },
   requiresMethods = {
     Native = { "realAim", "find", "use" },
-    Geometry = { "stats", "allowed", "visible" },
+    Geometry = { "stats", "allowed", "visible", "exposed" },
     Inventory = { "slots" },
     Units = { "toWorld", "toBlocks", "offset", "distance" },
   },
