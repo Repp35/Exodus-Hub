@@ -112,6 +112,7 @@ local function retry(snap, reason)
   local high = above(snap, cycle.target)
   cycle.boosted, cycle.forceBoost, cycle.rocketDirection = nil, not high, high and "down" or "up"
   cycle.climbFrom, cycle.rocketRequest, cycle.jumpAt = nil, nil, nil
+  cycle.restartAt, cycle.redirectRebound = nil, nil
   cycle.approachGap, cycle.approachAt = nil, nil
   cycle.upDeadline = snap.now + 2.5
   if cycle.moving then
@@ -340,6 +341,8 @@ function Combo.step(snap)
       cycle.climbFrom, cycle.jumpAt, cycle.rocketRequest = nil, nil, nil
       cycle.approachGap, cycle.approachAt = nil, nil
       cycle.riseY, cycle.rebound = snap.root.Position.Y, outcome.launched == true
+      cycle.restartAt = (outcome.at or snap.now) + 0.1
+      cycle.redirectRebound = true
       cycle.upDeadline = snap.now + 2.5
       aerial.release()
       transition(snap, "recover", "Aproveitando impulso da mace")
@@ -373,10 +376,12 @@ function Combo.step(snap)
   if phase == "recover" then
     local vy = units.toBlocks(snap.root.AssemblyLinearVelocity.Y)
     cycle.rebound = cycle.rebound or vy > 1 or snap.root.Position.Y > cycle.riseY + units.toWorld(0.25)
-    if above(snap, value) then
+    local ready = snap.now >= (cycle.restartAt or cycle.at + 0.1)
+    if ready and (above(snap, value) or cycle.rebound and vy > 0 and snap.root.Position.Y > value.root.Position.Y) then
       cycle.rocketDirection, cycle.forceBoost = "down", nil
       transition(snap, "face", "Mirando após impulso")
     elseif (elapsed > 0.25 and not cycle.rebound) or (elapsed > 0.08 and cycle.rebound and vy <= 0) or elapsed > 1.0 then
+      cycle.redirectRebound = nil
       cycle.upDeadline = snap.now + 2.5
       fly(snap, true)
     end
@@ -443,7 +448,9 @@ function Combo.step(snap)
       local tool = aerial.mace(snap, false)
       local reach = tool and geometry.stats(tool).reach or 3
       local reachable = aerial.intercept(snap, value)
-      if (aerial.distance(snap, value) <= reach + 1 or reachable) and snap.root.Position.Y > value.root.Position.Y then
+      local redirect = cycle.redirectRebound and snap.root.AssemblyLinearVelocity.Y > 0 and get("MCMaceElytra") and aerial.hasArmour(snap, true)
+      if not redirect and (aerial.distance(snap, value) <= reach + 1 or reachable) and snap.root.Position.Y > value.root.Position.Y then
+        cycle.redirectRebound = nil
         if tool then
           native.equip(snap, tool)
         end
@@ -462,7 +469,14 @@ function Combo.step(snap)
       cycle.boosted = nil
       cycle.approachGap = aerial.distance(snap, value)
       cycle.approachAt = snap.now
-      transition(snap, "travel", "Voando até o alvo")
+      local redirect = cycle.redirectRebound and snap.root.AssemblyLinearVelocity.Y > 0 and above(snap, value)
+      cycle.redirectRebound = nil
+      if redirect and get("MCMaceApproachRocket") and geometry.rocketClear(snap) and native.find(snap, "FireworkRocket", true) then
+        cycle.rocketDirection = "down"
+        transition(snap, "rocket", "Redirecionando impulso ao alvo")
+      else
+        transition(snap, "travel", "Voando até o alvo")
+      end
     elseif not cycle.jumpAt or snap.now - cycle.jumpAt >= 0.1 then
       native.jump(snap)
       cycle.jumpAt = snap.now
@@ -583,7 +597,11 @@ function Combo.aim(snap, dt)
     aerial.release()
     return
   end
-  if phase == "rise-cut" or phase == "recover" then
+  if phase == "rise-cut" then
+    aerial.release()
+    return
+  end
+  if phase == "recover" and (snap.now < (cycle.restartAt or cycle.at + 0.1) or snap.root.Position.Y <= value.root.Position.Y) then
     aerial.release()
     return
   end
