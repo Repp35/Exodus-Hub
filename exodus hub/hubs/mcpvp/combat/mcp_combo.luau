@@ -124,7 +124,7 @@ function Combo.start(snap, mode, preferred, attack)
   if cycle then
     return false, "Use Parar PvP antes de iniciar outro combo."
   end
-  if mode ~= "wind" and mode ~= "rocket" and mode ~= "pearl" and mode ~= "air" then
+  if mode ~= "rocket" then
     return false
   end
   if native.blocked(snap) or paused then
@@ -165,8 +165,6 @@ function Combo.start(snap, mode, preferred, attack)
     else
       transition(snap, "equip", "Preparando subida")
     end
-  elseif mode == "pearl" and get("MCMaceElytra") and aerial.hasArmour(snap, true) then
-    transition(snap, "equip", "Equipando elytra")
   end
   return true
 end
@@ -188,7 +186,7 @@ function Combo.launching()
 end
 function Combo.attackTarget() return cycle and cycle.attack and cycle.target or nil end
 function Combo.signal(snap, mode, preferred)
-  if get("MCMaceLance") or get("MCMaceElytra") or get("MCMaceApproachRocket") then
+  if mode == "rocket" and (get("MCMaceLance") or get("MCMaceElytra") or get("MCMaceApproachRocket")) then
     return Combo.start(snap, mode, preferred, true)
   end
   return false
@@ -198,44 +196,20 @@ function Combo.observe(snap)
     Combo.reset("Continuação desligada")
   end
   local outcome = mace.outcome()
-  if outcome and outcome.serial > seen and (cycle or not native.blocked(snap)) then
+  if outcome and outcome.serial > seen then
     seen = outcome.serial
-    if not cycle and outcome.hit and outcome.target and get("MCMaceContinue") and not paused then
-      local rocket = get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true)
-      if Combo.start(snap, rocket and "rocket" or "air", outcome.target, true) then
-        mace.resume()
-        if rocket then
-          cycle.forceBoost = nil
-          cycle.rocketDirection = "down"
-          cycle.riseY = snap.root.Position.Y
-          cycle.rebound = outcome.launched == true
-          cycle.upDeadline = snap.now + 2.5
-          transition(snap, "recover", "Aproveitando impulso da mace")
-        end
-      end
-    end
   end
   local current = {
     character = snap.character,
     rocket = snap.character:GetAttribute("RocketBoostSerial"),
-    pearl = snap.character:GetAttribute("PearlTeleportAt"),
-    gliding = aerial.gliding(snap),
-    rising = units.toBlocks(snap.root.AssemblyLinearVelocity.Y) > 1,
   }
   local previous = observed
   observed = current
-  if cycle or paused or geometry.grounded(snap) or not previous or previous.character ~= snap.character then
+  if cycle or paused or not previous or previous.character ~= snap.character then
     return
   end
-  local kind = snap.tool and snap.tool:GetAttribute("ClassItem")
-  if current.rocket ~= previous.rocket and current.rocket then
+  if current.rocket ~= nil and current.rocket ~= previous.rocket then
     Combo.signal(snap, "rocket")
-  elseif current.pearl ~= previous.pearl and current.pearl then
-    Combo.signal(snap, "pearl")
-  elseif current.gliding and not previous.gliding then
-    Combo.signal(snap, "air")
-  elseif current.rising and not previous.rising and (kind == "WindCharge" or kind == "Pearl") then
-    Combo.signal(snap, "wind")
   end
 end
 local function aimPoint(snap, lead)

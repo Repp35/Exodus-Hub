@@ -52,7 +52,7 @@ function Runtime.bind(loaded)
     local outcome = launcher.outcome()
     if outcome and outcome.serial > launchSerial then
       launchSerial = outcome.serial
-      follow = outcome
+      follow = outcome.mode == "rocket" and outcome or nil
     end
     if not follow or launcher.busy() then
       return
