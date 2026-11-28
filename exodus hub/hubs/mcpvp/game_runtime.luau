@@ -312,7 +312,9 @@ function Runtime.bind(loaded)
         if not launcher.busy() then
           combo.observe(snap)
         end
-        mace.prepare(snap, combo.attackTarget())
+        if not combo.launching() then
+          mace.prepare(snap, combo.attackTarget())
+        end
       end
       supplies.step(snap, not pearl.busy() and not surviving and not aerialBusy())
       aim.exclusive(aerialBusy())

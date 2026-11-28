@@ -110,6 +110,7 @@ function Combo.start(snap, mode, preferred, attack)
   cycle = {
     character = snap.character,
     mode = mode,
+    rocketCombo = mode == "rocket",
     target = value,
     attack = attack == true,
     continuation = attack == true and preferred ~= nil,
@@ -125,6 +126,9 @@ function Combo.start(snap, mode, preferred, attack)
     transition(snap, "equip", "Equipando elytra")
   end
   return true
+end
+function Combo.launching()
+  return cycle ~= nil and (cycle.phase == "recover" or cycle.phase == "equip" or cycle.phase == "open" or cycle.phase == "rocket" or cycle.phase == "climb")
 end
 function Combo.attackTarget() return cycle and cycle.attack and cycle.target or nil end
 function Combo.signal(snap, mode)
@@ -241,7 +245,12 @@ function Combo.step(snap)
     end
     cycle.attack, cycle.continuation = true, true
     cycle.lunges, cycle.boosted = 0, nil
-    transition(snap, "air", "Continuando combo")
+    if cycle.rocketCombo then
+      cycle.riseY = snap.root.Position.Y
+      transition(snap, "recover", "Preparando próximo foguete")
+    else
+      transition(snap, "air", "Continuando combo")
+    end
   end
   if mace.committed(snap) then
     return
@@ -252,7 +261,11 @@ function Combo.step(snap)
     stop("Ação não confirmou — reinicie")
     return
   end
-  if phase == "equip" then
+  if phase == "recover" then
+    if snap.root.Position.Y - cycle.riseY >= units.toWorld(1) or elapsed >= 0.15 then
+      fly(snap, true)
+    end
+  elseif phase == "equip" then
     if aerial.armour(snap, true) then
       transition(snap, "open", "Abrindo elytra")
       cycle.jumpAt = nil
@@ -271,7 +284,7 @@ function Combo.step(snap)
     end
   elseif phase == "climb" then
     if elapsed >= 0.25 / pace and snap.eye.Y > value.root.Position.Y + units.toWorld(2) then
-      transition(snap, "cut", "Trocando peitoral")
+      transition(snap, "travel", "Planando até o alvo")
     end
   elseif phase == "cut" then
     if aerial.armour(snap, false) and not aerial.gliding(snap) then
@@ -349,7 +362,7 @@ function Combo.aim(snap, dt)
   aerial.aim(snap, direction, dt, get("MCMaceAimSpeed") * get("MCMaceTempo"), point)
 end
 Combo.__contract = {
-  provides = { "setup", "reset", "resume", "busy", "active", "status", "start", "attackTarget", "signal", "observe", "step", "aim" },
+  provides = { "setup", "reset", "resume", "busy", "active", "status", "start", "attackTarget", "launching", "signal", "observe", "step", "aim" },
   requires = {
     Aerial = "mcpaerial",
     Mace = "mcpmace",
