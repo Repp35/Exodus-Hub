@@ -14,7 +14,7 @@ return {
     notification = "Exodus Hub · MCPvP carregado.",
     modules = {
       { name = "autopearl", path = "hubs/mcpvp/combat/auto_pearl.luau", hash = "9e118c632a53ee746ba637847ee8e09e802691b159b5c2a7c92635496c9b5282" },
-      { name = "mcpaim", path = "hubs/mcpvp/combat/mcp_aim.luau", hash = "13fde110c2e1fa45c92cba0764ddd7119de5920969d16b15f7bbdb9fd588ce8c" },
+      { name = "mcpaim", path = "hubs/mcpvp/combat/mcp_aim.luau", hash = "3adda5465b673071834e7be6dd4a4a116dadd71f91c208ee41d1964047a884ac" },
       { name = "mcpcombat", path = "hubs/mcpvp/combat/mcp_combat.luau", hash = "336f7cc9f2279021226ea4e3e8a5e84dd95e351eec38912634fa22b776d5d01f" },
       { name = "mcptarget", path = "hubs/mcpvp/combat/mcp_target.luau", hash = "f586465c490bd5820d7b5cf7c88bce21b1a7656bca1402c0778a9dffe302d43c" },
       { name = "mcpballistics", path = "hubs/mcpvp/game/mcp_ballistics.luau", hash = "b2e806bf6a1840042f9ea577655368b1b5c523ba61fe6f998284e605cbfd5a34" },
@@ -22,7 +22,7 @@ return {
       { name = "mcpmotion", path = "hubs/mcpvp/game/mcp_motion.luau", hash = "1a128fad60ddc883b90cd8b0afb7b81eec1f9851a071555d74ed208c60e3a9cc" },
       { name = "mcpunits", path = "hubs/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },
       { name = "gameruntime", path = "hubs/mcpvp/game_runtime.luau", hash = "6b61cf681fcc7ecca7dac91a203e011e4f4b6377bf7ab3405d1ea5de51d0dd50" },
-      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "4fee0c01328e19f6b021154612d51a3861c63b878309ac2d57333d0e63ca7f6c" },
+      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "09da3b54add4ef56096458765e5b8dea6786edf94c24ea89af28f58fed427273" },
       { name = "mcpbridge", path = "hubs/mcpvp/input/mcp_bridge.luau", hash = "44b2fab642bf263f9cf9943ea9cf31eb316fd96b77774a4ef639aee0a909025f" },
       { name = "mcpnative", path = "hubs/mcpvp/input/mcp_native.luau", hash = "544898314bbe352ec0476c18d2fa788cf8fa4c67a0f20c20b7889328cb8e0b62" },
       { name = "mcpinventory", path = "hubs/mcpvp/inventory/mcp_inventory.luau", hash = "8889f46ce70cf88abe841109dd98bf9632e7784ceb3db3059f3d39c43b1cd087" },

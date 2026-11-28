@@ -254,9 +254,9 @@ function Aim.step(snap, focus, dt, recovery)
     local distance
     aim, distance = direction(snap, focus.character, tuning.focusRangeBlocks, point)
     if aim then
-      held, pull = focus.character, 10
+      held, pull = focus.character, 24
       -- Close crossings must not whip the camera around and redirect forward input into an orbit.
-      speed = math.rad(120) * math.clamp((distance - 0.45) / 1.55, 0, 1)
+      speed = math.rad(360) * math.clamp((distance - 0.45) / 1.55, 0, 1)
       radius = math.atan(0.1 / math.max(0.1, units.distance(point, snap.camera.CFrame.Position)))
     end
   else
@@ -279,7 +279,7 @@ function Aim.step(snap, focus, dt, recovery)
       pull, speed = 2.9, math.rad(24)
     end
   end
-  if aim and held and not recovery then
+  if lock and focus and aim and held == focus.character and not recovery then
     local root = held:FindFirstChild("HumanoidRootPart")
     if root then
       local _, inside = geometry.aimPoint(snap, held, root)
