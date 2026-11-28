@@ -183,7 +183,7 @@ function Geometry.aimPoint(snap, character, root)
   local along = math.max(0, (root.Position - origin):Dot(look))
   local relative = units.toBlocks(origin + look * along - root.Position)
   local top = character:GetAttribute("Sneaking") and 0.35 or 0.65
-  return root.Position + units.offset(math.clamp(relative.X, -0.22, 0.22), math.clamp(relative.Y, -1.1, top), math.clamp(relative.Z, -0.22, 0.22)), false
+  return root.Position + units.offset(math.clamp(relative.X, -0.22, 0.22), math.clamp(relative.Y, -0.1, top), math.clamp(relative.Z, -0.22, 0.22)), false
 end
 function Geometry.direction(snap, target, tool)
   if not target or not target.character.Parent or not target.root.Parent then

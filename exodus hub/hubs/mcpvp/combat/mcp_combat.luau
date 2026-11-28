@@ -37,6 +37,10 @@ function Combat.prepare(snap)
   pearl.observe(snap)
   local surviving = survival.step(snap, not supplies.busy() and not native.busy())
   supplies.step(snap, not pearl.busy() and not surviving and not native.busy())
+  -- An active owner must keep advancing its state before it excludes other actions.
+  if pearl.busy() and not survival.busy() and not supplies.busy() and not native.busy() then
+    pearl.prepare(snap)
+  end
   phase = occupied() or "idle"
   if phase ~= "idle" or native.blocked(snap) then
     melee.reset()
