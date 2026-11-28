@@ -200,7 +200,7 @@ function Controller.create(context)
   end
   function controller.refreshAbilities()
     for _, entry in ipairs(order) do
-      if entry.definition.ability then
+      if entry.definition.ability or entry.definition.read then
         refresh(entry)
       end
     end

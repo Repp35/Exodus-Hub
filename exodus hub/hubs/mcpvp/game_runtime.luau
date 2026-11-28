@@ -7,6 +7,10 @@ function Runtime.reset()
   if not modules then
     return
   end
+  modules.mcpcombo.reset()
+  modules.mcpmace.reset(true)
+  modules.mcpshield.reset()
+  modules.mcpaim.exclusive(false)
   modules.mcpmelee.reset()
   modules.autopearl.reset()
   modules.mcptarget.reset()
@@ -30,6 +34,8 @@ function Runtime.bind(loaded)
   modules, scope = loaded, loaded.lifetime.scope()
   local native, target, melee, pearl, supplies, aim, survival =
     loaded.mcpnative, loaded.mcptarget, loaded.mcpmelee, loaded.autopearl, loaded.mcpsupplies, loaded.mcpaim, loaded.mcpsurvival
+  local mace, combo, shield = loaded.mcpmace, loaded.mcpcombo, loaded.mcpshield
+  local function aerialBusy() return combo.busy() or mace.busy() end
   local function run(name, fn, ...)
     local ok, reason = pcall(fn, ...)
     if not ok then
@@ -64,7 +70,7 @@ function Runtime.bind(loaded)
         run("supplies", function()
           local current = loaded.utils.isActive() and native.snapshot()
           if current and current.character == owner then
-            supplies.step(current, not pearl.busy() and not survival.busy())
+            supplies.step(current, not pearl.busy() and not survival.busy() and not aerialBusy())
           end
         end)
       end)
@@ -93,6 +99,14 @@ function Runtime.bind(loaded)
     if not loaded.utils.isActive() then
       return true
     end
+    if aerialBusy() or shield.busy() then
+      return false
+    end
+    local density = snap.tool and (tonumber(snap.tool:GetAttribute("Density")) or 0) > 0
+    local manual = controller and controller.IsHeld("Attack") or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+    if density and (loaded.utils.getConfigValue("MCAutoMace") or mace.suspended() and not manual) then
+      return false
+    end
     if survival.busy() or pearl.busy() or supplies.busy() then
       -- Item automation must never swallow the player's own native input.
       return true
@@ -111,6 +125,9 @@ function Runtime.bind(loaded)
         chosen = nil
       end
     end
+    if chosen and shield.prepare(snap, chosen, snap.tool) then
+      return false
+    end
     return not melee.request(snap, chosen)
   end
   local warned = false
@@ -119,10 +136,17 @@ function Runtime.bind(loaded)
       if processed or native.isDispatching() or input:GetFocusedTextBox() then
         return
       end
+      if aerialBusy() then
+        return
+      end
+      if controller and (controller.Matches(event, "Use") or controller.Matches(event, "Jump")) then
+        mace.resume()
+      end
       local attack = controller and controller.Matches(event, "Attack") or not controller and event.UserInputType == Enum.UserInputType.MouseButton1
       if not attack then
         return
       end
+      mace.resume()
       local snap = snapshot()
       if not snap then
         return
@@ -164,6 +188,9 @@ function Runtime.bind(loaded)
       local current, lifetime = controller, inputScope
       local original = current.BeginTouch
       local function begin(action)
+        if lifetime.alive and aerialBusy() and not native.isDispatching() and (action == "Attack" or action == "Use") then
+          return false
+        end
         if lifetime.alive and action == "Attack" and not native.isDispatching() then
           run("input", function()
             local snap = snapshot()
@@ -219,23 +246,47 @@ function Runtime.bind(loaded)
         native.gate(gate)
         bindRemote("VoxelCombat", "Swing", target.noteSwing)
         bindRemote("VoxelCombat", "Feedback", function(kind, blocked)
+          mace.feedback(kind, blocked)
           if kind == "HitConfirm" and not blocked then
             target.hit(os.clock())
           end
         end)
-        bindRemote("Remotes", "ItemAction", pearl.projectile)
+        bindRemote("Remotes", "ItemAction", function(...)
+          pearl.projectile(...)
+          combo.projectile(...)
+        end)
       end
-      target.observe(snap)
+      if aerialBusy() then
+        target.observeCombat(snap)
+      else
+        target.observe(snap)
+      end
+      mace.observe(snap)
       if pearl.observe(snap) then
         snap = native.snapshot()
         if not snap then
           return
         end
       end
-      local surviving = survival.step(snap, not supplies.busy() and not native.busy())
-      supplies.step(snap, not pearl.busy() and not surviving)
+      local surviving = survival.step(snap, not supplies.busy() and not native.busy() and not aerialBusy())
+      if surviving and aerialBusy() then
+        combo.reset("Fuga de emergência")
+        mace.reset(true)
+      end
+      if not surviving and not combo.busy() and not supplies.busy() and not pearl.pending() then
+        mace.prepare(snap)
+      end
+      supplies.step(snap, not pearl.busy() and not surviving and not aerialBusy())
+      aim.exclusive(aerialBusy())
       if surviving or supplies.busy() or native.blocked(snap) then
         melee.reset()
+        return
+      end
+      if aerialBusy() then
+        melee.reset()
+        if combo.busy() then
+          combo.step(snap)
+        end
         return
       end
       run("pearl", pearl.prepare, snap)
@@ -245,6 +296,16 @@ function Runtime.bind(loaded)
       end
       snap = native.snapshot()
       if snap then
+        local chosen = target.near(snap)
+        if chosen and (loaded.utils.getConfigValue("MCAutoSword") or shield.busy()) then
+          local weapon = native.weapon(snap, chosen)
+          if shield.prepare(snap, chosen, weapon) then
+            melee.reset()
+            return
+          end
+        elseif shield.busy() then
+          shield.reset()
+        end
         run("melee", melee.prepare, snap)
       end
     end)
@@ -253,6 +314,12 @@ function Runtime.bind(loaded)
     run("melee", function()
       local snap = snapshot()
       if not snap or survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
+        return
+      end
+      if aerialBusy() then
+        mace.strike(snap)
+        return
+      elseif shield.busy() then
         return
       end
       melee.strike(snap)
@@ -265,12 +332,27 @@ function Runtime.bind(loaded)
     run("aim", function()
       local snap = snapshot()
       if snap then
+        aim.exclusive(aerialBusy())
+        if aerialBusy() then
+          if combo.busy() then
+            combo.aim(snap, dt)
+          else
+            mace.aim(snap, dt)
+          end
+          aim.observe(snap)
+          return
+        end
         target.observeView(snap)
         survival.move(snap)
         if not supplies.busy() and not native.blocked(snap) then
           local aimingPearl = pearl.aim(snap, dt)
           if not aimingPearl and not pearl.busy() and not survival.busy() then
-            aim.step(snap, target.near(snap), dt)
+            local weapon = loaded.mcpgeometry.stats(snap.tool).type
+            if weapon == "sword" or weapon == "axe" then
+              aim.step(snap, target.near(snap), dt)
+            else
+              aim.reset()
+            end
           end
         end
         aim.observe(snap)
@@ -280,24 +362,70 @@ function Runtime.bind(loaded)
   return { mode = "mcpvp" }
 end
 function Runtime.createAPI(loaded)
+  local function launch(mode)
+    local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
+    if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.autopearl.pending() then
+      return false, "Aguarde a ação atual."
+    end
+    local accepted, reason = loaded.mcpcombo.start(snap, mode)
+    if accepted then
+      loaded.mcpmelee.reset()
+      loaded.mcpshield.reset()
+      loaded.mcpaim.exclusive(true)
+    end
+    return accepted, reason
+  end
   return {
     getUIConfig = function() return loaded.gameui.definition end,
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
+      onCycleSwordAim = loaded.mcpoptions.cycleAim,
+      onMaceWind = function() return launch("wind") end,
+      onMaceRocket = function() return launch("rocket") end,
+      onMacePearl = function() return launch("pearl") end,
+      maceWindActive = function() return loaded.mcpcombo.active("wind") end,
+      maceRocketActive = function() return loaded.mcpcombo.active("rocket") end,
+      macePearlActive = function() return loaded.mcpcombo.active("pearl") end,
       onThrowPearl = function()
         local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
         if not snap then
           return false
         end
-        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpnative.blocked(snap) then
+        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpcombo.busy() or loaded.mcpmace.busy() or loaded.mcpnative.blocked(snap) then
           return false
         end
         return loaded.autopearl.throw(snap)
       end,
     },
-    updateBlockers = { loaded.autopearl.pending, loaded.mcpsupplies.busy, loaded.mcpsurvival.busy, loaded.mcpnative.busy },
-    migrateConfig = loaded.mcpoptions.migrateConfig,
+    readouts = {
+      {
+        id = "MaceStatus",
+        key = "MCMaceStatus",
+        anchor = Vector2.new(0.5, 0),
+        position = UDim2.fromScale(0.5, 0.14),
+        read = function()
+          local status = loaded.mcpcombo.status()
+          if loaded.mcpcombo.busy() or loaded.mcpmace.busy() then
+            return status
+          end
+          return status:find("reinicie", 1, true) and status or ""
+        end,
+      },
+    },
+    updateBlockers = {
+      loaded.autopearl.pending,
+      loaded.mcpsupplies.busy,
+      loaded.mcpsurvival.busy,
+      loaded.mcpnative.busy,
+      loaded.mcpcombo.busy,
+      loaded.mcpmace.busy,
+      loaded.mcpshield.busy,
+    },
+    migrateConfig = function(data)
+      local changed = loaded.mcpoptions.migrateConfig(data)
+      return loaded.gameui.migrateConfig(data) or changed
+    end,
   }
 end
 Runtime.__contract = { provides = { "setup", "reset", "teardown", "bind", "createAPI" }, requires = {} }
