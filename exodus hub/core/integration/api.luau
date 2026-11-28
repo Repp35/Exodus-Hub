@@ -5,21 +5,10 @@ local HubAPI = {}
 local api = {}
 local migrateUI
 local boundary
-local universalESP
-local utils
-local legacyUniversalKeys = {
-  ESPEnabled = "UniversalESPEnabled",
-  ESPShowIdentity = "UniversalESPShowDisplayName",
-  ESPShowUsername = "UniversalESPShowUsername",
-  ESPShowSelf = "UniversalESPShowSelf",
-  ESPShowDistance = "UniversalESPShowDistance",
-}
 function HubAPI.setup() return true end
 function HubAPI.configure(loaded, scope)
   boundary = scope or loaded.gamescope.create(loaded, loaded.gamecontext.getProfile())
   api = loaded.gameruntime and loaded.gameruntime.createAPI(boundary.modules) or {}
-  universalESP = loaded.esp
-  utils = loaded.utils
   assert(type(api) == "table", "Game adapter must be a table")
   local functions = {
     getUIConfig = true,
@@ -48,7 +37,7 @@ function HubAPI.configure(loaded, scope)
   return true
 end
 function HubAPI.teardown()
-  api, migrateUI, boundary, universalESP, utils = {}, nil, nil, nil, nil
+  api, migrateUI, boundary = {}, nil, nil
   return true
 end
 function HubAPI.areAbilitiesEnabled() return api.areAbilitiesEnabled and api.areAbilitiesEnabled() or false end
@@ -58,16 +47,7 @@ function HubAPI.getAbilityAvailability(name)
   end
   return false, "Recurso indisponível neste jogo"
 end
-function HubAPI.getChoices(name)
-  local result = api.getChoices and api.getChoices(name) or {}
-  if type(result) == "table" and #result > 0 then
-    return result
-  end
-  if name == "universalESPPlayers" and universalESP and universalESP.getPlayerChoices then
-    return universalESP.getPlayerChoices()
-  end
-  return result
-end
+function HubAPI.getChoices(name) return api.getChoices and api.getChoices(name) or {} end
 function HubAPI.getUIConfig() return boundary.definition(api.getUIConfig and api.getUIConfig() or {}, api.controls) end
 function HubAPI.getGameContext() return api.getGameContext and api.getGameContext() or {} end
 function HubAPI.observeAbilityMode(callback)
@@ -117,21 +97,7 @@ function HubAPI.getMiniVisibility()
   return result
 end
 function HubAPI.migrateConfig(data)
-  local hadUniversal = {}
-  for _, newKey in pairs(legacyUniversalKeys) do
-    hadUniversal[newKey] = data[newKey] ~= nil
-  end
   local changed = migrateUI and migrateUI(data) or false
-  local bridge = {}
-  for _, newKey in pairs(legacyUniversalKeys) do
-    if not hadUniversal[newKey] and data[newKey] ~= nil then
-      bridge[newKey] = data[newKey]
-    end
-  end
-  if next(bridge) and utils then
-    utils.setConfig(bridge)
-    changed = true
-  end
   if api.migrateConfig then
     return boundary.migrate(data, api.migrateConfig) or changed
   end

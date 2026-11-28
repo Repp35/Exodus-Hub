@@ -70,7 +70,6 @@ function Runtime.bind(loaded)
     Config = { MapRefreshInterval = 1 },
     Features = {},
     Services = {},
-    UniversalESP = loaded.esp,
     Notify = notify,
     IsActive = loaded.utils.isActive,
     Get = loaded.utils.getConfigValue,
