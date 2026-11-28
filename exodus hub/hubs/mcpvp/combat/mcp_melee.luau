@@ -10,8 +10,7 @@ local function critWeapon(tool)
     return false
   end
   local kind = geometry.stats(tool).type
-  return kind == "sword" or kind == "axe"
-    or kind == "mace" and (tonumber(tool:GetAttribute("Breach")) or 0) > 0 and not density(tool)
+  return kind == "sword" or kind == "axe" or kind == "mace" and (tonumber(tool:GetAttribute("Breach")) or 0) > 0 and not density(tool)
 end
 local function critHeld(snap)
   local held = snap.character:FindFirstChildOfClass("Tool")

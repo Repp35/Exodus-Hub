@@ -356,7 +356,8 @@ function Native.jump(snap, glide)
   else
     local held = snap.character:FindFirstChildOfClass("Tool")
     local kind = geometry.stats(held).type
-    local eligible = kind == "sword" or kind == "axe"
+    local eligible = kind == "sword"
+      or kind == "axe"
       or kind == "mace" and (tonumber(held:GetAttribute("Breach")) or 0) > 0 and (tonumber(held:GetAttribute("Density")) or 0) <= 0
     if not geometry.grounded(snap) or held ~= snap.tool or not eligible then
       return false
