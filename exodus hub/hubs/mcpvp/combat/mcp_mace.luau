@@ -289,7 +289,7 @@ function Mace.prepare(snap, requested)
   end
   pending.wasAbove = pending.wasAbove or snap.root.Position.Y > value.root.Position.Y
   if not Mace.committed(snap) then
-    if not requested and not aerial.gliding(snap) and snap.character:GetAttribute("ArmorChest") ~= "Elytra" then
+    if not aerial.gliding(snap) and snap.character:GetAttribute("ArmorChest") ~= "Elytra" then
       native.equip(snap, pending.tool)
     end
     message = "Acompanhando alvo"
@@ -345,7 +345,7 @@ function Mace.aim(snap, dt)
     point = snap.eye + direction * (value.root.Position - snap.eye).Magnitude
   end
   local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
-  if not Mace.committed(snap) then
+  if not Mace.committed(snap) and not pending.requested then
     if snap.camera.CFrame.LookVector:Dot(direction.Unit) < math.cos(math.rad(25)) then
       aerial.release()
       return false
@@ -370,13 +370,16 @@ function Mace.strike(snap)
   if pending.shieldAt and snap.now - pending.shieldAt < get("MCMaceShieldGap") then
     return
   end
+  if (tonumber(snap.character:GetAttribute("ArmorChest")) or 0) <= 0 then
+    return
+  end
+  if not native.equip(snap, tool) then
+    return
+  end
   local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
   local direction = native.realAim(snap)
   local hit = geometry.hit(snap, value, tool, direction)
   if fall <= 1.5 or not hit then
-    return
-  end
-  if not native.equip(snap, tool) then
     return
   end
   pending.health = value.humanoid.Health
