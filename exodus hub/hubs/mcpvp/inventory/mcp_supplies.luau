@@ -30,17 +30,21 @@ end
 function Supplies.reset()
   local snap = native.snapshot()
   if potion and snap and potion.character == snap.character then
-    return
+    native.restore(snap, potion.previous, false, potion.selection)
   end
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
   inventory.reset()
+end
+function Supplies.release()
+  owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
+  inventory.release()
 end
 function Supplies.busy() return inventory.busy() or potion ~= nil end
 local function finish(snap)
   if not inventory.close() then
     return
   end
-  native.restore(snap, potion.previous)
+  native.restore(snap, potion.previous, false, potion.selection)
   awaiting[potion.effect] = snap.now + (potion.confirmed and 0.5 or 1)
   potion = nil
 end
@@ -60,7 +64,7 @@ local function servicePotion(snap, slots)
     potion.cleanupAt = potion.cleanupAt or snap.now
     if snap.now - potion.cleanupAt > 3 then
       inventory.close(true)
-      native.restore(snap, potion.previous)
+      native.restore(snap, potion.previous, false, potion.selection)
       awaiting[potion.effect] = snap.now + 2
       potion = nil
       return
@@ -111,6 +115,7 @@ local function beginPotion(snap, slots, effect, tool)
     tool = tool,
     effect = effect.effect,
     previous = snap.tool,
+    selection = snap.selection,
     at = snap.now,
     phase = "use",
   }
@@ -118,6 +123,10 @@ local function beginPotion(snap, slots, effect, tool)
   return true
 end
 function Supplies.step(snap, allowBackground)
+  if native.manualItem(snap) then
+    Supplies.release()
+    return
+  end
   if owner ~= snap.character then
     owner, layout, seen, potion, awaiting = snap.character, {}, {}, nil, {}
     inventory.reset()
@@ -127,10 +136,16 @@ function Supplies.step(snap, allowBackground)
   if not slots then
     if potion and snap.now - potion.at > 4 then
       inventory.close(true)
-      native.restore(snap, potion.previous)
+      native.restore(snap, potion.previous, false, potion.selection)
       potion = nil
     end
     return
+  end
+  if potion and not enabled("MCAutoPotion") and potion.phase == "use" then
+    potion.phase = "cleanup"
+  end
+  if potion and potion.selection ~= snap.selection then
+    potion.phase = "cleanup"
   end
   if potion then
     servicePotion(snap, slots)
@@ -182,11 +197,11 @@ function Supplies.step(snap, allowBackground)
   inventory.close()
 end
 Supplies.__contract = {
-  provides = { "setup", "reset", "step", "busy" },
+  provides = { "setup", "reset", "step", "busy", "release" },
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils" },
   requiresMethods = {
-    Inventory = { "slots", "find", "move", "close", "totem", "step", "busy", "reset" },
-    Native = { "snapshot", "equip", "restore", "use", "useState", "blocked" },
+    Inventory = { "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release" },
+    Native = { "snapshot", "equip", "restore", "use", "useState", "blocked", "manualItem" },
     Utils = { "getConfigValue" },
   },
 }

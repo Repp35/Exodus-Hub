@@ -5,7 +5,8 @@ local utils, bridge, geometry, inventory, player, storage, controller, charge
 local dispatching, callback, hooked, original, hooker, restoreAim
 local lastAttack, lastUse, nextHook = -math.huge, {}, 0
 local observed, heldTool, equippedAt = nil, nil, -math.huge
-local preferred, expected, holdingUse
+local preferred, expected
+local selectionRevision, manualChoice = 0, false
 local sprintOwner, sprintWasOn, sprintAt
 local nextLibraryScan = 0
 local dispatchUntil = 0
@@ -49,14 +50,32 @@ function Native.snapshot()
   local tool, now = character:FindFirstChildOfClass("Tool"), os.clock()
   if observed ~= character then
     observed, heldTool, equippedAt = character, tool, -math.huge
-    preferred, expected = geometry.stats(tool).type and tool or nil, nil
+    preferred, expected = tool, nil
+    selectionRevision, manualChoice = 0, tool ~= nil and not geometry.melee(tool)
   elseif heldTool ~= tool then
-    if tool and tool ~= expected and geometry.stats(tool).type ~= nil then
+    local consumed = tool == nil
+      and (
+        expected and (not expected.Parent or (tonumber(expected:GetAttribute("Count")) or 1) <= 0)
+        or heldTool and (not heldTool.Parent or (tonumber(heldTool:GetAttribute("Count")) or 1) <= 0)
+      )
+    if (tool ~= expected or tool == nil) and not consumed then
       preferred = tool
+      manualChoice = true
+      selectionRevision += 1
     end
     heldTool, equippedAt, expected = tool, now, nil
   end
-  return { player = player, character = character, root = root, humanoid = human, camera = camera, eye = geometry.eye(root, character), tool = tool, now = now }
+  return {
+    player = player,
+    character = character,
+    root = root,
+    humanoid = human,
+    camera = camera,
+    eye = geometry.eye(root, character),
+    tool = tool,
+    now = now,
+    selection = selectionRevision,
+  }
 end
 function Native.blocked(snap)
   releaseStaleInput()
@@ -86,7 +105,7 @@ function Native.find(snap, kind, hotbarOnly)
     return nil
   end
   for _, parent in ipairs({ snap.character, player:FindFirstChild("Backpack") }) do
-    for _, tool in ipairs(parent:GetChildren()) do
+    for _, tool in ipairs(parent and parent:GetChildren() or {}) do
       if
         tool:IsA("Tool")
         and (geometry.stats(tool).type == kind or tool:GetAttribute("ClassItem") == kind)
@@ -99,22 +118,34 @@ function Native.find(snap, kind, hotbarOnly)
   return nil
 end
 function Native.equip(snap, tool)
+  if inventory.manual() then
+    return false
+  end
   if not tool or not tool.Parent or (tool.Parent ~= snap.character and tool.Parent ~= player:FindFirstChild("Backpack")) then
     return false
   end
   if dispatching and tool.Parent ~= snap.character then
     return false
   end
+  if snap.tool == tool then
+    return true
+  end
   expected = tool
   local slots = inventory.slots()
   if slots then
     for slot = 1, 9 do
       if slots[slot] == tool then
-        return inventory.select(snap, slot)
+        local selected = inventory.select(snap, slot)
+        if not selected then
+          expected = nil
+        end
+        return selected
       end
     end
+    expected = nil
     return false
   end
+  expected = nil
   return snap.character:FindFirstChildOfClass("Tool") == tool
 end
 local function selectable(snap, tool)
@@ -135,7 +166,17 @@ local function selectable(snap, tool)
   end
   return false
 end
-function Native.restore(snap, previous, exact)
+function Native.restore(snap, previous, exact, selection)
+  if inventory.manual() then
+    return true
+  end
+  if selection ~= nil then
+    if snap.selection ~= selection then
+      return true
+    end
+  elseif Native.manualItem(snap) then
+    return true
+  end
   if exact then
     if selectable(snap, previous) then
       return Native.equip(snap, previous)
@@ -150,7 +191,11 @@ function Native.restore(snap, previous, exact)
     or selectable(snap, previous) and previous
   return not tool or Native.equip(snap, tool)
 end
+function Native.manualItem(snap) return inventory.manual() or manualChoice and (preferred == nil or not geometry.melee(preferred)) end
 function Native.weapon(snap, target)
+  if Native.manualItem(snap) then
+    return nil
+  end
   local tool = preferred
   if tool and not selectable(snap, tool) then
     tool = nil
@@ -170,29 +215,6 @@ function Native.weapon(snap, target)
     end
   end
   return tool
-end
-function Native.holdUse(snap, begin)
-  if not controller or type(controller.BeginTouch) ~= "function" or type(controller.EndTouch) ~= "function" then
-    return false
-  end
-  if begin then
-    if holdingUse == snap.character then
-      return true
-    end
-    if Native.blocked(snap) then
-      return false
-    end
-    dispatching, dispatchUntil = true, os.clock() + 0.5
-    local ok, accepted = pcall(controller.BeginTouch, "Use")
-    dispatching = false
-    holdingUse = ok and accepted and snap.character or nil
-    return holdingUse ~= nil
-  end
-  if holdingUse then
-    pcall(controller.EndTouch, "Use")
-    holdingUse = nil
-  end
-  return true
 end
 function Native.charge(snap)
   local speed = geometry.stats(snap.tool).speed or 1.6
@@ -412,8 +434,8 @@ function Native.busy()
   return dispatching == true
 end
 function Native.reset()
-  Native.holdUse(nil, false)
   preferred, expected = nil, nil
+  selectionRevision, manualChoice = 0, false
   if restoreAim then
     restoreAim()
   end
@@ -421,6 +443,7 @@ function Native.reset()
   if snap then
     Native.sprint(snap, false)
   end
+  sprintOwner, sprintWasOn, sprintAt = nil, nil, nil
   lastAttack, lastUse, observed, heldTool, equippedAt = -math.huge, {}, nil, nil, -math.huge
 end
 function Native.teardown()
@@ -440,8 +463,8 @@ Native.__contract = {
     "equip",
     "charge",
     "weapon",
+    "manualItem",
     "restore",
-    "holdUse",
     "attack",
     "use",
     "useState",
@@ -459,7 +482,7 @@ Native.__contract = {
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
     Geometry = { "ready", "allowed", "eye", "stats", "direction", "melee", "blocking" },
-    Inventory = { "slots", "select" },
+    Inventory = { "slots", "select", "manual" },
   },
 }
 return Native

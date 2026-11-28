@@ -141,8 +141,9 @@ function Melee.strike(snap)
     cycle, retryAt = nil, snap.now + 1 / 7
   end
 end
+function Melee.state() return cycle and cycle.phase or "idle" end
 Melee.__contract = {
-  provides = { "setup", "reset", "request", "prepare", "strike" },
+  provides = { "setup", "reset", "request", "prepare", "strike", "state" },
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "attack" },
