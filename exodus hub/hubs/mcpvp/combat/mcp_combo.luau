@@ -379,7 +379,10 @@ function Combo.step(snap)
       snap.humanoid:Move(flat.Unit, false)
       cycle.moving = true
     end
-    if snap.root.Position.Y <= value.root.Position.Y and (cycle.rocketCombo or get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true)) then
+    if
+      snap.root.Position.Y <= value.root.Position.Y
+      and (cycle.rocketCombo or get("MCMaceElytra") and aerial.hasArmour(snap, true) and native.find(snap, "FireworkRocket", true))
+    then
       if cycle.moving then
         snap.humanoid:Move(Vector3.zero, false)
         cycle.moving = nil
@@ -429,7 +432,11 @@ function Combo.aim(snap, dt)
     aerial.release()
     return
   end
-  if phase == "climb" or phase == "recover" and cycle.rocketCombo or cycle.rocketDirection == "up" and (phase == "rocket" or phase == "open" or phase == "equip") then
+  if
+    phase == "climb"
+    or phase == "recover" and cycle.rocketCombo
+    or cycle.rocketDirection == "up" and (phase == "rocket" or phase == "open" or phase == "equip")
+  then
     direction = climb(snap)
   else
     point, direction = aimPoint(snap, phase == "travel" and 0.12 or 0.05)

@@ -233,7 +233,12 @@ function Mace.prepare(snap, requested)
     local reach = geometry.stats(mace).reach or 3
     local selected = requested or focus
     local value = selected and aerial.target(snap, selected.player, math.huge) or aerial.choose(snap, math.huge, get("MCMaceCone"))
-    if not value or not aerial.feasible(snap, value) or snap.root.Position.Y <= value.root.Position.Y or aerial.horizontal(snap, value) > reach + get("MCMaceChaseMargin") then
+    if
+      not value
+      or not aerial.feasible(snap, value)
+      or snap.root.Position.Y <= value.root.Position.Y
+      or aerial.horizontal(snap, value) > reach + get("MCMaceChaseMargin")
+    then
       return false
     end
     Mace.lock(snap, value)
