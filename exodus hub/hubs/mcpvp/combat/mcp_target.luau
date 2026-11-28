@@ -65,6 +65,26 @@ function Target.abandon(snap, value)
     aim.pause(snap)
   end
 end
+local function combatTime(now)
+  local paused = fight.pausedTotal
+  local transit = fight.transit
+  if transit then
+    paused += math.clamp(now - transit.at, 0, transit.untilAt - transit.at)
+  end
+  return now - paused
+end
+function Target.beginTransit(snap, value, untilAt)
+  if Target.isCurrent(snap, value) and not fight.transit then
+    fight.transit = { at = snap.now, untilAt = math.max(snap.now, untilAt) }
+  end
+end
+function Target.endTransit(snap, value)
+  if fight and value and fight.id == value.id and owner == snap.character and fight.transit then
+    local transit = fight.transit
+    fight.pausedTotal += math.clamp(snap.now - transit.at, 0, transit.untilAt - transit.at)
+    fight.transit = nil
+  end
+end
 local function observeTeleport(snap, value)
   local teleport = value.character:GetAttribute("PearlTeleportAt")
   if teleport ~= nil and teleport ~= fight.teleport then
@@ -79,6 +99,15 @@ function Target.observeView(snap)
     return
   end
   observeTeleport(snap, value)
+  local looking = aim.looking(snap, value, 0)
+  if looking then
+    fight.lookAt = snap.now
+  end
+  local idle = combatTime(snap.now) - fight.lastAttackAt
+  if idle > tuning.attackIdleSeconds or not fight.chasing and snap.now - fight.lookAt > tuning.lookAwaySeconds then
+    Target.abandon(snap, value)
+    return
+  end
   if fight.chasing then
     return
   end
@@ -87,7 +116,6 @@ function Target.observeView(snap)
       Target.abandon(snap, value)
       return
     end
-    local looking = aim.looking(snap, value)
     if not looking then
       fight.sawOutside = true
     end
@@ -101,12 +129,7 @@ function Target.observeView(snap)
     suspend(snap, value)
     return
   end
-  if aim.looking(snap, value) then
-    fight.lookAt = snap.now
-  end
-  if snap.now - fight.lookAt > tuning.lookAwaySeconds and snap.now - fight.replyAt > tuning.retaliationSeconds then
-    Target.abandon(snap, value)
-  end
+
 end
 function Target.near(snap)
   local value = Target.current(snap)
@@ -123,6 +146,8 @@ local function select(snap, value)
     character = value.character,
     id = serial,
     at = snap.now,
+    lastAttackAt = snap.now,
+    pausedTotal = 0,
     lookAt = snap.now,
     replyAt = -math.huge,
     teleport = value.character:GetAttribute("PearlTeleportAt"),
@@ -157,6 +182,7 @@ function Target.manual(snap, direction)
   else
     chosen.id = current.id
   end
+  fight.lastAttackAt = combatTime(snap.now)
   fight.at, attempted = snap.now, { at = snap.now, id = fight.id }
   return chosen
 end
@@ -228,6 +254,9 @@ function Target.observe(snap)
       end
       if value and value.player == current.player then
         fight.replyAt = snap.now
+        if fight.hurtAt and math.abs(at - fight.hurtAt) <= 0.35 then
+          fight.lastAttackAt = combatTime(snap.now)
+        end
       end
     end
     if best ~= current then
@@ -239,12 +268,14 @@ function Target.observe(snap)
 end
 function Target.hit(now)
   if fight and attempted and attempted.id == fight.id and now - attempted.at < 1 then
+    fight.lastAttackAt = combatTime(now)
     fight.at, activity = now, now
   end
   attempted = nil
 end
 function Target.attacked(snap, value)
   if Target.isCurrent(snap, value) then
+    fight.lastAttackAt = combatTime(snap.now)
     fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id }
   end
 end
@@ -275,6 +306,8 @@ Target.__contract = {
     "attacked",
     "quiet",
     "chasing",
+    "beginTransit",
+    "endTransit",
     "abandon",
     "threat",
     "observeView",

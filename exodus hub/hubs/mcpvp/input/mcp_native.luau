@@ -226,7 +226,7 @@ function Native.charge(snap)
       current = math.min(current, math.clamp(value, 0, 1))
     end
   end
-  return current
+  return current >= 1 - 1e-6 and 1 or current
 end
 function Native.realAim(snap)
   local direction = player:GetAttribute("FrontCameraAimDirection")
@@ -327,7 +327,7 @@ function Native.useState(snap, action, effect)
   return nil
 end
 function Native.attack(snap, target, direction)
-  if snap.now - lastAttack < 1 / 7 or Native.blocked(snap) then
+  if Native.blocked(snap) or Native.charge(snap) < 1 then
     return false
   end
   direction = direction or geometry.direction(snap, target, snap.tool)

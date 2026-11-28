@@ -73,14 +73,14 @@ function Aim.setup(deps)
   end)
   return true
 end
-function Aim.looking(snap, value)
+function Aim.looking(snap, value, margin)
   if not value or not value.root.Parent then
     return false
   end
   -- Direction only: terrain and trees do not count as looking away.
   local point = snap.camera:WorldToViewportPoint(value.root.Position)
   local size = snap.camera.ViewportSize
-  local margin = tuning.pursuitScreenMargin
+  margin = margin or tuning.pursuitScreenMargin
   return point.Z > 0 and point.X >= -size.X * margin and point.X <= size.X * (1 + margin) and point.Y >= -size.Y * margin and point.Y <= size.Y * (1 + margin)
 end
 function Aim.canTurn(snap, direction, margin)

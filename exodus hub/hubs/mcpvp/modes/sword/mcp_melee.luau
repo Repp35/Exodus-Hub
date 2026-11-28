@@ -2,7 +2,7 @@
 --!optimize 2
 local Melee = {}
 local native, geometry, target, utils
-local cycle, retryAt = nil, 0
+local cycle
 local function enabled(key) return utils.getConfigValue(key) == true end
 function Melee.setup(deps)
   native, geometry, target, utils = deps.Native, deps.Geometry, deps.Target, deps.Utils
@@ -13,25 +13,30 @@ function Melee.reset()
   if snap then
     native.sprint(snap, false)
   end
-  cycle, retryAt = nil, 0
+  cycle = nil
 end
 function Melee.request(snap, chosen)
   if not chosen or not enabled("MCAutoCrit") or not snap.tool or not geometry.melee(snap.tool) then
     return false
   end
-  if cycle and cycle.chosen.id == chosen.id and cycle.tool == snap.tool then
-    local wait = math.max(0.8, 1 / (geometry.stats(snap.tool).speed or 1.6) + 0.6)
-    if snap.now - cycle.at >= wait then
+  if cycle and cycle.character == snap.character and cycle.tool == snap.tool then
+    if snap.now - cycle.at >= 2 then
       Melee.reset()
       return false
     end
-    cycle.manual = true
+    cycle.chosen, cycle.manual = chosen, true
     return true
   end
   cycle = { chosen = chosen, character = snap.character, tool = snap.tool, manual = true, at = snap.now, phase = geometry.grounded(snap) and "ready" or "air" }
   return true
 end
 local function chosen(snap)
+  if cycle and cycle.character == snap.character and cycle.tool == snap.tool and not target.isCurrent(snap, cycle.chosen) and enabled("MCAutoSword") then
+    local nextTarget = target.near(snap)
+    if nextTarget then
+      cycle.chosen, cycle.manual = nextTarget, false
+    end
+  end
   if
     cycle
     and (
@@ -51,7 +56,7 @@ local function chosen(snap)
 end
 function Melee.prepare(snap)
   local value = chosen(snap)
-  if not value or native.blocked(snap) or snap.now < retryAt then
+  if not value or native.blocked(snap) then
     return
   end
   local tool
@@ -111,7 +116,7 @@ function Melee.prepare(snap)
 end
 function Melee.strike(snap)
   local value = chosen(snap)
-  if not value or native.blocked(snap) or snap.now < retryAt then
+  if not value or native.blocked(snap) then
     return
   end
   local tool
@@ -149,12 +154,20 @@ function Melee.strike(snap)
   if native.attack(snap, value, direction) then
     target.attacked(snap, value)
     native.sprint(snap, false)
-    cycle, retryAt = nil, snap.now + 1 / 7
+    cycle = nil
   end
+end
+function Melee.inRange(snap)
+  if not enabled("MCAutoSword") then
+    return false
+  end
+  local value = target.near(snap)
+  local tool = value and native.weapon(snap, value)
+  return tool ~= nil and geometry.direction(snap, value, tool) ~= nil
 end
 function Melee.state() return cycle and cycle.phase or "idle" end
 Melee.__contract = {
-  provides = { "setup", "reset", "request", "prepare", "strike", "state" },
+  provides = { "setup", "reset", "request", "prepare", "strike", "state", "inRange" },
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "attack" },

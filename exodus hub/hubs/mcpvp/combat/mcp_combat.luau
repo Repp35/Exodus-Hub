@@ -44,7 +44,7 @@ function Combat.prepare(snap)
     return
   end
   local surviving = survival.step(snap, not supplies.busy() and not native.busy())
-  supplies.step(snap, not pearl.busy() and not surviving and not native.busy() and melee.state() == "idle")
+  supplies.step(snap, not pearl.busy() and not surviving and not native.busy(), not melee.inRange(snap))
   phase = occupied() or "idle"
   if (phase ~= "idle" and phase ~= "pearl") or native.blocked(snap) then
     melee.reset()
@@ -83,7 +83,7 @@ Combat.__contract = {
   requiresMethods = {
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem" },
-    Melee = { "reset", "request", "prepare", "strike", "state" },
+    Melee = { "reset", "request", "prepare", "strike", "state", "inRange" },
     Pearl = { "busy", "observe", "prepare", "cancelPrepared", "state" },
     Supplies = { "busy", "step", "release", "state" },
     Survival = { "busy", "step", "reset", "state" },

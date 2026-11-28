@@ -24,14 +24,18 @@ local function restore(snap)
   shot.restored = native.restore(snap, previous, shot.manual)
   return shot.restored
 end
+local function endTransit(snap)
+  if shot and shot.chosen and snap then
+    target.endTransit(snap, shot.chosen)
+  end
+end
 function Pearl.reset()
   follow = nil
   local snap = native.snapshot()
-  if shot and (shot.phase == "confirm" or shot.phase == "restore") and snap and shot.character == snap.character then
-    motion = nil
-    return
+  endTransit(snap)
+  if shot and snap and shot.character == snap.character then
+    native.restore(snap, shot.previous, shot.manual)
   end
-  restore(snap)
   shot, motion, retryAt = nil, nil, 0
 end
 function Pearl.busy() return shot ~= nil and shot.phase ~= "flight" end
@@ -50,6 +54,19 @@ function Pearl.observe(snap)
   else
     motion = nil
   end
+  if follow and (not followed or followed.character ~= follow.character) then
+    follow = nil
+  end
+  if shot and shot.chosen and not target.isCurrent(snap, shot.chosen) then
+    follow, shot.orphaned = nil, true
+    endTransit(snap)
+    if shot.phase == "equip" then
+      restore(snap)
+      shot = nil
+    elseif shot.phase == "flight" then
+      shot = nil
+    end
+  end
   if not shot or shot.character ~= snap.character then
     return
   end
@@ -67,14 +84,12 @@ function Pearl.observe(snap)
     else
       shot.failed, shot.restoreAt, shot.phase = false, snap.now, "restore"
       shot.untilAt = math.max(snap.now + 0.2, shot.requestAt + shot.plan.duration + 0.7)
-      if shot.chosen then
-        target.attacked(snap, shot.chosen)
-      end
     end
   end
   if shot.phase == "restore" and not native.blocked(snap) then
     if restore(snap) or snap.now - shot.restoreAt >= 1 then
-      if shot.failed or shot.manual then
+      if shot.failed or shot.manual or shot.orphaned then
+        endTransit(snap)
         local delay = shot.failed and 1 or 0.15
         shot, retryAt = nil, snap.now + delay
       else
@@ -91,6 +106,7 @@ function Pearl.observe(snap)
     shot.position, shot.positionAt = snap.root.Position, snap.now
     if arrived or snap.now >= shot.untilAt then
       local delay = arrived and 0.15 or 1
+      endTransit(snap)
       shot, retryAt = nil, snap.now + delay
     end
   end
@@ -312,12 +328,15 @@ local function advance(snap)
     shot.plan.direction, shot.plan.landing, shot.plan.duration = real, verified.landing, verified.duration
   end
   shot.count, shot.requestAt = tonumber(shot.tool:GetAttribute("Count")) or 0, snap.now
-  shot.requestRoot, shot.requestVelocity = snap.root.Position, units.toBlocks(snap.root.AssemblyLinearVelocity)
+  shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
   shot.teleport = snap.character:GetAttribute("PearlTeleportAt")
   shot.position, shot.positionAt = snap.root.Position, snap.now
   shot.phase = "confirm"
   shot.failed = not native.use(snap, shot.tool, shot.plan.direction)
-  if not shot.escape and shot.chosen then
+  if not shot.failed and shot.chosen then
+    target.beginTransit(snap, shot.chosen, snap.now + math.max(3, shot.plan.duration + 0.7))
+  end
+  if not shot.failed and not shot.escape and shot.chosen then
     follow = {
       player = shot.chosen.player,
       character = shot.chosen.character,
@@ -392,7 +411,8 @@ function Pearl.aim(snap, dt)
       or not root
       or not human
       or human.Health <= 0
-      or current and current.character ~= follow.character
+      or not current
+      or current.character ~= follow.character
       or aim.paused(snap)
       or aim.yielding(snap, { root = root })
     then
@@ -521,7 +541,7 @@ Pearl.__contract = {
   requiresMethods = {
     Native = { "snapshot", "find", "weapon", "restore", "equip", "use", "useState", "blocked", "realAim" },
     Geometry = { "direction" },
-    Target = { "current", "tracked", "near", "attacked", "abandon", "isCurrent", "chasing" },
+    Target = { "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept" },
     Utils = { "getConfigValue" },

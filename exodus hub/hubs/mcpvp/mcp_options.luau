@@ -34,6 +34,7 @@ Options.tuning = {
   focusRangeBlocks = 5,
   assistRangeBlocks = 6,
   lookAwaySeconds = 3,
+  attackIdleSeconds = 3,
   retaliationSeconds = 2.5,
   pursuitResumeSeconds = 3,
   pursuitScreenMargin = 0.15,

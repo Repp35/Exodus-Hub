@@ -122,7 +122,7 @@ local function beginPotion(snap, slots, effect, tool)
   servicePotion(snap, slots)
   return true
 end
-function Supplies.step(snap, allowBackground)
+function Supplies.step(snap, allowBackground, allowMaintenance)
   if native.manualItem(snap) then
     Supplies.release()
     return
@@ -170,10 +170,10 @@ function Supplies.step(snap, allowBackground)
     end
   end
   -- All depleted items are restored before considering an extra hotbar totem.
-  if enabled("MCAutoRefill") and not refill(snap, slots) then
+  if allowMaintenance ~= false and enabled("MCAutoRefill") and not refill(snap, slots) then
     return
   end
-  if allowBackground ~= false and enabled("MCAutoPotion") then
+  if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") then
     for _, effect in ipairs(effects) do
       if
         enabled(effect.key)
@@ -187,7 +187,7 @@ function Supplies.step(snap, allowBackground)
       end
     end
   end
-  if enabled("MCAutoTotem") and snap.character:GetAttribute("OffhandItem") == "totem" and not inventory.find("Totem", 1, 9) then
+  if allowMaintenance ~= false and enabled("MCAutoTotem") and snap.character:GetAttribute("OffhandItem") == "totem" and not inventory.find("Totem", 1, 9) then
     local tool, from = inventory.find("Totem", 10, 36)
     local to = tool and destination(slots, identity(tool))
     if to and not inventory.move(snap, tool, from, to) then
