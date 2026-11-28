@@ -27,7 +27,7 @@ return {
       { name = "mcpnative", path = "hubs/mcpvp/input/mcp_native.luau", hash = "bdbdddbb63e23df3664706577003937420e2135a0d7600e09b977f19df4c8bc9" },
       { name = "mcpinventory", path = "hubs/mcpvp/inventory/mcp_inventory.luau", hash = "9d59d9649e267d9a3136e150b4829757d792b43808ffb2f2c7d3e97373d84681" },
       { name = "mcpsupplies", path = "hubs/mcpvp/inventory/mcp_supplies.luau", hash = "0de4e18d9e42c71c9f7d33a4bbc2c0c4ae6672ed3217d09628c960bb4d92618d" },
-      { name = "mcpoptions", path = "hubs/mcpvp/mcp_options.luau", hash = "7fb58e99b34d5a0be758b4ca81b09113c1c79e4107a5234855095354a7375ae7" },
+      { name = "mcpoptions", path = "hubs/mcpvp/mcp_options.luau", hash = "6763699ed70dd1e1c5220f75cf40c9d476884f2e442511abac20ecad8cc1d15e" },
       { name = "mcpmelee", path = "hubs/mcpvp/modes/sword/mcp_melee.luau", hash = "d0de501f5c51d360d0e7d5ce0b94e1c54a7327b56fdb270eaa89e324356da05e" },
       { name = "noclipadapter", path = "hubs/mcpvp/noclip_adapter.luau", hash = "e55e47262a36a97ecd4fd53f049e46701512b3478a4d0fa7e53f7a5db55e2beb" },
       { name = "mcpsurvival", path = "hubs/mcpvp/survival/mcp_survival.luau", hash = "f707996f8147c3745b442c9e552bb0218213fede7dbed0316da2650419800a22" },
