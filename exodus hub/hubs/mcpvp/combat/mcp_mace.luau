@@ -276,7 +276,7 @@ local function strikeWindow(snap, value, tool, requested)
   end
   local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
   -- Ordinary sword critical jumps must not reserve the mace attack.
-  if not requested and fall <= 1.5 then
+  if not requested and fall < 1.75 then
     return false
   end
   local reach = geometry.stats(tool).reach or 3
@@ -409,6 +409,10 @@ function Mace.prepare(snap, requested)
   end
   pending.wasAbove = pending.wasAbove or snap.root.Position.Y > value.root.Position.Y
   if not Mace.committed(snap) then
+    if pending.requested and falling(snap) and snap.root.Position.Y > value.root.Position.Y then
+      message = "Aguardando queda válida"
+      return true
+    end
     releasePending(snap)
     message = "Aguardando queda válida"
     return false
@@ -488,7 +492,8 @@ function Mace.strike(snap)
     return
   end
   local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
-  if fall <= 1.5 or not Mace.committed(snap) then
+  -- VoxelCombatClient native auto-smash requires 5.6 studs (1.75 blocks).
+  if fall < 1.75 or not Mace.committed(snap) then
     return
   end
   local direction = geometry.direction(snap, value, tool)
@@ -496,7 +501,7 @@ function Mace.strike(snap)
     return
   end
   aerial.aim(snap, direction, 1 / 15, 3600)
-  if not geometry.hit(snap, value, tool, native.realAim(snap)) then
+  if not geometry.hit(snap, value, tool, direction) then
     return
   end
   -- Arm confirmation before dispatch: feedback can arrive during the native call.

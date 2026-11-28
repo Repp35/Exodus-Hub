@@ -220,8 +220,9 @@ function Launch.step(snap)
       transition(snap, "rocket", "Usando foguete")
       fireRocket(snap)
     elseif not cycle.jumpAt or snap.now - cycle.jumpAt >= 0.15 then
-      native.jump(snap)
-      cycle.jumpAt = snap.now
+      if native.jump(snap, true) then
+        cycle.jumpAt = snap.now
+      end
     end
   elseif phase == "rocket" then
     if not aerial.gliding(snap) then

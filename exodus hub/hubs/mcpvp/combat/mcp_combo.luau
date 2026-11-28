@@ -5,7 +5,7 @@ local aerial, mace, native, geometry, units, target, utils
 local cycle, message, cleanup = nil, "Pronto", nil
 -- Java reference cadence: 10 ticks for rebound observation, then 5 ticks to loop.
 -- Measured from the swing, not added after network confirmation.
-local RESTART_DELAY, EQUIP_SETTLE, GLIDE_RETRY, LOS_GRACE = 0.75, 0.1, 0.05, 0.15
+local RESTART_DELAY, EQUIP_SETTLE, GLIDE_RETRY, LOS_GRACE = 0.75, 0.1, 0.15, 0.15
 local paused, seen, observed = false, 0, nil
 local FLAT, UP = Vector3.new(1, 0, 1), Vector3.yAxis
 Combo.__config = {
@@ -145,6 +145,7 @@ local function retry(snap, reason)
     return
   end
   cycle.retryAt = snap.now
+  cycle.strikePass = nil
   cycle.errors += 1
   if cycle.errors >= get("MCMaceMaxErrors") then
     stop("Limite de erros — clique para reiniciar")
@@ -329,6 +330,7 @@ function Combo.step(snap)
     end
     mace.resume()
     cycle.errors = 0
+    cycle.strikePass = nil
     cycle.attack, cycle.continuation = true, true
     cycle.lunges, cycle.boosted = 0, nil
     cycle.forceBoost, cycle.rocketDirection = nil, "down"
@@ -464,8 +466,9 @@ function Combo.step(snap)
         rocket and (cycle.rocketDirection == "down" and "Descendo no alvo" or "Recuperando altura") or "Aproximando"
       )
     elseif elapsed >= EQUIP_SETTLE and (not cycle.jumpAt or snap.now - cycle.jumpAt >= GLIDE_RETRY) then
-      native.jump(snap)
-      cycle.jumpAt = snap.now
+      if native.jump(snap, true) then
+        cycle.jumpAt = snap.now
+      end
     end
   elseif phase == "rocket" then
     if not aerial.gliding(snap) then
@@ -558,16 +561,19 @@ function Combo.step(snap)
         transition(snap, "travel", "Voando até o alvo")
       end
     elseif elapsed >= EQUIP_SETTLE and (not cycle.jumpAt or snap.now - cycle.jumpAt >= GLIDE_RETRY) then
-      native.jump(snap)
-      cycle.jumpAt = snap.now
+      if native.jump(snap, true) then
+        cycle.jumpAt = snap.now
+      end
     end
   elseif phase == "cut" then
     if aerial.armour(snap, false) and not aerial.gliding(snap) then
       local tool = aerial.mace(snap, false)
-      if tool then
-        native.equip(snap, tool)
+      if tool and native.equip(snap, tool) then
+        cycle.strikePass = true
+        transition(snap, "air", "Alinhando aproximação")
+        mace.prepare(snap, value)
+        mace.strike(snap)
       end
-      transition(snap, "air", "Alinhando aproximação")
     end
   elseif phase == "lunge" then
     local spear = native.find(snap, "spear", true)
@@ -614,6 +620,15 @@ function Combo.step(snap)
       return
     end
     if phase == "air" then
+      if cycle.strikePass then
+        -- Once armor is restored, finish this descent before considering another flight.
+        if snap.root.Position.Y > value.root.Position.Y then
+          return
+        end
+        cycle.strikePass = nil
+        retry(snap, "Janela de golpe perdida — tentando novamente")
+        return
+      end
       if cycle.rocketRequired then
         transition(snap, "approach-equip", "Preparando novo foguete")
         return
@@ -771,7 +786,7 @@ Combo.__contract = {
       "intercept",
       "aim",
     },
-    Mace = { "busy", "confirming", "reset", "resume", "outcome", "status", "selected", "lock", "committed" },
+    Mace = { "busy", "confirming", "reset", "resume", "outcome", "status", "selected", "lock", "committed", "prepare", "strike" },
     Native = { "snapshot", "blocked", "find", "realAim", "jump", "use", "equip", "charge", "attack", "weapon", "restore" },
     Geometry = { "grounded", "stats", "rocketClear", "direction" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },

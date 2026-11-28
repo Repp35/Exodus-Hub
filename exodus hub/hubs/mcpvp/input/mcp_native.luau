@@ -303,8 +303,9 @@ function Native.useState(snap, action, effect)
   return nil
 end
 function Native.attack(snap, target, direction, interval)
-  local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
-  if snap.now - lastAttack < math.max(1 / 15, interval or 1 / 7) or snap.now - swing < 1 / 15 or Native.blocked(snap) then
+  -- The native combat client has its own attack interval. Item use also writes
+  -- LocalAttackSwing, so it is not an attack cooldown.
+  if snap.now - lastAttack < math.max(1 / 15, interval or 1 / 7) or Native.blocked(snap) then
     return false
   end
   direction = direction or geometry.direction(snap, target, snap.tool)
@@ -344,12 +345,18 @@ function Native.use(snap, tool, direction)
   end
   return sent
 end
-function Native.jump(snap)
+function Native.jump(snap, glide)
   if Native.blocked(snap) or snap.humanoid.Sit or snap.humanoid.PlatformStand then
     return false
   end
-  -- VoxelAirMovement listens to StateChanged as well as the Jump property.
-  -- Preserve the native jump pulse for opening Elytra in midair.
+  if glide then
+    if snap.character:GetAttribute("ArmorChest") ~= "Elytra" or snap.player:GetAttribute("LocalGliding") == true then
+      return false
+    end
+  elseif not geometry.grounded(snap) or geometry.stats(snap.tool).type == "mace" then
+    return false
+  end
+  -- Only an explicit glide request may pulse jump in the air.
   snap.humanoid.Jump = true
   snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
   return true
@@ -472,7 +479,7 @@ Native.__contract = {
   requiresMethods = {
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "ready", "allowed", "eye", "stats", "direction", "melee", "blocking" },
+    Geometry = { "ready", "allowed", "eye", "stats", "direction", "melee", "blocking", "grounded" },
     Inventory = { "slots", "select" },
   },
 }

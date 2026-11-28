@@ -84,6 +84,10 @@ function Melee.prepare(snap)
   end
   cycle.tool = tool
   if cycle.phase == "ready" then
+    if geometry.stats(tool).type == "mace" then
+      cycle.phase = "ground"
+      return
+    end
     if native.charge(snap) + speed * (window or 0) < 1 then
       return
     end
