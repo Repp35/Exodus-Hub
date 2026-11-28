@@ -54,15 +54,19 @@ function Aerial.distance(snap, value)
   local high = value.root.Position + units.offset(0.4, 0.82 - crouch, 0.4)
   return units.distance(snap.eye, snap.eye:Max(low):Min(high))
 end
-function Aerial.choose(snap, range, cone, preferred, maxGap)
+function Aerial.choose(snap, range, cone, preferred, maxGap, strict)
   if preferred then
     local value = Aerial.target(snap, preferred.player, range)
     return value and value.character == preferred.character and (not maxGap or Aerial.distance(snap, value) <= maxGap) and value or nil
   end
   local look, best, score = native.realAim(snap), nil, math.cos(math.rad(cone or 35))
+  local nearest, distance = nil, math.huge
   for _, player in ipairs(players:GetPlayers()) do
     local value = Aerial.target(snap, player, range)
-    if value then
+    if value and (not maxGap or Aerial.distance(snap, value) <= maxGap) then
+      if value.distance < distance then
+        nearest, distance = value, value.distance
+      end
       local point = Aerial.point(value, 0, true)
       local delta = point - snap.eye
       local rank = delta.Magnitude > 0.001 and look:Dot(delta.Unit) or -1
@@ -71,7 +75,7 @@ function Aerial.choose(snap, range, cone, preferred, maxGap)
       end
     end
   end
-  return best
+  return best or not strict and nearest or nil
 end
 function Aerial.gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
 function Aerial.armour(snap, elytra)

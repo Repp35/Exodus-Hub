@@ -6,16 +6,12 @@ local cycle, message = nil, "Pronto"
 local FLAT, UP = Vector3.new(1, 0, 1), Vector3.yAxis
 Combo.__config = {
   schema = {
+    MCMaceAutoCombo = "boolean",
     MCMaceContinue = "boolean",
     MCMaceTempo = "rate",
     MCMaceLance = "boolean",
     MCMaceElytra = "boolean",
     MCMaceLunges = "rate",
-    MCMaceWindJump = "boolean",
-    MCMacePearlWind = "boolean",
-    MCMacePearlHeight = "rate",
-    MCMacePearlDelay = "rate",
-    MCMaceLaunchAim = "text",
     MCMaceClimbPitch = "rate",
     MCMaceApproachRocket = "boolean",
     MCMaceRecent = "boolean",
@@ -25,16 +21,12 @@ Combo.__config = {
     MCMaceSwitchDelay = "rate",
   },
   defaults = {
+    MCMaceAutoCombo = false,
     MCMaceContinue = true,
     MCMaceTempo = 1,
     MCMaceLance = true,
     MCMaceElytra = true,
     MCMaceLunges = 2,
-    MCMaceWindJump = true,
-    MCMacePearlWind = true,
-    MCMacePearlHeight = 5,
-    MCMacePearlDelay = 0.35,
-    MCMaceLaunchAim = "view",
     MCMaceClimbPitch = 60,
     MCMaceApproachRocket = true,
     MCMaceRecent = true,
@@ -46,9 +38,6 @@ Combo.__config = {
   constraints = {
     MCMaceTempo = { min = 0.5, max = 2 },
     MCMaceLunges = { min = 1, max = 2 },
-    MCMacePearlHeight = { min = 0, max = 16 },
-    MCMacePearlDelay = { min = 0.05, max = 1.5 },
-    MCMaceLaunchAim = { choices = { "view", "target" } },
     MCMaceClimbPitch = { min = 20, max = 85 },
     MCMaceMemory = { min = 0.5, max = 5 },
     MCMaceSwitchDelay = { min = 0.3, max = 3 },
@@ -90,13 +79,13 @@ function Combo.status()
   return message
 end
 local function opponent(snap)
-  local value = cycle and aerial.target(snap, cycle.target.player, 512)
+  local value = cycle and aerial.target(snap, cycle.target.player, math.huge)
   if value and value.character ~= cycle.target.character then
     value = nil
   end
   if value and get("MCMaceRetarget") then
     local point, visible = snap.camera:WorldToViewportPoint(value.root.Position)
-    local other = aerial.choose(snap, 80, 30)
+    local other = aerial.choose(snap, math.huge, 30, nil, nil, true)
     local far = geometry.grounded(snap) and value.distance > 16
     if other and other.character ~= value.character and (far or not visible or point.Z <= 0) then
       if cycle.other ~= other.character then
@@ -108,8 +97,8 @@ local function opponent(snap)
       cycle.other, cycle.otherAt = nil, nil
     end
   end
-  if not value and (not cycle or not cycle.target or get("MCMaceRetarget")) then
-    value = aerial.choose(snap, 80, 60)
+  if not value then
+    value = aerial.choose(snap, math.huge, 60)
   end
   return value
 end
@@ -129,21 +118,10 @@ function Combo.start(snap, mode)
   if not aerial.hasArmour(snap, false) then
     return false, "Coloque o peitoral na hotbar."
   end
-  if mode == "wind" or mode == "pearl" and get("MCMacePearlWind") then
-    if not native.find(snap, "WindCharge", true) then
-      return false, "Coloque vento na hotbar."
-    end
-  end
-  if mode == "rocket" and (not aerial.hasArmour(snap, true) or not native.find(snap, "FireworkRocket", true)) then
-    return false, "Coloque elytra e foguete na hotbar."
-  end
-  if mode == "pearl" and (not native.find(snap, "Pearl", true) or not native.find(snap, "WindCharge", true)) then
-    return false, "Coloque pearl e vento na hotbar."
-  end
   local value = get("MCMaceRecent") and target.recent(snap, get("MCMaceMemory")) or nil
-  value = value and aerial.choose(snap, 80, 75, value) or aerial.choose(snap, 80, 60)
+  value = value and aerial.target(snap, value.player, math.huge) or aerial.choose(snap, math.huge, 60)
   if not value then
-    return false, "Mire em um oponente para iniciar."
+    return false, "Nenhum oponente disponível."
   end
   mace.resume()
   local outcome = mace.outcome()
@@ -151,22 +129,15 @@ function Combo.start(snap, mode)
     character = snap.character,
     mode = mode,
     target = value,
-    started = snap.now,
-    origin = snap.root.Position,
-    initial = native.realAim(snap),
     lunges = 0,
     outcome = outcome and outcome.serial or 0,
-    pearlTeleport = snap.character:GetAttribute("PearlTeleportAt"),
     phase = "air",
     at = snap.now,
   }
   if mode == "rocket" then
-    cycle.launch = true
+    transition(snap, "climb", "Ganhando altura")
+  elseif mode == "pearl" and get("MCMaceElytra") and aerial.hasArmour(snap, true) then
     transition(snap, "equip", "Equipando elytra")
-  elseif mode == "wind" or get("MCMacePearlWind") then
-    transition(snap, "wind", "Vento nos pés")
-  else
-    transition(snap, "pearl", "Preparando pearl")
   end
   return true
 end
@@ -192,62 +163,13 @@ local function fly(snap)
     stop("Sem aproximação possível — reinicie")
   end
 end
-local function catchDirection(snap)
-  local pearl = cycle.projectile
-  if not pearl then
-    return UP
-  end
-  local position, velocity = pearl.position, pearl.velocity
-  local time = math.clamp(snap.now - pearl.at, 0, 1.5)
-  local steps = math.floor(time / 0.05)
-  for _ = 1, steps do
-    position += velocity * 0.05
-    velocity = velocity * pearl.drag - UP * pearl.gravity * 0.05
-  end
-  local point = position + velocity * (time - steps * 0.05)
-  local delta = point - snap.eye
-  return delta.Magnitude > 0.001 and delta.Unit or UP
-end
-function Combo.projectile(action, id, kind, position, velocity, gravity, drag, sentAt)
+function Combo.step(snap)
   if not cycle then
     return
   end
-  if action == "Projectile" and kind == "WindCharge" and cycle.windAt and os.clock() - cycle.windAt < 1 then
-    if
-      typeof(position) == "Vector3"
-      and typeof(velocity) == "Vector3"
-      and units.distance(position, cycle.windEye) < 2
-      and velocity.Magnitude > 1
-      and velocity.Unit:Dot(-UP) > 0.8
-    then
-      cycle.windAccepted = true
-    end
-  end
-  if action == "Projectile" and kind == "Pearl" and cycle.pearlAt and not cycle.projectile then
-    if typeof(position) ~= "Vector3" or typeof(velocity) ~= "Vector3" or os.clock() - cycle.pearlAt > 1 then
-      return
-    end
-    if units.distance(position, cycle.pearlEye) > 2 or velocity.Magnitude < 1 or velocity.Unit:Dot(UP) < 0.8 then
-      return
-    end
-    cycle.projectile = {
-      id = id,
-      position = position,
-      velocity = velocity,
-      gravity = tonumber(gravity) or units.toWorld(12),
-      drag = tonumber(drag) or 0.99,
-      at = os.clock() - math.clamp(workspace:GetServerTimeNow() - (tonumber(sentAt) or workspace:GetServerTimeNow()), 0, 0.25),
-    }
-  elseif cycle.projectile and id == cycle.projectile.id then
-    if action == "ProjectileMove" and typeof(position) == "Vector3" and typeof(velocity) == "Vector3" then
-      cycle.projectile.position, cycle.projectile.velocity, cycle.projectile.at = position, velocity, os.clock()
-    elseif action == "ProjectileEnd" then
-      cycle.pearlEnded = true
-    end
-  end
-end
-function Combo.step(snap)
-  if not cycle then
+  if not get("MCMaceAutoCombo") then
+    Combo.reset("Combo desligado")
+    mace.reset(false)
     return
   end
   if cycle.character ~= snap.character then
@@ -284,77 +206,28 @@ function Combo.step(snap)
   end
   local phase, elapsed = cycle.phase, snap.now - cycle.at
   local pace = get("MCMaceTempo")
-  if elapsed > (phase == "teleport" and 8 or 3) then
+  if elapsed > 3 then
     stop("Ação não confirmou — reinicie")
     return
   end
-  if phase == "wind" then
-    if aligned(snap, -UP) then
-      if get("MCMaceWindJump") and geometry.grounded(snap) and not cycle.jumped then
-        native.jump(snap)
-        cycle.jumped = true
-      end
-      if use(snap, "WindCharge", -UP) then
-        cycle.windAt, cycle.windEye = snap.now, snap.eye
-        transition(snap, "rise", "Subindo")
-      end
-    end
-  elseif phase == "rise" then
-    if cycle.windAccepted and units.toBlocks(snap.root.AssemblyLinearVelocity.Y) > 1 then
-      transition(snap, cycle.mode == "pearl" and "height" or "air", "Subindo")
-    elseif elapsed > 1 then
-      stop("Vento não impulsionou — reinicie")
-    end
-  elseif phase == "height" then
-    local height = units.toBlocks(snap.root.Position.Y - cycle.origin.Y)
-    if height >= get("MCMacePearlHeight") or snap.root.AssemblyLinearVelocity.Y <= 0 and height > 1 then
-      transition(snap, "pearl", "Lançando pearl")
-    end
-  elseif phase == "pearl" then
-    if use(snap, "Pearl", UP) then
-      cycle.pearlAt, cycle.pearlEye = snap.now, snap.eye
-      transition(snap, "catch", "Preparando vento")
-    end
-  elseif phase == "catch" then
-    local direction = catchDirection(snap)
-    if cycle.projectile and elapsed >= get("MCMacePearlDelay") and use(snap, "WindCharge", direction) then
-      transition(snap, "teleport", "Aguardando pearl")
-    elseif cycle.pearlEnded then
-      stop("Pearl encerrou — reinicie")
-    end
-  elseif phase == "teleport" then
-    local teleported = snap.character:GetAttribute("PearlTeleportAt")
-    if teleported and teleported ~= cycle.pearlTeleport then
-      cycle.pearlTeleport = teleported
-      cycle.launch = nil
-      fly(snap)
-    end
-  elseif phase == "equip" then
+  if phase == "equip" then
     if aerial.armour(snap, true) then
       transition(snap, "open", "Abrindo elytra")
       cycle.jumpAt = nil
     end
   elseif phase == "open" then
     if aerial.gliding(snap) then
-      transition(snap, cycle.launch and "rocket" or "travel", cycle.launch and "Usando foguete" or "Aproximando")
+      transition(snap, "travel", "Aproximando")
     elseif not cycle.jumpAt or snap.now - cycle.jumpAt >= 0.15 then
       native.jump(snap)
       cycle.jumpAt = snap.now
     end
-  elseif phase == "rocket" then
-    local direction = get("MCMaceLaunchAim") == "target" and climb(snap) or cycle.initial
-    local serial = snap.character:GetAttribute("RocketBoostSerial")
-    if use(snap, "FireworkRocket", direction) then
-      cycle.rocketSerial, cycle.rocketAt = serial, snap.now
-      transition(snap, "climb", "Ganhando altura")
-    end
   elseif phase == "climb" then
-    if snap.character:GetAttribute("RocketBoostSerial") ~= cycle.rocketSerial and elapsed >= 0.25 / pace then
+    if elapsed >= 0.25 / pace then
       transition(snap, "cut", "Trocando peitoral")
     end
   elseif phase == "cut" then
     if aerial.armour(snap, false) and not aerial.gliding(snap) then
-      cycle.launch = nil
       transition(snap, "air", "Alinhando aproximação")
     end
   elseif phase == "lunge" then
@@ -423,18 +296,8 @@ function Combo.aim(snap, dt)
     return
   end
   local phase, direction, point = cycle.phase
-  if phase == "wind" or phase == "rise" then
-    direction = -UP
-  elseif phase == "pearl" or phase == "height" then
-    direction = UP
-  elseif phase == "catch" then
-    direction = catchDirection(snap)
-  elseif phase == "rocket" then
-    direction = get("MCMaceLaunchAim") == "target" and climb(snap) or cycle.initial
-  elseif phase == "climb" then
+  if phase == "climb" then
     direction = climb(snap)
-  elseif phase == "teleport" then
-    direction = UP
   else
     point, direction = aimPoint(snap, phase == "travel" and 0.12 or 0.05)
     if get("MCMaceAimMode") == "assist" and (phase == "air" or phase == "travel") and native.realAim(snap):Dot(direction) < math.cos(math.rad(25)) then
@@ -444,7 +307,7 @@ function Combo.aim(snap, dt)
   aerial.aim(snap, direction, dt, get("MCMaceAimSpeed") * get("MCMaceTempo"), point)
 end
 Combo.__contract = {
-  provides = { "setup", "reset", "busy", "active", "status", "start", "projectile", "step", "aim" },
+  provides = { "setup", "reset", "busy", "active", "status", "start", "step", "aim" },
   requires = {
     Aerial = "mcpaerial",
     Mace = "mcpmace",

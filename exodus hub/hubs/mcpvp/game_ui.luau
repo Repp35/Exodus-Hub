@@ -19,7 +19,7 @@ local function choice(list, title, key, values, parent)
   list[#list + 1] = { kind = "dropdown", title = title, key = key, options = choices, parentKey = parent }
 end
 local miniBalls = {}
-local function mini(list, title, caption, key, action, prefix, parent, read, shown)
+local function mini(list, title, caption, key, action, prefix, parent, read)
   local d = {
     id = prefix,
     prefix = prefix,
@@ -42,7 +42,7 @@ local function mini(list, title, caption, key, action, prefix, parent, read, sho
     d.onText, d.offText, d.offColor = caption, caption, "accent"
   end
   miniBalls[#miniBalls + 1] = d
-  schema[d.visibleKey], defaults[d.visibleKey] = "boolean", shown == true
+  schema[d.visibleKey], defaults[d.visibleKey] = "boolean", false
   schema[d.scaleKey], defaults[d.scaleKey] = "miniScale", 1
   schema[d.squareKey], defaults[d.squareKey] = "boolean", false
   schema[d.xKey], schema[d.yKey] = "position", "position"
@@ -75,6 +75,7 @@ for _, entry in ipairs({
   schema[entry[3]], defaults[entry[3]] = "keyCode", Enum.KeyCode.Unknown
   mace[#mace + 1] = { kind = "button", title = entry[1], action = entry[2], shortcutKey = entry[3], silentShortcut = true }
 end
+toggle(mace, "Combo após lançamento", "MCMaceAutoCombo")
 toggle(mace, "Continuar após acertar", "MCMaceContinue")
 slider(mace, "Velocidade do combo", "MCMaceTempo", 0.5, 2, 0.1, "x")
 toggle(mace, "Usar lança", "MCMaceLance")
@@ -82,10 +83,8 @@ toggle(mace, "Usar elytra", "MCMaceElytra")
 choice(mace, "Mira na aproximação", "MCMaceAimMode", { { "assist", "Assistida" }, { "auto", "Automática" } })
 fold(mace, "Ajustes avançados", "MCMaceAdvanced")
 fold(mace, "Vento e lança", "MCMaceWindSettings", "MCMaceAdvanced")
-toggle(mace, "Pular junto com o vento", "MCMaceWindJump", "MCMaceWindSettings")
 slider(mace, "Máximo de impulsos da lança", "MCMaceLunges", 1, 2, 1, "", "MCMaceWindSettings")
 fold(mace, "Foguete", "MCMaceRocketSettings", "MCMaceAdvanced")
-choice(mace, "Direção inicial", "MCMaceLaunchAim", { { "view", "Minha mira" }, { "target", "Oponente" } }, "MCMaceRocketSettings")
 slider(mace, "Inclinação da subida", "MCMaceClimbPitch", 20, 85, 5, "°", "MCMaceRocketSettings")
 toggle(mace, "Foguete na aproximação", "MCMaceApproachRocket", "MCMaceRocketSettings")
 fold(mace, "Pearl + vento", "MCMacePearlSettings", "MCMaceAdvanced")
@@ -101,15 +100,15 @@ fold(mace, "Momento do golpe", "MCMaceHitSettings", "MCMaceAdvanced")
 slider(mace, "Antecedência do peitoral", "MCMaceSwapLead", 0.05, 0.5, 0.01, "s", "MCMaceHitSettings")
 slider(mace, "Margem dentro do alcance", "MCMaceHitMargin", 0, 0.5, 0.05, "blocos", "MCMaceHitSettings")
 slider(mace, "Intervalo entre machado e mace", "MCMaceShieldGap", 0.07, 0.3, 0.01, "s", "MCMaceHitSettings")
-slider(mace, "Área de seleção na mira", "MCMaceCone", 5, 75, 5, "°", "MCMaceHitSettings")
+slider(mace, "Priorizar região da mira", "MCMaceCone", 5, 75, 5, "°", "MCMaceHitSettings")
 slider(mace, "Velocidade da mira", "MCMaceAimSpeed", 90, 1800, 90, "°/s", "MCMaceHitSettings")
 toggle(mace, "Preferir a cabeça", "MCMaceHead", "MCMaceHitSettings")
 toggle(mace, "Mostrar estado do combo", "MCMaceStatus", "MCMaceAdvanced")
 fold(mace, "Botões flutuantes", "MCMaceButtons")
 mini(mace, "Auto Mace", "AUTO\nMACE", "MCAutoMace", nil, "MCAutoMaceBall", "MCMaceButtons")
-mini(mace, "Vento", "VENTO", nil, "onMaceWind", "MCMaceWindBall", "MCMaceButtons", "maceWindActive", true)
-mini(mace, "Foguete", "FOGUETE", nil, "onMaceRocket", "MCMaceRocketBall", "MCMaceButtons", "maceRocketActive", true)
-mini(mace, "Pearl + vento", "PEARL\nVENTO", nil, "onMacePearl", "MCMacePearlBall", "MCMaceButtons", "macePearlActive", true)
+mini(mace, "Vento", "VENTO", nil, "onMaceWind", "MCMaceWindBall", "MCMaceButtons", "maceWindActive")
+mini(mace, "Foguete", "FOGUETE", nil, "onMaceRocket", "MCMaceRocketBall", "MCMaceButtons", "maceRocketActive")
+mini(mace, "Pearl + vento", "PEARL\nVENTO", nil, "onMacePearl", "MCMacePearlBall", "MCMaceButtons", "macePearlActive")
 local assistance = {}
 toggle(assistance, "Quebrar escudo", "MCShieldBreak")
 toggle(assistance, "Totem automático", "MCAutoTotem")

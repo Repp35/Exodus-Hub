@@ -94,26 +94,22 @@ function Mace.observe(snap)
   if focusOwner ~= snap.character then
     focusOwner, focus, sourceAt = snap.character, nil, -math.huge
   end
-  if get("MCMaceRecent") ~= true then
-    focus, other, otherAt = nil, nil, nil
-    return
-  end
-  local recent = target.recent(snap, get("MCMaceMemory"))
+  local recent = get("MCMaceRecent") and target.recent(snap, get("MCMaceMemory")) or nil
   if recent and (recent.recentAt or 0) > sourceAt then
     focus, sourceAt = recent, recent.recentAt or snap.now
   end
-  local current = focus and aerial.target(snap, focus.player, 512)
+  local current = focus and aerial.target(snap, focus.player, math.huge)
   if not current or current.character ~= focus.character then
-    focus, other, otherAt = nil, nil, nil
-    return
+    current = aerial.choose(snap, math.huge, get("MCMaceCone"))
+    other, otherAt = nil, nil
   end
-  if geometry.grounded(snap) and (current.distance > 16 or snap.now - sourceAt > get("MCMaceMemory")) then
-    focus, other, otherAt = nil, nil, nil
+  if not current then
+    focus = nil
     return
   end
   focus = current
   local point, visible = snap.camera:WorldToViewportPoint(current.root.Position)
-  local chosen = aerial.choose(snap, 80, 25)
+  local chosen = aerial.choose(snap, math.huge, 25, nil, nil, true)
   if get("MCMaceRetarget") and chosen and chosen.character ~= current.character and (not visible or point.Z <= 0) then
     if other ~= chosen.character then
       other, otherAt = chosen.character, snap.now
@@ -153,6 +149,7 @@ function Mace.prepare(snap, preferred, forced)
     local window = flight and math.min(8, speed * lead + 1) or math.min(1, speed * 0.05)
     local selected = preferred or focus
     local value = aerial.choose(snap, reach + window + 2, get("MCMaceCone"), selected, reach + window)
+      or aerial.choose(snap, reach + window + 2, get("MCMaceCone"), nil, reach + window)
     if not value or flight and not aerial.hasArmour(snap, false) then
       return false
     end

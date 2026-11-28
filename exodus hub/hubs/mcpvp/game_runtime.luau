@@ -2,11 +2,16 @@
 --!optimize 2
 local Runtime = {}
 local modules, scope, owner
+local clearFollow
 function Runtime.setup() return true end
 function Runtime.reset()
   if not modules then
     return
   end
+  if clearFollow then
+    clearFollow()
+  end
+  modules.mcplaunch.reset()
   modules.mcpcombo.reset()
   modules.mcpmace.reset(true)
   modules.mcpshield.reset()
@@ -27,15 +32,38 @@ function Runtime.teardown()
     modules.mcpsupplies.reset()
     modules.mcpnative.teardown()
   end
-  modules, owner = nil, nil
+  modules, owner, clearFollow = nil, nil, nil
 end
 function Runtime.bind(loaded)
   Runtime.teardown()
   modules, scope = loaded, loaded.lifetime.scope()
   local native, target, melee, pearl, supplies, aim, survival =
     loaded.mcpnative, loaded.mcptarget, loaded.mcpmelee, loaded.autopearl, loaded.mcpsupplies, loaded.mcpaim, loaded.mcpsurvival
-  local mace, combo, shield = loaded.mcpmace, loaded.mcpcombo, loaded.mcpshield
-  local function aerialBusy() return combo.busy() or mace.busy() end
+  local mace, combo, shield, launcher = loaded.mcpmace, loaded.mcpcombo, loaded.mcpshield, loaded.mcplaunch
+  local outcome = launcher.outcome()
+  local launchSerial, follow = outcome and outcome.serial or 0, nil
+  clearFollow = function()
+    follow = nil
+    local latest = launcher.outcome()
+    launchSerial = latest and latest.serial or 0
+  end
+  local function aerialBusy() return launcher.busy() or combo.busy() or mace.busy() end
+  local function followLaunch(snap)
+    local outcome = launcher.outcome()
+    if outcome and outcome.serial > launchSerial then
+      launchSerial = outcome.serial
+      follow = loaded.utils.getConfigValue("MCMaceAutoCombo") and outcome or nil
+    end
+    if not follow or launcher.busy() then
+      return
+    end
+    if follow.character ~= snap.character or snap.now - follow.at > 1.5 or not loaded.utils.getConfigValue("MCMaceAutoCombo") then
+      follow = nil
+    elseif not loaded.mcpgeometry.grounded(snap) then
+      combo.start(snap, follow.mode)
+      follow = nil
+    end
+  end
   local function run(name, fn, ...)
     local ok, reason = pcall(fn, ...)
     if not ok then
@@ -253,7 +281,7 @@ function Runtime.bind(loaded)
         end)
         bindRemote("Remotes", "ItemAction", function(...)
           pearl.projectile(...)
-          combo.projectile(...)
+          launcher.projectile(...)
         end)
       end
       if aerialBusy() then
@@ -270,10 +298,15 @@ function Runtime.bind(loaded)
       end
       local surviving = survival.step(snap, not supplies.busy() and not native.busy() and not aerialBusy())
       if surviving and aerialBusy() then
+        launcher.reset("Fuga de emergência")
+        follow = nil
         combo.reset("Fuga de emergência")
         mace.reset(true)
       end
-      if not surviving and not combo.busy() and not supplies.busy() and not pearl.pending() then
+      if not surviving and not supplies.busy() and not pearl.pending() then
+        followLaunch(snap)
+      end
+      if not surviving and not launcher.busy() and not combo.busy() and not supplies.busy() and not pearl.pending() then
         mace.prepare(snap)
       end
       supplies.step(snap, not pearl.busy() and not surviving and not aerialBusy())
@@ -284,7 +317,9 @@ function Runtime.bind(loaded)
       end
       if aerialBusy() then
         melee.reset()
-        if combo.busy() then
+        if launcher.busy() then
+          launcher.step(snap)
+        elseif combo.busy() then
           combo.step(snap)
         end
         return
@@ -316,7 +351,9 @@ function Runtime.bind(loaded)
       if not snap or survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
         return
       end
-      if aerialBusy() then
+      if launcher.busy() then
+        return
+      elseif aerialBusy() then
         mace.strike(snap)
         return
       elseif shield.busy() then
@@ -334,7 +371,9 @@ function Runtime.bind(loaded)
       if snap then
         aim.exclusive(aerialBusy())
         if aerialBusy() then
-          if combo.busy() then
+          if launcher.busy() then
+            launcher.aim(snap, dt)
+          elseif combo.busy() then
             combo.aim(snap, dt)
           else
             mace.aim(snap, dt)
@@ -367,8 +406,10 @@ function Runtime.createAPI(loaded)
     if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.autopearl.pending() then
       return false, "Aguarde a ação atual."
     end
-    local accepted, reason = loaded.mcpcombo.start(snap, mode)
+    local accepted, reason = loaded.mcplaunch.start(snap, mode)
     if accepted then
+      loaded.mcpcombo.reset()
+      loaded.mcpmace.reset(false)
       loaded.mcpmelee.reset()
       loaded.mcpshield.reset()
       loaded.mcpaim.exclusive(true)
@@ -384,15 +425,22 @@ function Runtime.createAPI(loaded)
       onMaceWind = function() return launch("wind") end,
       onMaceRocket = function() return launch("rocket") end,
       onMacePearl = function() return launch("pearl") end,
-      maceWindActive = function() return loaded.mcpcombo.active("wind") end,
-      maceRocketActive = function() return loaded.mcpcombo.active("rocket") end,
-      macePearlActive = function() return loaded.mcpcombo.active("pearl") end,
+      maceWindActive = function() return loaded.mcplaunch.active("wind") end,
+      maceRocketActive = function() return loaded.mcplaunch.active("rocket") end,
+      macePearlActive = function() return loaded.mcplaunch.active("pearl") end,
       onThrowPearl = function()
         local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
         if not snap then
           return false
         end
-        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpcombo.busy() or loaded.mcpmace.busy() or loaded.mcpnative.blocked(snap) then
+        if
+          loaded.mcpsupplies.busy()
+          or loaded.mcpsurvival.busy()
+          or loaded.mcplaunch.busy()
+          or loaded.mcpcombo.busy()
+          or loaded.mcpmace.busy()
+          or loaded.mcpnative.blocked(snap)
+        then
           return false
         end
         return loaded.autopearl.throw(snap)
@@ -405,8 +453,8 @@ function Runtime.createAPI(loaded)
         anchor = Vector2.new(0.5, 0),
         position = UDim2.fromScale(0.5, 0.14),
         read = function()
-          local status = loaded.mcpcombo.status()
-          if loaded.mcpcombo.busy() or loaded.mcpmace.busy() then
+          local status = loaded.mcplaunch.busy() and loaded.mcplaunch.status() or loaded.mcpcombo.status()
+          if loaded.mcplaunch.busy() or loaded.mcpcombo.busy() or loaded.mcpmace.busy() then
             return status
           end
           return status:find("reinicie", 1, true) and status or ""
@@ -418,6 +466,7 @@ function Runtime.createAPI(loaded)
       loaded.mcpsupplies.busy,
       loaded.mcpsurvival.busy,
       loaded.mcpnative.busy,
+      loaded.mcplaunch.busy,
       loaded.mcpcombo.busy,
       loaded.mcpmace.busy,
       loaded.mcpshield.busy,
