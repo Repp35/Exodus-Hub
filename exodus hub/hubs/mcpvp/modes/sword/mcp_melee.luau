@@ -102,7 +102,7 @@ function Melee.prepare(snap)
       pending.phase = "strike"
     elseif not geometry.grounded(snap) then
       pending.phase = "fall"
-    elseif not enabled("MCCritJump") or geometry.jumpRisk(snap) or geometry.criticalWindow(snap) == nil then
+    elseif geometry.jumpRisk(snap) or geometry.criticalWindow(snap) == nil then
       pending.phase = "strike"
     else
       native.sprint(snap, true)

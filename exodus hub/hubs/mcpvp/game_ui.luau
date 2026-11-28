@@ -55,7 +55,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Crítico automático",
               key = "MCAutoCrit",
-              description = "Prepara um crítico para cada ataque solicitado.",
+              description = "Pula a cada ataque previsto e ataca na descida.",
             },
 
           },
@@ -240,13 +240,6 @@ table.insert(sword, 4, {
   valueName = "s",
   description = "Tempo máximo entre os acertos iniciais.",
 })
-sword[#sword + 1] = {
-  kind = "toggle",
-  title = "Pular para o crítico",
-  key = "MCCritJump",
-  parentKey = "MCAutoCrit",
-  description = "Permite um pulo por ataque, com a arma carregada.",
-}
 function GameUI.setup() return true end
 GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
 return GameUI

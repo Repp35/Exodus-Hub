@@ -2,7 +2,7 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength" },
+  legacy = { "MCAimStrength", "MCCritJump" },
   defaults = {
     MCAimLock = true,
     MCAimSide = false,
@@ -13,7 +13,6 @@ Options.__config = {
     MCAutoEscape = true,
     MCAutoApple = false,
     MCAutoCrit = true,
-    MCCritJump = true,
     MCCombatStartHits = 2,
     MCCombatStartWindow = 1.5,
     MCAutoSword = true,
@@ -35,7 +34,6 @@ Options.__config = {
     MCAutoEscape = "boolean",
     MCAutoApple = "boolean",
     MCAutoCrit = "boolean",
-    MCCritJump = "boolean",
     MCCombatStartHits = "rate",
     MCCombatStartWindow = "rate",
     MCAutoSword = "boolean",
@@ -59,11 +57,9 @@ Options.tuning = {
 }
 function Options.setup() return true end
 function Options.migrateConfig(data)
-  if data.MCAimStrength == nil then
-    return false
-  end
-  data.MCAimStrength = nil
-  return true
+  local changed = data.MCAimStrength ~= nil or data.MCCritJump ~= nil
+  data.MCAimStrength, data.MCCritJump = nil, nil
+  return changed
 end
 Options.__contract = { provides = { "setup", "migrateConfig" }, data = { "tuning" }, requires = {} }
 return Options
