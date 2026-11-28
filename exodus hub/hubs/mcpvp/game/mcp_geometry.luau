@@ -172,6 +172,19 @@ function Geometry.hit(snap, target, tool, direction)
   end
   return units.toBlocks(distance)
 end
+function Geometry.aimPoint(snap, character, root)
+  local frame = snap.camera.CFrame
+  local origin, look = frame.Position, frame.LookVector
+  local distance = (root.Position - origin).Magnitude
+  local hit = boxes.Hit(origin, look, root.Position, character:GetAttribute("Sneaking"), distance + units.toWorld(2))
+  if hit then
+    return nil, true
+  end
+  local along = math.max(0, (root.Position - origin):Dot(look))
+  local relative = units.toBlocks(origin + look * along - root.Position)
+  local top = character:GetAttribute("Sneaking") and 0.35 or 0.65
+  return root.Position + units.offset(math.clamp(relative.X, -0.22, 0.22), math.clamp(relative.Y, -1.1, top), math.clamp(relative.Z, -0.22, 0.22)), false
+end
 function Geometry.direction(snap, target, tool)
   if not target or not target.character.Parent or not target.root.Parent then
     return nil
@@ -313,6 +326,7 @@ Geometry.__contract = {
     "point",
     "hit",
     "direction",
+    "aimPoint",
     "incoming",
     "aerialMace",
     "jumpRisk",

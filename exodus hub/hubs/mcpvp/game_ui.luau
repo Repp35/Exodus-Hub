@@ -66,6 +66,12 @@ GameUI.definition = {
           components = {
             {
               kind = "toggle",
+              title = "Favorecer a lateral",
+              key = "MCAimSide",
+              description = "Corrige a mira para o lado fora do olhar do oponente.",
+            },
+            {
+              kind = "toggle",
               title = "Trava de mira",
               key = "MCAimLock",
               description = "Mantém a mira no oponente próximo do PvP.",

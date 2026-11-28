@@ -5,6 +5,7 @@ Options.__config = {
   legacy = { "MCAimStrength" },
   defaults = {
     MCAimLock = true,
+    MCAimSide = false,
     MCAimAssist = true,
     MCAutoPotion = true,
     MCAutoStrength = true,
@@ -26,6 +27,7 @@ Options.__config = {
   },
   schema = {
     MCAimLock = "boolean",
+    MCAimSide = "boolean",
     MCAimAssist = "boolean",
     MCAutoPotion = "boolean",
     MCAutoStrength = "boolean",
