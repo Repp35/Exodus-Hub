@@ -5,6 +5,18 @@ local native, geometry, target, utils
 local cycle, retryAt = nil, 0
 local function enabled(key) return utils.getConfigValue(key) == true end
 local function density(tool) return tool and geometry.stats(tool).type == "mace" and (tonumber(tool:GetAttribute("Density")) or 0) > 0 end
+local function critWeapon(tool)
+  if not tool then
+    return false
+  end
+  local kind = geometry.stats(tool).type
+  return kind == "sword" or kind == "axe"
+    or kind == "mace" and (tonumber(tool:GetAttribute("Breach")) or 0) > 0 and not density(tool)
+end
+local function critHeld(snap)
+  local held = snap.character:FindFirstChildOfClass("Tool")
+  return held == snap.tool and critWeapon(held) and (not cycle or cycle.tool == held)
+end
 function Melee.setup(deps)
   native, geometry, target, utils = deps.Native, deps.Geometry, deps.Target, deps.Utils
   return true
@@ -17,7 +29,7 @@ function Melee.reset()
   cycle, retryAt = nil, 0
 end
 function Melee.request(snap, chosen)
-  if density(snap.tool) then
+  if not critHeld(snap) then
     Melee.reset()
     return false
   end
@@ -46,7 +58,7 @@ local function chosen(snap)
   return enabled("MCAutoSword") and target.near(snap) or nil
 end
 function Melee.prepare(snap)
-  if density(snap.tool) or cycle and density(cycle.tool) then
+  if density(snap.tool) or cycle and not critHeld(snap) or enabled("MCAutoCrit") and not critHeld(snap) then
     Melee.reset()
     return
   end
@@ -55,7 +67,9 @@ function Melee.prepare(snap)
     return
   end
   local tool
-  if cycle and cycle.manual then
+  if enabled("MCAutoCrit") then
+    tool = snap.tool
+  elseif cycle and cycle.manual then
     tool = cycle.tool
   else
     tool = native.weapon(snap, value)
@@ -84,10 +98,6 @@ function Melee.prepare(snap)
   end
   cycle.tool = tool
   if cycle.phase == "ready" then
-    if geometry.stats(tool).type == "mace" then
-      cycle.phase = "ground"
-      return
-    end
     if native.charge(snap) + speed * (window or 0) < 1 then
       return
     end
@@ -114,7 +124,7 @@ function Melee.prepare(snap)
   end
 end
 function Melee.strike(snap)
-  if density(snap.tool) or cycle and density(cycle.tool) then
+  if density(snap.tool) or cycle and not critHeld(snap) or enabled("MCAutoCrit") and not critHeld(snap) then
     Melee.reset()
     return
   end

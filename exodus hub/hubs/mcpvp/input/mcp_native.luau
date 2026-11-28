@@ -353,8 +353,14 @@ function Native.jump(snap, glide)
     if snap.character:GetAttribute("ArmorChest") ~= "Elytra" or snap.player:GetAttribute("LocalGliding") == true then
       return false
     end
-  elseif not geometry.grounded(snap) or geometry.stats(snap.tool).type == "mace" then
-    return false
+  else
+    local held = snap.character:FindFirstChildOfClass("Tool")
+    local kind = geometry.stats(held).type
+    local eligible = kind == "sword" or kind == "axe"
+      or kind == "mace" and (tonumber(held:GetAttribute("Breach")) or 0) > 0 and (tonumber(held:GetAttribute("Density")) or 0) <= 0
+    if not geometry.grounded(snap) or held ~= snap.tool or not eligible then
+      return false
+    end
   end
   -- Only an explicit glide request may pulse jump in the air.
   snap.humanoid.Jump = true
