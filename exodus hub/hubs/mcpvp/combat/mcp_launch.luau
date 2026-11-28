@@ -103,6 +103,24 @@ local function use(snap, kind, direction)
   local tool = native.find(snap, kind, true)
   return tool and native.realAim(snap):Dot(direction) >= math.cos(math.rad(2)) and native.use(snap, tool, direction)
 end
+local function fireRocket(snap)
+  if not aerial.gliding(snap) then
+    return false
+  end
+  local tool = native.find(snap, "FireworkRocket", true)
+  if not tool then
+    return false
+  end
+  -- Aim and use the rocket within the same movement snapshot.
+  aerial.aim(snap, cycle.initial, 1 / 15, 3600)
+  local previous = snap.character:GetAttribute("RocketBoostSerial")
+  if native.use(snap, tool, cycle.initial) then
+    cycle.rocketSerial = previous
+    transition(snap, "boost", "Confirmando foguete")
+    return true
+  end
+  return false
+end
 local function catchDirection(snap)
   local pearl = cycle.projectile
   if not pearl then
@@ -200,6 +218,7 @@ function Launch.step(snap)
   elseif phase == "open" then
     if aerial.gliding(snap) then
       transition(snap, "rocket", "Usando foguete")
+      fireRocket(snap)
     elseif not cycle.jumpAt or snap.now - cycle.jumpAt >= 0.15 then
       native.jump(snap)
       cycle.jumpAt = snap.now
@@ -209,13 +228,14 @@ function Launch.step(snap)
       transition(snap, "open", "Reabrindo elytra")
       return
     end
-    local previous = snap.character:GetAttribute("RocketBoostSerial")
-    if use(snap, "FireworkRocket", cycle.initial) then
-      cycle.rocketSerial = previous
-      transition(snap, "boost", "Confirmando foguete")
+    fireRocket(snap)
+  elseif phase == "boost" then
+    local current = snap.character:GetAttribute("RocketBoostSerial")
+    if current ~= nil and current ~= cycle.rocketSerial then
+      finish(snap)
+    elseif elapsed >= 0.8 then
+      transition(snap, aerial.gliding(snap) and "rocket" or "open", "Tentando confirmar foguete")
     end
-  elseif phase == "boost" and snap.character:GetAttribute("RocketBoostSerial") ~= cycle.rocketSerial then
-    finish(snap)
   end
 end
 function Launch.aim(snap, dt)

@@ -288,7 +288,7 @@ local function strikeWindow(snap, value, tool, requested)
   local lead = math.clamp(get("MCMaceSwapLead"), 0.05, 0.5)
   local window = math.clamp(units.toBlocks(velocity(snap)).Magnitude * lead, 0.25, 8)
   if not requested then
-    return gap <= reach + window and reachable and time <= lead
+    return gap <= reach + window and reachable and time <= lead or gap <= reach + 1 and aerial.horizontal(snap, value) <= reach
   end
   return gap <= reach + math.max(1.5, window) and (reachable or aerial.gliding(snap) or gap <= reach + 1.5)
 end
@@ -343,6 +343,12 @@ function Mace.prepare(snap, requested)
     local reach = geometry.stats(mace).reach or 3
     local selected = requested or focus or aerial.nearest(snap, reach + get("MCMaceChaseMargin"))
     local value = selected and aerial.target(snap, selected.player, math.huge) or nil
+    if not requested and not strikeWindow(snap, value, mace, false) then
+      local nearest = aerial.nearest(snap, reach + get("MCMaceChaseMargin"))
+      if strikeWindow(snap, nearest, mace, false) then
+        value = nearest
+      end
+    end
     if
       not value
       or not aerial.feasible(snap, value)
@@ -452,18 +458,13 @@ function Mace.aim(snap, dt)
     return false
   end
   local reachable = geometry.direction(snap, value, pending.tool)
-  if reachable and not geometry.hit(snap, value, pending.tool, direction.Unit) then
-    direction = reachable
-    point = snap.eye + direction * (value.root.Position - snap.eye).Magnitude
+  if reachable then
+    -- Exact legal hitbox direction takes priority over passive aim assistance.
+    return aerial.aim(snap, reachable, 1 / 15, 3600)
   end
   local speed = get("MCMaceAimSpeed") * get("MCMaceTempo")
-  if get("MCMaceAimMode") == "assist" and not pending.requested then
-    if snap.camera.CFrame.LookVector:Dot(direction.Unit) < math.cos(math.rad(25)) then
-      aerial.release()
-      return false
-    end
-    speed = math.min(speed, 84)
-  end
+  -- During a committed descent the mace owns its aim, even in assist mode.
+  -- Sword aiming remains independent outside this window.
   return aerial.aim(snap, direction.Unit, dt, speed, point)
 end
 function Mace.strike(snap)
@@ -487,12 +488,15 @@ function Mace.strike(snap)
     return
   end
   local fall = units.toBlocks(tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
-  local direction = native.realAim(snap)
-  local hit = geometry.hit(snap, value, tool, direction)
-  if fall <= 1.5 or not hit or not Mace.committed(snap) then
+  if fall <= 1.5 or not Mace.committed(snap) then
     return
   end
-  if not native.equip(snap, tool) then
+  local direction = geometry.direction(snap, value, tool)
+  if not direction or not native.equip(snap, tool) then
+    return
+  end
+  aerial.aim(snap, direction, 1 / 15, 3600)
+  if not geometry.hit(snap, value, tool, native.realAim(snap)) then
     return
   end
   -- Arm confirmation before dispatch: feedback can arrive during the native call.

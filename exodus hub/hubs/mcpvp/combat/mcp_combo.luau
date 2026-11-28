@@ -258,7 +258,17 @@ end
 local function aligned(snap, direction) return native.realAim(snap):Dot(direction) >= math.cos(math.rad(2)) end
 local function use(snap, kind, direction)
   local tool = native.find(snap, kind, true)
-  return tool and aligned(snap, direction) and native.use(snap, tool, direction)
+  if not tool then
+    return false
+  end
+  if kind == "FireworkRocket" then
+    if not aerial.gliding(snap) then
+      return false
+    end
+    aerial.aim(snap, direction, 1 / 15, 3600)
+    return native.use(snap, tool, direction)
+  end
+  return aligned(snap, direction) and native.use(snap, tool, direction)
 end
 local function fly(snap, retrying)
   if get("MCMaceElytra") and aerial.hasArmour(snap, true) then
