@@ -88,6 +88,11 @@ function Target.observeView(snap)
   if not value then
     return
   end
+  local lastCombat = math.max(fight.at, fight.replyAt, fight.hurtAt or -math.huge)
+  if snap.now - lastCombat > utils.getConfigValue("MCSwordForget") then
+    Target.abandon(snap, value)
+    return
+  end
   if fight.suspended then
     if snap.now > fight.resumeUntil then
       Target.abandon(snap, value)
