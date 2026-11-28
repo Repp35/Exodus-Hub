@@ -282,7 +282,8 @@ function Combo.step(snap)
   local value = opponent(snap)
   if not mace.confirming() then
     local phase = cycle.phase
-    local descending = not geometry.grounded(snap) and snap.root.AssemblyLinearVelocity.Y < 0
+    local descending = not geometry.grounded(snap)
+      and snap.root.AssemblyLinearVelocity.Y < 0
       and (phase == "face" or phase == "approach-equip" or phase == "approach-open" or phase == "travel" or phase == "cut" or phase == "air")
     if descending or not aerial.feasible(snap, value) then
       local nearest = aerial.nearest(snap, get("MCMaceChaseMargin") + 3)
@@ -613,7 +614,22 @@ Combo.__contract = {
     Utils = "utils",
   },
   requiresMethods = {
-    Aerial = { "choose", "mace", "feasible", "hasArmour", "point", "distance", "horizontal", "nearest", "release", "target", "armour", "gliding", "intercept", "aim" },
+    Aerial = {
+      "choose",
+      "mace",
+      "feasible",
+      "hasArmour",
+      "point",
+      "distance",
+      "horizontal",
+      "nearest",
+      "release",
+      "target",
+      "armour",
+      "gliding",
+      "intercept",
+      "aim",
+    },
     Mace = { "busy", "confirming", "reset", "resume", "outcome", "status", "selected", "lock", "committed" },
     Native = { "snapshot", "blocked", "find", "realAim", "jump", "use", "equip", "charge", "attack" },
     Geometry = { "grounded", "stats" },

@@ -216,7 +216,13 @@ function Mace.committed(snap)
     return true
   end
   local value = aerial.target(snap, pending.target.player, math.huge)
-  if not value or value.character ~= pending.target.character or not aerial.feasible(snap, value) or not falling(snap) or snap.root.Position.Y <= value.root.Position.Y then
+  if
+    not value
+    or value.character ~= pending.target.character
+    or not aerial.feasible(snap, value)
+    or not falling(snap)
+    or snap.root.Position.Y <= value.root.Position.Y
+  then
     return false
   end
   if pending.shieldAt then
@@ -456,7 +462,22 @@ Mace.__contract = {
     Target = "mcptarget",
   },
   requiresMethods = {
-    Aerial = { "mace", "target", "feasible", "horizontal", "distance", "choose", "nearest", "point", "hasArmour", "armour", "gliding", "release", "aim", "intercept" },
+    Aerial = {
+      "mace",
+      "target",
+      "feasible",
+      "horizontal",
+      "distance",
+      "choose",
+      "nearest",
+      "point",
+      "hasArmour",
+      "armour",
+      "gliding",
+      "release",
+      "aim",
+      "intercept",
+    },
     Native = { "snapshot", "blocked", "realAim", "equip", "attack", "find" },
     Geometry = { "grounded", "stats", "falling", "hit", "direction" },
     Units = { "toBlocks", "toWorld" },
