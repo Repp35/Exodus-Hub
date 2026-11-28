@@ -559,10 +559,7 @@ function Combo.aim(snap, dt)
     aerial.release()
     return
   end
-  if
-    phase == "climb"
-    or cycle.rocketDirection == "up" and (phase == "rocket" or phase == "rocket-confirm" or phase == "open" or phase == "equip")
-  then
+  if phase == "climb" or cycle.rocketDirection == "up" and (phase == "rocket" or phase == "rocket-confirm" or phase == "open" or phase == "equip") then
     direction = climb(snap)
   else
     point, direction = aimPoint(snap, phase == "travel" and 0.12 or 0.05)
