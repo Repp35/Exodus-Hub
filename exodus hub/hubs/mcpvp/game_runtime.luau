@@ -57,10 +57,10 @@ function Runtime.bind(loaded)
     if not follow or launcher.busy() then
       return
     end
-    if follow.character ~= snap.character or snap.now - follow.at > 1.5 then
+    if follow.character ~= snap.character then
       follow = nil
-    elseif not loaded.mcpgeometry.grounded(snap) then
-      combo.signal(snap, follow.mode)
+    else
+      combo.signal(snap, follow.mode, follow.target)
       follow = nil
     end
   end
@@ -275,9 +275,9 @@ function Runtime.bind(loaded)
         scanAt = snap.now + 1
         native.gate(gate)
         bindRemote("VoxelCombat", "Swing", target.noteSwing)
-        bindRemote("VoxelCombat", "Feedback", function(kind, blocked)
-          mace.feedback(kind, blocked)
-          if kind == "HitConfirm" and not blocked then
+        bindRemote("VoxelCombat", "Feedback", function(kind, value, hitTarget, serial, magnitude)
+          mace.feedback(kind, value, hitTarget, serial, magnitude)
+          if kind == "HitConfirm" and not value then
             target.hit(os.clock())
           end
         end)
@@ -419,7 +419,12 @@ function Runtime.createAPI(loaded)
     if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.autopearl.pending() then
       return false, "Aguarde a ação atual."
     end
-    local accepted, reason = loaded.mcplaunch.start(snap, mode)
+    local selected = loaded.mcpmace.selected(snap)
+    if selected and not loaded.mcpaerial.feasible(snap, selected) then
+      selected = nil
+    end
+    selected = selected or loaded.mcpaerial.choose(snap, math.huge, 60)
+    local accepted, reason = loaded.mcplaunch.start(snap, mode, selected)
     if accepted then
       loaded.mcpcombo.reset()
       loaded.mcpmace.reset(false)

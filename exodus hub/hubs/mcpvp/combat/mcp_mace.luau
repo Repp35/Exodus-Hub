@@ -160,11 +160,22 @@ function Mace.lock(snap, value)
     focus, focusOwner, other, otherAt = value, snap.character, nil, nil
   end
 end
-function Mace.feedback(kind, blocked)
-  if kind == "HitConfirm" and pending and pending.phase == "confirm" then
-    pending.confirmed = blocked ~= true
-    pending.blocked = blocked == true
-  elseif kind == "HitConfirm" and not blocked and not pending then
+function Mace.feedback(kind, value, target, serial, magnitude)
+  if (kind == "ApplyImpulse" or kind == "ApplyKnockback") and typeof(value) == "Vector3" then
+    local snap = native.snapshot()
+    if snap and (target == nil or target == snap.character) and pending then
+      pending.impulse = true
+      pending.impulseAt = snap.now
+      pending.impulseVector = value
+    end
+    return
+  end
+  if kind == "HitConfirm" and pending then
+    -- Feedback may arrive on the same frame as the attack. Keep it latched
+    -- until the confirm phase consumes it instead of requiring a timing race.
+    pending.confirmed = value ~= true
+    pending.blocked = value == true
+  elseif kind == "HitConfirm" and not value and not pending then
     local snap = native.snapshot()
     if snap and not geometry.grounded(snap) and snap.tool and (tonumber(snap.tool:GetAttribute("Density")) or 0) > 0 then
       manualHit = { character = snap.character, at = snap.now, target = aerial.choose(snap, 12, get("MCMaceCone")) }
@@ -240,19 +251,19 @@ function Mace.prepare(snap, requested)
     finish(snap, false, false, "Alvo perdido — reinicie")
     return true
   end
-  pending.target = value
-  if not aerial.feasible(snap, value) then
-    finish(snap, false, false, "Alvo coberto — reinicie")
-    return true
-  end
   if pending.phase == "confirm" then
     pending.launched = pending.launched or units.toBlocks(velocity(snap).Y) > 1
     local healthHit = pending.health and value.humanoid.Health < pending.health
-    if not pending.blocked and (pending.confirmed or healthHit) then
+    if not pending.blocked and (pending.confirmed or healthHit or pending.impulse) then
       finish(snap, true, pending.launched)
     elseif pending.blocked or snap.now - pending.attackAt > 1.2 or geometry.grounded(snap) then
       finish(snap, pending.confirmed or healthHit, false)
     end
+    return true
+  end
+  pending.target = value
+  if not aerial.feasible(snap, value) then
+    message = "Aguardando linha de ataque"
     return true
   end
   if geometry.grounded(snap) then
