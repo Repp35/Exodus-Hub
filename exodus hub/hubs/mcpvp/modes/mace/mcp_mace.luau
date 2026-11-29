@@ -3,7 +3,7 @@
 local Mace = {}
 local native, geometry, target, inventory, units, utils, aim
 local action, owner, spent, retryAt = nil, nil, false, 0
-local windTool, windSwing, windCount
+local windTool, windCount, windCharacter, windSelection
 local windAction
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils, aim = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils, deps.Aim
@@ -29,7 +29,7 @@ function Mace.reset()
   clear(snap)
   owner, spent, retryAt = nil, false, 0
   if not snap or not geometry.windCharge(snap.tool) then
-    windTool, windSwing, windCount = nil, nil, nil
+    windTool, windCount, windCharacter, windSelection = nil, nil, nil, nil
   end
 end
 function Mace.busy() return action ~= nil end
@@ -53,7 +53,7 @@ function Mace.throwWind(snap)
   if not tool then
     return false
   end
-  windAction = { character = snap.character, selection = snap.selection, previous = snap.tool, tool = tool, at = snap.now }
+  windAction = { character = snap.character, selection = snap.selection, previous = snap.tool, tool = tool, at = snap.now, phase = "equip" }
   return true
 end
 function Mace.windBusy() return windAction ~= nil end
@@ -65,6 +65,31 @@ function Mace.windStep(snap)
   if current.character ~= snap.character or current.selection ~= snap.selection or inventory.manual() then
     windAction = nil
     return false
+  end
+  if current.phase == "confirm" then
+    local count = tonumber(current.tool:GetAttribute("Count"))
+    if count and count < current.count or not current.tool.Parent then
+      current.phase = "restore"
+    elseif snap.now - current.requestAt >= 3 then
+      current.failed, current.phase = true, "restore"
+    end
+  end
+  if current.phase == "restore" then
+    local mace = not current.failed and windSwapEnabled() and windMace(snap)
+    if mace then
+      if snap.tool == mace then
+        native.keep(mace)
+        windAction = nil
+      else
+        native.equip(snap, mace)
+      end
+    elseif native.restore(snap, current.previous, true, current.selection) then
+      windAction = nil
+    end
+    return true
+  end
+  if current.phase == "confirm" then
+    return true
   end
   if snap.now - current.at > 1 then
     native.restore(snap, current.previous, true, current.selection)
@@ -80,14 +105,9 @@ function Mace.windStep(snap)
   if current.equippedAt and snap.now <= current.equippedAt then
     return true
   end
+  current.count = tonumber(current.tool:GetAttribute("Count")) or 0
   if native.use(snap, current.tool, Vector3.new(0, -1, 0)) then
-    local mace = windSwapEnabled() and windMace(snap)
-    if mace and native.equip(snap, mace) then
-      native.keep(mace)
-    else
-      native.restore(snap, current.previous, true, current.selection)
-    end
-    windAction = nil
+    current.phase, current.requestAt = "confirm", snap.now
   end
   return true
 end
@@ -95,19 +115,26 @@ function Mace.observe(snap)
   if not snap then
     return
   end
-  if not geometry.windCharge(snap.tool) then
-    windTool, windSwing, windCount = nil, nil, nil
-    return false
+  local count = windTool and tonumber(windTool:GetAttribute("Count"))
+  local used = windCharacter == snap.character
+    and windSelection == snap.selection
+    and windCount
+    and (count and count < windCount or not windTool.Parent)
+    and (snap.tool == windTool or snap.tool == nil and (not windTool.Parent or count and count <= 0))
+  if geometry.windCharge(snap.tool) then
+    windTool, windCount, windCharacter, windSelection = snap.tool, tonumber(snap.tool:GetAttribute("Count")), snap.character, snap.selection
+  else
+    windTool, windCount, windCharacter, windSelection = nil, nil, nil, nil
   end
-  local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing"))
-  local count = tonumber(snap.tool:GetAttribute("Count"))
-  local used = windTool == snap.tool and (swing ~= nil and windSwing ~= nil and swing ~= windSwing or count ~= nil and windCount ~= nil and count < windCount)
-  windTool, windSwing, windCount = snap.tool, swing, count
   if not used or not windSwapEnabled() or inventory.manual() then
     return false
   end
   local mace = windMace(snap)
-  return mace and native.equip(snap, mace) or false
+  if mace and native.equip(snap, mace) then
+    native.keep(mace)
+    return true
+  end
+  return false
 end
 local function falling(snap)
   return not geometry.grounded(snap)
