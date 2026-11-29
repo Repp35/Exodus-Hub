@@ -238,19 +238,22 @@ function Geometry.criticalWindow(snap)
   -- Under a low ceiling, charge first: the head collision creates a much shorter fall window.
   return room >= 1.3 - 1 / 320 and 0.28 or 0
 end
-function Geometry.jumpRisk(snap)
+function Geometry.jumpRisk(snap, position)
   local crystalConfig = gameConfig and gameConfig.Items and gameConfig.Items.EndCrystal
   local power = tonumber(crystalConfig and crystalConfig.power) or 6
   power = power > 0 and power < math.huge and power or 6
   -- Vanilla power-6 crystals can damage within 12 blocks. Cover the full body and jump.
   local radius = units.toWorld(power * 2 + 1 / 320)
-  local bodyLow = snap.root.Position - units.offset(0.3, 1.25, 0.3)
-  local bodyHigh = snap.root.Position + units.offset(0.3, 2.05, 0.3)
+  position = position or snap.root.Position
+  local nearest = math.huge
+  local bodyLow = position - units.offset(0.3, 1.25, 0.3)
+  local bodyHigh = position + units.offset(0.3, 2.05, 0.3)
   local function dangerous(low, high)
     local dx = math.max(low.X - bodyHigh.X, bodyLow.X - high.X, 0)
     local dy = math.max(low.Y - bodyHigh.Y, bodyLow.Y - high.Y, 0)
     local dz = math.max(low.Z - bodyHigh.Z, bodyLow.Z - high.Z, 0)
-    return dx * dx + dy * dy + dz * dz <= radius * radius
+    nearest = math.min(nearest, dx * dx + dy * dy + dz * dz)
+    return nearest <= radius * radius
   end
   local crystals = game:GetService("CollectionService"):GetTagged("EndCrystal")
   local folder = world:FindFirstChild("EndCrystals")
@@ -261,25 +264,28 @@ function Geometry.jumpRisk(snap)
   end
   for _, crystal in ipairs(crystals) do
     local feet = crystal:GetAttribute("CrystalFeet")
-    if crystal.Parent and typeof(feet) == "Vector3" and dangerous(feet, feet + units.offset(0, 1, 0)) then
-      return true
+    if crystal.Parent and typeof(feet) == "Vector3" then
+      dangerous(feet, feet + units.offset(0, 1, 0))
     end
   end
   local overlap = OverlapParams.new()
   overlap.FilterType = Enum.RaycastFilterType.Exclude
   overlap.FilterDescendantsInstances = params(snap, true).FilterDescendantsInstances
-  for _, block in ipairs(world:GetPartBoundsInRadius(snap.root.Position, radius + units.toWorld(3.5), overlap)) do
+  for _, block in ipairs(world:GetPartBoundsInRadius(position, radius + units.toWorld(3.5), overlap)) do
     local key = string.lower(tostring(block:GetAttribute("BlockKey") or block.Name))
     if key == "obsidian" then
       local half = block.Size * 0.5
       local low = block.Position + Vector3.new(-half.X, half.Y, -half.Z)
       local high = block.Position + Vector3.new(half.X, half.Y + units.toWorld(1), half.Z)
-      if dangerous(low, high) then
-        return true
-      end
+      dangerous(low, high)
     end
   end
-  return false
+  return nearest <= radius * radius, nearest
+end
+function Geometry.pearlSafe(snap, landing)
+  local currentRisk, currentDistance = Geometry.jumpRisk(snap)
+  local destinationRisk, destinationDistance = Geometry.jumpRisk(snap, landing + units.offset(0, 1.25, 0))
+  return not destinationRisk or currentRisk and destinationDistance >= currentDistance
 end
 Geometry.__contract = {
   provides = {
@@ -297,6 +303,7 @@ Geometry.__contract = {
     "incoming",
     "aerialMace",
     "jumpRisk",
+    "pearlSafe",
     "headroom",
     "criticalWindow",
     "melee",

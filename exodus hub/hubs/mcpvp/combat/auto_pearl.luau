@@ -262,6 +262,9 @@ local function plan(snap, value)
       end
     end
   end
+  if route and not geometry.pearlSafe(snap, units.toWorld(route.landing)) then
+    return nil, "crystal"
+  end
   if route then
     route.revision = motion.revision
     route.tolerance = math.clamp(math.atan(0.12 / math.max(1, (route.landing - route.origin).Magnitude)), math.rad(0.03), math.rad(0.5))
@@ -326,6 +329,10 @@ local function advance(snap)
       return
     end
     shot.plan.direction, shot.plan.landing, shot.plan.duration = real, verified.landing, verified.duration
+  end
+  if shot.chosen and not geometry.pearlSafe(snap, units.toWorld(shot.plan.landing)) then
+    Pearl.cancelPrepared(snap)
+    return
   end
   shot.count, shot.requestAt = tonumber(shot.tool:GetAttribute("Count")) or 0, snap.now
   shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
@@ -540,7 +547,7 @@ Pearl.__contract = {
   },
   requiresMethods = {
     Native = { "snapshot", "find", "weapon", "restore", "equip", "use", "useState", "blocked", "realAim" },
-    Geometry = { "direction" },
+    Geometry = { "direction", "pearlSafe" },
     Target = { "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept" },
