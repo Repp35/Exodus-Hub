@@ -146,7 +146,19 @@ function Runtime.bind(loaded)
     end)
   end)
   local binding = "ExodusMCPAim_" .. tostring(scope)
-  scope.add(function() service:UnbindFromRenderStep(binding) end)
+  local flightBinding = binding .. "_Flight"
+  scope.add(function()
+    service:UnbindFromRenderStep(binding)
+    service:UnbindFromRenderStep(flightBinding)
+  end)
+  service:BindToRenderStep(flightBinding, Enum.RenderPriority.Camera.Value + 3, function(dt)
+    if loaded.mcprocket.busy() then
+      run("rocketAim", function()
+        local snap = snapshot()
+        if snap then loaded.mcprocket.render(snap, dt, true) end
+      end)
+    end
+  end)
   service:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 1, function(dt)
     run("aim", function()
       loaded.mcpinventory.present()

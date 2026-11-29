@@ -145,12 +145,12 @@ function Plan.lift(snap, value)
   end
   return position.Y >= value.root.Position.Y + units.toWorld(1) and y >= value.root.Position.Y + units.toWorld(MIN_HEIGHT)
 end
-function Plan.contact(snap, value)
+function Plan.contact(snap, value, tool)
   local delta = value.root.Position - snap.root.Position
   return snap.root.AssemblyLinearVelocity.Y < 0
     and delta.Y < -units.toWorld(0.35)
     and (delta * FLAT).Magnitude <= units.toWorld(1.1)
-    and geometry.maceDirection(snap, value, snap.tool) ~= nil
+    and geometry.maceDirection(snap, value, tool or snap.tool) ~= nil
 end
 function Plan.drop(snap, route, latency)
   local value, velocity = route.value, snap.root.AssemblyLinearVelocity

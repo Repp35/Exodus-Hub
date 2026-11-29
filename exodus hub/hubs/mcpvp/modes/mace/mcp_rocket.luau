@@ -159,11 +159,32 @@ local function lockDirection(snap, direction)
     direction = session.heading * (math.abs(direction.Y) * 0.015) + Vector3.new(0, direction.Y, 0)
   end
   session.direction = direction.Unit
+  session.aimReady = false
   native.steer(snap, session.direction, false)
   return true
 end
 local function cameraReady(snap, elapsed)
-  return session.direction and snap.camera.CFrame.LookVector:Dot(session.direction) >= 0.9998
+  return session.direction and session.aimReady == true
+end
+-- VoxelAirMovement: 0.05 s steps, repeated rocket acceleration, then chestplate drag.
+local function ascentPeak(snap)
+  local y, vy = snap.root.Position.Y, math.max(0, snap.root.AssemblyLinearVelocity.Y)
+  local delay = math.clamp(latency(snap) + 0.06, 0.10, 0.45)
+  local scale = units.toWorld(1) / 3.2
+  local boostTicks = math.max(0, (session.rocketTicks or 0) - math.floor((snap.now - (session.rocketAt or snap.now)) / 0.05))
+  for index = 1, math.ceil(delay / 0.05) do
+    if index <= boostTicks then
+      vy += 6.4 * scale + (96 * scale - vy) * 0.5
+    end
+    vy = (vy - 5.12 * scale) * 0.98
+    y += math.max(0, vy) * 0.05
+  end
+  for _ = 1, 50 do
+    if vy <= 0 then break end
+    y += vy * 0.05
+    vy = (vy - 5.12 * scale) * 0.98
+  end
+  return y
 end
 -- The kit supplies hotbar Use items that alternate SwapElytra/SwapChestplate.
 -- Do not search for or remotely equip a separate armor Tool from the inventory.
@@ -231,6 +252,8 @@ local function startShot(snap)
     fail(snap, "boost_unconfirmed")
     return false
   end
+  session.rocketAt = snap.now
+  session.rocketTicks = math.clamp(tonumber(snap.character:GetAttribute("RocketBoostTicks")) or 0, 0, 40)
   return true
 end
 function Rocket.feedback(snap, blocked, value, operation)
@@ -265,14 +288,11 @@ function Rocket.strike(snap)
     or snap.character:GetAttribute("ArmorChest") == "Elytra" then
     return
   end
-  if not native.equip(snap, session.tool) then
+  -- Native mobile auto-mace also runs during falls. Equip only at valid contact.
+  if (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1.75) then
     return
   end
-  -- Keep the short dive needed for an actual smash/Wind Burst, rather than a normal hit.
-  if (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1.5) then
-    return
-  end
-  if not plan.contact(snap, session.chosen) then
+  if not plan.contact(snap, session.chosen, session.tool) or not native.equip(snap, session.tool) then
     return
   end
   mace.pin(session.chosen)
@@ -283,7 +303,7 @@ function Rocket.strike(snap)
   session.attemptAt = snap.now
   phase("feedback", snap.now)
   local sent, operation = mace.strike(snap)
-  if sent then
+  if sent or operation then
     session.attackOp = operation
     local event = session.feedbackEvent
     if event and event.operation == operation then
@@ -296,12 +316,18 @@ function Rocket.strike(snap)
     phase("strike", snap.now)
   end
 end
-function Rocket.render(snap, dt)
+function Rocket.render(snap, dt, late)
   if not session or session.character ~= snap.character then
     return false
   end
-  if session.direction and session.phase == "aim_locked" and snap.character:GetAttribute("ArmorChest") ~= "Elytra" and not gliding(snap) then
-    native.steer(snap, session.direction, true, dt)
+  if session.direction then
+    if late then
+      -- Native front-view render writes at Camera + 2. Preserve the SAME flight direction.
+      native.steer(snap, session.direction, false)
+    elseif session.phase == "aim_locked" and snap.character:GetAttribute("ArmorChest") ~= "Elytra" and not gliding(snap) then
+      native.steer(snap, session.direction, true, dt)
+      session.aimReady = snap.camera.CFrame.LookVector:Dot(session.direction) >= 0.9998
+    end
   end
   return true
 end
@@ -436,7 +462,6 @@ function Rocket.step(snap)
       phase("drop", snap.now)
       swapArmor(snap, false)
     elseif startShot(snap) and session then
-      native.equip(snap, session.tool)
       phase("flight", snap.now)
     elseif session and session.phase == "boost" and elapsed > 1.4 then
       fail(snap, "rocket_timeout")
@@ -445,9 +470,9 @@ function Rocket.step(snap)
     -- No target refresh, steering recalculation, movement input or extra rocket in this phase.
     local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
     if session.leg == "climb" then
-      if position.Y >= session.climbStartY + units.toWorld(CLIMB_HEIGHT) then
+      if ascentPeak(snap) >= session.climbStartY + units.toWorld(CLIMB_HEIGHT) then
         session.leg = "dive"
-        phase("chest_aim", snap.now)
+        phase("climb_coast", snap.now)
         swapArmor(snap, false)
       elseif elapsed > 2.5 or geometry.grounded(snap) or not gliding(snap) then
         fail(snap, "climb_failed")
@@ -468,11 +493,19 @@ function Rocket.step(snap)
         fail(snap, "dive_missed")
       end
     end
+  elseif current == "climb_coast" then
+    local ready = swapArmor(snap, false)
+    if ready == true and not gliding(snap) and not inventory.pending() and inventory.close() then
+      if snap.root.AssemblyLinearVelocity.Y <= units.toWorld(2) then
+        phase("chest_aim", snap.now)
+      end
+    end
+    if ready == false or elapsed > 2.5 then fail(snap, "climb_coast_failed") end
   elseif current == "drop" then
     -- Equip chestplate without changing the locked direction.
     local ready = swapArmor(snap, false)
-    if ready == true and not inventory.pending() and not gliding(snap) and inventory.close() and native.equip(snap, session.tool) then
-      session.strikeUntil = snap.now + 1.0
+    if ready == true and not inventory.pending() and not gliding(snap) and inventory.close() then
+      session.strikeUntil = snap.now + 1.6
       phase("strike", snap.now)
       Rocket.strike(snap)
     elseif ready == false or elapsed > 1.2 + latency(snap) then
