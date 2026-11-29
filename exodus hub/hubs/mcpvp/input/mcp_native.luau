@@ -14,7 +14,7 @@ local dispatchUntil = 0
 local actions
 local jumpAction, sprintAction, resumeAction
 local holdingUse
-local pendingAttacks, visualHit = {}, nil
+local pendingAttacks, visualHits = {}, {}
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
     if restoreAim then
@@ -413,15 +413,30 @@ function Native.attackFeedback(snap, blocked)
     return nil
   end
   Native.attackPending(snap)
-  local result = table.remove(pendingAttacks, 1)
+  local mode = geometry.melee(snap.tool) and "melee" or geometry.stats(snap.tool).type == "mace" and "mace" or nil
+  local result
+  for index, operation in ipairs(pendingAttacks) do
+    if operation.mode == mode then
+      result = table.remove(pendingAttacks, index)
+      break
+    end
+  end
   if not result then
     return nil
   end
   result.confirmed = actions.resolve(result, snap, not blocked, blocked and "blocked" or "hit_confirm")
   return result
 end
-function Native.clearAim() visualHit = nil end
-function Native.face(snap, value)
+function Native.clearAim(mode)
+  if mode then
+    visualHits[mode] = nil
+  else
+    table.clear(visualHits)
+  end
+end
+function Native.face(snap, value, mode)
+  mode = mode or "melee"
+  local visualHit = visualHits[mode]
   if not value or not value.root.Parent then
     return false
   end
@@ -430,7 +445,7 @@ function Native.face(snap, value)
     visualHit.target = value
     return true
   end
-  visualHit = {
+  visualHits[mode] = {
     character = snap.character,
     camera = snap.camera,
     target = value,
@@ -440,19 +455,21 @@ function Native.face(snap, value)
   }
   return true
 end
-function Native.renderAim(snap, dt)
+function Native.renderAim(snap, dt, mode)
+  mode = mode or "melee"
+  local visualHit = visualHits[mode]
   if not visualHit then
     return false
   end
   local hit = visualHit
   if hit.character ~= snap.character or hit.camera ~= snap.camera or snap.now >= hit.deadline or not hit.target.root.Parent then
-    visualHit = nil
+    visualHits[mode] = nil
     return false
   end
   local point = geometry.point(hit.target.character, hit.target.root)
   local position = snap.camera.CFrame.Position
   if (point - position).Magnitude <= 0.001 then
-    visualHit = nil
+    visualHits[mode] = nil
     return false
   end
   -- Same duration and smoothstep as the downward wind turn, with no return leg.
@@ -462,7 +479,7 @@ function Native.renderAim(snap, dt)
   local desired = CFrame.lookAt(position, point).Rotation
   snap.camera.CFrame = CFrame.new(position) * hit.original:Lerp(desired, eased)
   if alpha >= 1 then
-    visualHit = nil
+    visualHits[mode] = nil
   end
   return true
 end
@@ -476,7 +493,7 @@ local function submitAttack(snap, value, direction, mode)
   pendingAttacks[#pendingAttacks + 1] = operation
   -- Preserve the native 15 Hz throttle even when dispatch has an ambiguous return.
   lastAttack = snap.now
-  Native.face(snap, value)
+  Native.face(snap, value, mode)
   return call("Attack", snap, direction)
 end
 function Native.attack(snap, value, direction)
@@ -488,6 +505,15 @@ function Native.attack(snap, value, direction)
     return false
   end
   return submitAttack(snap, value, direction, "melee")
+end
+function Native.maceAttack(snap, value, direction)
+  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or Native.charge(snap) < 1 then
+    return false
+  end
+  if not direction or not geometry.hit(snap, value, snap.tool, direction) then
+    return false
+  end
+  return submitAttack(snap, value, direction, "mace")
 end
 function Native.smash(snap, value, direction)
   if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
@@ -630,7 +656,7 @@ function Native.reset()
   for _, operation in ipairs(pendingAttacks) do
     actions.cancel(operation, os.clock(), "reset")
   end
-  pendingAttacks, visualHit = {}, nil
+  pendingAttacks, visualHits = {}, {}
   actions.cancel(jumpAction, os.clock(), "reset")
   actions.cancel(sprintAction, os.clock(), "reset")
   actions.cancel(resumeAction, os.clock(), "reset")
@@ -677,6 +703,7 @@ Native.__contract = {
     "renderAim",
     "attackFeedback",
     "smash",
+    "maceAttack",
     "use",
     "useState",
     "beginUse",

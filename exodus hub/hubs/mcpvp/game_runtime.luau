@@ -151,22 +151,30 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if snap then
         survival.move(snap)
-        if
-          not supplies.busy()
-          and not pearl.busy()
-          and not loaded.mcpapple.busy()
-          and not survival.busy()
-          and not loaded.mcpmace.windBusy()
-          and not native.blocked(snap)
-        then
-          loaded.mcpmace.strike(snap)
-        end
-        if loaded.mcpmace.renderAim(snap, dt) then
-          return
-        end
-        if loaded.mcpmace.canUse(snap) or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
-          -- Wind Burst owns only its submitted smash ray; no sword aim state is touched.
-          return
+        local swordMode = loaded.mcpgeometry.melee(snap.tool)
+        if swordMode then
+          loaded.mcpmace.releaseAttack()
+          if native.renderAim(snap, dt, "melee") then
+            return
+          end
+        else
+          native.clearAim("melee")
+          if
+            not supplies.busy()
+            and not pearl.busy()
+            and not loaded.mcpapple.busy()
+            and not survival.busy()
+            and not loaded.mcpmace.windBusy()
+            and not native.blocked(snap)
+          then
+            loaded.mcpmace.strike(snap)
+          end
+          if loaded.mcpmace.renderAim(snap, dt) then
+            return
+          end
+          if loaded.mcpmace.canUse(snap) or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
+            return
+          end
         end
         target.observeView(snap)
         if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then

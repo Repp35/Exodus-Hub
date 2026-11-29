@@ -72,7 +72,7 @@ function Geometry.melee(tool)
     return false
   end
   local kind = Geometry.stats(tool).type
-  return kind == "sword" or kind == "axe" or Geometry.maceKind(tool) == "breach"
+  return kind == "sword" or kind == "axe"
 end
 function Geometry.blocking(character) return shields ~= nil and shields.IsBlocking(character) == true end
 function Geometry.allowed(character)

@@ -33,6 +33,7 @@ class MCPvPContracts(contracts.InternalAPIContracts):
         harness = r"""
 local Native = {}
 local pendingAttacks = {}
+local geometry = {melee = function() return false end, stats = function() return {type = "mace"} end}
 local lastAttack = -math.huge
 local call = function() return true end
 local actions = assert(loadstring(actionSource))()

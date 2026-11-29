@@ -54,6 +54,9 @@ local function windMace(snap)
   return nil
 end
 local function weapon(snap)
+  if geometry.melee(snap.tool) then
+    return nil
+  end -- a held sword/axe always owns its mode
   if snap.tool and geometry.stats(snap.tool).type == "mace" and geometry.maceKind(snap.tool) == "breach" then
     return snap.tool
   end
@@ -62,11 +65,20 @@ local function weapon(snap)
   end
   return windMace(snap)
 end
+local function groundBreach(snap) return geometry.maceKind(snap.tool) == "breach" and geometry.grounded(snap) end
+function Mace.releaseAttack()
+  if action and action.phase == "armor" then
+    inventory.cancelChest()
+  end
+  action, visualAim, windVisual = nil, nil, nil
+  spent = false
+  native.clearAim("mace")
+end
 function Mace.canUse(snap)
   return enabled()
     and not inventory.manual()
     and weapon(snap) ~= nil
-    and snap.root.AssemblyLinearVelocity.Y < 0
+    and (snap.root.AssemblyLinearVelocity.Y < 0 or groundBreach(snap))
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand
     and snap.character:GetAttribute("LocalInWater") ~= true
@@ -220,6 +232,22 @@ function Mace.prepare(snap)
   then
     spent = false
   end
+  if Mace.canUse(snap) and groundBreach(snap) then
+    local chosen = target.mace(snap, snap.tool, true)
+    if not chosen then
+      clear(snap)
+      return false
+    end
+    if not action or not action.ground then
+      clear(snap)
+      action = { character = snap.character, selection = snap.selection, tool = snap.tool, previous = snap.tool, at = snap.now, ground = true }
+    end
+    action.chosen, action.phase = chosen, "ground"
+    return true
+  end
+  if action and action.ground then
+    clear(snap)
+  end
   if action and snap.now - action.at >= 3 then
     clear(snap)
     return false
@@ -305,8 +333,19 @@ function Mace.prepare(snap)
 end
 function Mace.strike(snap)
   -- Contact can become valid between PreSimulation and PostSimulation.
-  if not action and Mace.canUse(snap) and geometry.maceReady(snap) and not spent then
+  if not action and Mace.canUse(snap) and (groundBreach(snap) or geometry.maceReady(snap)) and not spent then
     Mace.prepare(snap)
+  end
+  if action and action.ground then
+    if action.selection ~= snap.selection or not Mace.canUse(snap) or not groundBreach(snap) or snap.tool ~= action.tool then
+      return
+    end
+    local chosen = target.mace(snap, action.tool, true)
+    local direction = chosen and geometry.maceDirection(snap, chosen, action.tool)
+    if direction and native.maceAttack(snap, chosen, direction) then
+      action.chosen, action.at = chosen, snap.now
+    end
+    return
   end
   if
     not action
@@ -355,7 +394,7 @@ function Mace.aim(snap, direction)
   return true
 end
 function Mace.renderAim(snap, dt)
-  if native.renderAim(snap, dt) then
+  if native.renderAim(snap, dt, "mace") then
     windVisual, visualAim = nil, nil -- the actual hit pose supersedes the wind-use pose
     return true
   end
@@ -414,6 +453,7 @@ Mace.__contract = {
     "busy",
     "state",
     "canUse",
+    "releaseAttack",
     "observe",
     "throwWind",
     "windBusy",
@@ -438,8 +478,23 @@ Mace.__contract = {
   },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
-    Native = { "snapshot", "restore", "manualItem", "keep", "blocked", "find", "equip", "beginUse", "useState", "smash", "attackPending", "renderAim" },
-    Geometry = { "maceKind", "stats", "windCharge", "grounded", "maceReady", "maceDirection", "point" },
+    Native = {
+      "snapshot",
+      "restore",
+      "manualItem",
+      "keep",
+      "blocked",
+      "find",
+      "equip",
+      "beginUse",
+      "useState",
+      "smash",
+      "attackPending",
+      "renderAim",
+      "clearAim",
+      "maceAttack",
+    },
+    Geometry = { "maceKind", "stats", "melee", "windCharge", "grounded", "maceReady", "maceDirection", "point" },
     Target = { "mace" },
     Inventory = { "manual", "slots", "chestplate", "equipChest", "cancelChest" },
     Units = { "toWorld" },

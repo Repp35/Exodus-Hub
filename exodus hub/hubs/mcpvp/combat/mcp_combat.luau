@@ -2,7 +2,7 @@
 --!optimize 2
 -- Observe first, continue the current transaction, then choose exactly one owner.
 local Combat = {}
-local native, melee, pearl, supplies, survival, target, apple, mace
+local native, melee, pearl, supplies, survival, target, apple, mace, geometry
 local phase, character, revision = "idle", nil, 0
 local function enter(nextPhase)
   if phase ~= nextPhase then
@@ -15,6 +15,7 @@ end
 function Combat.setup(deps)
   native, melee, pearl, supplies, survival, target, apple, mace =
     deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
+  geometry = deps.Geometry
   return true
 end
 function Combat.reset()
@@ -91,6 +92,9 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
+  if geometry.melee(snap.tool) then
+    mace.releaseAttack()
+  end
   -- Observers run even while another action owns input. Nothing advances twice per frame.
   supplies.observe(snap)
   apple.observe(snap)
@@ -105,7 +109,9 @@ function Combat.prepare(snap)
     enter("supplies")
     return
   end
-  mace.observe(snap)
+  if not geometry.melee(snap.tool) then
+    mace.observe(snap)
+  end
   if pearl.pursuing() or not native.manualItem(snap) then
     pearl.prepare(snap)
     if pearl.busy() then
@@ -122,7 +128,7 @@ function Combat.prepare(snap)
     return
   end
   -- A falling mace contact is more urgent than inventory maintenance.
-  if mace.canUse(snap) and mace.prepare(snap) then
+  if not geometry.melee(snap.tool) and mace.canUse(snap) and mace.prepare(snap) then
     enter("mace")
     return
   end
@@ -160,7 +166,7 @@ function Combat.strike(snap)
   if snap.character ~= character or native.blocked(snap) then
     return
   end
-  if phase == "mace" or mace.canUse(snap) then
+  if not geometry.melee(snap.tool) and (phase == "mace" or mace.canUse(snap)) then
     if not apple.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
       mace.strike(snap)
     end
@@ -192,9 +198,11 @@ Combat.__contract = {
     Target = "mcptarget",
     Apple = "mcpapple",
     Mace = "mcpmace",
+    Geometry = "mcpgeometry",
   },
   requiresMethods = {
-    Mace = { "reset", "busy", "state", "canUse", "observe", "windStep", "windBusy", "totemBlocked", "prepare", "strike", "inRange" },
+    Geometry = { "melee" },
+    Mace = { "reset", "busy", "state", "canUse", "releaseAttack", "observe", "windStep", "windBusy", "totemBlocked", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem", "attackPending" },
