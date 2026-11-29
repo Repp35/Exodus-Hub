@@ -40,7 +40,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if mace.canUse(snap) then
       return false
     end -- one owner for native mobile auto-smash and hub strikes
-    if not modules.mcpgeometry.melee(snap.tool) then
+    if not modules.mcpgeometry.swordMode(snap) then
       return true
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
@@ -185,7 +185,7 @@ Input.__contract = {
     Mace = { "canUse" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate" },
-    Geometry = { "melee", "hit" },
+    Geometry = { "melee", "hit", "swordMode" },
     Inventory = { "release", "isDispatching" },
     Supplies = { "release" },
     Lifetime = { "scope" },

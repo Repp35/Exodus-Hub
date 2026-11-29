@@ -149,7 +149,7 @@ function Target.near(snap)
   return value and value.distance <= tuning.focusRangeBlocks and value or nil
 end
 function Target.lock(snap, tool)
-  if not geometry.melee(tool) then
+  if not geometry.swordMode(snap) or not geometry.melee(tool) then
     return nil
   end
   local current = Target.near(snap)
@@ -228,7 +228,7 @@ function Target.engage(snap, value)
   return valid
 end
 function Target.manual(snap, direction)
-  if not geometry.melee(snap.tool) then
+  if not geometry.swordMode(snap) then
     return nil
   end
   if owner ~= snap.character then
@@ -459,7 +459,7 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
-    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind" },
+    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind", "swordMode" },
     Native = { "snapshot", "blocked" },
     Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },

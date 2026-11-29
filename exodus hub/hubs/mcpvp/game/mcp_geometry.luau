@@ -72,7 +72,11 @@ function Geometry.melee(tool)
     return false
   end
   local kind = Geometry.stats(tool).type
-  return kind == "sword" or kind == "axe"
+  return kind == "sword" or kind == "axe" or Geometry.maceKind(tool) == "breach"
+end
+function Geometry.swordMode(snap)
+  local kind = Geometry.stats(snap.tool).type
+  return kind == "sword" or kind == "axe" or Geometry.maceKind(snap.tool) == "breach" and Geometry.grounded(snap)
 end
 function Geometry.blocking(character) return shields ~= nil and shields.IsBlocking(character) == true end
 function Geometry.allowed(character)
@@ -398,6 +402,7 @@ Geometry.__contract = {
     "headroom",
     "criticalWindow",
     "melee",
+    "swordMode",
     "blocking",
   },
   requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld" },

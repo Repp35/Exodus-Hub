@@ -151,7 +151,7 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if snap then
         survival.move(snap)
-        local swordMode = loaded.mcpgeometry.melee(snap.tool)
+        local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
           loaded.mcpmace.releaseAttack()
           if native.renderAim(snap, dt, "melee") then
@@ -179,7 +179,7 @@ function Runtime.bind(loaded)
         target.observeView(snap)
         if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then
           local aimingPearl = pearl.aim(snap, dt)
-          if not aimingPearl and not survival.busy() and loaded.mcpgeometry.melee(snap.tool) then
+          if not aimingPearl and not survival.busy() and loaded.mcpgeometry.swordMode(snap) then
             if loaded.utils.getConfigValue("MCAimLock") then
               local focus = target.lock(snap, snap.tool)
               if focus then

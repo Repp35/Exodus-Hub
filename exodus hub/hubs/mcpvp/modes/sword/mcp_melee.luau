@@ -4,6 +4,8 @@ local Melee = {}
 local native, geometry, target, utils
 local cycle
 local function enabled(key) return utils.getConfigValue(key) == true end
+-- Grounded Breach uses normal Sword attacks; it must not jump itself into the aerial mode.
+local function critical(snap) return enabled("MCAutoCrit") and geometry.maceKind(snap.tool) ~= "breach" end
 function Melee.setup(deps)
   native, geometry, target, utils = deps.Native, deps.Geometry, deps.Target, deps.Utils
   return true
@@ -19,7 +21,7 @@ function Melee.reset()
   cycle = nil
 end
 function Melee.request(snap, chosen)
-  if not chosen or not enabled("MCAutoCrit") or not snap.tool or not geometry.melee(snap.tool) then
+  if not chosen or not critical(snap) or not snap.tool or not geometry.swordMode(snap) then
     return false
   end
   if cycle and cycle.character == snap.character and cycle.tool == snap.tool then
@@ -34,7 +36,7 @@ function Melee.request(snap, chosen)
   return true
 end
 local function chosen(snap)
-  if not geometry.melee(snap.tool) then
+  if not geometry.swordMode(snap) then
     if cycle then
       Melee.reset()
     end
@@ -51,7 +53,7 @@ local function chosen(snap)
     and (
       cycle.character ~= snap.character
       or not target.isCurrent(snap, cycle.chosen)
-      or not enabled("MCAutoCrit")
+      or not critical(snap)
       or not cycle.manual and not enabled("MCAutoSword")
       or snap.now - cycle.at > 2
     )
@@ -92,7 +94,7 @@ function Melee.prepare(snap)
     return
   end
   updateFlight(snap)
-  local risk = enabled("MCAutoCrit") and geometry.jumpRisk(snap)
+  local risk = critical(snap) and geometry.jumpRisk(snap)
   if risk then
     blockCritical(snap)
   end
@@ -109,7 +111,7 @@ function Melee.prepare(snap)
     native.equip(snap, tool)
     return
   end
-  if not enabled("MCAutoCrit") then
+  if not critical(snap) then
     return
   end
   if risk then
@@ -153,7 +155,7 @@ function Melee.strike(snap)
   if not value or native.blocked(snap) then
     return
   end
-  if cycle and enabled("MCAutoCrit") and geometry.jumpRisk(snap) then
+  if cycle and critical(snap) and geometry.jumpRisk(snap) then
     blockCritical(snap)
   end
   local tool
@@ -172,7 +174,7 @@ function Melee.strike(snap)
   if native.charge(snap) < 1 then
     return
   end
-  if enabled("MCAutoCrit") then
+  if critical(snap) then
     if not cycle then
       return
     end
@@ -194,7 +196,7 @@ function Melee.strike(snap)
   end
 end
 function Melee.inRange(snap)
-  if not enabled("MCAutoSword") then
+  if not enabled("MCAutoSword") or not geometry.swordMode(snap) then
     return false
   end
   local value = target.near(snap)
@@ -207,7 +209,7 @@ Melee.__contract = {
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "jumpState", "attack" },
-    Geometry = { "grounded", "direction", "stats", "jumpRisk", "criticalWindow", "melee", "falling" },
+    Geometry = { "grounded", "direction", "stats", "jumpRisk", "criticalWindow", "melee", "falling", "maceKind", "swordMode" },
     Target = { "isCurrent", "near", "attacked" },
     Utils = { "getConfigValue" },
   },

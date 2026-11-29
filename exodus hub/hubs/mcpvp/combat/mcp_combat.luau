@@ -92,7 +92,7 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
-  if geometry.melee(snap.tool) then
+  if geometry.swordMode(snap) then
     mace.releaseAttack()
   end
   -- Observers run even while another action owns input. Nothing advances twice per frame.
@@ -109,7 +109,7 @@ function Combat.prepare(snap)
     enter("supplies")
     return
   end
-  if not geometry.melee(snap.tool) then
+  if not geometry.swordMode(snap) then
     mace.observe(snap)
   end
   if pearl.pursuing() or not native.manualItem(snap) then
@@ -128,7 +128,7 @@ function Combat.prepare(snap)
     return
   end
   -- A falling mace contact is more urgent than inventory maintenance.
-  if not geometry.melee(snap.tool) and mace.canUse(snap) and mace.prepare(snap) then
+  if not geometry.swordMode(snap) and mace.canUse(snap) and mace.prepare(snap) then
     enter("mace")
     return
   end
@@ -166,7 +166,7 @@ function Combat.strike(snap)
   if snap.character ~= character or native.blocked(snap) then
     return
   end
-  if not geometry.melee(snap.tool) and (phase == "mace" or mace.canUse(snap)) then
+  if not geometry.swordMode(snap) and (phase == "mace" or mace.canUse(snap)) then
     if not apple.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
       mace.strike(snap)
     end
@@ -201,7 +201,7 @@ Combat.__contract = {
     Geometry = "mcpgeometry",
   },
   requiresMethods = {
-    Geometry = { "melee" },
+    Geometry = { "melee", "swordMode" },
     Mace = { "reset", "busy", "state", "canUse", "releaseAttack", "observe", "windStep", "windBusy", "totemBlocked", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },

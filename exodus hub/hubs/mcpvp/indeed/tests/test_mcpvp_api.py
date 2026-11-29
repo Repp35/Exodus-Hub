@@ -33,7 +33,7 @@ class MCPvPContracts(contracts.InternalAPIContracts):
         harness = r"""
 local Native = {}
 local pendingAttacks = {}
-local geometry = {melee = function() return false end, stats = function() return {type = "mace"} end}
+local geometry = {swordMode = function() return false end, stats = function() return {type = "mace"} end}
 local lastAttack = -math.huge
 local call = function() return true end
 local actions = assert(loadstring(actionSource))()
@@ -112,6 +112,9 @@ assert(loaded.config.defaults().MCAutoSword == true)
 assert(loaded.config.defaults().MCAutoApple == false)
 local nativeDependencies = loaded.permissions.resolve("mcpnative", loaded)
 assert(type(nativeDependencies.Geometry.point) == "function")
+for _, name in ipairs({ "mcpnative", "mcpmelee", "mcpmace", "mcpcombat", "mcptarget", "autopearl", "mcpinput" }) do
+  assert(type(loaded.permissions.resolve(name, loaded).Geometry.swordMode) == "function", name)
+end
 """)
 
     def test_native_and_mace_consumed_apis_are_declared(self):

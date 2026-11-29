@@ -56,7 +56,7 @@ function Pearl.trackRange(snap)
     queued = nil
     return
   end
-  if shot or not geometry.melee(snap.tool) then
+  if shot or not geometry.swordMode(snap) then
     return
   end
   if not geometry.direction(snap, value, native.weapon(snap, value) or snap.tool) then
@@ -366,7 +366,7 @@ function Pearl.prepare(snap)
     or not queued
     or queued.id ~= value.id
     or not utils.getConfigValue("MCAutoPearl")
-    or not geometry.melee(snap.tool)
+    or not geometry.swordMode(snap)
     or not aim.looking(snap, value, tuning.pursuitScreenMargin)
     or snap.now < retryAt
     or not eligible(snap)
@@ -438,7 +438,7 @@ Pearl.__contract = {
     World = { "ray" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem" },
-    Geometry = { "direction", "pearlSafe", "melee" },
+    Geometry = { "direction", "pearlSafe", "melee", "swordMode" },
     Target = { "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit", "pursuing", "recent", "pursue", "arrived" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept", "direct" },

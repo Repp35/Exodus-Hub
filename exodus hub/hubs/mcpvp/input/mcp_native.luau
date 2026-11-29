@@ -413,7 +413,7 @@ function Native.attackFeedback(snap, blocked)
     return nil
   end
   Native.attackPending(snap)
-  local mode = geometry.melee(snap.tool) and "melee" or geometry.stats(snap.tool).type == "mace" and "mace" or nil
+  local mode = geometry.swordMode(snap) and "melee" or geometry.stats(snap.tool).type == "mace" and "mace" or nil
   local result
   for index, operation in ipairs(pendingAttacks) do
     if operation.mode == mode then
@@ -505,15 +505,6 @@ function Native.attack(snap, value, direction)
     return false
   end
   return submitAttack(snap, value, direction, "melee")
-end
-function Native.maceAttack(snap, value, direction)
-  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or Native.charge(snap) < 1 then
-    return false
-  end
-  if not direction or not geometry.hit(snap, value, snap.tool, direction) then
-    return false
-  end
-  return submitAttack(snap, value, direction, "mace")
 end
 function Native.smash(snap, value, direction)
   if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
@@ -703,7 +694,6 @@ Native.__contract = {
     "renderAim",
     "attackFeedback",
     "smash",
-    "maceAttack",
     "use",
     "useState",
     "beginUse",
@@ -722,7 +712,7 @@ Native.__contract = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking", "point" },
+    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking", "point", "swordMode" },
     Inventory = { "slots", "select", "manual", "selection" },
   },
 }
