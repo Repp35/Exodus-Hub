@@ -287,20 +287,18 @@ end
 function Mace.focus(snap)
   if
     not action
-    or action.phase == "recover"
+    or action.phase ~= "fall"
     or not Mace.canUse(snap)
     or action.selection ~= snap.selection
-    or not falling(snap)
+    or snap.tool ~= action.tool
+    or not geometry.maceReady(snap)
     or not target.isCurrent(snap, action.chosen)
   then
     return nil
   end
   local direction, point = geometry.maceDirection(snap, action.chosen, action.tool)
   if not direction then
-    if not geometry.visible(snap, action.chosen.root.Position, action.chosen.character) then
-      return nil
-    end
-    point = geometry.point(action.chosen.character, action.chosen.root)
+    return nil
   end
   local value = table.clone(action.chosen)
   value.mace, value.point = true, point

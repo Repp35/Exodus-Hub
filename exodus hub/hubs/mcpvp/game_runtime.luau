@@ -266,8 +266,8 @@ function Runtime.bind(loaded)
         then
           local aimingMace = loaded.mcpmace.aim(snap, dt)
           local aimingPearl = not aimingMace and pearl.aim(snap, dt)
-          if not aimingMace and not aimingPearl and not survival.busy() then
-            aim.step(snap, loaded.mcpmace.focus(snap) or target.near(snap), dt)
+          if not aimingMace and not aimingPearl and not survival.busy() and not loaded.mcpmace.busy() and loaded.mcpgeometry.maceKind(snap.tool) ~= "wind" then
+            aim.step(snap, target.near(snap), dt)
           end
         end
         aim.observe(snap)
