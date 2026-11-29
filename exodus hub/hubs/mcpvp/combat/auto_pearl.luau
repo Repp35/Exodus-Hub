@@ -74,9 +74,6 @@ function Pearl.observe(snap)
     return
   end
   if shot.phase == "confirm" then
-    if not native.blocked(snap) then
-      restore(snap)
-    end
     local state = native.useState(snap, shot)
     if state == nil and not shot.failed and not shot.calibrated then
       return
@@ -290,6 +287,16 @@ local function advance(snap)
     shot, retryAt = nil, snap.now + 0.2
     return
   end
+  if snap.tool ~= shot.tool then
+    if native.equip(snap, shot.tool) then
+      shot.equippedAt = snap.now
+    end
+    return
+  end
+  -- EquipTool replication and the native item listener need a frame before Use.
+  if shot.equippedAt and snap.now <= shot.equippedAt then
+    return
+  end
   if shot.chosen then
     if not target.isCurrent(snap, shot.chosen) then
       Pearl.cancelPrepared(snap)
@@ -318,8 +325,6 @@ local function advance(snap)
   shot.position, shot.positionAt = snap.root.Position, snap.now
   shot.phase = "confirm"
   shot.failed = not native.use(snap, shot.tool, shot.plan.direction)
-  -- Use is submitted synchronously. Confirmation tracks the projectile, not the held item.
-  restore(snap)
   if not shot.failed and shot.chosen then
     target.beginTransit(snap, shot.chosen, snap.now + math.max(3, shot.plan.duration + 0.7))
   end

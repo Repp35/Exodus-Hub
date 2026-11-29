@@ -1,7 +1,7 @@
 -- [[ mcpgeometry ]]
 --!optimize 2
 local Geometry = {}
-local units, world, players, weapons, boxes, shields, rules, gameConfig
+local units, world, players, weapons, boxes, shields, rules, gameConfig, collision
 local storage, nextScan = nil, 0
 local function library(name, methods)
   local source = storage:FindFirstChild(name)
@@ -31,13 +31,14 @@ function Geometry.ready()
     shields = shields or library("ShieldRules", { "IsBlocking" })
     rules = rules or library("SpawnBowRules", { "CanShoot" })
     gameConfig = gameConfig or library("GameConfig", {})
+    collision = collision or library("VoxelBlockCollision", { "Body" })
   end
   return weapons ~= nil and boxes ~= nil
 end
 function Geometry.setup(deps)
   units, world, players = deps.Units, deps.Utils.getWorkspace(), game:GetService("Players")
   storage, nextScan = game:GetService("ReplicatedStorage"), 0
-  weapons, boxes, shields, rules, gameConfig = nil, nil, nil, nil, nil
+  weapons, boxes, shields, rules, gameConfig, collision = nil, nil, nil, nil, nil, nil
   Geometry.ready()
   return true
 end
@@ -219,9 +220,11 @@ function Geometry.aerialMace(snap, target)
 end
 local function clearance(snap)
   local ray, room = params(snap, true), 1.3
-  local feet = snap.root.Position - units.offset(0, 1.25, 0)
-  for _, offset in ipairs({ Vector3.zero, Vector3.new(0.28, 0, 0), Vector3.new(-0.28, 0, 0), Vector3.new(0, 0, 0.28), Vector3.new(0, 0, -0.28) }) do
-    local top = feet + units.toWorld(offset + Vector3.new(0, 63 / 32, 0))
+  local body = collision and collision.Body(snap.root.Position)
+  local topY = body and body.max.Y or snap.root.Position.Y + units.toWorld(0.55)
+  local topCenter = Vector3.new(snap.root.Position.X, topY, snap.root.Position.Z)
+  for _, offset in ipairs({ Vector3.zero, Vector3.new(0.29, 0, 0.29), Vector3.new(-0.29, 0, 0.29), Vector3.new(0.29, 0, -0.29), Vector3.new(-0.29, 0, -0.29) }) do
+    local top = topCenter + units.toWorld(offset)
     local hit = world:Raycast(top, units.offset(0, 1.36, 0), ray)
     if hit then
       room = math.min(room, math.max(0, units.toBlocks(hit.Distance) - 1 / 320))
@@ -235,8 +238,15 @@ function Geometry.criticalWindow(snap)
   if room <= 1 / 320 then
     return nil
   end
+  -- Tiny gaps can contain the whole fall between frames: charge before requesting jump.
+  if room < 0.15 then
+    return 0
+  end
   local height, velocity = 0, 8.4
   for tick = 1, 12 do
+    if math.abs(velocity) < 0.06 then
+      velocity = 0
+    end
     if velocity <= 0 then
       return tick * 0.05
     end

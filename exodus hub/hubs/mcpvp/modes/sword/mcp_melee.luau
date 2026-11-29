@@ -66,11 +66,26 @@ local function blockCritical(snap)
   end
   native.sprint(snap, false)
 end
+local function updateFlight(snap)
+  if not cycle then
+    return
+  end
+  if cycle.phase == "jump" then
+    if not geometry.grounded(snap) then
+      cycle.phase = "air"
+    elseif snap.now - cycle.jumpAt > 0.6 then
+      cycle.phase = "ground"
+    end
+  elseif cycle.phase == "air" and geometry.grounded(snap) then
+    cycle.phase = cycle.jumpAt and "ground" or "ready"
+  end
+end
 function Melee.prepare(snap)
   local value = chosen(snap)
   if not value or native.blocked(snap) then
     return
   end
+  updateFlight(snap)
   local risk = enabled("MCAutoCrit") and geometry.jumpRisk(snap)
   if risk then
     blockCritical(snap)
@@ -122,15 +137,6 @@ function Melee.prepare(snap)
     if native.jump(snap) then
       cycle.phase, cycle.jumpAt = "jump", snap.now
     end
-  elseif cycle.phase == "jump" then
-    if not geometry.grounded(snap) then
-      cycle.phase = "air"
-    elseif snap.now - cycle.jumpAt > 0.6 then
-      cycle.phase = "ground"
-    end
-  elseif cycle.phase == "air" and geometry.grounded(snap) then
-    -- A missed fall window must not leave the attack permanently pending.
-    cycle.phase = cycle.jumpAt and "ground" or "ready"
   end
   if cycle.phase == "air" or cycle.phase == "jump" then
     native.sprint(snap, true)
@@ -155,9 +161,6 @@ function Melee.strike(snap)
   end
   local direction = geometry.direction(snap, value, tool)
   if not direction then
-    if cycle then
-      Melee.reset()
-    end
     return
   end
   if native.charge(snap) < 1 then
