@@ -7,6 +7,7 @@ local session, lastReason
 local FLAT = Vector3.new(1, 0, 1)
 local CLIMB_HEIGHT, REBOUND_HEIGHT, MAX_TARGET_DISTANCE = 20, 4.5, 32
 local CHEST_FALL_RESERVE = 7
+local MIN_OBSERVED_ASCENT = 12
 function Rocket.setup(deps)
   native, inventory, geometry, mace, plan, actions, units = deps.Native, deps.Inventory, deps.Geometry, deps.Mace, deps.Plan, deps.Actions, deps.Units
   return true
@@ -14,7 +15,8 @@ end
 local function phase(name, now)
   session.phase, session.phaseAt = name, now
 end
-local function gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
+-- VoxelAirMovement owns LocalGliding and clears it immediately when flight ends.
+local function gliding(snap) return snap.player:GetAttribute("LocalGliding") == true end
 local function latency(snap) return math.clamp(snap.player:GetNetworkPing() + 0.06, 0.08, 0.5) end
 local function weapon(snap)
   if snap.tool and geometry.stats(snap.tool).type == "mace" then
@@ -349,7 +351,7 @@ function Rocket.step(snap)
     Rocket.reset(false, "movement_unavailable")
     return false
   end
-  if session.chosen and
+  if session.chosen and session.leg ~= "climb" and
     (session.chosen.player.Character ~= session.chosen.character or not session.chosen.root.Parent
       or session.chosen.humanoid.Health <= 0 or horizontalDistance(snap) > MAX_TARGET_DISTANCE) then
     clearPass(snap, "target_gone")
@@ -365,7 +367,7 @@ function Rocket.step(snap)
   local current, elapsed = session.phase, snap.now - session.phaseAt
   if current == "acquire" then
     -- The first climb is independent of the opponent's position or presence.
-    session.climbStartY = nil
+    session.climbStartY, session.rocketAt, session.rocketTicks = nil, nil, nil
     session.leg = "climb"
     phase("chest_aim", snap.now)
   elseif current == "chest_aim" then
@@ -430,7 +432,7 @@ function Rocket.step(snap)
       fail(snap, "elytra_unavailable")
     end
   elseif current == "release_jump" then
-    if elapsed >= 0.055 then
+    if elapsed >= 0.10 then
       if geometry.grounded(snap) and session.leg == "dive" then
         fail(snap, "landed_before_dive")
       else
@@ -446,7 +448,7 @@ function Rocket.step(snap)
       fail(snap, "takeoff_failed")
     end
   elseif current == "jump_gap" then
-    if elapsed >= 0.055 then phase("deploy", snap.now) end
+    if elapsed >= 0.10 then phase("deploy", snap.now) end
   elseif current == "deploy" then
     native.flightJump(snap, true)
     if gliding(snap) then
@@ -470,11 +472,14 @@ function Rocket.step(snap)
     -- No target refresh, steering recalculation, movement input or extra rocket in this phase.
     local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
     if session.leg == "climb" then
-      if ascentPeak(snap) >= session.climbStartY + units.toWorld(CLIMB_HEIGHT) then
-        session.leg = "dive"
+      local gained = (position.Y - session.climbStartY) / units.toWorld(1)
+      -- A queued rocket is not evidence of vertical movement. Never end the
+      -- ascent near the ground solely on the predicted apex or a nearby actor.
+      if gained >= CLIMB_HEIGHT or (gained >= MIN_OBSERVED_ASCENT and velocity.Y > 0
+        and ascentPeak(snap) >= session.climbStartY + units.toWorld(CLIMB_HEIGHT)) then
         phase("climb_coast", snap.now)
         swapArmor(snap, false)
-      elseif elapsed > 2.5 or geometry.grounded(snap) or not gliding(snap) then
+      elseif elapsed > 2.5 or not gliding(snap) or (elapsed > 0.2 and geometry.grounded(snap)) then
         fail(snap, "climb_failed")
       end
     else
@@ -497,6 +502,17 @@ function Rocket.step(snap)
     local ready = swapArmor(snap, false)
     if ready == true and not gliding(snap) and not inventory.pending() and inventory.close() then
       if snap.root.AssemblyLinearVelocity.Y <= units.toWorld(2) then
+        local gained = (snap.root.Position.Y - session.climbStartY) / units.toWorld(1)
+        if gained < MIN_OBSERVED_ASCENT then
+          fail(snap, "climb_height_not_reached")
+          return session ~= nil
+        end
+        if session.chosen and (session.chosen.player.Character ~= session.chosen.character
+          or not session.chosen.root.Parent or session.chosen.humanoid.Health <= 0
+          or horizontalDistance(snap) > MAX_TARGET_DISTANCE) then
+          session.chosen, session.misses = nil, 0
+        end
+        session.leg = "dive"
         phase("chest_aim", snap.now)
       end
     end
