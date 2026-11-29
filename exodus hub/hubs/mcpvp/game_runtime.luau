@@ -262,7 +262,7 @@ function Runtime.bind(loaded)
           not loaded.mcpmace.windBusy()
           and not supplies.busy()
           and not native.blocked(snap)
-          and (not native.manualItem(snap) or loaded.mcpmace.busy() and loaded.mcpmace.canUse(snap))
+          and (not native.manualItem(snap) or loaded.mcpgeometry.maceKind(snap.tool) == "wind")
         then
           local aimingMace = loaded.mcpmace.aim(snap, dt)
           local aimingPearl = not aimingMace and pearl.aim(snap, dt)

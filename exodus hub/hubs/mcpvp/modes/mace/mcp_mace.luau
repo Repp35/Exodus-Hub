@@ -175,6 +175,12 @@ function Mace.prepare(snap)
     return false
   end
   if action then
+    if action.phase == "fall" and geometry.maceReady(snap) then
+      local nextTarget = target.mace(snap, action.tool)
+      if nextTarget and geometry.maceDirection(snap, nextTarget, action.tool) then
+        action.chosen = target.engage(snap, nextTarget) or action.chosen
+      end
+    end
     if action.selection ~= snap.selection or not target.isCurrent(snap, action.chosen) then
       clear(snap)
       return false
@@ -284,22 +290,21 @@ function Mace.strike(snap)
   end
 end
 function Mace.focus(snap)
-  if
-    not action
-    or action.phase ~= "fall"
-    or not Mace.canUse(snap)
-    or action.selection ~= snap.selection
-    or snap.tool ~= action.tool
-    or not geometry.maceReady(snap)
-    or not target.isCurrent(snap, action.chosen)
-  then
+  if windAction or inventory.manual() or not falling(snap) then
     return nil
   end
-  local direction, point = geometry.maceDirection(snap, action.chosen, action.tool)
-  if not direction then
+  local holding = geometry.maceKind(snap.tool) == "wind"
+  if not (holding and (enabled() or utils.getConfigValue("MCAimLock")) or Mace.canUse(snap)) then
     return nil
   end
-  local value = table.clone(action.chosen)
+  local tool = holding and snap.tool or windMace(snap)
+  local chosen = tool and target.mace(snap, tool)
+  if not chosen then
+    return nil
+  end
+  local _, point = geometry.maceDirection(snap, chosen, tool)
+  point = point or geometry.point(chosen.character, chosen.root)
+  local value = table.clone(chosen)
   value.mace, value.point = true, point
   return value
 end
