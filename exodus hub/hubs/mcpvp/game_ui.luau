@@ -24,7 +24,7 @@ local miniBalls = {
     label = "PERSEGUIR",
     action = "onPursue",
     prefix = "MCPursuitBall",
-    description = "Segue com pérolas o alvo atual ou o último PvP de até 5 segundos.",
+    description = "Uma pérola por toque no alvo atual ou no último PvP de até 10 segundos.",
   },
   { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
 }
@@ -112,7 +112,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Pérola automática",
               key = "MCAutoPearl",
-              description = "Usa uma pérola para alcançar o oponente.",
+              description = "Lança direto no alvo próximo e dentro da tela.",
             },
           },
         },

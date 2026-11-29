@@ -170,6 +170,25 @@ local function hitsPlayer(origin, velocity, gravity, drag, duration, target, oth
   end
   return nil
 end
+-- Automatic use validates only the straight direction, never solves an intercept.
+function Ballistics.direct(origin, position, speed, gravity, drag, inherited, params, ownPosition, actor)
+  local delta = position - Vector3.new(0, 1.25, 0) - origin
+  if delta.Magnitude < 0.01 then
+    return nil
+  end
+  local direction, duration = delta.Unit, delta.Magnitude / speed
+  if direction.Y > 0 or (direction * speed + inherited).Unit.Y > 0 then
+    return nil
+  end
+  actor = actor or { predict = function() return position end }
+  local policy = { floorAim = true, landingRadius = 1.25 }
+  local function verify(actual)
+    local contact, point, at = hitsPlayer(origin, actual * speed + inherited, gravity, drag, duration, actor, {}, params, ownPosition, policy)
+    return contact and { landing = point, duration = at } or nil
+  end
+  local result = verify(direction)
+  return result and { direction = direction, origin = origin, landing = result.landing, duration = result.duration, verify = verify } or nil
+end
 -- Close pursuit targets the floor below predicted feet; distant pursuit intercepts the body.
 function Ballistics.intercept(origin, target, others, speed, gravity, drag, inherited, params, maxFlight, ownPosition, near, canAim, policy)
   local aimOffset = Vector3.new(0, -1.05, 0)
@@ -243,6 +262,9 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
   end
   return nil, outsideView and "view" or nil
 end
-Ballistics.__contract =
-  { provides = { "setup", "solve", "intercept" }, requires = { Units = "mcpunits" }, requiresMethods = { Units = { "toBlocks", "toWorld", "offset" } } }
+Ballistics.__contract = {
+  provides = { "setup", "solve", "intercept", "direct" },
+  requires = { Units = "mcpunits" },
+  requiresMethods = { Units = { "toBlocks", "toWorld", "offset" } },
+}
 return Ballistics

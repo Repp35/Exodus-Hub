@@ -293,7 +293,7 @@ function Target.pursuing(snap, value)
   end
 end
 function Target.recent(snap)
-  if owner ~= snap.character or not recent or snap.now - recent.at > 5 then
+  if owner ~= snap.character or not recent or snap.now - recent.at > 10 then
     return nil
   end
   local value = candidate(recent.player, snap, math.huge)
