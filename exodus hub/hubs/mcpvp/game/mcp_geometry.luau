@@ -1,7 +1,7 @@
 -- [[ mcpgeometry ]]
 --!optimize 2
 local Geometry = {}
-local units, world, players, weapons, boxes, shields, rules
+local units, world, players, weapons, boxes, shields, rules, gameConfig
 local storage, nextScan = nil, 0
 local function library(name, methods)
   local source = storage:FindFirstChild(name)
@@ -30,13 +30,14 @@ function Geometry.ready()
     boxes = boxes or library("VoxelMeleeGeometry", { "Hit", "Box", "Eye" })
     shields = shields or library("ShieldRules", { "IsBlocking" })
     rules = rules or library("SpawnBowRules", { "CanShoot" })
+    gameConfig = gameConfig or library("GameConfig", {})
   end
   return weapons ~= nil and boxes ~= nil
 end
 function Geometry.setup(deps)
   units, world, players = deps.Units, deps.Utils.getWorkspace(), game:GetService("Players")
   storage, nextScan = game:GetService("ReplicatedStorage"), 0
-  weapons, boxes, shields, rules = nil, nil, nil, nil
+  weapons, boxes, shields, rules, gameConfig = nil, nil, nil, nil, nil
   Geometry.ready()
   return true
 end
@@ -238,63 +239,43 @@ function Geometry.criticalWindow(snap)
   return room >= 1.3 - 1 / 320 and 0.28 or 0
 end
 function Geometry.jumpRisk(snap)
-  local crystals, seen = game:GetService("CollectionService"):GetTagged("EndCrystal"), {}
+  local crystalConfig = gameConfig and gameConfig.Items and gameConfig.Items.EndCrystal
+  local power = tonumber(crystalConfig and crystalConfig.power) or 6
+  power = power > 0 and power < math.huge and power or 6
+  -- Vanilla power-6 crystals can damage within 12 blocks. Cover the full body and jump.
+  local radius = units.toWorld(power * 2 + 1 / 320)
+  local bodyLow = snap.root.Position - units.offset(0.3, 1.25, 0.3)
+  local bodyHigh = snap.root.Position + units.offset(0.3, 2.05, 0.3)
+  local function dangerous(low, high)
+    local dx = math.max(low.X - bodyHigh.X, bodyLow.X - high.X, 0)
+    local dy = math.max(low.Y - bodyHigh.Y, bodyLow.Y - high.Y, 0)
+    local dz = math.max(low.Z - bodyHigh.Z, bodyLow.Z - high.Z, 0)
+    return dx * dx + dy * dy + dz * dz <= radius * radius
+  end
+  local crystals = game:GetService("CollectionService"):GetTagged("EndCrystal")
   local folder = world:FindFirstChild("EndCrystals")
   if folder then
-    for _, value in ipairs(folder:GetChildren()) do
-      crystals[#crystals + 1] = value
+    for _, crystal in ipairs(folder:GetChildren()) do
+      crystals[#crystals + 1] = crystal
     end
   end
-  local ray = params(snap, true)
-  local ignored = ray.FilterDescendantsInstances
-  for _, value in ipairs(crystals) do
-    ignored[#ignored + 1] = value
-  end
-  ray.FilterDescendantsInstances = ignored
-  local origins = {}
   for _, crystal in ipairs(crystals) do
     local feet = crystal:GetAttribute("CrystalFeet")
-    if crystal.Parent and typeof(feet) == "Vector3" and not seen[crystal] then
-      seen[crystal] = true
-      origins[#origins + 1] = units.toBlocks(feet)
+    if crystal.Parent and typeof(feet) == "Vector3" and dangerous(feet, feet + units.offset(0, 1, 0)) then
+      return true
     end
   end
   local overlap = OverlapParams.new()
-  overlap.FilterType, overlap.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, ignored
-  for _, block in ipairs(world:GetPartBoundsInBox(CFrame.new(snap.root.Position), units.offset(5, 6, 5), overlap)) do
+  overlap.FilterType = Enum.RaycastFilterType.Exclude
+  overlap.FilterDescendantsInstances = params(snap, true).FilterDescendantsInstances
+  for _, block in ipairs(world:GetPartBoundsInRadius(snap.root.Position, radius + units.toWorld(3.5), overlap)) do
     local key = string.lower(tostring(block:GetAttribute("BlockKey") or block.Name))
     if key == "obsidian" then
-      local top = block.Position + Vector3.new(0, block.Size.Y / 2, 0)
-      if not world:Raycast(top + units.offset(0, 1 / 64, 0), units.offset(0, 2, 0), ray) then
-        origins[#origins + 1] = units.toBlocks(top)
-      end
-    end
-  end
-  local start = units.toBlocks(snap.root.Position) - Vector3.new(0, 1.25, 0)
-  local motion = units.toBlocks(snap.root.AssemblyLinearVelocity) * Vector3.new(1, 0, 1)
-  for _, origin in ipairs(origins) do
-    local height, vy = 0, 8.4
-    for tick = 0, 12 do
-      local predicted = start + motion * (tick * 0.05) + Vector3.new(0, height, 0)
-      local delta = predicted - origin
-      -- Local estimate only: the server's maximum-damage formula is absent from the dump.
-      if delta.Y >= -1 / 64 and delta.Y <= 2 and math.abs(delta.X) <= 1.3 and math.abs(delta.Z) <= 1.3 then
-        local exposed = true
-        for _, y in ipairs({ 3 / 64, 1, 1.95 }) do
-          local from = origin + Vector3.new(0, 1 / 64, 0)
-          if world:Raycast(units.toWorld(from), units.toWorld(predicted + Vector3.new(0, y, 0) - from), ray) then
-            exposed = false
-            break
-          end
-        end
-        if exposed then
-          return true
-        end
-      end
-      height += vy * 0.05
-      vy = (vy - 1.6) * 0.98
-      if height < 0 then
-        break
+      local half = block.Size * 0.5
+      local low = block.Position + Vector3.new(-half.X, half.Y, -half.Z)
+      local high = block.Position + Vector3.new(half.X, half.Y + units.toWorld(1), half.Z)
+      if dangerous(low, high) then
+        return true
       end
     end
   end

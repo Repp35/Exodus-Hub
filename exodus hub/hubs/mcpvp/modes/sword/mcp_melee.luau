@@ -11,6 +11,9 @@ end
 function Melee.reset()
   local snap = native.snapshot()
   if snap then
+    if cycle and cycle.phase == "jump" then
+      snap.humanoid.Jump = false
+    end
     native.sprint(snap, false)
   end
   cycle = nil
@@ -54,10 +57,23 @@ local function chosen(snap)
   end
   return enabled("MCAutoSword") and target.near(snap) or nil
 end
+local function blockCritical(snap)
+  if cycle then
+    if cycle.phase == "jump" then
+      snap.humanoid.Jump = false
+    end
+    cycle.phase, cycle.jumpAt = "ground", nil
+  end
+  native.sprint(snap, false)
+end
 function Melee.prepare(snap)
   local value = chosen(snap)
   if not value or native.blocked(snap) then
     return
+  end
+  local risk = enabled("MCAutoCrit") and geometry.jumpRisk(snap)
+  if risk then
+    blockCritical(snap)
   end
   local tool
   if cycle and cycle.manual then
@@ -73,6 +89,12 @@ function Melee.prepare(snap)
     return
   end
   if not enabled("MCAutoCrit") then
+    return
+  end
+  if risk then
+    if not cycle then
+      cycle = { chosen = value, character = snap.character, tool = tool, at = snap.now, phase = "ground" }
+    end
     return
   end
   local speed = geometry.stats(tool).speed or 1.6
@@ -92,7 +114,7 @@ function Melee.prepare(snap)
     if native.charge(snap) + speed * (window or 0) < 1 then
       return
     end
-    if geometry.jumpRisk(snap) or window == nil then
+    if window == nil then
       cycle.phase = "ground"
       return
     end
@@ -118,6 +140,9 @@ function Melee.strike(snap)
   local value = chosen(snap)
   if not value or native.blocked(snap) then
     return
+  end
+  if cycle and enabled("MCAutoCrit") and geometry.jumpRisk(snap) then
+    blockCritical(snap)
   end
   local tool
   if cycle then
