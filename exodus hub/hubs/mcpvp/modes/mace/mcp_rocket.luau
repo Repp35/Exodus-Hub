@@ -5,7 +5,7 @@ local Rocket = {}
 local native, inventory, geometry, mace, plan, actions, units
 local session, lastReason
 local FLAT = Vector3.new(1, 0, 1)
-local CLIMB_HEIGHT, MIN_DIVE_HEIGHT, ALIGN_RADIUS = 8, 6, 1.35
+local MIN_CLIMB, MAX_CLIMB, REBOUND_HEIGHT, MAX_TARGET_DISTANCE = 12, 32, 4.5, 32
 function Rocket.setup(deps)
   native, inventory, geometry, mace, plan, actions, units = deps.Native, deps.Inventory, deps.Geometry, deps.Mace, deps.Plan, deps.Actions, deps.Units
   return true
@@ -53,9 +53,6 @@ function Rocket.reset(manual, reason)
   if current then
     if current.shot then
       actions.cancel(current.shot, os.clock(), "rocket_stopped")
-    end
-    if current.humanoid and current.humanoid.Parent and current.moving then
-      current.humanoid:Move(Vector3.zero, false)
     end
     if current.swap then
       actions.cancel(current.swap, os.clock(), "rocket_stopped")
@@ -108,126 +105,64 @@ function Rocket.start(snap)
     phase = "acquire",
     phaseAt = snap.now,
     at = snap.now,
-    initialAir = not geometry.grounded(snap),
-    direction = (forward + Vector3.new(0, 0.6, 0)).Unit,
+    heading = forward,
+    direction = nil,
     hits = 0,
     misses = 0,
     failures = {},
     nextScan = 0,
   }
-  -- Starting in the air preserves current height and heading while selecting a target.
-  if session.initialAir then
-    session.direction = snap.camera.CFrame.LookVector
-  end
   return true
 end
-local function releaseMove()
-  if session and session.moving and session.humanoid.Parent then
-    session.humanoid:Move(Vector3.zero, false)
-    session.moving = false
-  end
-end
-local function fail(snap, reason)
-  releaseMove()
+local function clearPass(snap, reason)
   native.flightJump(nil, false)
   if session.swap then
-    actions.cancel(session.swap, snap.now, "pass_failed")
+    actions.cancel(session.swap, snap.now, reason)
     session.swap = nil
   end
-  mace.reset()
   if session.shot then
     actions.cancel(session.shot, snap.now, reason)
     session.shot = nil
   end
+  mace.reset()
+  session.result, session.attackOp, session.feedbackEvent, session.attemptAt = nil, nil, nil, nil
+end
+local function fail(snap, reason)
+  clearPass(snap, reason)
   local character = session.chosen and session.chosen.character
   if character then
     session.failures[character] = (session.failures[character] or 0) + 1
     session.misses = session.failures[character]
   end
+  lastReason = reason
   if session.misses >= 3 then
     Rocket.reset(false, "three_misses")
     return
   end
-  session.result, session.route, session.blockedAt, session.attackOp, session.feedbackEvent = nil, nil, nil, nil, nil
-  session.flightPoint, session.flightPointAt, session.flightLeg = nil, nil, nil
-  session.diving = false
-  session.nextScan = 0
-  phase("acquire", snap.now)
-  lastReason = reason
+  -- End this attempt; never steer a missed pass back toward the opponent.
+  phase("recover", snap.now)
 end
-local function aim(snap, point)
-  local delta = point - snap.eye
-  if delta.Magnitude > 0.01 then
-    session.direction = delta.Unit
-    native.steer(snap, session.direction, false)
-  end
+local function horizontalDistance(snap)
+  return units.distance(snap.root.Position * FLAT, session.chosen.root.Position * FLAT)
 end
-local function steerFlight(snap)
-  local route = session.route
-  if not route then
-    return
+local function height(snap)
+  return (snap.root.Position.Y - session.chosen.root.Position.Y) / units.toWorld(1)
+end
+local function lockDirection(snap, direction)
+  -- Directions are chosen only with chestplate equipped, before deploying wings.
+  if snap.character:GetAttribute("ArmorChest") == "Elytra" or gliding(snap) or direction.Magnitude < 0.01 then
+    return false
   end
-  local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
-  local targetVelocity = route.value.root.AssemblyLinearVelocity
-  local dt = math.clamp(snap.now - (session.flightPointAt or snap.now), 0, 0.1)
-  session.flightPointAt = snap.now
-  -- Filter the moving intercept, not the camera input; do not switch targets mid-pass.
-  session.flightPoint = session.flightPoint and session.flightPoint:Lerp(route.point, 1 - math.exp(-18 * dt)) or route.point
-  local point = session.flightPoint
-  local flat = (point - position) * FLAT
-  local distance = flat.Magnitude
-  local height = position.Y - route.value.root.Position.Y
-  local relativeVelocity = (velocity - targetVelocity) * FLAT
-  local lead = math.clamp(latency(snap) + 0.06, 0.12, 0.35)
-  local projected = flat - relativeVelocity * lead
-  local aligned = distance <= units.toWorld(ALIGN_RADIUS) and projected.Magnitude <= units.toWorld(ALIGN_RADIUS)
-  if not session.diving and height >= units.toWorld(MIN_DIVE_HEIGHT) and aligned then
-    session.diving = true
+  local horizontal = direction * FLAT
+  if horizontal.Magnitude < math.abs(direction.Y) * 0.015 then
+    direction = session.heading * (math.abs(direction.Y) * 0.015) + Vector3.new(0, direction.Y, 0)
   end
-  -- Once diving, keep the phase locked. A missed descent is a failed pass, not an instant climb.
-  local leg = session.diving and "dive" or height >= units.toWorld(MIN_DIVE_HEIGHT) and "align" or "climb"
-  local direction
-  if session.diving then
-    local correction = projected
-    local down = math.max(units.toWorld(3), height - units.toWorld(0.7))
-    -- Maintain a steep approach even if the target moves; never chase it horizontally on the dive.
-    local limit = down * 0.24
-    if correction.Magnitude > limit then
-      correction = correction.Unit * limit
-    end
-    direction = correction + Vector3.new(0, -down, 0)
-    session.aimPoint = point + units.offset(0, 0.7, 0)
-  else
-    local cruiseY = math.max(route.waypoint.Y, route.value.root.Position.Y + units.toWorld(CLIMB_HEIGHT))
-    local rise = cruiseY - position.Y
-    local correction = projected
-    local horizontalLimit = leg == "climb" and math.max(units.toWorld(0.25), math.max(rise, units.toWorld(2)) * 0.65)
-      or units.toWorld(5)
-    if correction.Magnitude > horizontalLimit then
-      correction = correction.Unit * horizontalLimit
-    end
-    local vertical = leg == "climb" and math.max(units.toWorld(2), rise) or math.clamp(rise, -units.toWorld(0.5), units.toWorld(2))
-    direction = correction + Vector3.new(0, vertical, 0)
-    session.aimPoint = Vector3.new(point.X, cruiseY, point.Z)
-    if not plan.clear(snap, position, position + direction) then
-      direction = route.waypoint - position
-    end
-  end
-  if session.flightLeg ~= leg then
-    session.flightLeg, session.progressAt = leg, snap.now
-    session.bestDistance = units.distance(position, session.aimPoint)
-  end
-  if direction.Magnitude > 0.01 then
-    -- A tiny horizontal component keeps yaw stable when looking almost straight up/down.
-    local horizontal = direction * FLAT
-    if horizontal.Magnitude < math.abs(direction.Y) * 0.035 then
-      local heading = session.direction * FLAT
-      heading = heading.Magnitude > 0.001 and heading.Unit or Vector3.new(0, 0, -1)
-      direction = heading * (math.abs(direction.Y) * 0.035) + Vector3.new(0, direction.Y, 0)
-    end
-    session.direction = direction.Unit
-    native.steer(snap, session.direction, false)
-  end
+  session.direction = direction.Unit
+  native.steer(snap, session.direction, false)
+  return true
+end
+local function cameraReady(snap, elapsed)
+  return session.direction and (snap.camera.CFrame.LookVector:Dot(session.direction) >= 0.998 or elapsed >= 0.18)
 end
 -- The kit supplies hotbar Use items that alternate SwapElytra/SwapChestplate.
 -- Do not search for or remotely equip a separate armor Tool from the inventory.
@@ -295,7 +230,6 @@ local function startShot(snap)
     fail(snap, "boost_unconfirmed")
     return false
   end
-  session.nextBoost = snap.now + 0.4
   return true
 end
 function Rocket.feedback(snap, blocked, value, operation)
@@ -387,23 +321,13 @@ function Rocket.step(snap)
     Rocket.reset(false, "movement_unavailable")
     return false
   end
-  if
-    session.chosen
-    and (session.chosen.player.Character ~= session.chosen.character or not session.chosen.root.Parent or session.chosen.humanoid.Health <= 0)
-  then
-    if session.shot then
-      actions.cancel(session.shot, snap.now, "target_gone")
-    end
-    releaseMove()
-    if session.swap then
-      actions.cancel(session.swap, snap.now, "target_gone")
-      session.swap = nil
-    end
-    native.flightJump(nil, false)
-    mace.reset()
-    session.chosen, session.route, session.result, session.shot, session.attackOp = nil, nil, nil, nil, nil
-    session.nextScan = 0
-    phase("acquire", snap.now)
+  if session.chosen and
+    (session.chosen.player.Character ~= session.chosen.character or not session.chosen.root.Parent
+      or session.chosen.humanoid.Health <= 0 or horizontalDistance(snap) > MAX_TARGET_DISTANCE) then
+    clearPass(snap, "target_gone")
+    session.chosen, session.misses = nil, 0
+    session.reboundOnly = false
+    phase("recover", snap.now)
   end
   inventory.step(snap)
   native.attackPending(snap)
@@ -412,52 +336,65 @@ function Rocket.step(snap)
   end
   local current, elapsed = session.phase, snap.now - session.phaseAt
   if current == "acquire" then
-    if not native.equip(snap, session.tool) then
-      Rocket.reset(false, "mace_unavailable")
-      return false
-    end
-    if snap.now >= session.nextScan then
-      session.nextScan = snap.now + 0.1
-      local route = plan.refresh(snap, session.chosen)
+    if not session.chosen then
+      local route = plan.choose(snap)
       if not route then
-        -- Do not switch just because another player's score improved during a combo.
-        session.blockedAt = session.blockedAt or snap.now
-        if not session.chosen or snap.now - session.blockedAt >= 0.25 then
-          route = plan.choose(snap)
-        end
+        if elapsed > 1.2 then Rocket.reset(false, "no_target") end
+        return session ~= nil
       end
-      if route then
-        session.chosen, session.route, session.blockedAt = route.value, route, nil
-        session.misses = session.failures[route.value.character] or 0
-        if session.misses >= 3 then
-          Rocket.reset(false, "three_misses")
-          return false
-        end
-        session.passAt, session.progressAt, session.bestDistance = snap.now, snap.now, route.value.distance
-        session.flightUntil = snap.now + math.max(3.0, route.value.distance / 24 * 1.8 + 2)
-        session.flightStarted, session.flightLeg, session.diving = nil, nil, false
-        session.flightPoint, session.flightPointAt = nil, nil
-        if route.direct and plan.drop(snap, route, latency(snap)) and not geometry.grounded(snap) then
-          phase("drop", snap.now)
-        else
-          steerFlight(snap)
-          phase("wings", snap.now)
-        end
-      elseif elapsed > 1.2 then
-        Rocket.reset(false, "no_visible_route")
+      session.chosen = route.value
+      session.misses = session.failures[route.value.character] or 0
+      if horizontalDistance(snap) > MAX_TARGET_DISTANCE then
+        Rocket.reset(false, "target_too_far")
+        return false
       end
+    end
+    session.climbHeight = math.clamp(horizontalDistance(snap) * 1.6 + 8, MIN_CLIMB, MAX_CLIMB)
+    session.leg = "climb"
+    phase("chest_aim", snap.now)
+  elseif current == "chest_aim" then
+    local ready = swapArmor(snap, false)
+    if ready == true and not gliding(snap) and not inventory.pending() and inventory.close() then
+      if session.leg == "climb" then
+        if not plan.clear(snap, snap.root.Position, snap.root.Position + units.offset(0, session.climbHeight, 0)) then
+          fail(snap, "climb_obstructed")
+          return session ~= nil
+        end
+        lockDirection(snap, Vector3.new(0, 1, 0))
+      else
+        -- Exactly one prediction at the start of the dive, never updated in flight.
+        local point = plan.predict(snap, session.chosen) + units.offset(0, 0.5, 0)
+        local delta = point - snap.eye
+        if delta.Y >= -units.toWorld(1.5) or not plan.clear(snap, snap.root.Position, point) then
+          fail(snap, "no_downward_route")
+          return session ~= nil
+        end
+        session.divePoint = point
+        lockDirection(snap, delta)
+      end
+      phase("aim_locked", snap.now)
+    elseif ready == false or elapsed > 1.5 + latency(snap) then
+      fail(snap, "chest_unavailable")
+    end
+  elseif current == "aim_locked" then
+    if cameraReady(snap, elapsed) then
+      phase("wings", snap.now)
     end
   elseif current == "wings" then
     local ready = swapArmor(snap, true)
     if ready == true and not inventory.pending() and inventory.close() then
       native.flightJump(nil, false)
       phase(gliding(snap) and "boost" or "release_jump", snap.now)
-    elseif ready == false or elapsed > 3 then
-      Rocket.reset(false, "elytra_unavailable")
+    elseif ready == false or elapsed > 1.5 + latency(snap) then
+      fail(snap, "elytra_unavailable")
     end
   elseif current == "release_jump" then
     if elapsed >= 0.055 then
-      phase(geometry.grounded(snap) and "takeoff" or "deploy", snap.now)
+      if geometry.grounded(snap) and session.leg == "dive" then
+        fail(snap, "landed_before_dive")
+      else
+        phase(geometry.grounded(snap) and "takeoff" or "deploy", snap.now)
+      end
     end
   elseif current == "takeoff" then
     native.flightJump(snap, true)
@@ -468,128 +405,96 @@ function Rocket.step(snap)
       fail(snap, "takeoff_failed")
     end
   elseif current == "jump_gap" then
-    if elapsed >= 0.055 then
-      phase("deploy", snap.now)
-    end
+    if elapsed >= 0.055 then phase("deploy", snap.now) end
   elseif current == "deploy" then
     native.flightJump(snap, true)
     if gliding(snap) then
       native.flightJump(nil, false)
       phase("boost", snap.now)
     elseif elapsed > 0.7 then
-      native.flightJump(nil, false)
       fail(snap, "glide_unconfirmed")
     end
   elseif current == "boost" then
-    steerFlight(snap)
     if not gliding(snap) then
-      if elapsed > 0.15 then
-        fail(snap, "glide_lost")
-      end
-    elseif not session.shot and session.diving and session.route and plan.drop(snap, session.route, latency(snap)) then
-      native.flightJump(nil, false)
+      if elapsed > 0.15 then fail(snap, "glide_lost") end
+    elseif session.leg == "dive" and not session.shot and plan.contact(snap, session.chosen) then
       phase("drop", snap.now)
     elseif startShot(snap) and session then
       native.equip(snap, session.tool)
-      if not session.flightStarted then
-        session.flightStarted, session.progressAt = snap.now, snap.now
-        session.flightUntil = snap.now + math.max(3.0, session.chosen.distance / 24 * 1.8 + 2)
-        session.bestDistance = units.distance(snap.root.Position, session.aimPoint or session.route.waypoint)
-      end
       phase("flight", snap.now)
     elseif session and session.phase == "boost" and elapsed > 1.4 then
       fail(snap, "rocket_timeout")
     end
   elseif current == "flight" then
-    if snap.now >= session.nextScan then
-      session.nextScan = snap.now + 0.08
-      local route = plan.refresh(snap, session.chosen)
-      if route then
-        session.route, session.blockedAt = route, nil
-      else
-        session.blockedAt = session.blockedAt or snap.now
+    -- No target refresh, steering recalculation, movement input or extra rocket in this phase.
+    local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
+    if session.leg == "climb" then
+      if height(snap) >= session.climbHeight or elapsed >= 0.25 and velocity.Y <= 0 and height(snap) >= 4 then
+        session.leg = "dive"
+        phase("chest_aim", snap.now)
+      elseif elapsed > 2.5 or geometry.grounded(snap) or not gliding(snap) then
+        fail(snap, "climb_failed")
       end
-    end
-    if session.blockedAt then
-      local away = -snap.root.AssemblyLinearVelocity * FLAT
-      away = away.Magnitude > 0.01 and away.Unit or Vector3.zero
-      session.direction = (away + Vector3.new(0, 1, 0)).Unit
-      native.steer(snap, session.direction, false)
-      if snap.now - session.blockedAt > 0.2 then
-        fail(snap, "route_obstructed")
-      end
-      return true
-    end
-    steerFlight(snap)
-    native.equip(snap, session.tool)
-    if session.diving and plan.drop(snap, session.route, latency(snap)) then
-      native.flightJump(nil, false)
-      phase("drop", snap.now)
-    elseif snap.now >= session.flightUntil then
-      fail(snap, "intercept_timeout")
-    elseif geometry.grounded(snap) or not gliding(snap) then
-      fail(snap, "flight_lost")
     else
-      local distance = units.distance(snap.root.Position, session.aimPoint or session.route.waypoint)
-      if distance < session.bestDistance - 0.4 then
-        session.bestDistance, session.progressAt = distance, snap.now
-      end
-      if not session.diving and session.flightLeg == "climb" and snap.now >= (session.nextBoost or math.huge)
-        and snap.root.AssemblyLinearVelocity.Y < units.toWorld(3) and snap.now - session.progressAt > 0.35 then
-        phase("boost", snap.now)
-      elseif session.diving and snap.root.Position.Y < session.chosen.root.Position.Y + units.toWorld(2.8) then
-        fail(snap, "dive_misaligned")
-      elseif snap.now - session.progressAt > 1.0 then
-        fail(snap, "no_progress")
+      local delta = session.divePoint - position
+      local along = delta:Dot(session.direction)
+      local speed = math.max(units.toWorld(12), velocity:Dot(session.direction))
+      local armorLead = math.clamp(latency(snap) + 0.12, 0.16, 0.5)
+      if along <= speed * armorLead or height(snap) <= 3.5 or plan.contact(snap, session.chosen) then
+        phase("drop", snap.now)
+      elseif elapsed > 2.2 or geometry.grounded(snap) or not gliding(snap) then
+        fail(snap, "dive_missed")
       end
     end
   elseif current == "drop" then
-    aim(snap, plan.predict(snap, session.chosen))
+    -- Equip chestplate without changing the locked direction.
     local ready = swapArmor(snap, false)
     if ready == true and not inventory.pending() and not gliding(snap) and inventory.close() and native.equip(snap, session.tool) then
-      session.strikeAt = snap.now
-      session.strikeUntil = snap.now + math.max(0.8, (session.route.impactAfter or 0) + 0.2)
+      session.strikeUntil = snap.now + 1.0
       phase("strike", snap.now)
       Rocket.strike(snap)
     elseif ready == false or elapsed > 1.2 + latency(snap) then
       fail(snap, "drop_failed")
     end
   elseif current == "strike" then
-    aim(snap, plan.predict(snap, session.chosen))
-    local delta = (session.chosen.root.Position - snap.root.Position) * FLAT
-    if delta.Magnitude > units.toWorld(0.25) then
-      session.moving = true
-      snap.humanoid:Move(delta.Unit * math.min(0.65, delta.Magnitude / units.toWorld(1.5)), false)
-    else
-      releaseMove()
-    end
     Rocket.strike(snap)
-    if
-      session
-      and session.phase == "strike"
-      and (geometry.grounded(snap) or snap.now >= session.strikeUntil or snap.root.Position.Y < session.chosen.root.Position.Y - units.toWorld(3))
-    then
+    if session and session.phase == "strike" and
+      (geometry.grounded(snap) or snap.now >= session.strikeUntil or height(snap) < -3) then
       fail(snap, "missed_contact")
     end
   elseif current == "feedback" then
     if session.result == true then
-      releaseMove()
       session.hits += 1
-      session.bounceY, session.bounceAt = snap.root.Position.Y, snap.now
+      session.reboundOnly = true
+      session.result, session.attackOp, session.attemptAt, session.feedbackEvent = nil, nil, nil, nil
       mace.reset()
       phase("rebound", snap.now)
     elseif session.result == false or snap.now >= (session.feedbackUntil or snap.now + 1) then
       fail(snap, session.result == false and "hit_rejected" or "hit_unconfirmed")
     end
   elseif current == "rebound" then
-    if
-      plan.lift(snap, session.chosen)
-      or geometry.grounded(snap)
-      or elapsed >= 0.06 and snap.root.AssemblyLinearVelocity.Y > 0
-      or elapsed >= 0.08 and snap.root.AssemblyLinearVelocity.Y <= 0
-    then
-      session.result, session.nextScan, session.attackOp = nil, 0, nil
-      phase("acquire", snap.now)
+    -- Wind Burst supplies all upward momentum after a confirmed hit. Only a downward rocket is allowed.
+    local velocity = snap.root.AssemblyLinearVelocity.Y
+    if height(snap) >= REBOUND_HEIGHT or elapsed >= 0.12 and velocity <= 0 and height(snap) >= 2.5 then
+      session.leg = "dive"
+      phase("chest_aim", snap.now)
+    elseif geometry.grounded(snap) and elapsed > 0.2 or elapsed > 1.25 then
+      Rocket.reset(false, "insufficient_mace_impulse")
+    end
+  elseif current == "recover" then
+    local ready = swapArmor(snap, false)
+    if ready == true and not gliding(snap) and not inventory.pending() and inventory.close() then
+      if geometry.grounded(snap) then
+        if session.reboundOnly then
+          Rocket.reset(false, "combo_lost")
+        else
+          phase("acquire", snap.now)
+        end
+      elseif elapsed > 2.5 then
+        Rocket.reset(false, "recovery_timeout")
+      end
+    elseif ready == false or elapsed > 3 then
+      Rocket.reset(false, "recovery_failed")
     end
   end
   return session ~= nil

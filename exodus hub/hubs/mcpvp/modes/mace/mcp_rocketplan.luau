@@ -118,28 +118,17 @@ function Plan.refresh(snap, previous)
   return nil
 end
 function Plan.choose(snap, excluded)
-  local opponent, recent = target.tracked(snap), target.recent(snap)
-  local ordered = {}
+  local nearest
   for _, player in ipairs(players:GetPlayers()) do
     local value = candidate(snap, player)
     if value and not (excluded and excluded[value.character]) then
-      local delta = value.point - snap.eye
-      local alignment = delta.Magnitude > 0.001 and snap.camera.CFrame.LookVector:Dot(delta.Unit) or 1
-      local attention = gaze[value.character]
-      value.score = math.log(1 + value.distance) * 1.4
-        + (1 - alignment) * 2.8
-        - (attention and attention.weight or 0) * 3
-        - (opponent and opponent.character == value.character and 3 or 0)
-        - (recent and recent.character == value.character and 1.5 or 0)
-      ordered[#ordered + 1] = value
+      if not nearest or value.distance < nearest.distance or value.distance == nearest.distance and value.player.UserId < nearest.player.UserId then
+        nearest = value
+      end
     end
   end
-  table.sort(ordered, function(a, b) return a.score < b.score or a.score == b.score and a.player.UserId < b.player.UserId end)
-  for _, value in ipairs(ordered) do
-    local route = Plan.route(snap, value)
-    if route then
-      return route
-    end
+  if nearest then
+    return { value = nearest, point = nearest.point }
   end
   return nil
 end

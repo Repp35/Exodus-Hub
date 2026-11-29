@@ -623,7 +623,7 @@ function Native.steer(snap, direction, render, dt)
     local desired = CFrame.lookAt(camera.Position, camera.Position + direction)
     local angle = math.acos(math.clamp(camera.LookVector:Dot(direction), -1, 1))
     local elapsed = math.clamp(dt or 1 / 60, 0, 0.05)
-    local alpha = math.min(1 - math.exp(-27 * elapsed), math.rad(1080) * elapsed / math.max(angle, 0.0001))
+    local alpha = math.min(1 - math.exp(-55 * elapsed), math.rad(2160) * elapsed / math.max(angle, 0.0001))
     -- Only the visible rotation is eased. Network aim above remains exact.
     snap.camera.CFrame = CFrame.new(camera.Position) * camera.Rotation:Lerp(desired.Rotation, alpha)
   end
