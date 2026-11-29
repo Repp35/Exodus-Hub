@@ -84,7 +84,7 @@ function Combat.prepare(snap)
   end
   if supplies.busy() then
     melee.reset()
-    supplies.step(snap, false, false)
+    supplies.step(snap, false, true)
     phase = "supplies"
     return
   end

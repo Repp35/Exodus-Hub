@@ -23,6 +23,58 @@ class MCPvPContracts(contracts.InternalAPIContracts):
         finally:
             contracts.MANIFEST = original
 
+    def test_native_action_confirmation(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/input/mcp_native.luau').read_text()
+        start = source.index('function Native.useState(')
+        end = source.index('function Native.attack(', start)
+        harness = r"""
+local Native = {}
+local workspace = {GetServerTimeNow = function() return 100 end}
+local count, effect, swing = 5, 120, 0
+local character = {}
+local tool = {Parent = character}
+function tool:GetAttribute(key)
+  if key == "Count" then return count end
+end
+function character:GetAttribute(key)
+  if key == "Effect_strength" then return effect end
+  if key == "LocalAttackSwing" then return swing end
+end
+function character:FindFirstChildOfClass() return tool end
+"""
+        assertions = r"""
+local snap = {character = character, now = 10}
+local action = {character = character, tool = tool}
+Native.use = function() swing += 1; return false, true end
+assert(Native.beginUse(snap, action, nil))
+assert(Native.useState(snap, action) == nil)
+snap.now = 11
+assert(Native.useState(snap, action) == nil)
+count = 4
+assert(Native.useState(snap, action) == true)
+assert(Native.beginUse(snap, action, nil, "strength"))
+assert(Native.useState(snap, action, "strength") == nil)
+count = 3
+assert(Native.useState(snap, action, "strength") == nil)
+effect = 140
+assert(Native.useState(snap, action, "strength") == true)
+assert(Native.beginUse(snap, action, nil))
+snap.now = 14
+assert(Native.useState(snap, action) == false)
+assert(Native.useState({character = {}, now = 14}, action) == false)
+Native.use = function() return false end
+assert(not Native.beginUse(snap, action, nil))
+assert(action.requestAt == nil)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'action_confirmation.luau'
+            path.write_text(harness + source[start:end] + assertions)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_block_units_api(self):
         runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
         if not runtime:

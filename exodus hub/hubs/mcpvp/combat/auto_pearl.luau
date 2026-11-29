@@ -123,11 +123,8 @@ function Pearl.observe(snap)
     end
   elseif shot.phase == "flight" then
     local teleport = snap.character:GetAttribute("PearlTeleportAt")
-    local elapsed = math.max(0, snap.now - shot.positionAt)
-    local travelled = units.distance(snap.root.Position, shot.position)
-    local expected = units.toBlocks(snap.root.AssemblyLinearVelocity).Magnitude * elapsed
-    local arrived = teleport ~= nil and teleport ~= shot.teleport or travelled > math.max(2, expected * 2 + 0.5)
-    shot.position, shot.positionAt = snap.root.Position, snap.now
+    -- Knockback or ordinary movement is not proof that a pearl landed.
+    local arrived = teleport ~= nil and teleport ~= shot.teleport
     if arrived or snap.now >= shot.untilAt then
       local delay = arrived and 0 or 1
       endTransit(snap)
