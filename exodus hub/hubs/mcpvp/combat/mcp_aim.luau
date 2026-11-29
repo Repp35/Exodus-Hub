@@ -227,7 +227,9 @@ function Aim.step(snap, focus, dt, recovery)
   local aim, pull, speed, radius
   if lock and focus then
     local point = focus.point or lockPoint(focus)
-    aim = direction(snap, focus.character, tuning.focusRangeBlocks, point)
+    -- The lock point already passed the native eye-ray / range validation in Target.lock.
+    local delta = point - snap.camera.CFrame.Position
+    aim = delta.Magnitude > 0.001 and delta.Unit or nil
     if aim then
       held, pull = focus.character, 120
       speed, radius = math.rad(3600), 0

@@ -317,7 +317,7 @@ local function rangeAllows(snap)
   if not shot or not shot.chosen then
     return true
   end
-  return target.isCurrent(snap, shot.chosen)
+  return target.isCurrent(snap, shot.chosen) and (shot.pursuit or aim.looking(snap, shot.chosen, 0))
 end
 local function advance(snap)
   if not shot or shot.phase ~= "equip" then
@@ -364,6 +364,17 @@ local function advance(snap)
       end
       shot.chosen = value
       shot.plan, shot.planAt = fresh, snap.now
+    end
+  end
+  if shot.chosen and not shot.pursuit then
+    if not aim.looking(snap, shot.chosen, 0) or not aim.canTurn(snap, shot.plan.direction, 0) then
+      Pearl.cancelPrepared(snap)
+      return
+    end
+    local projected, visible = snap.camera:WorldToViewportPoint(units.toWorld(shot.plan.landing))
+    if not visible or projected.Z <= 0 then
+      Pearl.cancelPrepared(snap)
+      return
     end
   end
   if shot.chosen and not geometry.pearlSafe(snap, units.toWorld(shot.plan.landing)) then
@@ -455,7 +466,7 @@ function Pearl.prepare(snap)
     return
   end
   local value = target.current(snap)
-  if not value or not queued or queued.id ~= value.id or not motion then
+  if not value or not queued or queued.id ~= value.id or not motion or not aim.looking(snap, value, 0) then
     return
   end
   if manualTarget and manualTarget ~= value.id then
@@ -468,7 +479,11 @@ function Pearl.prepare(snap)
     return
   end
   local route = plan(snap, value, false)
-  if not route then
+  if not route or not aim.canTurn(snap, route.direction, 0) then
+    return
+  end
+  local projected, visible = snap.camera:WorldToViewportPoint(units.toWorld(route.landing))
+  if not visible or projected.Z <= 0 then
     return
   end
   if Pearl.launch(snap, route) then
@@ -537,7 +552,7 @@ Pearl.__contract = {
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept", "direct" },
     Utils = { "getConfigValue", "recordError" },
-    Aim = { "looking", "turn" },
+    Aim = { "looking", "turn", "canTurn" },
     Prediction = { "sample", "actor" },
   },
   requiresData = { Options = { "tuning" } },

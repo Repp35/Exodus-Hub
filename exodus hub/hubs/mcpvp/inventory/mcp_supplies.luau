@@ -38,7 +38,8 @@ function Supplies.reset()
   inventory.reset()
 end
 function Supplies.release()
-  owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
+  -- Preserve hotbar history when a player selects a non-weapon item or opens inventory.
+  potion, awaiting = nil, {}
   totemActive = false
   inventory.release()
 end
@@ -136,6 +137,48 @@ local function synchronize(snap)
     inventory.reset()
   end
 end
+function Supplies.observe(snap)
+  synchronize(snap)
+  local slots = inventory.slots()
+  if not slots then
+    return
+  end
+  for slot = 1, 9 do
+    local tool = slots[slot]
+    if alive(tool) then
+      layout[slot] = identity(tool)
+    elseif alive(seen[slot]) then
+      -- A live stack was moved rather than consumed.
+      layout[slot] = nil
+    end
+    seen[slot] = tool or seen[slot]
+  end
+end
+function Supplies.refillStep(snap, allowed)
+  Supplies.observe(snap)
+  if totemActive or potion or inventory.manual() then
+    return false
+  end
+  if not allowed or not enabled("MCAutoRefill") then
+    return false
+  end
+  local slots = inventory.slots()
+  if not slots then
+    return false
+  end
+  for slot = 1, 9 do
+    if not alive(slots[slot]) and layout[slot] then
+      for from = 10, 36 do
+        local tool = slots[from]
+        if identity(tool) == layout[slot] then
+          inventory.move(snap, tool, from, slot)
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
 -- Emergency offhand service is scheduled independently of background supplies.
 function Supplies.totemStep(snap, allowed)
   synchronize(snap)
@@ -157,12 +200,11 @@ function Supplies.totemStep(snap, allowed)
   return inventory.busy()
 end
 function Supplies.step(snap, allowBackground, allowMaintenance)
-  synchronize(snap)
+  Supplies.observe(snap)
   if totemActive then
     return
   end
-  if native.manualItem(snap) and not potion and not inventory.busy() then
-    Supplies.release()
+  if inventory.manual() and not potion then
     return
   end
   inventory.step(snap)
@@ -187,16 +229,6 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   end
   if allowBackground == false and not inventory.busy() or snap.character:GetAttribute("EatingApple") then
     return
-  end
-  for slot = 1, 9 do
-    local tool = slots[slot]
-    if alive(tool) then
-      layout[slot] = identity(tool)
-    elseif alive(seen[slot]) then
-      -- A live stack moved by the player is not an exhausted stack.
-      layout[slot] = nil
-    end
-    seen[slot] = alive(tool) and tool or nil
   end
   -- All depleted items are restored before considering an extra hotbar totem.
   if allowMaintenance ~= false and enabled("MCAutoRefill") and not refill(snap, slots) then
@@ -227,7 +259,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
 end
 function Supplies.state() return potion and potion.phase or inventory.state() end
 Supplies.__contract = {
-  provides = { "state", "setup", "reset", "step", "totemStep", "busy", "release" },
+  provides = { "state", "setup", "reset", "step", "observe", "refillStep", "totemStep", "busy", "release" },
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils" },
   requiresMethods = {
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },

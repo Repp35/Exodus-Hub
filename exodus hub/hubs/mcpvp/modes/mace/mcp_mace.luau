@@ -43,7 +43,9 @@ function Mace.reset()
 end
 function Mace.busy() return action ~= nil end
 function Mace.state() return action and action.phase or "idle" end
-function Mace.canUse(snap) return enabled() and not inventory.manual() and geometry.maceKind(snap.tool) == "wind" end
+function Mace.canUse(snap)
+  return enabled() and not inventory.manual() and geometry.stats(snap.tool).type == "mace" and geometry.maceKind(snap.tool) ~= "breach"
+end
 local function windMace(snap)
   local slots = inventory.slots() or {}
   for slot = 1, 9 do
@@ -168,8 +170,7 @@ function Mace.observe(snap)
   return false
 end
 local function falling(snap)
-  return not geometry.grounded(snap)
-    and snap.root.AssemblyLinearVelocity.Y < 0
+  return snap.root.AssemblyLinearVelocity.Y < 0
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand
     and snap.character:GetAttribute("LocalInWater") ~= true
@@ -189,7 +190,7 @@ local function opportunity(snap)
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
 function Mace.totemBlocked(snap)
-  if geometry.maceKind(snap.tool) ~= "wind" then
+  if not Mace.canUse(snap) then
     return false
   end
   if action and action.selection == snap.selection then
@@ -241,7 +242,7 @@ function Mace.prepare(snap)
       return false
     end
     -- Only wait for hit feedback; a missed swing is not a successful smash.
-    if not action.rejected and snap.now - action.at < 0.5 then
+    if native.attackPending(snap) then
       return true
     end
     action.rejected = nil
@@ -261,10 +262,7 @@ function Mace.prepare(snap)
       return false
     end
     action.chosen = nextTarget
-    if snap.tool == action.tool and snap.character:GetAttribute("LocalAttackSwing") ~= action.swing then
-      action.phase, action.at = "recover", snap.now
-      return true
-    end
+    -- A swing animation is not proof of an attack from this mode.
   else
     local value, tool = opportunity(snap)
     if not value then
@@ -307,6 +305,10 @@ function Mace.prepare(snap)
   return true
 end
 function Mace.strike(snap)
+  -- Contact can become valid between PreSimulation and PostSimulation.
+  if not action and Mace.canUse(snap) and geometry.maceReady(snap) and not spent and not native.attackPending(snap) then
+    Mace.prepare(snap)
+  end
   if not action or action.phase ~= "fall" or action.character ~= snap.character or action.selection ~= snap.selection
     or not Mace.canUse(snap) or snap.tool ~= action.tool or not geometry.maceReady(snap) then
     return

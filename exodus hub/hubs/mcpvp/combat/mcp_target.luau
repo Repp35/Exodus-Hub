@@ -104,6 +104,15 @@ function Target.observeView(snap)
   if looking then
     fight.lookAt = snap.now
   end
+  -- A living nearby opponent remains engaged even when a swing misses or feedback is late.
+  if value.distance <= tuning.focusRangeBlocks then
+    if fight.suspended then
+      fight.suspended = false
+      aim.reset()
+    end
+    fight.lookAt = snap.now
+    return
+  end
   local idle = combatTime(snap.now) - math.max(fight.lastAttackAt, fight.pursuitAt or -math.huge)
   if idle > tuning.attackIdleSeconds or not fight.chasing and snap.now - fight.lookAt > tuning.lookAwaySeconds then
     Target.abandon(snap, value)
@@ -288,10 +297,7 @@ function Target.observe(snap)
     owner = snap.character
   end
   if geometry.maceKind(snap.tool) == "wind" then
-    if fight then
-      Target.abandon(snap)
-    end
-    recent, attempted = nil, nil
+    -- Suspend ground processing while using an aerial mace, but keep its independent target.
     return
   end
   local current = Target.current(snap)

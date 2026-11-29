@@ -328,7 +328,8 @@ local function call(action, snap, direction)
     return false
   end
   if action == "Attack" and fn then
-    return snap.character:GetAttribute("LocalAttackSwing") ~= marker
+    -- Native animation markers are throttled to 150ms; dispatch and hit feedback are separate.
+    return accepted == true
   end
   if action == "Use" and fn then
     local class = snap.tool and snap.tool:GetAttribute("ClassItem")
@@ -423,11 +424,10 @@ function Native.attack(snap, target, direction)
   return submitAttack(snap, direction, "melee")
 end
 function Native.smash(snap, target, direction)
-  if Native.blocked(snap) or geometry.maceKind(snap.tool) ~= "wind" or not geometry.maceReady(snap) then
+  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or geometry.maceKind(snap.tool) == "breach" or not geometry.maceReady(snap) then
     return false
   end
-  local latest = math.max(lastAttack, tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge)
-  if snap.now - latest < 1 / 15 - 1e-6 or not geometry.hit(snap, target, snap.tool, direction) then
+  if snap.now - lastAttack < 1 / 15 - 1e-6 or not geometry.hit(snap, target, snap.tool, direction) then
     return false
   end
   -- The dump's automatic smash checks its swing throttle, not full weapon charge.

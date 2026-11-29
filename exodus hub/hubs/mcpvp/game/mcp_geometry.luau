@@ -218,11 +218,15 @@ function Geometry.maceDirection(snap, value, tool)
   -- Measure the actual eye ray against the native hitbox, never the root radius.
   local relative = units.toBlocks(snap.eye - value.root.Position)
   local crouch = value.character:GetAttribute("Sneaking") and 0.3 or 0
-  local x, z = math.clamp(relative.X, -0.29, 0.29), math.clamp(relative.Z, -0.29, 0.29)
-  local top = 0.5 - crouch
+  -- VoxelMeleeGeometry.Hit uses 0.96 + 0.32 studs horizontally and
+  -- 2.3 + 0.32 studs above the root, reduced by 0.96 when sneaking.
+  local edge = units.toBlocks(1.28 - 0.001)
+  local x, z = math.clamp(relative.X, -edge, edge), math.clamp(relative.Z, -edge, edge)
+  local top = units.toBlocks(2.62 - 0.001) - crouch
   local points = {
-    value.root.Position + units.offset(x, math.clamp(relative.Y, -1.24, top), z),
+    value.root.Position + units.offset(x, math.clamp(relative.Y, units.toBlocks(-4.32 + 0.001), top), z),
     value.root.Position + units.offset(0, top, 0),
+    value.root.Position + units.offset(x, top, z),
     Geometry.point(value.character, value.root),
     value.root.Position + units.offset(x, 0, z),
     value.root.Position + units.offset(0, -1, 0),
@@ -268,8 +272,7 @@ function Geometry.incoming(snap, target)
   return not obstruction or obstruction.Distance >= distance - units.toWorld(1 / 320)
 end
 function Geometry.maceReady(snap)
-  return not Geometry.grounded(snap)
-    and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) > units.toWorld(1.5)
+  return (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(1.5)
     and snap.root.AssemblyLinearVelocity.Y < 0
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand

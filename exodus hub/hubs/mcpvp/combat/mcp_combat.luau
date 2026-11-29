@@ -54,6 +54,7 @@ function Combat.serviceTotem(snap)
   end)
 end
 function Combat.prepare(snap)
+  supplies.observe(snap)
   if native.attackPending(snap) then
     phase = "attack_confirm"
     return
@@ -94,6 +95,18 @@ function Combat.prepare(snap)
     return
   end
   mace.observe(snap)
+  -- Resolve aerial contact before opening an inventory for maintenance.
+  if mace.canUse(snap) and mace.prepare(snap) then
+    melee.reset()
+    phase = "mace"
+    mace.strike(snap)
+    return
+  end
+  if supplies.refillStep(snap, not native.busy() and not native.blocked(snap) and not mace.inRange(snap)) then
+    melee.reset()
+    phase = "supplies"
+    return
+  end
   if native.manualItem(snap) and not mace.canUse(snap) then
     mace.reset()
     apple.reset()
@@ -167,7 +180,7 @@ function Combat.prepare(snap)
   end
 end
 function Combat.strike(snap)
-  if phase == "mace" then
+  if phase == "mace" or mace.canUse(snap) and not apple.busy() and not survival.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
     mace.strike(snap)
     return
   end
@@ -207,7 +220,7 @@ Combat.__contract = {
     Native = { "busy", "blocked", "snapshot", "manualItem", "attackPending" },
     Melee = { "reset", "request", "prepare", "strike", "state", "inRange" },
     Pearl = { "busy", "observe", "prepare", "cancelPrepared", "state" },
-    Supplies = { "busy", "step", "totemStep", "release", "state" },
+    Supplies = { "busy", "step", "totemStep", "observe", "refillStep", "release", "state" },
     Survival = { "busy", "step", "reset", "state" },
   },
 }
