@@ -5,11 +5,20 @@ local geometry, utils, units, tuning, input, gui, world, scope
 local humanoids, held, lastLook, lastCamera = {}, nil, nil, nil
 local manualAt, resumeAt, stick = -math.huge, 0, false
 local manualSerial, checkedSerial = 0, 0
+local suspended = false
 function Aim.reset()
   held, lastLook, lastCamera, resumeAt = nil, nil, nil, 0
   checkedSerial = manualSerial
 end
+function Aim.suspend(value)
+  value = value == true
+  if suspended ~= value then
+    suspended = value
+    Aim.reset()
+  end
+end
 function Aim.teardown()
+  suspended = false
   if scope then
     scope.destroy()
     scope = nil
@@ -27,7 +36,7 @@ function Aim.setup(deps)
   if ok and type(base) == "table" and type(base.Adjust) == "function" then
     local original = base.Adjust
     local function adjust(frame)
-      if utils.isActive() and utils.getConfigValue("MCAimAssist") then
+      if utils.isActive() and (suspended or utils.getConfigValue("MCAimAssist")) then
         return frame
       end
       return original(frame)
@@ -84,7 +93,7 @@ function Aim.looking(snap, value, margin)
   return point.Z > 0 and point.X >= -size.X * margin and point.X <= size.X * (1 + margin) and point.Y >= -size.Y * margin and point.Y <= size.Y * (1 + margin)
 end
 function Aim.canTurn(snap, direction, margin)
-  if snap.now < resumeAt then
+  if suspended or snap.now < resumeAt then
     return false
   end
   local localDirection = snap.camera.CFrame:VectorToObjectSpace(direction)
@@ -129,7 +138,7 @@ function Aim.pause(snap)
   checkedSerial = manualSerial
 end
 function Aim.turn(snap, desired, dt, emergency, margin)
-  if snap.now < resumeAt or not emergency and not Aim.canTurn(snap, desired, margin) then
+  if suspended or snap.now < resumeAt or not emergency and not Aim.canTurn(snap, desired, margin) then
     return false
   end
   local frame = snap.camera.CFrame
@@ -214,6 +223,7 @@ local function assist(snap)
   return best
 end
 function Aim.step(snap, focus, dt, recovery)
+  if suspended then return end
   local lock, enabled = utils.getConfigValue("MCAimLock"), utils.getConfigValue("MCAimAssist")
   if lock and focus then
     resumeAt = 0
@@ -267,7 +277,7 @@ function Aim.step(snap, focus, dt, recovery)
   lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
 end
 Aim.__contract = {
-  provides = { "setup", "reset", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused" },
+  provides = { "setup", "reset", "suspend", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused" },
   requires = { Geometry = "mcpgeometry", Utils = "utils", Units = "mcpunits", Options = "mcpoptions", Lifetime = "lifetime" },
   requiresMethods = {
     Geometry = { "point", "visible" },

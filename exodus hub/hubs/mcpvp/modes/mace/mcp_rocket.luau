@@ -5,7 +5,8 @@ local Rocket = {}
 local native, inventory, geometry, mace, plan, actions, units
 local session, lastReason
 local FLAT = Vector3.new(1, 0, 1)
-local MIN_CLIMB, MAX_CLIMB, REBOUND_HEIGHT, MAX_TARGET_DISTANCE = 12, 32, 4.5, 32
+local CLIMB_HEIGHT, REBOUND_HEIGHT, MAX_TARGET_DISTANCE = 20, 4.5, 32
+local CHEST_FALL_RESERVE = 7
 function Rocket.setup(deps)
   native, inventory, geometry, mace, plan, actions, units = deps.Native, deps.Inventory, deps.Geometry, deps.Mace, deps.Plan, deps.Actions, deps.Units
   return true
@@ -162,7 +163,7 @@ local function lockDirection(snap, direction)
   return true
 end
 local function cameraReady(snap, elapsed)
-  return session.direction and (snap.camera.CFrame.LookVector:Dot(session.direction) >= 0.998 or elapsed >= 0.18)
+  return session.direction and snap.camera.CFrame.LookVector:Dot(session.direction) >= 0.9998
 end
 -- The kit supplies hotbar Use items that alternate SwapElytra/SwapChestplate.
 -- Do not search for or remotely equip a separate armor Tool from the inventory.
@@ -260,7 +261,8 @@ function Rocket.feedback(snap, blocked, value, operation)
   return true
 end
 function Rocket.strike(snap)
-  if not session or session.phase ~= "strike" or native.blocked(snap) or gliding(snap) then
+  if not session or session.phase ~= "strike" or native.blocked(snap) or gliding(snap)
+    or snap.character:GetAttribute("ArmorChest") == "Elytra" then
     return
   end
   if not native.equip(snap, session.tool) then
@@ -298,7 +300,7 @@ function Rocket.render(snap, dt)
   if not session or session.character ~= snap.character then
     return false
   end
-  if session.direction then
+  if session.direction and session.phase == "aim_locked" and snap.character:GetAttribute("ArmorChest") ~= "Elytra" and not gliding(snap) then
     native.steer(snap, session.direction, true, dt)
   end
   return true
@@ -336,32 +338,34 @@ function Rocket.step(snap)
   end
   local current, elapsed = session.phase, snap.now - session.phaseAt
   if current == "acquire" then
-    if not session.chosen then
-      local route = plan.choose(snap)
-      if not route then
-        if elapsed > 1.2 then Rocket.reset(false, "no_target") end
-        return session ~= nil
-      end
-      session.chosen = route.value
-      session.misses = session.failures[route.value.character] or 0
-      if horizontalDistance(snap) > MAX_TARGET_DISTANCE then
-        Rocket.reset(false, "target_too_far")
-        return false
-      end
-    end
-    session.climbHeight = math.clamp(horizontalDistance(snap) * 1.6 + 8, MIN_CLIMB, MAX_CLIMB)
+    -- The first climb is independent of the opponent's position or presence.
+    session.climbStartY = nil
     session.leg = "climb"
     phase("chest_aim", snap.now)
   elseif current == "chest_aim" then
     local ready = swapArmor(snap, false)
     if ready == true and not gliding(snap) and not inventory.pending() and inventory.close() then
       if session.leg == "climb" then
-        if not plan.clear(snap, snap.root.Position, snap.root.Position + units.offset(0, session.climbHeight, 0)) then
+        if not plan.clear(snap, snap.root.Position, snap.root.Position + units.offset(0, CLIMB_HEIGHT, 0)) then
           fail(snap, "climb_obstructed")
           return session ~= nil
         end
+        session.climbStartY = snap.root.Position.Y
         lockDirection(snap, Vector3.new(0, 1, 0))
       else
+        if not session.chosen then
+          local route = plan.choose(snap)
+          if not route then
+            Rocket.reset(false, "no_target")
+            return false
+          end
+          session.chosen = route.value
+          session.misses = session.failures[route.value.character] or 0
+          if horizontalDistance(snap) > MAX_TARGET_DISTANCE then
+            Rocket.reset(false, "target_too_far")
+            return false
+          end
+        end
         -- Exactly one prediction at the start of the dive, never updated in flight.
         local point = plan.predict(snap, session.chosen) + units.offset(0, 0.5, 0)
         local delta = point - snap.eye
@@ -378,7 +382,18 @@ function Rocket.step(snap)
     end
   elseif current == "aim_locked" then
     if cameraReady(snap, elapsed) then
-      phase("wings", snap.now)
+      local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
+      local directFall = session.leg == "dive" and height(snap) >= 2.5
+        and ((session.divePoint - position) * FLAT).Magnitude <= units.toWorld(1.1)
+        and ((session.divePoint - position - velocity * 0.25) * FLAT).Magnitude <= units.toWorld(1.35)
+      if directFall then
+        -- Already overhead: keep the chestplate on and fall naturally.
+        phase("drop", snap.now)
+      else
+        phase("wings", snap.now)
+      end
+    elseif elapsed > 0.8 then
+      fail(snap, "aim_timeout")
     end
   elseif current == "wings" then
     local ready = swapArmor(snap, true)
@@ -419,6 +434,7 @@ function Rocket.step(snap)
       if elapsed > 0.15 then fail(snap, "glide_lost") end
     elseif session.leg == "dive" and not session.shot and plan.contact(snap, session.chosen) then
       phase("drop", snap.now)
+      swapArmor(snap, false)
     elseif startShot(snap) and session then
       native.equip(snap, session.tool)
       phase("flight", snap.now)
@@ -429,9 +445,10 @@ function Rocket.step(snap)
     -- No target refresh, steering recalculation, movement input or extra rocket in this phase.
     local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
     if session.leg == "climb" then
-      if height(snap) >= session.climbHeight or elapsed >= 0.25 and velocity.Y <= 0 and height(snap) >= 4 then
+      if position.Y >= session.climbStartY + units.toWorld(CLIMB_HEIGHT) then
         session.leg = "dive"
         phase("chest_aim", snap.now)
+        swapArmor(snap, false)
       elseif elapsed > 2.5 or geometry.grounded(snap) or not gliding(snap) then
         fail(snap, "climb_failed")
       end
@@ -439,9 +456,14 @@ function Rocket.step(snap)
       local delta = session.divePoint - position
       local along = delta:Dot(session.direction)
       local speed = math.max(units.toWorld(12), velocity:Dot(session.direction))
-      local armorLead = math.clamp(latency(snap) + 0.12, 0.16, 0.5)
-      if along <= speed * armorLead or height(snap) <= 3.5 or plan.contact(snap, session.chosen) then
+      local armorLead = math.clamp(latency(snap) + 0.28, 0.34, 0.8)
+      local remainingHeight = (position.Y - session.divePoint.Y) / units.toWorld(1)
+      local fallLead = math.max(0, -velocity.Y) * armorLead / units.toWorld(1)
+      if along <= units.toWorld(4) + speed * armorLead
+        or remainingHeight <= CHEST_FALL_RESERVE + fallLead
+        or plan.contact(snap, session.chosen) then
         phase("drop", snap.now)
+        swapArmor(snap, false)
       elseif elapsed > 2.2 or geometry.grounded(snap) or not gliding(snap) then
         fail(snap, "dive_missed")
       end

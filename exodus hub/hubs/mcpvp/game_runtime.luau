@@ -150,6 +150,7 @@ function Runtime.bind(loaded)
   service:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 1, function(dt)
     run("aim", function()
       loaded.mcpinventory.present()
+      aim.suspend(loaded.mcprocket.busy())
       local snap = snapshot()
       if snap then
         if loaded.mcprocket.busy() then
@@ -217,7 +218,10 @@ function Runtime.command(kind)
       return false, "Aguarde o item atual terminar."
     end
     modules.autopearl.cancelPrepared(snap)
-    return modules.mcprocket.start(snap)
+    local started, reason = modules.mcprocket.start(snap)
+    modules.mcpaim.suspend(started)
+    if started then modules.mcpnative.clearAim() end
+    return started, reason
   end
   if modules.mcprocket.busy() then
     return false, "Encerre o combo Foguete primeiro."
