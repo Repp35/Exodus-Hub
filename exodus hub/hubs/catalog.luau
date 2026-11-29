@@ -13,11 +13,11 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · MCPvP carregado.",
     modules = {
-      { name = "autopearl", path = "hubs/mcpvp/combat/auto_pearl.luau", hash = "586b9de9c32529574592bb21b5ff2c84edd34cbd497b6b9d1d7d154161727ee0" },
+      { name = "autopearl", path = "hubs/mcpvp/combat/auto_pearl.luau", hash = "970251ebf4ac746aeaedf7ee4657bb576061ff7f4d54581a67d502f2268f4604" },
       { name = "mcpaim", path = "hubs/mcpvp/combat/mcp_aim.luau", hash = "4effe8bbb7edb329f0667e8f4ae3b32553bffb5ead8cb83baca302ed31ff75cd" },
       { name = "mcpcombat", path = "hubs/mcpvp/combat/mcp_combat.luau", hash = "90175acc07a1bf4b4a202d4a6f3a026403e1c8ab5e936a7c83a61c4f493598a1" },
       { name = "mcptarget", path = "hubs/mcpvp/combat/mcp_target.luau", hash = "377bd2b3e35238bdbb6db7d7f9949012717aa6e2ef326e65a2a0b4d115c60e17" },
-      { name = "mcpballistics", path = "hubs/mcpvp/game/mcp_ballistics.luau", hash = "1ce1385539504406533c067c27769eba86260d9fcbaa3467dd61e9de20913366" },
+      { name = "mcpballistics", path = "hubs/mcpvp/game/mcp_ballistics.luau", hash = "b7067bf0cb5d3bebb9574ff6945bfcc970cc10083aef72483ed338ddb383687d" },
       { name = "mcpgeometry", path = "hubs/mcpvp/game/mcp_geometry.luau", hash = "ccb67e5b6bd76843af0880eb7d8711df2d46b068933b77d6979daef69b58c3f7" },
       { name = "mcpmotion", path = "hubs/mcpvp/game/mcp_motion.luau", hash = "1a128fad60ddc883b90cd8b0afb7b81eec1f9851a071555d74ed208c60e3a9cc" },
       { name = "mcpunits", path = "hubs/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },

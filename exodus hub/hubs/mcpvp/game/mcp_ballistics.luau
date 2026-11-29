@@ -145,7 +145,7 @@ local function hitsPlayer(origin, velocity, gravity, drag, duration, target, oth
       contact = time + STEP * fraction
     end
     if hit then
-      if not contact and not (policy and policy.groundAim) then
+      if not contact and not (policy and (policy.groundAim or policy.floorAim)) then
         return nil
       end
       local impact, impactTime = units.toBlocks(hit.Position), time + STEP * solid
@@ -177,7 +177,7 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
   local function required(time)
     local travel, drop = coefficients(time, drag)
     local destination = target.predict(time) + aimOffset
-    if policy and policy.groundAim then
+    if policy and (policy.groundAim or policy.floorAim) then
       local feet = target.predict(time) - Vector3.new(0, 1.25, 0)
       local floor = workspace:Raycast(units.toWorld(feet + Vector3.new(0, 1 / 32, 0)), units.offset(0, -2 - 1 / 32, 0), params)
       if not floor then
@@ -208,8 +208,12 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
       local direction = velocity.Unit
       local launchVelocity = direction * speed + inherited
       local highShot = policy and (direction.Y > policy.lowPitch or launchVelocity.Unit.Y > policy.lowPitch)
-      -- Elevated shots require a confirmed enemy pearl escape.
-      if policy and policy.groundAim and direction.Y >= 0 or highShot and not policy.allowHigh then
+      -- Enforce the distance cap on both the requested direction and inherited launch velocity.
+      if
+        policy and policy.maxPitch and (direction.Y > policy.maxPitch or launchVelocity.Unit.Y > policy.maxPitch)
+        or policy and policy.groundAim and direction.Y >= 0
+        or highShot and not policy.allowHigh
+      then
         low, previous = high, error
         continue
       end
@@ -223,7 +227,7 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
             origin = origin,
             high = highShot == true,
             verify = function(actualDirection)
-              if policy and policy.groundAim and actualDirection.Y >= 0 then
+              if policy and policy.maxPitch and actualDirection.Y > policy.maxPitch or policy and policy.groundAim and actualDirection.Y >= 0 then
                 return nil
               end
               local body, point, at =

@@ -185,6 +185,10 @@ function Pearl.route(snap, position, elevated)
   local direction, duration = ballistics.solve(origin, landing, speed, gravity, ray, tuning.pearlMaxFlight, drag)
   return direction and { direction = direction, duration = duration, landing = landing, origin = origin } or nil
 end
+local function pitchLimit(snap, value)
+  local distance = (units.toBlocks(value.root.Position - snap.root.Position) * Vector3.new(1, 0, 1)).Magnitude
+  return math.sin(math.rad(math.clamp((distance - 6) * 1.5, 0, 60)))
+end
 local function plan(snap, value)
   local ray = params(snap)
   local roundTrip = measuredLatency
@@ -221,11 +225,11 @@ local function plan(snap, value)
     tuning.pearlMaxFlight,
     units.toBlocks(snap.root.Position),
     value.distance <= 6,
-    function() return true end,
+    function(direction) return direction.Y <= pitchLimit(snap, value) end,
     {
-      allowHigh = target.chasing(snap, value),
-      groundAim = not target.chasing(snap, value)
-        and (units.toBlocks(value.root.Position - snap.root.Position) * Vector3.new(1, 0, 1)).Magnitude < tuning.pearlLobRangeBlocks,
+      allowHigh = true,
+      floorAim = true,
+      maxPitch = pitchLimit(snap, value),
       lobRange = tuning.pearlLobRangeBlocks,
       lowPitch = math.sin(math.rad(tuning.pearlLowPitchDegrees)),
       landingRadius = tuning.pearlLandingRadiusBlocks,
@@ -238,7 +242,11 @@ local function plan(snap, value)
     if flat.Magnitude > tuning.pearlLobRangeBlocks then
       for _, distance in ipairs({ 32, 24, 16 }) do
         local candidate = Pearl.route(snap, origin + flat.Unit * distance, true)
-        if candidate and (candidate.landing - units.toBlocks(value.root.Position)).Magnitude < gap.Magnitude - 4 then
+        if
+          candidate
+          and candidate.direction.Y <= pitchLimit(snap, value)
+          and (candidate.landing - units.toBlocks(value.root.Position)).Magnitude < gap.Magnitude - 4
+        then
           local direction = candidate.direction
           candidate.high = direction.Y > math.sin(math.rad(tuning.pearlLowPitchDegrees))
           candidate.verify = function(actual)
@@ -263,16 +271,10 @@ local function rangeAllows(snap)
   if not shot or not shot.chosen then
     return true
   end
-  if target.chasing(snap, shot.chosen) then
-    return true
+  if shot.plan.direction.Y > pitchLimit(snap, shot.chosen) then
+    return false
   end
-  local launch = shot.plan.direction * speed + units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance
-  if not shot.plan.high and launch.Unit.Y <= math.sin(math.rad(tuning.pearlLowPitchDegrees)) then
-    return true
-  end
-  local flat = Vector3.new(1, 0, 1)
-  return (units.toBlocks(shot.chosen.root.Position - snap.root.Position) * flat).Magnitude >= tuning.pearlLobRangeBlocks
-    and ((shot.plan.landing - units.toBlocks(snap.root.Position)) * flat).Magnitude >= tuning.pearlLobRangeBlocks
+  return true
 end
 local function advance(snap)
   if not shot or shot.phase ~= "equip" then
