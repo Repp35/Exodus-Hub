@@ -2,6 +2,7 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
+  { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
   { title = "Assistência de mira", label = "MIRA", key = "MCAimAssist", prefix = "MCAimAssistBall" },
   { title = "Ataque automático", label = "ATAQUE", key = "MCAutoSword", prefix = "MCSwordBall" },
@@ -112,6 +113,12 @@ GameUI.definition = {
           title = "Sobrevivência",
           column = 2,
           components = {
+            {
+              kind = "toggle",
+              title = "Maçã automática",
+              key = "MCAutoApple",
+              description = "Antecipa a maçã pelo dano e ritmo dos golpes recebidos.",
+            },
             {
               kind = "toggle",
               title = "Poções automáticas",

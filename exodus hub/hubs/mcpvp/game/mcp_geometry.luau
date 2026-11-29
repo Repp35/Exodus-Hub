@@ -221,10 +221,10 @@ local function clearance(snap)
   local ray, room = params(snap, true), 1.3
   local feet = snap.root.Position - units.offset(0, 1.25, 0)
   for _, offset in ipairs({ Vector3.zero, Vector3.new(0.28, 0, 0), Vector3.new(-0.28, 0, 0), Vector3.new(0, 0, 0.28), Vector3.new(0, 0, -0.28) }) do
-    local top = feet + units.toWorld(offset + Vector3.new(0, 1.9, 0))
+    local top = feet + units.toWorld(offset + Vector3.new(0, 63 / 32, 0))
     local hit = world:Raycast(top, units.offset(0, 1.36, 0), ray)
     if hit then
-      room = math.min(room, math.max(0, units.toBlocks(hit.Distance) - 0.06))
+      room = math.min(room, math.max(0, units.toBlocks(hit.Distance) - 1 / 320))
     end
   end
   return room
@@ -232,11 +232,21 @@ end
 function Geometry.headroom(snap) return clearance(snap) >= 1.3 - 1 / 320 end
 function Geometry.criticalWindow(snap)
   local room = clearance(snap)
-  if room < 3 / 64 then
+  if room <= 1 / 320 then
     return nil
   end
-  -- Under a low ceiling, charge first: the head collision creates a much shorter fall window.
-  return room >= 1.3 - 1 / 320 and 0.28 or 0
+  local height, velocity = 0, 8.4
+  for tick = 1, 12 do
+    if velocity <= 0 then
+      return tick * 0.05
+    end
+    if height + velocity * 0.05 >= room then
+      return (tick + 1) * 0.05
+    end
+    height += velocity * 0.05
+    velocity = (velocity - 1.6) * 0.98
+  end
+  return 0.3
 end
 function Geometry.jumpRisk(snap, position)
   local crystalConfig = gameConfig and gameConfig.Items and gameConfig.Items.EndCrystal

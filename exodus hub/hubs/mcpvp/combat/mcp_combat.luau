@@ -2,17 +2,21 @@
 --!optimize 2
 -- The coordinator owns action priority. Modes own their requests and transitions.
 local Combat = {}
-local native, melee, pearl, supplies, survival, target
+local native, melee, pearl, supplies, survival, target, apple
 local phase = "idle"
 function Combat.setup(deps)
-  native, melee, pearl, supplies, survival, target = deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target
+  native, melee, pearl, supplies, survival, target, apple = deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple
   return true
 end
 function Combat.reset()
+  apple.reset()
   melee.reset()
   phase = "idle"
 end
 local function occupied()
+  if apple.busy() then
+    return "apple"
+  end
   if survival.busy() then
     return "survival"
   end
@@ -35,12 +39,20 @@ function Combat.request(snap, chosen)
 end
 function Combat.prepare(snap)
   pearl.observe(snap)
+  apple.observe(snap)
   if native.manualItem(snap) then
+    apple.reset()
     melee.reset()
     pearl.cancelPrepared(snap)
     survival.reset()
     supplies.release()
     phase = "manual"
+    return
+  end
+  if apple.step(snap, not supplies.busy() and not native.busy() and not pearl.busy() and not survival.busy()) then
+    melee.reset()
+    pearl.cancelPrepared(snap)
+    phase = "apple"
     return
   end
   local surviving = survival.step(snap, not supplies.busy() and not native.busy())
@@ -70,6 +82,7 @@ end
 function Combat.state()
   return {
     owner = phase,
+    apple = apple.state(),
     target = target.state(),
     melee = melee.state(),
     pearl = pearl.state(),
@@ -79,8 +92,17 @@ function Combat.state()
 end
 Combat.__contract = {
   provides = { "setup", "reset", "request", "prepare", "strike", "state" },
-  requires = { Native = "mcpnative", Melee = "mcpmelee", Pearl = "autopearl", Supplies = "mcpsupplies", Survival = "mcpsurvival", Target = "mcptarget" },
+  requires = {
+    Native = "mcpnative",
+    Melee = "mcpmelee",
+    Pearl = "autopearl",
+    Supplies = "mcpsupplies",
+    Survival = "mcpsurvival",
+    Target = "mcptarget",
+    Apple = "mcpapple",
+  },
   requiresMethods = {
+    Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem" },
     Melee = { "reset", "request", "prepare", "strike", "state", "inRange" },

@@ -2,7 +2,7 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCAutoApple", "MCCombatStartHits", "MCCombatStartWindow" },
+  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow" },
   defaults = {
     MCAimLock = true,
     MCAimAssist = true,
@@ -10,6 +10,7 @@ Options.__config = {
     MCAutoStrength = true,
     MCAutoSpeed = true,
     MCAutoEscape = true,
+    MCAutoApple = false,
     MCAutoCrit = true,
     MCAutoSword = true,
     MCAutoPearl = true,
@@ -23,6 +24,7 @@ Options.__config = {
     MCAutoStrength = "boolean",
     MCAutoSpeed = "boolean",
     MCAutoEscape = "boolean",
+    MCAutoApple = "boolean",
     MCAutoCrit = "boolean",
     MCAutoSword = "boolean",
     MCAutoPearl = "boolean",
@@ -51,7 +53,6 @@ function Options.migrateConfig(data)
     "MCAimStrength",
     "MCAimSide",
     "MCCritJump",
-    "MCAutoApple",
     "MCCombatStartHits",
     "MCCombatStartWindow",
     "MCAdvancedSettings",

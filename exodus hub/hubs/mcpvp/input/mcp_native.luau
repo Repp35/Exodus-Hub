@@ -11,6 +11,7 @@ local inventorySelection = 0
 local sprintOwner, sprintWasOn, sprintAt
 local nextLibraryScan = 0
 local dispatchUntil = 0
+local holdingUse
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
     if restoreAim then
@@ -219,6 +220,40 @@ function Native.weapon(snap, target)
     end
   end
   return tool
+end
+function Native.holdUse(snap, begin)
+  if not controller or type(controller.BeginTouch) ~= "function" or type(controller.EndTouch) ~= "function" then
+    return false
+  end
+  if not begin then
+    if holdingUse then
+      pcall(controller.EndTouch, "Use")
+    end
+    holdingUse = nil
+    return true
+  end
+  if holdingUse == snap.character then
+    return true
+  end
+  if Native.blocked(snap) then
+    return false
+  end
+  dispatching, dispatchUntil = true, os.clock() + 0.5
+  local ok, accepted = pcall(controller.BeginTouch, "Use")
+  dispatching = false
+  holdingUse = ok and accepted and snap.character or nil
+  return holdingUse ~= nil
+end
+function Native.appleDuration(tool)
+  local duration = tonumber(tool and tool:GetAttribute("EatingDuration"))
+  if not duration and tool then
+    duration = (tonumber((tool:GetAttribute("EatingUntil"))) or 0) - (tonumber((tool:GetAttribute("EatingStarted"))) or 0)
+  end
+  if duration and duration > 0 and duration < 10 then
+    return duration
+  end
+  local config = library("GameConfig")
+  return config and config.Items and config.Items.GoldenApple and tonumber(config.Items.GoldenApple.eat) or 1.6
 end
 function Native.charge(snap)
   local speed = geometry.stats(snap.tool).speed or 1.6
@@ -444,6 +479,7 @@ function Native.busy()
   return dispatching == true
 end
 function Native.reset()
+  Native.holdUse(nil, false)
   preferred, expected = nil, nil
   selectionRevision, manualChoice = 0, false
   inventorySelection = 0
@@ -473,6 +509,8 @@ Native.__contract = {
     "find",
     "equip",
     "charge",
+    "holdUse",
+    "appleDuration",
     "weapon",
     "manualItem",
     "restore",
