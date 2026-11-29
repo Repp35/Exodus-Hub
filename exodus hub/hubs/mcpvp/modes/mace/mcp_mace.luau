@@ -355,7 +355,7 @@ function Mace.aim(snap, direction)
   return true
 end
 function Mace.renderAim(snap, dt)
-  if native.renderAim(snap) then
+  if native.renderAim(snap, dt) then
     windVisual, visualAim = nil, nil -- the actual hit pose supersedes the wind-use pose
     return true
   end

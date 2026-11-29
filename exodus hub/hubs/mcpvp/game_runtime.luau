@@ -164,9 +164,6 @@ function Runtime.bind(loaded)
         if loaded.mcpmace.renderAim(snap, dt) then
           return
         end
-        if native.renderAim(snap) then
-          return
-        end
         if loaded.mcpmace.canUse(snap) or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
           -- Wind Burst owns only its submitted smash ray; no sword aim state is touched.
           return

@@ -425,25 +425,44 @@ function Native.face(snap, value)
   if not value or not value.root.Parent then
     return false
   end
-  visualHit = { character = snap.character, target = value, untilAt = snap.now + 0.18 }
-  local point = geometry.point(value.character, value.root)
-  if (point - snap.camera.CFrame.Position).Magnitude > 0.001 then
-    snap.camera.CFrame = CFrame.lookAt(snap.camera.CFrame.Position, point)
+  if visualHit and visualHit.character == snap.character and visualHit.camera == snap.camera and visualHit.target.character == value.character then
+    -- Repeated attacks must not restart a turn that is already in progress.
+    visualHit.target = value
+    return true
   end
+  visualHit = {
+    character = snap.character,
+    camera = snap.camera,
+    target = value,
+    original = snap.camera.CFrame.Rotation,
+    elapsed = 0,
+    deadline = snap.now + 0.5,
+  }
   return true
 end
-function Native.renderAim(snap)
+function Native.renderAim(snap, dt)
   if not visualHit then
     return false
   end
   local hit = visualHit
-  if hit.character ~= snap.character or snap.now >= hit.untilAt or not hit.target.root.Parent then
+  if hit.character ~= snap.character or hit.camera ~= snap.camera or snap.now >= hit.deadline or not hit.target.root.Parent then
     visualHit = nil
     return false
   end
   local point = geometry.point(hit.target.character, hit.target.root)
-  if (point - snap.camera.CFrame.Position).Magnitude > 0.001 then
-    snap.camera.CFrame = CFrame.lookAt(snap.camera.CFrame.Position, point)
+  local position = snap.camera.CFrame.Position
+  if (point - position).Magnitude <= 0.001 then
+    visualHit = nil
+    return false
+  end
+  -- Same duration and smoothstep as the downward wind turn, with no return leg.
+  hit.elapsed += math.clamp(dt or 1 / 60, 0, 0.05)
+  local alpha = math.clamp(hit.elapsed / 0.08, 0, 1)
+  local eased = alpha * alpha * (3 - 2 * alpha)
+  local desired = CFrame.lookAt(position, point).Rotation
+  snap.camera.CFrame = CFrame.new(position) * hit.original:Lerp(desired, eased)
+  if alpha >= 1 then
+    visualHit = nil
   end
   return true
 end
