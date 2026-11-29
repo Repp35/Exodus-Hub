@@ -202,12 +202,13 @@ local function assist(snap)
     end
     held = nil
   end
-  local best, score
+  local best, score, bestKey
   for human in pairs(humanoids) do
     local aim, _, visible = direction(snap, human.Parent, tuning.assistRangeBlocks)
     local rank = aim and look:Dot(aim)
-    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score) then
-      held, best, score = human.Parent, aim, rank
+    local key = human.Parent and human.Parent:GetFullName() or ""
+    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score or rank == score and key < bestKey) then
+      held, best, score, bestKey = human.Parent, aim, rank, key
     end
   end
   return best

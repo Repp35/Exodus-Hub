@@ -2,6 +2,7 @@
 --!optimize 2
 local Geometry = {}
 local units, world, players, weapons, boxes, shields, rules, gameConfig, collision
+local scene
 local storage, nextScan = nil, 0
 local function library(name, methods)
   local source = storage:FindFirstChild(name)
@@ -37,6 +38,7 @@ function Geometry.ready()
 end
 function Geometry.setup(deps)
   units, world, players = deps.Units, deps.Utils.getWorkspace(), game:GetService("Players")
+  scene = deps.World
   storage, nextScan = game:GetService("ReplicatedStorage"), 0
   weapons, boxes, shields, rules, gameConfig, collision = nil, nil, nil, nil, nil, nil
   Geometry.ready()
@@ -102,24 +104,7 @@ function Geometry.falling(snap)
     and snap.player:GetAttribute("LocalGliding") ~= true
     and snap.character:GetAttribute("Gliding") ~= true
 end
-local function params(snap, actors)
-  local ignored = { snap.character, snap.camera }
-  if actors then
-    for _, player in ipairs(players:GetPlayers()) do
-      if player.Character then
-        ignored[#ignored + 1] = player.Character
-      end
-    end
-    local bots = world:FindFirstChild("ArenaPvPBots")
-    if bots then
-      ignored[#ignored + 1] = bots
-    end
-  end
-  local value = RaycastParams.new()
-  value.FilterType, value.RespectCanCollide, value.IgnoreWater = Enum.RaycastFilterType.Exclude, true, actors == true
-  value.FilterDescendantsInstances = ignored
-  return value
-end
+local function params(snap, actors) return scene.ray(snap, actors and "melee" or "visibility") end
 function Geometry.visible(snap, point, character, origin)
   origin = origin or snap.eye
   local hit = world:Raycast(origin, point - origin, params(snap, false))
@@ -164,8 +149,8 @@ function Geometry.hit(snap, target, tool, direction, horizontalMargin)
     local other = boxes.Hit(snap.eye, direction, root.Position, character:GetAttribute("Sneaking"), distance)
     return other ~= nil and other < distance
   end
-  for _, player in ipairs(players:GetPlayers()) do
-    if player.Character and closer(player.Character) then
+  for _, character in ipairs(scene.characters(snap)) do
+    if closer(character) then
       return nil
     end
   end
@@ -331,6 +316,10 @@ function Geometry.criticalWindow(snap)
   return 0.3
 end
 function Geometry.jumpRisk(snap, position)
+  local baseline = position == nil
+  if baseline and snap.crystalRisk then
+    return snap.crystalRisk[1], snap.crystalRisk[2]
+  end
   local crystalConfig = gameConfig and gameConfig.Items and gameConfig.Items.EndCrystal
   local power = tonumber(crystalConfig and crystalConfig.power) or 6
   power = power > 0 and power < math.huge and power or 6
@@ -372,7 +361,11 @@ function Geometry.jumpRisk(snap, position)
       dangerous(low, high)
     end
   end
-  return nearest <= radius * radius, nearest
+  local danger = nearest <= radius * radius
+  if baseline then
+    snap.crystalRisk = { danger, nearest }
+  end
+  return danger, nearest
 end
 function Geometry.pearlSafe(snap, landing)
   local currentRisk, currentDistance = Geometry.jumpRisk(snap)
@@ -406,7 +399,7 @@ Geometry.__contract = {
     "melee",
     "blocking",
   },
-  requires = { Units = "mcpunits", Utils = "utils" },
-  requiresMethods = { Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace" } },
+  requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld" },
+  requiresMethods = { World = { "ray", "characters" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace" } },
 }
 return Geometry

@@ -4,9 +4,11 @@ local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
 local windTool, windCount, windCharacter, windSelection
+local cycle
 local windAction, visualAim, windVisual
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
+  cycle = deps.Cycle
   return true
 end
 local function enabled() return utils.getConfigValue("MCAutoMace") == true end
@@ -28,12 +30,10 @@ local function finishWindAim()
     camera.CFrame = CFrame.new(camera.CFrame.Position) * current.original
   end
 end
-function Mace.reset()
+function Mace.reset(manual)
   finishWindAim()
-  local snap = native.snapshot()
-  if windAction and snap and windAction.character == snap.character then
-    native.restore(snap, windAction.previous, true, windAction.selection)
-  end
+  local snap = not manual and native.snapshot() or nil
+  cycle.cancel(windAction, snap, "reset")
   windAction, visualAim = nil, nil
   clear(snap)
   owner, spent = nil, false
@@ -43,9 +43,7 @@ function Mace.reset()
 end
 function Mace.busy() return action ~= nil end
 function Mace.state() return action and action.phase or "idle" end
-function Mace.canUse(snap)
-  return enabled() and not inventory.manual() and geometry.stats(snap.tool).type == "mace" and geometry.maceKind(snap.tool) ~= "breach"
-end
+function Mace.canUse(snap) return enabled() and not inventory.manual() and geometry.stats(snap.tool).type == "mace" and geometry.maceKind(snap.tool) ~= "breach" end
 local function windMace(snap)
   local slots = inventory.slots() or {}
   for slot = 1, 9 do
@@ -64,7 +62,7 @@ function Mace.throwWind(snap)
   if not tool then
     return false
   end
-  windAction = { character = snap.character, selection = snap.selection, previous = snap.tool, tool = tool, at = snap.now, phase = "equip" }
+  windAction = cycle.create(snap, "wind", tool)
   return true
 end
 function Mace.windBusy() return windAction ~= nil end
@@ -73,60 +71,31 @@ function Mace.windStep(snap)
   if not current then
     return false
   end
-  if current.character ~= snap.character or current.selection ~= snap.selection or inventory.manual() then
-    finishWindAim()
-    windAction = nil
-    return false
-  end
   if current.phase == "confirm" then
-    local state = native.useState(snap, current)
-    if state ~= nil then
-      current.failed, current.phase = not state, "restore"
+    local result = native.useState(snap, current)
+    if result ~= nil then
+      current.confirmed = result
+      -- Restoration can choose a Wind Burst mace only after observed consumption.
+      if result and windSwapEnabled() then
+        current.previous = windMace(snap) or current.previous
+        current.keep = geometry.maceKind(current.previous) == "wind"
+      end
+      current.phase, current.restoreAt = "restore", snap.now
     end
   end
-  if current.phase == "restore" then
-    if windVisual then
-      if snap.now < windVisual.deadline then
-        return true
-      end
+  local before = current.phase
+  local done = cycle.step(current, snap, Vector3.new(0, -1, 0), true)
+  if done then
+    if current.confirmed and current.keep and snap.tool == current.previous then
+      native.keep(current.previous)
+    end
+    if not current.confirmed then
       finishWindAim()
     end
-    local mace = not current.failed and windSwapEnabled() and windMace(snap)
-    if mace then
-      if snap.tool == mace then
-        native.keep(mace)
-        windAction = nil
-      else
-        native.equip(snap, mace)
-      end
-    elseif native.restore(snap, current.previous, true, current.selection) then
-      windAction = nil
-    end
-    return true
-  end
-  if current.phase == "confirm" then
-    return true
-  end
-  if snap.now - current.at > 1 then
-    native.restore(snap, current.previous, true, current.selection)
     windAction = nil
-    return false
-  end
-  if snap.tool ~= current.tool then
-    if native.equip(snap, current.tool) then
-      current.equippedAt = snap.now
-    end
-    return true
-  end
-  if current.equippedAt and snap.now <= current.equippedAt then
-    return true
-  end
-  local direction = Vector3.new(0, -1, 0)
-  local original = snap.camera.CFrame.Rotation
-  current.phase = "confirm"
-  if not native.beginUse(snap, current, direction) then
-    current.phase = "equip"
-  else
+  elseif before == "equip" and current.phase == "confirm" then
+    local original = snap.camera.CFrame.Rotation
+    local direction = Vector3.new(0, -1, 0)
     local axis = original.LookVector:Cross(direction)
     local angle = math.acos(math.clamp(original.LookVector:Dot(direction), -1, 1))
     if axis.Magnitude < 1e-6 then
@@ -222,11 +191,19 @@ function Mace.prepare(snap)
     clear(snap)
     owner, spent = snap.character, false
   end
-  if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y >= 0 or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) <= units.toWorld(1.5) then
+  if
+    geometry.grounded(snap)
+    or snap.root.AssemblyLinearVelocity.Y >= 0
+    or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) <= units.toWorld(1.5)
+  then
     spent = false
   end
   if action and action.phase == "recover" and action.selection == snap.selection and native.attackPending(snap) then
     return true
+  end
+  if action and snap.now - action.at >= 3 then
+    clear(snap)
+    return false
   end
   if not Mace.canUse(snap) or not falling(snap) then
     clear(snap)
@@ -287,7 +264,10 @@ function Mace.prepare(snap)
     if snap.character:GetAttribute("ArmorChest") == "Elytra" or action.armorRequested then
       action.armorRequested = true
       local ready = inventory.equipChest(snap)
-      if ready ~= true then
+      if ready == false then
+        clear(snap)
+        return false
+      elseif ready == nil then
         return true
       end
     end
@@ -309,8 +289,15 @@ function Mace.strike(snap)
   if not action and Mace.canUse(snap) and geometry.maceReady(snap) and not spent and not native.attackPending(snap) then
     Mace.prepare(snap)
   end
-  if not action or action.phase ~= "fall" or action.character ~= snap.character or action.selection ~= snap.selection
-    or not Mace.canUse(snap) or snap.tool ~= action.tool or not geometry.maceReady(snap) then
+  if
+    not action
+    or action.phase ~= "fall"
+    or action.character ~= snap.character
+    or action.selection ~= snap.selection
+    or not Mace.canUse(snap)
+    or snap.tool ~= action.tool
+    or not geometry.maceReady(snap)
+  then
     return
   end
   local chosen = target.mace(snap, action.tool, true)
@@ -398,7 +385,25 @@ function Mace.renderAim(snap, dt)
   return true
 end
 Mace.__contract = {
-  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "throwWind", "windBusy", "windStep", "inRange", "totemBlocked", "prepare", "strike", "focus", "aim", "renderAim", "confirmHit" },
+  provides = {
+    "setup",
+    "reset",
+    "busy",
+    "state",
+    "canUse",
+    "observe",
+    "throwWind",
+    "windBusy",
+    "windStep",
+    "inRange",
+    "totemBlocked",
+    "prepare",
+    "strike",
+    "focus",
+    "aim",
+    "renderAim",
+    "confirmHit",
+  },
   requires = {
     Native = "mcpnative",
     Geometry = "mcpgeometry",
@@ -406,8 +411,10 @@ Mace.__contract = {
     Inventory = "mcpinventory",
     Units = "mcpunits",
     Utils = "utils",
+    Cycle = "mcpitemcycle",
   },
   requiresMethods = {
+    Cycle = { "create", "step", "cancel" },
     Native = { "snapshot", "restore", "manualItem", "keep", "blocked", "find", "equip", "beginUse", "useState", "smash", "attackPending" },
     Geometry = { "maceKind", "stats", "windCharge", "grounded", "maceReady", "maceDirection", "point" },
     Target = { "mace" },

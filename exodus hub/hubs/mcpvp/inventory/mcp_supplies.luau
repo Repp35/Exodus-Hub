@@ -1,7 +1,7 @@
 -- [[ mcpsupplies ]]
 --!optimize 2
 local Supplies = {}
-local inventory, native, utils
+local inventory, native, utils, cycle
 local owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
 local totemActive = false
 local depleted, ignored, editing, settleUntil = {}, {}, false, 0
@@ -26,14 +26,12 @@ local function destination(slots, wanted)
   return nil
 end
 function Supplies.setup(deps)
-  inventory, native, utils = deps.Inventory, deps.Native, deps.Utils
+  inventory, native, utils, cycle = deps.Inventory, deps.Native, deps.Utils, deps.Cycle
   return true
 end
 function Supplies.reset()
   local snap = native.snapshot()
-  if potion and snap and potion.character == snap.character then
-    native.restore(snap, potion.previous, false, potion.selection)
-  end
+  cycle.cancel(potion, snap, "reset")
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
   depleted, ignored, editing, settleUntil = {}, {}, false, 0
   totemActive = false
@@ -41,66 +39,16 @@ function Supplies.reset()
 end
 function Supplies.release()
   -- Preserve hotbar history when a player selects a non-weapon item or opens inventory.
+  cycle.cancel(potion, nil, "manual_override")
   potion, awaiting = nil, {}
   totemActive = false
   inventory.release()
 end
 function Supplies.busy() return inventory.busy() or potion ~= nil end
-local function finish(snap)
-  if not inventory.close() then
-    return
-  end
-  if not native.restore(snap, potion.previous, true, potion.selection) then
-    return
-  end
-  awaiting[potion.effect] = snap.now + (potion.confirmed and 0.5 or 1)
-  potion = nil
-end
-local function servicePotion(snap, slots)
-  if potion.character ~= snap.character then
+local function servicePotion(snap)
+  if cycle.step(potion, snap, Vector3.new(0, -1, 0), utils.getConfigValue("MCAutoPotion") == true) then
+    awaiting[potion.effect] = snap.now + (potion.confirmed and 0.5 or 1)
     potion = nil
-    return
-  end
-  if potion.phase == "confirm" then
-    local state = native.useState(snap, potion, potion.effect)
-    if state == nil then
-      return
-    end
-    potion.confirmed, potion.phase = state, "cleanup"
-  end
-  if potion.phase == "cleanup" then
-    potion.cleanupAt = potion.cleanupAt or snap.now
-    if snap.now - potion.cleanupAt > 3 then
-      inventory.close(true)
-      if not native.restore(snap, potion.previous, true, potion.selection) then
-        utils.recordError("mcpvp.potion.restore", "Item anterior não confirmado")
-      end
-      awaiting[potion.effect] = snap.now + 2
-      potion = nil
-      return
-    end
-    finish(snap)
-    return
-  end
-  local inHotbar = false
-  for slot = 1, 9 do
-    if slots[slot] == potion.tool then
-      inHotbar = true
-      break
-    end
-  end
-  if snap.now - potion.at > 4 or not alive(potion.tool) or not inHotbar then
-    potion.phase = "cleanup"
-    return
-  end
-  if not inventory.close() or native.blocked(snap) then
-    return
-  end
-  if native.equip(snap, potion.tool) then
-    potion.phase = "confirm"
-    if not native.beginUse(snap, potion, Vector3.new(0, -1, 0), potion.effect) then
-      potion.phase = "use"
-    end
   end
 end
 local function refill(snap, slots)
@@ -121,16 +69,8 @@ local function refill(snap, slots)
   return true
 end
 local function beginPotion(snap, slots, effect, tool)
-  potion = {
-    character = snap.character,
-    tool = tool,
-    effect = effect.effect,
-    previous = snap.tool,
-    selection = snap.selection,
-    at = snap.now,
-    phase = "use",
-  }
-  servicePotion(snap, slots)
+  potion = cycle.create(snap, "potion", tool, { effect = effect.effect })
+  servicePotion(snap)
   return true
 end
 local function synchronize(snap)
@@ -162,6 +102,7 @@ function Supplies.manualEdit(snap, dropping)
 end
 function Supplies.observe(snap)
   synchronize(snap)
+  inventory.step(snap)
   if inventory.manual() then
     editing, settleUntil = true, snap.now + 0.25
     depleted, seen, layout = {}, {}, {}
@@ -200,7 +141,10 @@ function Supplies.observe(snap)
       local position = positions[previous]
       local moved = position and position ~= slot
       local stillOwned = previous.Parent ~= nil and (previous.Parent == snap.character or previous.Parent == backpack)
-      local exhausted = not moved and not ignored[previous] and old.count and old.count > 0
+      local exhausted = not moved
+        and not ignored[previous]
+        and old.count
+        and old.count > 0
         and (count ~= nil and count <= 0 or old.count == 1 and old.held and previous.Parent == nil)
       if exhausted then
         depleted[slot] = old.key
@@ -267,23 +211,12 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
     return
   end
   inventory.step(snap)
-  local slots = inventory.slots()
-  if not slots then
-    if potion and (potion.phase == "confirm" or potion.phase == "cleanup") then
-      servicePotion(snap, {})
-    elseif potion and snap.now - potion.at > 4 then
-      potion.phase = "cleanup"
-    end
+  if potion then
+    servicePotion(snap)
     return
   end
-  if potion and not enabled("MCAutoPotion") and potion.phase == "use" then
-    potion.phase = "cleanup"
-  end
-  if potion and potion.selection ~= snap.selection then
-    potion.phase = "cleanup"
-  end
-  if potion then
-    servicePotion(snap, slots)
+  local slots = inventory.slots()
+  if not slots then
     return
   end
   if allowBackground == false and not inventory.busy() or snap.character:GetAttribute("EatingApple") then
@@ -319,8 +252,9 @@ end
 function Supplies.state() return potion and potion.phase or inventory.state() end
 Supplies.__contract = {
   provides = { "state", "setup", "reset", "step", "observe", "manualEdit", "refillStep", "totemStep", "busy", "release" },
-  requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils" },
+  requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils", Cycle = "mcpitemcycle" },
   requiresMethods = {
+    Cycle = { "create", "step", "cancel" },
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
     Native = { "snapshot", "equip", "restore", "beginUse", "useState", "blocked", "manualItem" },
     Utils = { "getConfigValue", "recordError" },

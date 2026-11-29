@@ -383,11 +383,11 @@ local function headerValue(headers, expected)
   return nil
 end
 local function rateLimitedResponse(code, headers, body)
-  return code == 429 or code == 403 and (
-    tonumber(headerValue(headers, "x-ratelimit-remaining")) == 0
-    or headerValue(headers, "retry-after") ~= nil
-    or string.lower(tostring(body or "")):find("rate limit", 1, true) ~= nil
-  )
+  return code == 429
+    or code == 403
+      and (tonumber(headerValue(headers, "x-ratelimit-remaining")) == 0 or headerValue(headers, "retry-after") ~= nil or string
+        .lower(tostring(body or ""))
+        :find("rate limit", 1, true) ~= nil)
 end
 local function getRequestFunction()
   local environment = type(getgenv) == "function" and getgenv() or _G

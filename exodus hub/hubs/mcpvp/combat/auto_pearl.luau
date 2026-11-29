@@ -5,10 +5,12 @@ local native, geometry, target, units, ballistics, tuning, utils, aim, predictio
 local shot, motion, retryAt, manualTarget = nil, nil, 0, nil
 local speed, gravity, drag, inheritance = 30, 12, 0.99, 0
 local renderLead, measuredLatency = 1 / 60, nil
+local actions, scene
 local queued
 function Pearl.setup(deps)
   native, geometry, target, units, ballistics, tuning, utils, aim, prediction =
     deps.Native, deps.Geometry, deps.Target, deps.Units, deps.Ballistics, deps.Options.tuning, deps.Utils, deps.Aim, deps.Prediction
+  actions, scene = deps.Actions, deps.World
   return true
 end
 local function restore(snap)
@@ -30,12 +32,16 @@ local function endTransit(snap)
     target.endTransit(snap, shot.chosen)
   end
 end
-function Pearl.reset()
+function Pearl.reset(manual)
   manualTarget, queued = nil, nil
   local snap = native.snapshot()
   endTransit(snap)
-  if shot and snap and shot.character == snap.character then
+  if not manual and shot and snap and shot.character == snap.character then
     native.restore(snap, shot.previous, shot.manual, shot.selection)
+  end
+  actions.cancel(shot, os.clock(), "reset")
+  if shot then
+    actions.cancel(shot.landing, os.clock(), "reset")
   end
   shot, motion, retryAt = nil, nil, 0
 end
@@ -44,6 +50,7 @@ function Pearl.pending() return shot ~= nil end
 function Pearl.escaping() return shot ~= nil and shot.phase == "flight" and shot.escape == true end
 function Pearl.cancelPrepared(snap)
   if shot and shot.phase == "equip" then
+    actions.cancel(shot, snap.now, "cancelled")
     restore(snap)
     shot = nil
   end
@@ -80,13 +87,18 @@ function Pearl.observe(snap)
     shot.orphaned = true
     endTransit(snap)
     if shot.phase == "equip" then
+      actions.cancel(shot, snap.now, "target_lost")
       restore(snap)
-      shot = nil
-    elseif shot.phase == "flight" then
       shot = nil
     end
   end
-  if not shot or shot.character ~= snap.character then
+  if shot and (shot.character ~= snap.character or shot.selection ~= snap.selection) then
+    actions.cancel(shot, snap.now, "ownership_changed")
+    actions.cancel(shot.landing, snap.now, "ownership_changed")
+    endTransit(snap)
+    shot = nil
+  end
+  if not shot then
     return
   end
   if shot.phase == "confirm" then
@@ -102,6 +114,8 @@ function Pearl.observe(snap)
         target.pursuing(snap, shot.chosen)
       end
       shot.failed, shot.restoreAt, shot.phase = false, snap.now, "restore"
+      shot.landing = actions.create(snap, "pearl_landing")
+      actions.submit(shot.landing, snap, math.max(0.2, shot.requestAt + shot.plan.duration + 0.7 - snap.now))
       shot.untilAt = math.max(snap.now + 0.2, shot.requestAt + shot.plan.duration + 0.7)
     end
   end
@@ -112,7 +126,8 @@ function Pearl.observe(snap)
       utils.recordError("mcpvp.pearl.restore", "Item anterior não confirmado")
     end
     if restored or shot.failed and snap.now - shot.restoreAt >= 3 then
-      if shot.failed or shot.manual or shot.orphaned then
+      if shot.failed then
+        actions.cancel(shot.landing, snap.now, "restore_failed")
         endTransit(snap)
         local delay = shot.failed and 1 or 0.15
         shot, retryAt = nil, snap.now + delay
@@ -125,7 +140,8 @@ function Pearl.observe(snap)
     local teleport = snap.character:GetAttribute("PearlTeleportAt")
     -- Knockback or ordinary movement is not proof that a pearl landed.
     local arrived = type(teleport) == "number" and teleport ~= shot.teleport and teleport >= (shot.serverRequestAt or math.huge) - 0.1
-    if arrived or snap.now >= shot.untilAt then
+    local result = actions.resolve(shot.landing, snap, arrived and true or nil)
+    if result ~= nil then
       local delay = arrived and 0 or 1
       endTransit(snap)
       shot, retryAt = nil, snap.now + delay
@@ -172,23 +188,7 @@ function Pearl.projectile(action, _id, kind, position, velocity, acceleration, r
     drag = resistance
   end
 end
-local function params(snap)
-  local ignored = { snap.character, snap.camera }
-  for _, player in ipairs(game:GetService("Players"):GetPlayers()) do
-    if player.Character then
-      ignored[#ignored + 1] = player.Character
-    end
-  end
-  for _, name in ipairs({ "LocalItemVisuals", "LocalBowVisuals", "PredictedBlocks", "ArenaPvPBots" }) do
-    local folder = workspace:FindFirstChild(name)
-    if folder then
-      ignored[#ignored + 1] = folder
-    end
-  end
-  local ray = RaycastParams.new()
-  ray.FilterType, ray.RespectCanCollide, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, true, ignored
-  return ray
-end
+local function params(snap) return scene.ray(snap, "projectile") end
 -- Emergency escape and explicit pursuit hops validate a reachable landing surface.
 function Pearl.route(snap, position, elevated)
   local ray, origin = params(snap), units.toBlocks(snap.eye)
@@ -222,9 +222,21 @@ local function plan(snap, value, manual)
     local route = ballistics.direct(origin, actor.predict(travel), speed, gravity, drag, inherited, ray, own, actor)
     if not route then
       -- Use the earliest physically valid foot-level landing if the straight ray misses.
-      route = ballistics.intercept(origin, actor, {}, speed, gravity, drag, inherited, ray,
-        math.min(2, tuning.pearlMaxFlight), own, true, nil,
-        { floorAim = true, allowHigh = false, lowPitch = math.sin(math.rad(tuning.pearlLowPitchDegrees)), landingRadius = tuning.pearlLandingRadiusBlocks })
+      route = ballistics.intercept(
+        origin,
+        actor,
+        {},
+        speed,
+        gravity,
+        drag,
+        inherited,
+        ray,
+        math.min(2, tuning.pearlMaxFlight),
+        own,
+        true,
+        nil,
+        { floorAim = true, allowHigh = false, lowPitch = math.sin(math.rad(tuning.pearlLowPitchDegrees)), landingRadius = tuning.pearlLandingRadiusBlocks }
+      )
     end
     return route and geometry.pearlSafe(snap, units.toWorld(route.landing)) and route or nil
   end
@@ -308,7 +320,7 @@ local function plan(snap, value, manual)
     return nil, "crystal"
   end
   if route then
-    route.revision = motion.revision
+    route.revision = motion and motion.revision or 0
     route.tolerance = math.clamp(math.atan(0.12 / math.max(1, (route.landing - route.origin).Magnitude)), math.rad(0.03), math.rad(0.5))
   end
   return route, reason
@@ -328,6 +340,7 @@ local function advance(snap)
     return
   end
   if snap.now > shot.deadline then
+    actions.cancel(shot, snap.now, "equip_timeout")
     restore(snap)
     shot, retryAt = nil, snap.now + 0.2
     return
@@ -336,10 +349,6 @@ local function advance(snap)
     if native.equip(snap, shot.tool) then
       shot.equippedAt = snap.now
     end
-    return
-  end
-  -- EquipTool replication and the native item listener need a frame before Use.
-  if shot.equippedAt and snap.now <= shot.equippedAt then
     return
   end
   if native.blocked(snap) then
@@ -406,7 +415,7 @@ function Pearl.launch(snap, route, escaping)
   if not tool then
     return false
   end
-  shot = {
+  shot = actions.create(snap, "pearl", {
     phase = "equip",
     character = snap.character,
     tool = tool,
@@ -416,7 +425,7 @@ function Pearl.launch(snap, route, escaping)
     plan = route,
     planAt = snap.now,
     deadline = snap.now + 1.5,
-  }
+  })
   return true
 end
 -- Manual use shares the confirmation and restoration state, without pursuit or auto aiming.
@@ -426,6 +435,7 @@ function Pearl.throw(snap)
   end
   if shot and shot.phase == "flight" then
     endTransit(snap)
+    actions.cancel(shot.landing, snap.now, "replaced")
     shot = nil
   end
   local route = { direction = snap.camera.CFrame.LookVector, origin = units.toBlocks(snap.eye), duration = 0 }
@@ -452,9 +462,6 @@ function Pearl.aim(snap, dt)
   return false
 end
 function Pearl.prepare(snap)
-  if shot and shot.character ~= snap.character then
-    shot, motion, queued = nil, nil, nil
-  end
   Pearl.observe(snap)
   if shot then
     if shot.phase == "equip" then
@@ -544,8 +551,12 @@ Pearl.__contract = {
     Utils = "utils",
     Aim = "mcpaim",
     Prediction = "mcpmotion",
+    Actions = "mcpaction",
+    World = "mcpworld",
   },
   requiresMethods = {
+    World = { "ray" },
+    Actions = { "create", "submit", "resolve", "cancel" },
     Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem" },
     Geometry = { "direction", "pearlSafe", "melee" },
     Target = { "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit", "pursuing", "recent", "pursue", "arrived" },

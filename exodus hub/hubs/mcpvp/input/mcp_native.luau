@@ -11,6 +11,8 @@ local inventorySelection = 0
 local sprintOwner, sprintWasOn, sprintAt
 local nextLibraryScan = 0
 local dispatchUntil = 0
+local actions
+local jumpAction, sprintAction, resumeAction
 local holdingUse, pendingAttack
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
@@ -27,13 +29,13 @@ local function library(name)
   return ok and type(value) == "table" and value or nil
 end
 function Native.setup(deps)
-  utils, bridge, geometry, inventory = deps.Utils, deps.Bridge, deps.Geometry, deps.Inventory
+  utils, bridge, geometry, inventory, actions = deps.Utils, deps.Bridge, deps.Geometry, deps.Inventory, deps.Actions
   player, storage = utils.getLocalPlayer(), game:GetService("ReplicatedStorage")
   controller, charge = library("ControllerInput"), library("HeldItemFov")
   nextLibraryScan = 0
   return true
 end
-function Native.snapshot()
+function Native.snapshot(now)
   releaseStaleInput()
   if os.clock() >= nextLibraryScan then
     nextLibraryScan = os.clock() + 0.5
@@ -49,7 +51,8 @@ function Native.snapshot()
   if not root or not human or human.Health <= 0 or not camera or not geometry.allowed(character) then
     return nil
   end
-  local tool, now = character:FindFirstChildOfClass("Tool"), os.clock()
+  local tool = character:FindFirstChildOfClass("Tool")
+  now = now or os.clock()
   local automaticSerial, automaticCharacter, automaticTool, automaticEmpty = inventory.selection()
   if observed ~= character then
     observed, heldTool, equippedAt = character, tool, -math.huge
@@ -70,7 +73,7 @@ function Native.snapshot()
     heldTool, equippedAt, expected = tool, now, nil
   end
   inventorySelection = automaticSerial
-  return {
+  local snap = {
     player = player,
     character = character,
     root = root,
@@ -81,6 +84,16 @@ function Native.snapshot()
     now = now,
     selection = selectionRevision,
   }
+  if jumpAction then
+    Native.jumpState(snap)
+  end
+  if sprintAction then
+    actions.resolve(sprintAction, snap, snap.character:GetAttribute("Sprinting") ~= true and true or nil)
+  end
+  if resumeAction then
+    actions.resolve(resumeAction, snap, snap.character:GetAttribute("Sprinting") == true and true or nil)
+  end
+  return snap
 end
 function Native.blocked(snap)
   releaseStaleInput()
@@ -347,44 +360,44 @@ end
 -- Three-state result: nil = outstanding, true = observed success, false = failure/cancellation.
 -- A local swing, input return, or elapsed time is never a success signal.
 function Native.useState(snap, action, effect)
-  if action.character ~= snap.character or not action.requestAt then
+  if not action.requestAt or action.character ~= snap.character or action.selection ~= nil and action.selection ~= snap.selection then
     return false
   end
   local tool = action.tool
   local remaining = tonumber(tool:GetAttribute("Count"))
   local consumed = remaining ~= nil and remaining < action.count or not tool.Parent and action.count <= 1
+  local evidence
   if effect then
     local expiry = tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0
     if expiry > (action.effectBefore or 0) and expiry > workspace:GetServerTimeNow() then
-      return true
+      evidence = true
     end
   elseif consumed then
-    return true
+    evidence = true
   end
-  if snap.now - action.requestAt >= (action.timeout or 3) then
-    return false
-  end
-  return nil
+  return actions.resolve(action, snap, evidence)
 end
 function Native.beginUse(snap, action, direction, effect)
-  if action.character ~= snap.character or snap.character:FindFirstChildOfClass("Tool") ~= action.tool then
+  if action.character ~= snap.character or snap.character:FindFirstChildOfClass("Tool") ~= action.tool or action.status ~= "prepared" then
     return false
   end
   action.count = tonumber(action.tool:GetAttribute("Count")) or 0
   action.effectBefore = effect and (tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0) or nil
-  action.requestAt = snap.now
-  local sent, attempted = Native.use(snap, action.tool, direction)
-  if not attempted then
-    action.requestAt = nil
+  -- Register before dispatch: synchronous callbacks may already observe this request.
+  if not actions.submit(action, snap, action.timeout or 3) then
     return false
   end
-  -- Even a missing local submission marker is ambiguous once the native input was called.
+  local sent, attempted = Native.use(snap, action.tool, direction)
+  if not attempted then
+    -- Nothing reached native input; a prepared operation can retry safely.
+    action.status, action.requestAt, action.deadline = "prepared", nil, nil
+    return false
+  end
   action.submitted = sent == true
   return true
 end
--- Feedback does not contain a request id. Serialize automatic attacks.
 function Native.attackPending(snap)
-  if pendingAttack and (pendingAttack.character ~= snap.character or snap.now - pendingAttack.at >= 1) then
+  if pendingAttack and actions.resolve(pendingAttack, snap, nil) ~= nil then
     pendingAttack = nil
   end
   return pendingAttack ~= nil
@@ -395,22 +408,22 @@ function Native.attackFeedback(snap, blocked)
   end
   local result = pendingAttack
   pendingAttack = nil
-  result.confirmed = not blocked
+  result.confirmed = actions.resolve(result, snap, not blocked, blocked and "blocked" or "hit_confirm")
   return result
 end
 local function submitAttack(snap, direction, mode)
   if Native.attackPending(snap) then
     return false
   end
-  local operation = { character = snap.character, selection = snap.selection, at = snap.now, mode = mode }
+  local operation = actions.create(snap, "attack", { mode = mode })
+  actions.submit(operation, snap, 1)
   pendingAttack = operation
   if call("Attack", snap, direction) then
     lastAttack = snap.now
     return true
   end
-  if pendingAttack == operation then
-    pendingAttack = nil
-  end
+  -- No native return value can prove rejection after dispatch (performAttack returns nil).
+  -- Keep the slot until Feedback or timeout; never issue a duplicate ambiguous command.
   return false
 end
 function Native.attack(snap, target, direction)
@@ -439,7 +452,8 @@ function Native.use(snap, tool, direction)
     return false
   end
   local config = library("GameConfig")
-  local cooldown = config and config.Items and config.Items[class] and config.Items[class].cooldown or 0.36
+  local item = config and config.Items and config.Items[class]
+  local cooldown = math.max((tonumber(item and item.useDelay) or 0.35) + 0.01, (tonumber(item and item.cooldown) or 0) - 0.02)
   if snap.now - (lastUse[class] or -math.huge) < cooldown then
     return false
   end
@@ -448,44 +462,71 @@ function Native.use(snap, tool, direction)
   end
   snap.tool = tool
   local sent = call("Use", snap, direction)
-  if sent then
-    lastUse[class] = snap.now
-  end
+  lastUse[class] = snap.now -- throttle ambiguous attempts as well as locally accepted input
   return sent, true
+end
+function Native.jumpState(snap)
+  if not jumpAction then
+    return false
+  end
+  local airborne = snap.character:GetAttribute("VoxelGrounded") == false or snap.humanoid.FloorMaterial == Enum.Material.Air
+  return actions.resolve(jumpAction, snap, airborne and snap.root.AssemblyLinearVelocity.Y > 0 and true or nil)
 end
 function Native.jump(snap)
   if Native.blocked(snap) or snap.humanoid.Sit or snap.humanoid.PlatformStand then
     return false
   end
+  if jumpAction and Native.jumpState(snap) == nil then
+    return true
+  end
+  jumpAction = actions.create(snap, "jump")
+  actions.submit(jumpAction, snap, 0.6)
   snap.humanoid.Jump = true
   snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-  return true
+  return true -- submitted; jumpState is the acknowledgement
 end
 function Native.sprint(snap, stop, force)
   local folder = storage:FindFirstChild("VoxelCombat")
   local remote = folder and folder:FindFirstChild("Sprint")
   if not remote then
-    return
+    return false
   end
   if stop then
     if sprintOwner ~= snap.character then
       sprintOwner, sprintWasOn = snap.character, snap.character:GetAttribute("Sprinting") == true or snap.character:GetAttribute("SprintRequested") == true
     end
-    if force or snap.now >= (sprintAt or 0) then
+    if snap.character:GetAttribute("Sprinting") ~= true then
+      if sprintAction then
+        actions.resolve(sprintAction, snap, true, "sprint_stopped")
+      end
+      return true
+    end
+    if not sprintAction or actions.resolve(sprintAction, snap, nil) ~= nil then
+      sprintAction = actions.create(snap, "sprint_stop")
+      actions.submit(sprintAction, snap, 0.6)
+      remote:FireServer(false)
+      sprintAt = snap.now + 0.08
+    elseif force and snap.now >= (sprintAt or 0) then
+      -- This command sets a boolean, so retrying after throttling is idempotent.
       remote:FireServer(false)
       sprintAt = snap.now + 0.08
     end
+    return nil
   elseif sprintOwner then
+    actions.cancel(sprintAction, snap.now, "released")
     if
       sprintOwner == snap.character
       and sprintWasOn
       and player:GetAttribute("SprintToggleEnabled") == true
       and snap.humanoid.MoveDirection.Magnitude > 0.05
     then
+      resumeAction = actions.create(snap, "sprint_resume")
+      actions.submit(resumeAction, snap, 0.6)
       remote:FireServer(true)
     end
-    sprintOwner, sprintWasOn, sprintAt = nil, nil, nil
+    sprintOwner, sprintWasOn, sprintAt, sprintAction = nil, nil, nil, nil
   end
+  return true
 end
 function Native.gate(fn)
   callback = fn
@@ -534,6 +575,11 @@ function Native.busy()
 end
 function Native.reset()
   Native.holdUse(nil, false)
+  actions.cancel(pendingAttack, os.clock(), "reset")
+  actions.cancel(jumpAction, os.clock(), "reset")
+  actions.cancel(sprintAction, os.clock(), "reset")
+  actions.cancel(resumeAction, os.clock(), "reset")
+  jumpAction, sprintAction, resumeAction = nil, nil, nil
   preferred, expected, pendingAttack = nil, nil, nil
   selectionRevision, manualChoice = 0, false
   inventorySelection = 0
@@ -578,6 +624,7 @@ Native.__contract = {
     "beginUse",
     "realAim",
     "jump",
+    "jumpState",
     "sprint",
     "gate",
     "isDispatching",
@@ -585,8 +632,9 @@ Native.__contract = {
     "reset",
     "teardown",
   },
-  requires = { Utils = "utils", Bridge = "mcpbridge", Geometry = "mcpgeometry", Inventory = "mcpinventory" },
+  requires = { Utils = "utils", Bridge = "mcpbridge", Geometry = "mcpgeometry", Inventory = "mcpinventory", Actions = "mcpaction" },
   requiresMethods = {
+    Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
     Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking" },

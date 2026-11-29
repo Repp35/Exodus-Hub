@@ -2,7 +2,7 @@
 --!optimize 2
 local Bridge = {}
 local utils, owner, nextScan = nil, nil, 0
-local functions = {}
+local functions, probes = {}, {}
 local names = {
   VoxelCombatClient = { performAttack = "attack" },
   ItemClient = { use = "use" },
@@ -25,6 +25,7 @@ local function inputFunction(key, scripts, env)
   if not connected or type(connections) ~= "table" then
     return nil
   end
+  local found
   for _, connection in pairs(connections) do
     local readable, listener = pcall(function() return connection.Function end)
     if not readable or type(listener) ~= "function" then
@@ -43,17 +44,20 @@ local function inputFunction(key, scripts, env)
         end
         local named, name = pcall(debug.info, fn, "n")
         if named and names[script.Name][name] == key then
-          return { fn = fn, source = script }
+          if found and found.fn ~= fn then
+            return nil
+          end
+          found = { fn = fn, source = script }
         end
       end
     end
   end
-  return nil
+  return found
 end
 function Bridge.get(key)
   local scripts = utils.getLocalPlayer():FindFirstChild("PlayerScripts")
   if scripts ~= owner then
-    owner, functions, nextScan = scripts, {}, 0
+    owner, functions, probes, nextScan = scripts, {}, {}, 0
   end
   local cached = functions[key]
   if cached and cached.source.Parent == scripts then
@@ -63,6 +67,11 @@ function Bridge.get(key)
   if not scripts then
     return nil
   end
+  local now = os.clock()
+  if now < (probes[key] or 0) then
+    return nil
+  end
+  probes[key] = now + 0.5
   local linked = inputFunction(key, scripts, env)
   if linked then
     functions[key] = linked
@@ -100,10 +109,19 @@ function Bridge.get(key)
       candidates[#candidates + 1] = { key = field, fn = fn, source = source }
     end
   end
+  local winners, ambiguous = {}, {}
   for _, entry in ipairs(candidates) do
-    local current = functions[entry.key]
-    if not current or current.source.Parent ~= scripts or (references[entry.fn] or 0) > (references[current.fn] or 0) then
-      functions[entry.key] = entry
+    local current = winners[entry.key]
+    local score = references[entry.fn] or 0
+    if not current or score > (references[current.fn] or 0) then
+      winners[entry.key], ambiguous[entry.key] = entry, nil
+    elseif current.fn ~= entry.fn and score == (references[current.fn] or 0) then
+      ambiguous[entry.key] = true
+    end
+  end
+  for field, entry in pairs(winners) do
+    if not ambiguous[field] then
+      functions[field] = entry
     end
   end
   return functions[key] and functions[key].fn
@@ -118,7 +136,7 @@ function Bridge.upvalues(fn)
   return ok and type(values) == "table" and values or nil
 end
 function Bridge.teardown()
-  owner, functions, nextScan = nil, {}, 0
+  owner, functions, probes, nextScan = nil, {}, {}, 0
 end
 Bridge.__contract =
   { provides = { "setup", "get", "upvalues", "teardown" }, requires = { Utils = "utils" }, requiresMethods = { Utils = { "getLocalPlayer" } } }

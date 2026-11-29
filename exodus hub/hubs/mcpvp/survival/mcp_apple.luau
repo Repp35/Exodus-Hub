@@ -4,8 +4,10 @@ local Apple = {}
 local native, inventory, geometry, target, utils
 local previous, model, action
 local retryAt = 0
+local cycle
 function Apple.setup(deps)
   native, inventory, geometry, target, utils = deps.Native, deps.Inventory, deps.Geometry, deps.Target, deps.Utils
+  cycle = deps.Cycle
   return true
 end
 local function absorption(snap) return math.max(0, tonumber(snap.character:GetAttribute("Absorption")) or tonumber(snap.player:GetAttribute("Absorption")) or 0) end
@@ -70,56 +72,27 @@ function Apple.forecast(snap)
   }
 end
 local function release(snap)
-  native.holdUse(nil, false)
-  if action and snap and action.character == snap.character then
-    native.restore(snap, action.previous, false, action.selection)
-  end
+  cycle.cancel(action, snap, "reset")
   action = nil
 end
-function Apple.reset()
-  release(native.snapshot())
+function Apple.reset(manual)
+  if manual then
+    release(nil)
+  else
+    release(native.snapshot())
+  end
   previous, model, retryAt = nil, nil, 0
 end
 function Apple.busy() return action ~= nil end
 function Apple.state() return action and action.phase or "idle" end
 function Apple.step(snap, available)
   if action then
-    if action.character ~= snap.character or action.selection ~= snap.selection or utils.getConfigValue("MCAutoApple") ~= true then
-      release(snap)
+    if cycle.step(action, snap, nil, utils.getConfigValue("MCAutoApple") == true) then
+      retryAt = snap.now + (action.confirmed and 0.5 or 1)
+      action = nil
       return false
     end
-    if action.phase == "restore" then
-      if native.restore(snap, action.previous, true, action.selection) then
-        retryAt = snap.now + (action.confirmed and 0.5 or 1)
-        action = nil
-        return false
-      end
-      if snap.now - action.restoreAt >= 3 then
-        utils.recordError("mcpvp.apple.restore", "Item anterior não confirmado")
-        action, retryAt = nil, snap.now + 1
-        return false
-      end
-      return true
-    end
-    if action.phase == "equip" then
-      if snap.now - action.at > 1 then
-        release(snap)
-        retryAt = snap.now + 1
-      elseif native.equip(snap, action.tool) and snap.character:FindFirstChildOfClass("Tool") == action.tool then
-        action.count = tonumber(action.tool:GetAttribute("Count")) or 1
-        if native.holdUse(snap, true) then
-          action.phase, action.requestAt = "confirm", snap.now
-          action.timeout = native.appleDuration(action.tool) + 2
-        end
-      end
-    else
-      local state = native.useState(snap, action)
-      if state ~= nil then
-        native.holdUse(nil, false)
-        action.confirmed, action.restoreAt, action.phase = state, snap.now, "restore"
-      end
-    end
-    return action ~= nil
+    return true
   end
   if not available or utils.getConfigValue("MCAutoApple") ~= true or snap.now < retryAt or native.blocked(snap) then
     return false
@@ -128,21 +101,14 @@ function Apple.step(snap, available)
   if not estimate or estimate.time > estimate.duration + estimate.interval + 0.15 or estimate.time <= estimate.duration and not estimate.totem then
     return false
   end
-  action = {
-    character = snap.character,
-    tool = estimate.tool,
-    previous = snap.tool,
-    selection = snap.selection,
-    count = tonumber(estimate.tool:GetAttribute("Count")) or 1,
-    at = snap.now,
-    phase = "equip",
-  }
+  action = cycle.create(snap, "apple", estimate.tool, { hold = true })
   return Apple.step(snap, true)
 end
 Apple.__contract = {
   provides = { "setup", "observe", "forecast", "step", "busy", "state", "reset" },
-  requires = { Native = "mcpnative", Inventory = "mcpinventory", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
+  requires = { Native = "mcpnative", Inventory = "mcpinventory", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils", Cycle = "mcpitemcycle" },
   requiresMethods = {
+    Cycle = { "create", "step", "cancel" },
     Native = { "snapshot", "holdUse", "restore", "equip", "blocked", "appleDuration", "useState" },
     Inventory = { "slots" },
     Geometry = { "stats", "melee", "incoming" },

@@ -3,21 +3,24 @@
 local Survival = {}
 local native, geometry, target, pearl, units, utils
 local owner, escape, routeJob, walking
+local scope, scene
 local health
 local nextRoute, episode = 0, false
 local generation = 0
 local FLAT = Vector3.new(1, 0, 1)
 function Survival.setup(deps)
   native, geometry, target, pearl, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Pearl, deps.Units, deps.Utils
+  scope, scene = deps.Lifetime.scope(), deps.World
   return true
 end
 local function stopWalking(snap)
   if not walking then
     return
   end
+  local human = walking.humanoid
   walking = nil
-  if snap then
-    snap.humanoid:Move(Vector3.zero, false)
+  if human and human.Parent then
+    human:Move(Vector3.zero, false)
   end
 end
 function Survival.reset()
@@ -27,18 +30,15 @@ function Survival.reset()
   nextRoute, episode = 0, false
   generation += 1
 end
-function Survival.busy() return escape ~= nil end
-local function rayParams(snap)
-  local ray = RaycastParams.new()
-  local ignored = { snap.character, snap.camera }
-  for _, player in ipairs(game:GetService("Players"):GetPlayers()) do
-    if player.Character then
-      ignored[#ignored + 1] = player.Character
-    end
+function Survival.teardown()
+  Survival.reset()
+  if scope then
+    scope.destroy()
+    scope = nil
   end
-  ray.FilterType, ray.RespectCanCollide, ray.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, true, ignored
-  return ray
 end
+function Survival.busy() return escape ~= nil end
+local function rayParams(snap) return scene.ray(snap, "escape") end
 local function away(snap)
   local source = escape and escape.foe
   if source and source.Parent then
@@ -82,7 +82,7 @@ local function requestWalk(snap)
   end
   local token, character, origin, direction = generation, snap.character, snap.root.Position, away(snap)
   routeJob = token
-  task.spawn(function()
+  scope.defer(function()
     local success, reason = pcall(function()
       local ray = rayParams(snap)
       local pathService = game:GetService("PathfindingService")
@@ -113,7 +113,7 @@ local function requestWalk(snap)
         if ok and path.Status == Enum.PathStatus.Success then
           local points = path:GetWaypoints()
           if #points > 1 then
-            walking = { character = character, points = points, index = 2, at = os.clock(), position = origin, progress = os.clock() }
+            walking = { humanoid = snap.humanoid, character = character, points = points, index = 2, at = os.clock(), position = origin, progress = os.clock() }
             break
           end
         end
@@ -256,7 +256,7 @@ function Survival.state()
   return routeJob and "planning" or "escape"
 end
 Survival.__contract = {
-  provides = { "state", "setup", "reset", "busy", "step", "move" },
+  provides = { "state", "setup", "reset", "teardown", "busy", "step", "move" },
   requires = {
     Native = "mcpnative",
     Geometry = "mcpgeometry",
@@ -264,8 +264,12 @@ Survival.__contract = {
     Pearl = "autopearl",
     Units = "mcpunits",
     Utils = "utils",
+    Lifetime = "lifetime",
+    World = "mcpworld",
   },
   requiresMethods = {
+    World = { "ray" },
+    Lifetime = { "scope" },
     Native = { "snapshot", "find", "jump" },
     Geometry = { "grounded", "headroom", "jumpRisk" },
     Target = { "current", "threat" },

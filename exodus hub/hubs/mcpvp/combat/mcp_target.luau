@@ -193,9 +193,13 @@ function Target.mace(snap, tool, immediateOnly)
         best, bestDistance = value, distance
       elseif not immediateOnly then
         local gap = units.toBlocks(value.root.Position - snap.root.Position)
-        if gap.Y < 0 and -gap.Y <= reach + lead and (gap * Vector3.new(1, 0, 1)).Magnitude <= reach + 0.3
+        if
+          gap.Y < 0
+          and -gap.Y <= reach + lead
+          and (gap * Vector3.new(1, 0, 1)).Magnitude <= reach + 0.3
           and geometry.visible(snap, value.root.Position, value.character)
-          and (not approach or value.distance < approach.distance) then
+          and (not approach or value.distance < approach.distance or value.distance == approach.distance and value.player.UserId < approach.player.UserId)
+        then
           approach = value
         end
       end

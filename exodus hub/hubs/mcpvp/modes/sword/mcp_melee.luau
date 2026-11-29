@@ -77,7 +77,7 @@ local function updateFlight(snap)
     return
   end
   if cycle.phase == "jump" then
-    if not geometry.grounded(snap) then
+    if native.jumpState(snap) == true then
       cycle.phase = "air"
     elseif snap.now - cycle.jumpAt > 0.6 then
       cycle.phase = "ground"
@@ -182,8 +182,10 @@ function Melee.strike(snap)
     if not (cycle.phase == "ground" or geometry.falling(snap)) then
       return
     end
-    -- Stop sprint immediately before the native attack; do not wait for replicated request flags.
-    native.sprint(snap, true, true)
+    -- A stop request is not proof that the server has stopped sprinting.
+    if native.sprint(snap, true, true) ~= true then
+      return
+    end
   end
   if native.attack(snap, value, direction) then
     target.attacked(snap, value)
@@ -204,7 +206,7 @@ Melee.__contract = {
   provides = { "setup", "reset", "request", "prepare", "strike", "state", "inRange" },
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
-    Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "attack" },
+    Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "jumpState", "attack" },
     Geometry = { "grounded", "direction", "stats", "jumpRisk", "criticalWindow", "melee", "falling" },
     Target = { "isCurrent", "near", "attacked" },
     Utils = { "getConfigValue" },

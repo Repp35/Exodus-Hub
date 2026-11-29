@@ -64,7 +64,9 @@ function Motion.sample(root, character, now, previous)
     or epoch ~= previous.epoch
     or offset.Magnitude > math.max(4, (reported.Magnitude + previous.velocity.Magnitude) * elapsed * 2 + 0.75)
   if discontinuity or elapsed > 0.35 then
-    return Motion.sample(root, character, now, nil)
+    local fresh = Motion.sample(root, character, now, nil)
+    fresh.revision = previous.revision + 1
+    return fresh
   end
   if offset.Magnitude < 0.001 and not changed and reported.Magnitude > 0.1 then
     return previous

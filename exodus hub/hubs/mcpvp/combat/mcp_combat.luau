@@ -1,9 +1,17 @@
 -- [[ mcpcombat ]]
 --!optimize 2
--- The coordinator owns action priority. Modes own their requests and transitions.
+-- Observe first, continue the current transaction, then choose exactly one owner.
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace
-local phase = "idle"
+local phase, character, revision = "idle", nil, 0
+local function enter(nextPhase)
+  if phase ~= nextPhase then
+    if phase == "melee" then
+      melee.reset()
+    end
+    phase, revision = nextPhase, revision + 1
+  end
+end
 function Combat.setup(deps)
   native, melee, pearl, supplies, survival, target, apple, mace =
     deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
@@ -13,23 +21,26 @@ function Combat.reset()
   mace.reset()
   apple.reset()
   melee.reset()
-  phase = "idle"
+  phase, character, revision = "idle", nil, revision + 1
 end
 local function occupied()
-  if mace.busy() then
-    return "mace"
+  if mace.windBusy() then
+    return "wind"
   end
   if apple.busy() then
     return "apple"
   end
-  if survival.busy() then
-    return "survival"
+  if pearl.busy() then
+    return "pearl"
   end
   if supplies.busy() then
     return "supplies"
   end
-  if pearl.busy() then
-    return "pearl"
+  if survival.busy() then
+    return "survival"
+  end
+  if mace.busy() then
+    return "mace"
   end
   if native.busy() then
     return "input"
@@ -37,161 +48,131 @@ local function occupied()
   return nil
 end
 function Combat.request(snap, chosen)
-  if occupied() then
+  if occupied() or native.attackPending(snap) then
     return false
   end
   return melee.request(snap, chosen)
 end
 function Combat.serviceTotem(snap)
-  return supplies.totemStep(snap, function()
-    return not native.attackPending(snap)
-      and not apple.busy()
-      and not survival.busy()
-      and not pearl.busy()
-      and not native.busy()
-      and not mace.windBusy()
-      and not mace.totemBlocked(snap)
-  end)
+  return supplies.totemStep(
+    snap,
+    function()
+      return not native.attackPending(snap)
+        and not apple.busy()
+        and not survival.busy()
+        and not pearl.busy()
+        and not native.busy()
+        and not mace.windBusy()
+        and not mace.totemBlocked(snap)
+    end
+  )
+end
+local function continueTransaction(snap)
+  if mace.windBusy() then
+    mace.windStep(snap)
+    return "wind"
+  end
+  if pearl.busy() then
+    pearl.prepare(snap)
+    return "pearl"
+  end
+  if apple.busy() then
+    apple.step(snap, false)
+    return "apple"
+  end
+  if supplies.busy() then
+    Combat.serviceTotem(snap)
+    supplies.step(snap, false, true)
+    return "supplies"
+  end
+  return nil
 end
 function Combat.prepare(snap)
+  character = snap.character
+  -- Observers run even while another action owns input. Nothing advances twice per frame.
   supplies.observe(snap)
-  if native.attackPending(snap) then
-    phase = "attack_confirm"
+  apple.observe(snap)
+  pearl.observe(snap)
+  local continuing = continueTransaction(snap)
+  if continuing then
+    enter(continuing)
     return
   end
-  if mace.windStep(snap) then
-    melee.reset()
-    phase = "wind"
+  if native.attackPending(snap) then
+    enter("attack_confirm")
     return
   end
   if Combat.serviceTotem(snap) then
-    melee.reset()
-    phase = "supplies"
-    return
-  end
-  local pearlWasBusy = pearl.busy()
-  pearl.observe(snap)
-  if pearl.busy() or pearlWasBusy then
-    -- Own the selected pearl through equip, use, server confirmation and restoration.
-    melee.reset()
-    if pearl.busy() then
-      pearl.prepare(snap)
-    end
-    phase = "pearl"
-    return
-  end
-  apple.observe(snap)
-  -- Continue existing transactions before starting or cancelling unrelated automation.
-  if apple.busy() then
-    melee.reset()
-    apple.step(snap, false)
-    phase = "apple"
-    return
-  end
-  if supplies.busy() then
-    melee.reset()
-    supplies.step(snap, false, true)
-    phase = "supplies"
+    enter("supplies")
     return
   end
   mace.observe(snap)
-  -- Resolve aerial contact before opening an inventory for maintenance.
-  if mace.canUse(snap) and mace.prepare(snap) then
-    melee.reset()
-    phase = "mace"
-    mace.strike(snap)
-    return
-  end
-  if supplies.refillStep(snap, not native.busy() and not native.blocked(snap) and not mace.inRange(snap)) then
-    melee.reset()
-    phase = "supplies"
-    return
-  end
   if native.manualItem(snap) and not mace.canUse(snap) then
     mace.reset()
-    apple.reset()
-    melee.reset()
-    pearl.cancelPrepared(snap)
     survival.reset()
-    supplies.release()
-    phase = "manual"
-    return
-  end
-  if mace.busy() then
-    melee.reset()
-    supplies.step(snap, not native.busy(), false)
-    if supplies.busy() then
-      phase = "supplies"
-      return
-    end
-    mace.prepare(snap)
-    phase = mace.busy() and "mace" or "idle"
-    return
-  end
-  if native.manualItem(snap) then
-    apple.reset()
-    melee.reset()
-    survival.reset()
-    supplies.release()
     pearl.cancelPrepared(snap)
-    phase = mace.prepare(snap) and "mace" or "manual"
+    supplies.release()
+    enter("manual")
     return
   end
-  if apple.step(snap, not supplies.busy() and not native.busy() and not pearl.busy() and not survival.busy()) then
-    melee.reset()
+  -- A falling mace contact is more urgent than inventory maintenance.
+  if mace.canUse(snap) and mace.prepare(snap) then
+    enter("mace")
+    return
+  end
+  if supplies.refillStep(snap, not native.blocked(snap) and not mace.inRange(snap)) then
+    enter("supplies")
+    return
+  end
+  if apple.step(snap, not native.blocked(snap) and not survival.busy()) then
     pearl.cancelPrepared(snap)
-    phase = "apple"
+    enter("apple")
     return
   end
-  local surviving = survival.step(snap, not supplies.busy() and not native.busy())
-  if not surviving and not supplies.busy() and not native.busy() and not mace.busy() then
+  if survival.step(snap, not native.blocked(snap)) then
+    enter("survival")
+    return
+  end
+  if not native.manualItem(snap) then
     pearl.prepare(snap)
     if pearl.busy() then
-      melee.reset()
-      phase = "pearl"
+      enter("pearl")
       return
     end
   end
-  supplies.step(snap, not pearl.busy() and not surviving and not native.busy(), not melee.inRange(snap) and not mace.inRange(snap))
-  phase = occupied() or "idle"
-  if (phase ~= "idle" and phase ~= "pearl") or native.blocked(snap) then
-    melee.reset()
+  supplies.step(snap, not native.blocked(snap), not melee.inRange(snap) and not mace.inRange(snap))
+  local busy = occupied()
+  if busy then
+    enter(busy)
     return
   end
-  if phase == "idle" and mace.prepare(snap) then
-    melee.reset()
-    pearl.cancelPrepared(snap)
-    phase = "mace"
+  if native.blocked(snap) then
+    enter("input")
     return
   end
   if native.manualItem(snap) then
-    phase = "manual"
-    melee.reset()
+    enter("manual")
     return
   end
-  phase = occupied() or "melee"
-  if phase ~= "melee" then
-    melee.reset()
-    return
-  end
-  local current = native.snapshot()
-  if current then
-    melee.prepare(current)
-  end
+  enter("melee")
+  melee.prepare(snap)
 end
 function Combat.strike(snap)
-  if phase == "mace" or mace.canUse(snap) and not apple.busy() and not survival.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
-    mace.strike(snap)
+  if snap.character ~= character or native.attackPending(snap) or native.blocked(snap) then
     return
   end
-  if phase ~= "melee" or occupied() or native.attackPending(snap) or native.blocked(snap) then
-    return
+  if phase == "mace" then
+    if not apple.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
+      mace.strike(snap)
+    end
+  elseif phase == "melee" and not occupied() then
+    melee.strike(snap)
   end
-  melee.strike(snap)
 end
 function Combat.state()
   return {
     owner = phase,
+    revision = revision,
     apple = apple.state(),
     mace = mace.state(),
     target = target.state(),

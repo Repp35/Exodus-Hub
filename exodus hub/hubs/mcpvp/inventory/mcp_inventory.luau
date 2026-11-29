@@ -4,12 +4,14 @@ local Inventory = {}
 local utils, bridge, cachedFn, values, lease, pending
 local retryAt, nextToggle = 0, 0
 local controller
-local armorPending, armorRetry = nil, 0
+local armorRetry = 0
+local actions, scope
 local nextControllerScan = 0
 local dispatching = false
 local selectionSerial, selectionCharacter, selectionTool = 0, nil, nil
 function Inventory.setup(deps)
-  utils, bridge = deps.Utils, deps.Bridge
+  utils, bridge, actions = deps.Utils, deps.Bridge, deps.Actions
+  scope = deps.Lifetime.scope()
   controller, nextControllerScan = nil, 0
   return true
 end
@@ -125,6 +127,7 @@ function Inventory.release()
   lease = nil
   if pending then
     pending.hand = false
+    actions.cancel(pending, os.clock(), "manual_override")
   end
 end
 local function setOpen(value)
@@ -176,7 +179,7 @@ function Inventory.open(snap)
     lease.frames, lease.visibleAt = 0, nil
     setOpen(true)
   end
-  return visible() and snap.player:GetAttribute("MenuOpen") == true and lease.frames >= 2 and lease.visibleAt ~= nil and snap.now - lease.visibleAt >= 0.12
+  return visible() and snap.player:GetAttribute("MenuOpen") == true and lease.frames >= 1
 end
 function Inventory.present()
   if lease and visible() then
@@ -189,10 +192,6 @@ function Inventory.close(force)
     return true
   end
   if lease.owned then
-    if not force and lease.visibleAt and os.clock() - lease.visibleAt < 0.3 then
-      lease.closeRequested = true
-      return false
-    end
     if not setOpen(false) then
       lease.closeRequested = true
       return false
@@ -215,6 +214,56 @@ function Inventory.move(snap, tool, from, to)
   local observed = Inventory.slots()
   return observed ~= nil and observed[to] == tool and observed[from] == previous
 end
+-- One InventoryAction RPC may be outstanding. Timeout releases game control,
+-- but never permits resubmitting an RPC that could still succeed on the server.
+local function dispatch(snap, kind, tool, hand)
+  if pending then
+    return nil
+  end
+  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+  local remote = folder and folder:FindFirstChild("InventoryAction")
+  if not remote or not remote:IsA("RemoteFunction") then
+    return nil
+  end
+  local operation = actions.create(snap, kind, {
+    tool = tool,
+    previous = snap.tool,
+    hand = hand,
+    count = tonumber(tool:GetAttribute("Count")) or 1,
+    pop = snap.character:GetAttribute("TotemPoppedAt"),
+    chest = snap.character:GetAttribute("ArmorChest"),
+  })
+  actions.submit(operation, snap, 3)
+  pending = operation
+  scope.defer(function()
+    if
+      operation.status ~= "pending"
+      or utils.getLocalPlayer().Character ~= operation.character
+      or not owned(tool)
+      or kind == "EquipOffhand" and not hand and not visible()
+    then
+      operation.done, operation.accepted = true, false
+      return
+    end
+    local ok, result = pcall(remote.InvokeServer, remote, kind, tool)
+    operation.done, operation.accepted = true, ok and result ~= nil and result ~= false
+    if operation.accepted and operation.status == "pending" and utils.getLocalPlayer().Character == operation.character and cachedFn then
+      pcall(cachedFn)
+    end
+  end)
+  return operation
+end
+local function evidence(operation, snap)
+  if operation.kind == "EquipArmor" then
+    local chest = snap.character:GetAttribute("ArmorChest")
+    local tier = tonumber(operation.tool:GetAttribute("ArmorTier"))
+    return chest ~= operation.chest and chest ~= nil and chest ~= "Elytra" and chest ~= 0 and chest ~= "" and (not tier or tonumber(chest) == tier)
+  end
+  local consumed = not owned(operation.tool) or (tonumber(operation.tool:GetAttribute("Count")) or 0) < operation.count
+  local popped = snap.character:GetAttribute("TotemPoppedAt")
+  return consumed and (snap.character:GetAttribute("OffhandItem") == "totem" or popped ~= nil and popped ~= operation.pop)
+    or operation.done and operation.accepted and snap.character:GetAttribute("OffhandItem") == "totem"
+end
 local function restoreHand(snap, operation)
   if not operation.hand or not operation.previous or snap.tool and snap.tool ~= operation.tool then
     return true
@@ -236,38 +285,37 @@ function Inventory.step(snap)
       Inventory.close()
     end
   end
-  if not pending then
+  local operation = pending
+  if not operation then
     return
   end
-  if pending.character ~= snap.character then
+  local observed = operation.character == snap.character and evidence(operation, snap)
+  local rejected = operation.done and not operation.accepted
+  local proof
+  if observed and operation.done and operation.accepted then
+    proof = true
+  elseif rejected then
+    proof = false
+  end
+  local result = actions.resolve(operation, snap, proof)
+  -- RPC outcome and replicated outcome are separate; both are required before cleanup.
+  if result == nil then
+    return
+  end
+  operation.confirmed = result
+  operation.expired = operation.status == "timed_out" or operation.status == "cancelled"
+  operation.restoreAt = operation.restoreAt or snap.now
+  if operation.selection ~= snap.selection then
+    operation.hand = false
+  end
+  if operation.character ~= snap.character or restoreHand(snap, operation) or snap.now - operation.restoreAt >= 3 then
+    operation.hand = false
+    Inventory.close(true)
+  end
+  if operation.done and not operation.hand then
     pending = nil
-    return
-  end
-  local consumed = not owned(pending.tool) or (tonumber(pending.tool:GetAttribute("Count")) or 0) < pending.count
-  local popped = snap.character:GetAttribute("TotemPoppedAt")
-  local confirmed = consumed and (snap.character:GetAttribute("OffhandItem") == "totem" or popped ~= nil and popped ~= pending.pop)
-    or pending.done and pending.accepted and snap.character:GetAttribute("OffhandItem") == "totem"
-  pending.confirmed = pending.confirmed or confirmed
-  if pending.done and (pending.confirmed or not pending.accepted) then
-    confirmed = pending.confirmed
-    pending.restoreAt = pending.restoreAt or snap.now
-    if restoreHand(snap, pending) then
-      pending, retryAt = nil, confirmed and 0 or snap.now + 1
-    elseif snap.now - pending.restoreAt >= 3 then
-      utils.recordError("mcpvp.totem.restore", "Item anterior não confirmado")
-      pending, retryAt = nil, snap.now + 1
-    end
-  elseif snap.now - pending.at >= 3 then
-    -- A timeout is a failed/unknown result, not a successful offhand equip.
-    pending.expired = true
-    if restoreHand(snap, pending) then
-      pending.hand = false
-      Inventory.close(true)
-    end
-    -- Never issue a second RPC while the first is still outstanding.
-    if pending.done and not pending.hand then
-      pending, retryAt = nil, snap.now + 1
-    end
+    retryAt = result and 0 or snap.now + 1
+    armorRetry = result and 0 or snap.now + 1
   end
 end
 function Inventory.chestplate()
@@ -298,88 +346,44 @@ function Inventory.chestplate()
   return best
 end
 function Inventory.cancelChest()
-  if armorPending then
-    armorPending.cancelled = true
+  if pending and pending.kind == "EquipArmor" then
+    actions.cancel(pending, os.clock(), "cancelled")
   end
 end
 function Inventory.equipChest(snap)
+  Inventory.step(snap)
   local chest = snap.character:GetAttribute("ArmorChest")
-  local wearing = chest ~= nil and chest ~= 0 and chest ~= "" and chest ~= "Elytra"
-  if armorPending then
-    local operation = armorPending
-    if not operation.done then
-      return nil
-    end
-    local tier = tonumber(operation.tool:GetAttribute("ArmorTier"))
-    local matches = wearing and chest ~= operation.chest and (not tier or tonumber(chest) == tier)
-    if operation.character == snap.character and operation.accepted and matches then
-      armorPending = nil
-      return true
-    end
-    if snap.now - operation.at < 3 and operation.accepted then
-      return nil
-    end
-    armorPending, armorRetry = nil, snap.now + 1
-    return false
-  end
-  if wearing then
+  if chest ~= nil and chest ~= 0 and chest ~= "" and chest ~= "Elytra" then
     return true
   end
-  if Inventory.manual() or pending or snap.now < armorRetry then
+  if pending then
+    if pending.expired then
+      return false
+    end
+    return nil
+  end
+  if Inventory.manual() or snap.now < armorRetry then
     return false
   end
   local tool = Inventory.chestplate()
-  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-  local remote = folder and folder:FindFirstChild("InventoryAction")
-  if not tool or not remote then
+  if not tool then
     return false
   end
-  local operation = { character = snap.character, tool = tool, at = snap.now, chest = chest, hand = snap.tool }
-  armorPending = operation
-  task.spawn(function()
-    if
-      operation.cancelled
-      or utils.getLocalPlayer().Character ~= operation.character
-      or Inventory.manual()
-      or not owned(tool)
-      or operation.character:GetAttribute("ArmorChest") ~= operation.chest
-      or operation.character:FindFirstChildOfClass("Tool") ~= operation.hand
-    then
-      operation.done, operation.accepted = true, false
-      return
-    end
-    local ok, result = pcall(remote.InvokeServer, remote, "EquipArmor", tool)
-    operation.done, operation.accepted = true, ok and result ~= nil and result ~= false
-    if operation.accepted and cachedFn then
-      pcall(cachedFn)
-    end
-  end)
-  return nil
+  if dispatch(snap, "EquipArmor", tool, false) then
+    return nil
+  end
+  return false
 end
 function Inventory.totem(snap)
-  if armorPending and not armorPending.done then
-    return false
-  end
   Inventory.step(snap)
-  if pending then
-    if pending.expired then
-      return nil
-    end
-    return false
-  end
   if snap.character:GetAttribute("OffhandItem") == "totem" then
     return true
   end
-  if snap.now < retryAt then
+  if pending or Inventory.manual() or snap.now < retryAt then
     return false
   end
   local tool, slot = Inventory.find("Totem")
   if not tool then
-    return false
-  end
-  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
-  local remote = folder and folder:FindFirstChild("InventoryAction")
-  if not remote then
     return false
   end
   local previous = snap.tool
@@ -390,45 +394,36 @@ function Inventory.totem(snap)
   elseif not Inventory.open(snap) then
     return false
   end
-  local operation = {
-    tool = tool,
-    character = snap.character,
-    count = tonumber(tool:GetAttribute("Count")) or 1,
-    pop = snap.character:GetAttribute("TotemPoppedAt"),
-    hand = slot <= 9,
-    previous = previous,
-    at = snap.now,
-  }
-  pending = operation
-  task.spawn(function()
-    -- Never send a reserve transfer if the inventory closed before dispatch.
-    if utils.getLocalPlayer().Character ~= operation.character or not operation.hand and not visible() then
-      operation.done, operation.accepted = true, false
-      return
-    end
-    local ok, result = pcall(remote.InvokeServer, remote, "EquipOffhand", tool)
-    operation.done, operation.accepted = true, ok and result ~= nil and result ~= false
-    if operation.accepted and utils.getLocalPlayer().Character == operation.character and cachedFn then
-      pcall(cachedFn)
-    end
-  end)
+  local operation = dispatch(snap, "EquipOffhand", tool, slot <= 9)
+  if operation then
+    operation.previous = previous
+  end
   return false
 end
-function Inventory.busy() return lease ~= nil or pending ~= nil and (pending.hand or not pending.expired) end
+function Inventory.pending() return pending ~= nil end
+function Inventory.busy() return lease ~= nil or pending ~= nil and pending.kind == "EquipOffhand" and (pending.hand or not pending.expired) end
 function Inventory.reset()
   Inventory.close(true)
-  if pending and pending.character ~= utils.getLocalPlayer().Character then
-    pending = nil
+  if pending then
+    actions.cancel(pending, os.clock(), "reset")
+    pending.hand, pending.expired = false, true
+    if pending.done then
+      pending = nil
+    end
   end
-  retryAt = 0
+  retryAt, armorRetry = 0, 0
 end
 function Inventory.teardown()
   Inventory.reset()
-  cachedFn, values = nil, nil
+  if scope then
+    scope.destroy()
+    scope = nil
+  end
+  pending, cachedFn, values, controller = nil, nil, nil, nil
 end
 function Inventory.state()
-  if pending then
-    return "offhand"
+  if pending and not pending.expired then
+    return pending.kind == "EquipOffhand" and "offhand" or "armor"
   end
   if not lease then
     return "idle"
@@ -436,7 +431,7 @@ function Inventory.state()
   if lease.closeRequested then
     return "closing"
   end
-  return lease.visibleAt and "ready" or "opening"
+  return lease.frames >= 1 and "ready" or "opening"
 end
 Inventory.__contract = {
   provides = {
@@ -459,10 +454,16 @@ Inventory.__contract = {
     "equipChest",
     "cancelChest",
     "busy",
+    "pending",
     "reset",
     "teardown",
   },
-  requires = { Utils = "utils", Bridge = "mcpbridge" },
-  requiresMethods = { Utils = { "getLocalPlayer", "recordError" }, Bridge = { "get", "upvalues" } },
+  requires = { Utils = "utils", Bridge = "mcpbridge", Actions = "mcpaction", Lifetime = "lifetime" },
+  requiresMethods = {
+    Utils = { "getLocalPlayer", "recordError" },
+    Bridge = { "get", "upvalues" },
+    Actions = { "create", "submit", "resolve", "cancel" },
+    Lifetime = { "scope" },
+  },
 }
 return Inventory

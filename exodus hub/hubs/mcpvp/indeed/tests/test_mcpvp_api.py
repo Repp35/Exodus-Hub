@@ -32,6 +32,7 @@ class MCPvPContracts(contracts.InternalAPIContracts):
         end = source.index('function Native.attack(', start)
         harness = r"""
 local Native = {}
+local actions = assert(loadstring(actionSource))()
 local workspace = {GetServerTimeNow = function() return 100 end}
 local count, effect, swing = 5, 120, 0
 local character = {}
@@ -47,7 +48,7 @@ function character:FindFirstChildOfClass() return tool end
 """
         assertions = r"""
 local snap = {character = character, now = 10}
-local action = {character = character, tool = tool}
+local action = actions.create(snap, "use", {tool = tool})
 Native.use = function() swing += 1; return false, true end
 assert(Native.beginUse(snap, action, nil))
 assert(Native.useState(snap, action) == nil)
@@ -55,23 +56,136 @@ snap.now = 11
 assert(Native.useState(snap, action) == nil)
 count = 4
 assert(Native.useState(snap, action) == true)
+action = actions.create(snap, "potion", {tool = tool})
 assert(Native.beginUse(snap, action, nil, "strength"))
 assert(Native.useState(snap, action, "strength") == nil)
 count = 3
 assert(Native.useState(snap, action, "strength") == nil)
 effect = 140
 assert(Native.useState(snap, action, "strength") == true)
+action = actions.create(snap, "use", {tool = tool})
 assert(Native.beginUse(snap, action, nil))
 snap.now = 14
 assert(Native.useState(snap, action) == false)
 assert(Native.useState({character = {}, now = 14}, action) == false)
+action = actions.create(snap, "use", {tool = tool})
 Native.use = function() return false end
 assert(not Native.beginUse(snap, action, nil))
 assert(action.requestAt == nil)
 """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'action_confirmation.luau'
-            path.write_text(harness + source[start:end] + assertions)
+            path.write_text("local actionSource = " + json.dumps((ROOT / "hubs/mcpvp/actions/mcp_action.luau").read_text()) + "\n" + harness + source[start:end] + assertions)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_shared_runtime_and_game_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        sys.path.insert(0, str(ROOT / 'indeed/checks'))
+        from runtime_api import smoke
+        smoke(runtime, hub_id='mcpvp', assertions="""
+local controls = loaded.hubapi.getControls()
+for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue" }) do
+  assert(type(controls[name]) == "function", name)
+end
+for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput" }) do
+  assert(type(loaded[name].setup) == "function", name)
+end
+assert(loaded.config.defaults().MCAutoSword == true)
+assert(loaded.config.defaults().MCAutoApple == false)
+""")
+
+    def test_action_result_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/actions/mcp_action.luau').read_text()
+        script = 'local source = ' + json.dumps(source) + '\n' + r"""
+local Action = assert(loadstring(source))()
+local snap = {character = {}, selection = 1, now = 0}
+local pending = Action.create(snap, "use")
+assert(Action.submit(pending, snap, 1))
+assert(not Action.submit(pending, snap, 1))
+assert(Action.resolve(pending, snap, nil) == nil)
+snap.now = 1
+assert(Action.resolve(pending, snap, nil) == false)
+assert(pending.status == "timed_out")
+assert(Action.resolve(pending, snap, true) == false) -- late evidence cannot rewrite an outcome
+local cancelled = Action.create(snap, "use")
+assert(Action.submit(cancelled, snap, 1))
+snap.selection = 2
+assert(Action.resolve(cancelled, snap, true) == false)
+assert(cancelled.status == "cancelled")
+local confirmed = Action.create(snap, "use")
+assert(Action.submit(confirmed, snap, 1))
+assert(Action.resolve(confirmed, snap, true))
+Action.cancel(confirmed, 3)
+assert(confirmed.status == "confirmed")
+for i = 1, 40 do Action.cancel(Action.create(snap, "use"), i) end
+local history = Action.history()
+assert(#history == 32)
+history[1] = nil
+assert(#Action.history() == 32)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'action_api.luau'
+            path.write_text(script)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_item_cycle_confirmation_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        sources = {name: (ROOT / 'hubs/mcpvp/actions' / file).read_text()
+                   for name, file in [('actionSource', 'mcp_action.luau'), ('cycleSource', 'mcp_itemcycle.luau')]}
+        script = '\n'.join('local ' + name + ' = ' + json.dumps(value, ensure_ascii=False) for name, value in sources.items()) + r"""
+local actions = assert(loadstring(actionSource))()
+local cycle = assert(loadstring(cycleSource))()
+local sent, restored, proof, held = 0, 0, nil, false
+local snap = {character = {}, selection = 1, now = 0, tool = {}}
+local tool = {Parent = snap.character}
+function tool:GetAttribute() return 3 end
+local native = {
+  equip = function() return true end,
+  blocked = function() return false end,
+  holdUse = function(_, value) held = value; return true end,
+  appleDuration = function() return 1.6 end,
+  restore = function() restored += 1; return true end,
+  beginUse = function(current, action)
+    assert(actions.submit(action, current, 3)); sent += 1; return true
+  end,
+  useState = function(current, action) return actions.resolve(action, current, proof) end,
+}
+cycle.setup({Native = native, Inventory = {manual = function() return false end, close = function() return true end},
+  Actions = actions, Utils = {recordError = function() error("unexpected cleanup failure") end}})
+local operation = cycle.create(snap, "potion", tool)
+assert(not cycle.step(operation, snap, nil, true))
+assert(operation.phase == "confirm" and sent == 1 and restored == 0)
+for i = 1, 10 do assert(not cycle.step(operation, snap, nil, true)) end
+assert(sent == 1 and restored == 0) -- no duplicate submissions while acknowledgement is outstanding
+proof = true
+assert(cycle.step(operation, snap, nil, true))
+assert(operation.confirmed and operation.phase == "done" and restored == 1)
+assert(cycle.step(operation, snap, nil, true) and restored == 1)
+proof = nil
+local timed = cycle.create(snap, "wind", tool)
+assert(not cycle.step(timed, snap, nil, true))
+snap.now = 4
+assert(cycle.step(timed, snap, nil, true))
+assert(timed.confirmed == false and timed.status == "timed_out")
+local cancelled = cycle.create(snap, "apple", tool, {hold = true})
+assert(not cycle.step(cancelled, snap, nil, true) and held)
+snap.selection += 1
+local before = restored
+assert(cycle.step(cancelled, snap, nil, true))
+assert(cancelled.status == "cancelled" and not held and restored == before)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'item_cycle_api.luau'
+            path.write_text(script)
             result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
