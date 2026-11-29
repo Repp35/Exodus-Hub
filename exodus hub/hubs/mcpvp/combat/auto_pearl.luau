@@ -5,6 +5,7 @@ local native, geometry, target, units, ballistics, tuning, utils, aim, predictio
 local shot, motion, retryAt, manualTarget = nil, nil, 0, nil
 local speed, gravity, drag, inheritance = 30, 12, 0.99, 0
 local renderLead, measuredLatency = 1 / 60, nil
+local queued
 function Pearl.setup(deps)
   native, geometry, target, units, ballistics, tuning, utils, aim, prediction =
     deps.Native, deps.Geometry, deps.Target, deps.Units, deps.Ballistics, deps.Options.tuning, deps.Utils, deps.Aim, deps.Prediction
@@ -30,7 +31,7 @@ local function endTransit(snap)
   end
 end
 function Pearl.reset()
-  manualTarget = nil
+  manualTarget, queued = nil, nil
   local snap = native.snapshot()
   endTransit(snap)
   if shot and snap and shot.character == snap.character then
@@ -47,7 +48,28 @@ function Pearl.cancelPrepared(snap)
     shot = nil
   end
 end
+function Pearl.trackRange(snap)
+  if shot then
+    return
+  end
+  local value = target.current(snap)
+  if not value or not utils.getConfigValue("MCAutoPearl") then
+    queued = nil
+    return
+  end
+  if queued and (queued.id ~= value.id or queued.character ~= value.character or queued.selection ~= snap.selection) then
+    queued = nil
+  end
+  if not geometry.melee(snap.tool) then
+    return
+  end
+  local weapon = native.weapon(snap, value) or snap.tool
+  if not geometry.direction(snap, value, weapon) then
+    queued = { id = value.id, character = value.character, selection = snap.selection }
+  end
+end
 function Pearl.observe(snap)
+  Pearl.trackRange(snap)
   local followed = target.tracked(snap)
   if followed then
     motion = prediction.sample(followed.root, followed.character, snap.now, motion)
@@ -69,7 +91,12 @@ function Pearl.observe(snap)
   end
   if shot.phase == "confirm" then
     local state = native.useState(snap, shot)
-    if state == nil and not shot.failed and not shot.calibrated then
+    if state == nil and not shot.calibrated then
+      -- A local rejection is not server feedback. Keep the pearl selected and retry
+      -- only when the native call did not submit, within the original equip deadline.
+      if shot.failed and snap.now < shot.deadline and snap.now - shot.requestAt >= 0.1 then
+        shot.phase = "equip"
+      end
       return
     end
     state = state == true or shot.calibrated == true
@@ -191,17 +218,17 @@ end
 local function plan(snap, value, manual)
   local ray = params(snap)
   if not manual then
-    local route = ballistics.direct(
-      units.toBlocks(snap.eye),
-      units.toBlocks(value.root.Position),
-      speed,
-      gravity,
-      drag,
-      units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance,
-      ray,
-      units.toBlocks(snap.root.Position),
-      prediction.actor(value.root, value.character, motion, renderLead, ray, true)
-    )
+    local origin, own = units.toBlocks(snap.eye), units.toBlocks(snap.root.Position)
+    local inherited = units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance
+    local actor = prediction.actor(value.root, value.character, motion, renderLead, ray, true)
+    local travel = (units.toBlocks(value.root.Position) - origin).Magnitude / speed
+    local route = ballistics.direct(origin, actor.predict(travel), speed, gravity, drag, inherited, ray, own, actor)
+    if not route then
+      -- Use the earliest physically valid foot-level landing if the straight ray misses.
+      route = ballistics.intercept(origin, actor, {}, speed, gravity, drag, inherited, ray,
+        math.min(2, tuning.pearlMaxFlight), own, true, nil,
+        { floorAim = true, allowHigh = false, lowPitch = math.sin(math.rad(tuning.pearlLowPitchDegrees)), landingRadius = tuning.pearlLandingRadiusBlocks })
+    end
     return route and geometry.pearlSafe(snap, units.toWorld(route.landing)) and route or nil
   end
   local roundTrip = measuredLatency
@@ -293,13 +320,7 @@ local function rangeAllows(snap)
   if not shot or not shot.chosen then
     return true
   end
-  if not shot.pursuit and (shot.chosen.distance > 16 or not aim.looking(snap, shot.chosen, 0)) then
-    return false
-  end
-  if shot.plan.direction.Y > pitchLimit(snap, shot.chosen, shot.pursuit) then
-    return false
-  end
-  return true
+  return target.isCurrent(snap, shot.chosen)
 end
 local function advance(snap)
   if not shot or shot.phase ~= "equip" then
@@ -324,38 +345,42 @@ local function advance(snap)
   if shot.equippedAt and snap.now <= shot.equippedAt then
     return
   end
+  if native.blocked(snap) then
+    return
+  end
+  if (tonumber(snap.player:GetAttribute("ItemCooldown_Pearl")) or 0) > workspace:GetServerTimeNow() then
+    return
+  end
+  if shot.manual then
+    shot.plan.direction, shot.plan.origin = snap.camera.CFrame.LookVector, units.toBlocks(snap.eye)
+  end
   if shot.chosen then
     if not target.isCurrent(snap, shot.chosen) then
       Pearl.cancelPrepared(snap)
       return
     end
     if shot.planAt ~= snap.now then
-      local fresh = plan(snap, shot.chosen, shot.pursuit)
+      local value = target.current(snap)
+      local fresh = value and plan(snap, value, shot.pursuit)
       if not fresh then
-        Pearl.cancelPrepared(snap)
         return
       end
+      shot.chosen = value
       shot.plan, shot.planAt = fresh, snap.now
     end
   end
-  if shot.pursuit and snap.camera.CFrame.LookVector:Dot(shot.plan.direction) < math.cos(math.rad(0.75)) then
-    return
-  end
-  if shot.chosen and not shot.plan.verify(shot.plan.direction) then
-    Pearl.cancelPrepared(snap)
-    return
-  end
   if shot.chosen and not geometry.pearlSafe(snap, units.toWorld(shot.plan.landing)) then
-    Pearl.cancelPrepared(snap)
     return
   end
-  shot.count, shot.requestAt = tonumber(shot.tool:GetAttribute("Count")) or 0, snap.now
+  shot.count = shot.count or tonumber(shot.tool:GetAttribute("Count")) or 0
+  shot.requestAt = snap.now
   shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
   shot.teleport = snap.character:GetAttribute("PearlTeleportAt")
   shot.position, shot.positionAt = snap.root.Position, snap.now
   shot.phase = "confirm"
   shot.failed = not native.use(snap, shot.tool, shot.plan.direction)
   if not shot.failed and shot.chosen then
+    queued = nil
     target.beginTransit(snap, shot.chosen, snap.now + math.max(3, shot.plan.duration + 0.7))
   end
 
@@ -387,7 +412,9 @@ function Pearl.launch(snap, route, escaping)
 end
 -- Manual use shares the confirmation and restoration state, without pursuit or auto aiming.
 function Pearl.throw(snap)
-  Pearl.cancelPrepared(snap)
+  if shot and shot.phase ~= "flight" then
+    return false
+  end
   if shot and shot.phase == "flight" then
     endTransit(snap)
     shot = nil
@@ -417,59 +444,24 @@ function Pearl.aim(snap, dt)
 end
 function Pearl.prepare(snap)
   if shot and shot.character ~= snap.character then
-    shot, motion = nil, nil
+    shot, motion, queued = nil, nil, nil
   end
   Pearl.observe(snap)
-  if shot and (shot.manual or shot.pursuit) then
-    advance(snap)
+  if shot then
+    if shot.phase == "equip" then
+      advance(snap)
+    end
     return
   end
-  if not shot and not geometry.melee(snap.tool) then
+  if not geometry.melee(snap.tool) or not utils.getConfigValue("MCAutoPearl") then
     return
   end
   local value = target.current(snap)
-  if shot and shot.phase ~= "equip" then
-    return
-  end
-  if not value or not utils.getConfigValue("MCAutoPearl") or value.distance > 16 or not aim.looking(snap, value, 0) then
-    Pearl.cancelPrepared(snap)
+  if not value or not queued or queued.id ~= value.id or not motion then
     return
   end
   if manualTarget and manualTarget ~= value.id then
     manualTarget = nil
-  end
-  if manualTarget then
-    local near = target.near(snap)
-    if not near or not geometry.direction(snap, near, native.weapon(snap, near) or snap.tool) then
-      return
-    end
-    manualTarget = nil
-  end
-  local weapon = native.weapon(snap, value) or snap.tool
-  local near = target.near(snap)
-  if near and geometry.direction(snap, near, weapon) then
-    Pearl.cancelPrepared(snap)
-    return
-  end
-  if not motion then
-    Pearl.cancelPrepared(snap)
-    return
-  end
-  if shot then
-    if not shot.chosen or value.id ~= shot.chosen.id then
-      Pearl.cancelPrepared(snap)
-      return
-    end
-    if not shot.planAt or snap.now - shot.planAt >= 0.05 or shot.plan.revision ~= motion.revision then
-      local route = plan(snap, value, false)
-      if not route then
-        Pearl.cancelPrepared(snap)
-        return
-      end
-      shot.plan, shot.planAt = route, snap.now
-    end
-    advance(snap)
-    return
   end
   if snap.now < retryAt or native.blocked(snap) then
     return
@@ -479,7 +471,6 @@ function Pearl.prepare(snap)
   end
   local route = plan(snap, value, false)
   if not route then
-    retryAt = snap.now + 0.2
     return
   end
   if Pearl.launch(snap, route) then
@@ -517,6 +508,7 @@ Pearl.__contract = {
     "reset",
     "prepare",
     "observe",
+    "trackRange",
     "busy",
     "pending",
     "projectile",

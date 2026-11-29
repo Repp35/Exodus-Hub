@@ -63,8 +63,18 @@ function Combat.prepare(snap)
     phase = "supplies"
     return
   end
-  mace.observe(snap)
+  local pearlWasBusy = pearl.busy()
   pearl.observe(snap)
+  if pearl.busy() or pearlWasBusy then
+    -- Own the selected pearl through equip, use, server confirmation and restoration.
+    melee.reset()
+    if pearl.busy() then
+      pearl.prepare(snap)
+    end
+    phase = "pearl"
+    return
+  end
+  mace.observe(snap)
   apple.observe(snap)
   if native.manualItem(snap) and not mace.canUse(snap) then
     mace.reset()
@@ -103,6 +113,14 @@ function Combat.prepare(snap)
     return
   end
   local surviving = survival.step(snap, not supplies.busy() and not native.busy())
+  if not surviving and not supplies.busy() and not native.busy() and not mace.busy() then
+    pearl.prepare(snap)
+    if pearl.busy() then
+      melee.reset()
+      phase = "pearl"
+      return
+    end
+  end
   supplies.step(snap, not pearl.busy() and not surviving and not native.busy(), not melee.inRange(snap) and not mace.inRange(snap))
   phase = occupied() or "idle"
   if (phase ~= "idle" and phase ~= "pearl") or native.blocked(snap) then
@@ -120,7 +138,6 @@ function Combat.prepare(snap)
     melee.reset()
     return
   end
-  pearl.prepare(snap)
   phase = occupied() or "melee"
   if phase ~= "melee" then
     melee.reset()

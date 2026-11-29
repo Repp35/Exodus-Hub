@@ -246,7 +246,11 @@ function Runtime.bind(loaded)
   scope.connect(service.PostSimulation, function()
     run("melee", function()
       local snap = snapshot()
-      if not snap or survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
+      if not snap then
+        return
+      end
+      pearl.trackRange(snap)
+      if survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
         return
       end
       melee.strike(snap)
@@ -260,6 +264,9 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if snap then
         survival.move(snap)
+        if loaded.mcpmace.renderAim(snap, dt) then
+          return
+        end
         if loaded.mcpgeometry.maceKind(snap.tool) == "wind" or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
           -- Wind Burst owns only its submitted smash ray; no sword aim state is touched.
           return
@@ -316,7 +323,7 @@ function Runtime.createAPI(loaded)
         if not snap then
           return false
         end
-        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpmace.windBusy() or loaded.mcpnative.blocked(snap) then
+        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.mcpmace.busy() or loaded.mcpmace.windBusy() or loaded.mcpnative.blocked(snap) then
           return false
         end
         return loaded.autopearl.throw(snap)

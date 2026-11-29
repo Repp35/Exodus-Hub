@@ -4,7 +4,7 @@ local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
 local windTool, windCount, windCharacter, windSelection
-local windAction
+local windAction, visualAim
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
   return true
@@ -25,7 +25,7 @@ function Mace.reset()
   if windAction and snap and windAction.character == snap.character then
     native.restore(snap, windAction.previous, true, windAction.selection)
   end
-  windAction = nil
+  windAction, visualAim = nil, nil
   clear(snap)
   owner, spent = nil, false
   if not snap or not geometry.windCharge(snap.tool) then
@@ -106,8 +106,10 @@ function Mace.windStep(snap)
     return true
   end
   current.count = tonumber(current.tool:GetAttribute("Count")) or 0
-  if native.use(snap, current.tool, Vector3.new(0, -1, 0)) then
+  local direction = Vector3.new(0, -1, 0)
+  if native.use(snap, current.tool, direction) then
     current.phase, current.requestAt = "confirm", snap.now
+    Mace.aim(snap, direction)
   end
   return true
 end
@@ -302,17 +304,43 @@ function Mace.focus(snap)
   value.mace, value.point, value.direction = true, point, direction
   return value
 end
--- Visual orientation is the exact ray of a submitted smash, not a second targeting system.
+-- A submitted ray owns a short visual rotation, independent of sword aim.
 function Mace.aim(snap, direction)
-  if not direction or geometry.maceKind(snap.tool) ~= "wind" then
+  if not direction or direction.Magnitude < 0.001 then
     return false
   end
-  local position = snap.camera.CFrame.Position
-  snap.camera.CFrame = CFrame.lookAt(position, position + direction)
+  visualAim = { character = snap.character, selection = snap.selection, direction = direction.Unit, untilAt = snap.now + 0.35 }
+  return true
+end
+function Mace.renderAim(snap, dt)
+  local current = visualAim
+  if not current then
+    return false
+  end
+  if current.character ~= snap.character or current.selection ~= snap.selection or snap.now > current.untilAt then
+    visualAim = nil
+    return false
+  end
+  local frame, desired = snap.camera.CFrame, current.direction
+  local angle = math.acos(math.clamp(frame.LookVector:Dot(desired), -1, 1))
+  local step = math.min(angle, math.rad(1080) * math.clamp(dt or 1 / 60, 0, 1 / 30))
+  if angle <= 1e-5 then
+    visualAim = nil
+    return true
+  end
+  local axis = frame.LookVector:Cross(desired)
+  if axis.Magnitude < 1e-6 then
+    axis = frame.UpVector
+  end
+  -- Keep the camera position unchanged; rotate at a bounded rate to the exact ray.
+  snap.camera.CFrame = CFrame.new(frame.Position) * CFrame.fromAxisAngle(axis.Unit, step) * frame.Rotation
+  if step >= angle - 1e-5 then
+    visualAim = nil
+  end
   return true
 end
 Mace.__contract = {
-  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "throwWind", "windBusy", "windStep", "inRange", "totemBlocked", "prepare", "strike", "focus", "aim", "confirmHit" },
+  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "throwWind", "windBusy", "windStep", "inRange", "totemBlocked", "prepare", "strike", "focus", "aim", "renderAim", "confirmHit" },
   requires = {
     Native = "mcpnative",
     Geometry = "mcpgeometry",
