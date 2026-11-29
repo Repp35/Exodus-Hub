@@ -29,8 +29,8 @@ end
 function Runtime.bind(loaded)
   Runtime.teardown()
   modules, scope = loaded, loaded.lifetime.scope()
-  local native, target, melee, pearl, supplies, aim, survival =
-    loaded.mcpnative, loaded.mcptarget, loaded.mcpcombat, loaded.autopearl, loaded.mcpsupplies, loaded.mcpaim, loaded.mcpsurvival
+  local native, target, melee, pearl, supplies, aim, survival, elytra =
+    loaded.mcpnative, loaded.mcptarget, loaded.mcpcombat, loaded.autopearl, loaded.mcpsupplies, loaded.mcpaim, loaded.mcpsurvival, loaded.mcpelytra
   local function run(name, fn, ...)
     local ok, reason = pcall(fn, ...)
     if not ok then
@@ -97,7 +97,7 @@ function Runtime.bind(loaded)
     if not loaded.mcpgeometry.melee(snap.tool) then
       return true
     end
-    if survival.busy() or pearl.busy() or supplies.busy() then
+    if elytra.busy() or survival.busy() or pearl.busy() or supplies.busy() then
       -- Item automation must never swallow the player's own native input.
       return true
     end
@@ -245,7 +245,9 @@ function Runtime.bind(loaded)
             local rejected = kind == "Immune" or blocked == true
             local operation = native.attackFeedback(current, rejected)
             if operation and operation.mode == "mace" then
-              loaded.mcpmace.confirmHit(current, rejected)
+              if not elytra.confirmHit(current, rejected) then
+                loaded.mcpmace.confirmHit(current, rejected)
+              end
             elseif operation and operation.mode == "melee" then
               target.hit(os.clock(), rejected)
             elseif current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
@@ -255,7 +257,9 @@ function Runtime.bind(loaded)
         end)
         bindRemote("Remotes", "ItemAction", pearl.projectile)
       end
-      target.observe(snap)
+      if not elytra.busy() then
+        target.observe(snap)
+      end
       run("combat", melee.prepare, snap)
     end)
   end)
@@ -263,6 +267,10 @@ function Runtime.bind(loaded)
     run("melee", function()
       local snap = snapshot()
       if not snap then
+        return
+      end
+      if elytra.busy() then
+        melee.strike(snap)
         return
       end
       pearl.trackRange(snap)
@@ -279,6 +287,9 @@ function Runtime.bind(loaded)
     run("aim", function()
       local snap = snapshot()
       if snap then
+        if elytra.render(snap) then
+          return
+        end
         survival.move(snap)
         if loaded.mcpmace.renderAim(snap, dt) then
           return
@@ -313,9 +324,23 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
+      onRocketCombo = function()
+        local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
+        if not snap then
+          return false
+        end
+        if loaded.mcpelytra.busy() then
+          return loaded.mcpelytra.stop(snap)
+        end
+        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.autopearl.busy()
+          or loaded.mcpmace.busy() or loaded.mcpmace.windBusy() or loaded.mcpnative.attackPending(snap) then
+          return false
+        end
+        return loaded.mcpelytra.start(snap)
+      end,
       onWindFeet = function()
         local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
-        if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.autopearl.busy() then
+        if not snap or loaded.mcpelytra.busy() or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.autopearl.busy() then
           return false
         end
         return loaded.mcpmace.throwWind(snap)
@@ -324,6 +349,7 @@ function Runtime.createAPI(loaded)
         local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
         if
           not snap
+          or loaded.mcpelytra.busy()
           or loaded.mcpsupplies.busy()
           or loaded.mcpsurvival.busy()
           or loaded.mcpapple.busy()
@@ -339,13 +365,13 @@ function Runtime.createAPI(loaded)
         if not snap then
           return false
         end
-        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.mcpmace.busy() or loaded.mcpmace.windBusy() or loaded.mcpnative.blocked(snap) then
+        if loaded.mcpelytra.busy() or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.mcpmace.busy() or loaded.mcpmace.windBusy() or loaded.mcpnative.blocked(snap) then
           return false
         end
         return loaded.autopearl.throw(snap)
       end,
     },
-    updateBlockers = { loaded.autopearl.pending, loaded.mcpsupplies.busy, loaded.mcpsurvival.busy, loaded.mcpnative.busy },
+    updateBlockers = { loaded.mcpelytra.busy, loaded.autopearl.pending, loaded.mcpsupplies.busy, loaded.mcpsurvival.busy, loaded.mcpnative.busy },
     migrateConfig = loaded.mcpoptions.migrateConfig,
   }
 end

@@ -13,6 +13,7 @@ local miniBalls = {
   { title = "Pérola automática", label = "PÉROLA", key = "MCAutoPearl", prefix = "MCPearlBall" },
   { title = "Totem automático", label = "TOTEM", key = "MCAutoTotem", prefix = "MCTotemBall" },
   { title = "Reposição automática", label = "REPOR", key = "MCAutoRefill", prefix = "MCRefillBall" },
+  { title = "Combo Elytra + Mace", label = "FOGUETE", action = "onRocketCombo", prefix = "MCRocketComboBall", description = "Inicia o combo aéreo; toque novamente para interromper." },
   { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
   {
     title = "Lançar pérola",
@@ -33,7 +34,7 @@ local miniBalls = {
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly = true
   mini.textSize = 14
-  if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" then
+  if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" or mini.action == "onRocketCombo" then
     mini.offColor, mini.pulse = "accent", true
   end
   mini.id = mini.prefix

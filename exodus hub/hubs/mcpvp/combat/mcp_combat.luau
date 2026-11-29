@@ -2,20 +2,24 @@
 --!optimize 2
 -- The coordinator owns action priority. Modes own their requests and transitions.
 local Combat = {}
-local native, melee, pearl, supplies, survival, target, apple, mace
+local native, melee, pearl, supplies, survival, target, apple, mace, elytra
 local phase = "idle"
 function Combat.setup(deps)
-  native, melee, pearl, supplies, survival, target, apple, mace =
-    deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
+  native, melee, pearl, supplies, survival, target, apple, mace, elytra =
+    deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace, deps.Elytra
   return true
 end
 function Combat.reset()
+  elytra.reset()
   mace.reset()
   apple.reset()
   melee.reset()
   phase = "idle"
 end
 local function occupied()
+  if elytra.busy() then
+    return "elytra"
+  end
   if mace.busy() then
     return "mace"
   end
@@ -44,7 +48,8 @@ function Combat.request(snap, chosen)
 end
 function Combat.serviceTotem(snap)
   return supplies.totemStep(snap, function()
-    return not native.attackPending(snap)
+    return not elytra.busy()
+      and not native.attackPending(snap)
       and not apple.busy()
       and not survival.busy()
       and not pearl.busy()
@@ -55,6 +60,11 @@ function Combat.serviceTotem(snap)
 end
 function Combat.prepare(snap)
   supplies.observe(snap)
+  if elytra.busy() then
+    phase = "elytra"
+    elytra.step(snap)
+    return
+  end
   if native.attackPending(snap) then
     phase = "attack_confirm"
     return
@@ -180,6 +190,10 @@ function Combat.prepare(snap)
   end
 end
 function Combat.strike(snap)
+  if elytra.busy() then
+    elytra.strike(snap)
+    return
+  end
   if phase == "mace" or mace.canUse(snap) and not apple.busy() and not survival.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
     mace.strike(snap)
     return
@@ -194,6 +208,7 @@ function Combat.state()
     owner = phase,
     apple = apple.state(),
     mace = mace.state(),
+    elytra = elytra.state(),
     target = target.state(),
     melee = melee.state(),
     pearl = pearl.state(),
@@ -212,8 +227,10 @@ Combat.__contract = {
     Target = "mcptarget",
     Apple = "mcpapple",
     Mace = "mcpmace",
+    Elytra = "mcpelytra",
   },
   requiresMethods = {
+    Elytra = { "reset", "busy", "state", "step", "strike" },
     Mace = { "reset", "busy", "state", "canUse", "observe", "windStep", "windBusy", "totemBlocked", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
