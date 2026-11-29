@@ -32,6 +32,9 @@ class MCPvPContracts(contracts.InternalAPIContracts):
         end = source.index('function Native.attack(', start)
         harness = r"""
 local Native = {}
+local pendingAttacks = {}
+local lastAttack = -math.huge
+local call = function() return true end
 local actions = assert(loadstring(actionSource))()
 local workspace = {GetServerTimeNow = function() return 100 end}
 local count, effect, swing = 5, 120, 0
@@ -72,6 +75,17 @@ action = actions.create(snap, "use", {tool = tool})
 Native.use = function() return false end
 assert(not Native.beginUse(snap, action, nil))
 assert(action.requestAt == nil)
+Native.face = function() return true end
+assert(submitAttack(snap, nil, nil, "mace"))
+assert(Native.attackPending(snap))
+assert(not submitAttack(snap, nil, nil, "mace")) -- native throttle
+snap.now += 0.07
+assert(submitAttack(snap, nil, nil, "mace")) -- an outstanding acknowledgement is not an input lock
+assert(#pendingAttacks == 2)
+assert(Native.attackFeedback(snap, false).confirmed == true)
+assert(#pendingAttacks == 1)
+snap.now += 2
+assert(not Native.attackPending(snap))
 """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'action_confirmation.luau'

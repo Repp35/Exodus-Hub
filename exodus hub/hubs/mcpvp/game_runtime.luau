@@ -98,7 +98,7 @@ function Runtime.bind(loaded)
           local rejected = kind == "Immune" or blocked == true
           local operation = native.attackFeedback(current, rejected)
           if operation and operation.mode == "mace" then
-            loaded.mcpmace.confirmHit(current, rejected)
+            loaded.mcpmace.confirmHit(current, rejected, operation.target)
           elseif operation and operation.mode == "melee" then
             target.hit(os.clock(), rejected)
           elseif current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
@@ -122,7 +122,11 @@ function Runtime.bind(loaded)
         end
         return
       end
-      target.observe(snap)
+      if target.observe(snap) then
+        native.clearAim()
+        loaded.mcpmelee.reset()
+        pearl.cancelPrepared(snap)
+      end
       run("combat", melee.prepare, snap)
     end)
   end)
@@ -147,7 +151,20 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if snap then
         survival.move(snap)
+        if
+          not supplies.busy()
+          and not pearl.busy()
+          and not loaded.mcpapple.busy()
+          and not survival.busy()
+          and not loaded.mcpmace.windBusy()
+          and not native.blocked(snap)
+        then
+          loaded.mcpmace.strike(snap)
+        end
         if loaded.mcpmace.renderAim(snap, dt) then
+          return
+        end
+        if native.renderAim(snap) then
           return
         end
         if loaded.mcpmace.canUse(snap) or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
@@ -179,9 +196,11 @@ function Runtime.command(kind)
     return false
   end
   local snap = modules.mcpnative.snapshot()
+  if kind == "pursue" and snap then
+    return modules.autopearl.pursue(snap)
+  end
   if
     not snap
-    or modules.mcpnative.attackPending(snap)
     or modules.mcpnative.blocked(snap)
     or modules.mcpsupplies.busy()
     or modules.mcpsurvival.busy()

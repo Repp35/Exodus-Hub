@@ -13,7 +13,8 @@ local nextLibraryScan = 0
 local dispatchUntil = 0
 local actions
 local jumpAction, sprintAction, resumeAction
-local holdingUse, pendingAttack
+local holdingUse
+local pendingAttacks, visualHit = {}, nil
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
     if restoreAim then
@@ -396,55 +397,87 @@ function Native.beginUse(snap, action, direction, effect)
   action.submitted = sent == true
   return true
 end
+-- Acknowledgements remain pending independently of scheduling the next command.
+-- Feedback has no sequence id; consume the oldest live request, never invent success.
 function Native.attackPending(snap)
-  if pendingAttack and actions.resolve(pendingAttack, snap, nil) ~= nil then
-    pendingAttack = nil
+  for index = #pendingAttacks, 1, -1 do
+    local operation = pendingAttacks[index]
+    if actions.resolve(operation, snap, nil) ~= nil then
+      table.remove(pendingAttacks, index)
+    end
   end
-  return pendingAttack ~= nil
+  return #pendingAttacks > 0
 end
 function Native.attackFeedback(snap, blocked)
-  if not snap or not Native.attackPending(snap) then
+  if not snap then
     return nil
   end
-  local result = pendingAttack
-  pendingAttack = nil
+  Native.attackPending(snap)
+  local result = table.remove(pendingAttacks, 1)
+  if not result then
+    return nil
+  end
   result.confirmed = actions.resolve(result, snap, not blocked, blocked and "blocked" or "hit_confirm")
   return result
 end
-local function submitAttack(snap, direction, mode)
-  if Native.attackPending(snap) then
+function Native.clearAim() visualHit = nil end
+function Native.face(snap, value)
+  if not value or not value.root.Parent then
     return false
   end
-  local operation = actions.create(snap, "attack", { mode = mode })
-  actions.submit(operation, snap, 1)
-  pendingAttack = operation
-  if call("Attack", snap, direction) then
-    lastAttack = snap.now
-    return true
+  visualHit = { character = snap.character, target = value, untilAt = snap.now + 0.18 }
+  local point = geometry.point(value.character, value.root)
+  if (point - snap.camera.CFrame.Position).Magnitude > 0.001 then
+    snap.camera.CFrame = CFrame.lookAt(snap.camera.CFrame.Position, point)
   end
-  -- No native return value can prove rejection after dispatch (performAttack returns nil).
-  -- Keep the slot until Feedback or timeout; never issue a duplicate ambiguous command.
-  return false
+  return true
 end
-function Native.attack(snap, target, direction)
-  if Native.blocked(snap) or Native.attackPending(snap) or Native.charge(snap) < 1 then
+function Native.renderAim(snap)
+  if not visualHit then
     return false
   end
-  direction = direction or geometry.direction(snap, target, snap.tool)
+  local hit = visualHit
+  if hit.character ~= snap.character or snap.now >= hit.untilAt or not hit.target.root.Parent then
+    visualHit = nil
+    return false
+  end
+  local point = geometry.point(hit.target.character, hit.target.root)
+  if (point - snap.camera.CFrame.Position).Magnitude > 0.001 then
+    snap.camera.CFrame = CFrame.lookAt(snap.camera.CFrame.Position, point)
+  end
+  return true
+end
+local function submitAttack(snap, value, direction, mode)
+  Native.attackPending(snap)
+  if snap.now - lastAttack < 1 / 15 then
+    return false
+  end
+  local operation = actions.create(snap, "attack", { mode = mode, target = value })
+  actions.submit(operation, snap, 1)
+  pendingAttacks[#pendingAttacks + 1] = operation
+  -- Preserve the native 15 Hz throttle even when dispatch has an ambiguous return.
+  lastAttack = snap.now
+  Native.face(snap, value)
+  return call("Attack", snap, direction)
+end
+function Native.attack(snap, value, direction)
+  if Native.blocked(snap) or Native.charge(snap) < 1 then
+    return false
+  end
+  direction = direction or geometry.direction(snap, value, snap.tool)
   if not direction then
     return false
   end
-  return submitAttack(snap, direction, "melee")
+  return submitAttack(snap, value, direction, "melee")
 end
-function Native.smash(snap, target, direction)
-  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or geometry.maceKind(snap.tool) == "breach" or not geometry.maceReady(snap) then
+function Native.smash(snap, value, direction)
+  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
     return false
   end
-  if snap.now - lastAttack < 1 / 15 - 1e-6 or not geometry.hit(snap, target, snap.tool, direction) then
+  if not geometry.hit(snap, value, snap.tool, direction) then
     return false
   end
-  -- The dump's automatic smash checks its swing throttle, not full weapon charge.
-  return submitAttack(snap, direction, "mace")
+  return submitAttack(snap, value, direction, "mace")
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
@@ -575,12 +608,15 @@ function Native.busy()
 end
 function Native.reset()
   Native.holdUse(nil, false)
-  actions.cancel(pendingAttack, os.clock(), "reset")
+  for _, operation in ipairs(pendingAttacks) do
+    actions.cancel(operation, os.clock(), "reset")
+  end
+  pendingAttacks, visualHit = {}, nil
   actions.cancel(jumpAction, os.clock(), "reset")
   actions.cancel(sprintAction, os.clock(), "reset")
   actions.cancel(resumeAction, os.clock(), "reset")
   jumpAction, sprintAction, resumeAction = nil, nil, nil
-  preferred, expected, pendingAttack = nil, nil, nil
+  preferred, expected = nil, nil
   selectionRevision, manualChoice = 0, false
   inventorySelection = 0
   if restoreAim then
@@ -617,6 +653,9 @@ Native.__contract = {
     "restore",
     "attack",
     "attackPending",
+    "face",
+    "clearAim",
+    "renderAim",
     "attackFeedback",
     "smash",
     "use",

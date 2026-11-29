@@ -48,7 +48,7 @@ local function occupied()
   return nil
 end
 function Combat.request(snap, chosen)
-  if occupied() or native.attackPending(snap) then
+  if occupied() then
     return false
   end
   return melee.request(snap, chosen)
@@ -57,33 +57,35 @@ function Combat.serviceTotem(snap)
   return supplies.totemStep(
     snap,
     function()
-      return not native.attackPending(snap)
-        and not apple.busy()
-        and not survival.busy()
-        and not pearl.busy()
-        and not native.busy()
-        and not mace.windBusy()
-        and not mace.totemBlocked(snap)
+      return not apple.busy() and not survival.busy() and not pearl.busy() and not native.busy() and not mace.windBusy() and not mace.totemBlocked(snap)
     end
   )
 end
 local function continueTransaction(snap)
   if mace.windBusy() then
     mace.windStep(snap)
-    return "wind"
+    if mace.windBusy() then
+      return "wind"
+    end
   end
   if pearl.busy() then
     pearl.prepare(snap)
-    return "pearl"
+    if pearl.busy() then
+      return "pearl"
+    end
   end
   if apple.busy() then
     apple.step(snap, false)
-    return "apple"
+    if apple.busy() then
+      return "apple"
+    end
   end
   if supplies.busy() then
     Combat.serviceTotem(snap)
     supplies.step(snap, false, true)
-    return "supplies"
+    if supplies.busy() then
+      return "supplies"
+    end
   end
   return nil
 end
@@ -93,13 +95,10 @@ function Combat.prepare(snap)
   supplies.observe(snap)
   apple.observe(snap)
   pearl.observe(snap)
+  native.attackPending(snap) -- service acknowledgements without stalling another feature
   local continuing = continueTransaction(snap)
   if continuing then
     enter(continuing)
-    return
-  end
-  if native.attackPending(snap) then
-    enter("attack_confirm")
     return
   end
   if Combat.serviceTotem(snap) then
@@ -107,6 +106,13 @@ function Combat.prepare(snap)
     return
   end
   mace.observe(snap)
+  if pearl.pursuing() or not native.manualItem(snap) then
+    pearl.prepare(snap)
+    if pearl.busy() then
+      enter("pearl")
+      return
+    end
+  end
   if native.manualItem(snap) and not mace.canUse(snap) then
     mace.reset()
     survival.reset()
@@ -133,13 +139,6 @@ function Combat.prepare(snap)
     enter("survival")
     return
   end
-  if not native.manualItem(snap) then
-    pearl.prepare(snap)
-    if pearl.busy() then
-      enter("pearl")
-      return
-    end
-  end
   supplies.step(snap, not native.blocked(snap), not melee.inRange(snap) and not mace.inRange(snap))
   local busy = occupied()
   if busy then
@@ -158,10 +157,10 @@ function Combat.prepare(snap)
   melee.prepare(snap)
 end
 function Combat.strike(snap)
-  if snap.character ~= character or native.attackPending(snap) or native.blocked(snap) then
+  if snap.character ~= character or native.blocked(snap) then
     return
   end
-  if phase == "mace" then
+  if phase == "mace" or mace.canUse(snap) then
     if not apple.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
       mace.strike(snap)
     end
@@ -200,7 +199,7 @@ Combat.__contract = {
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem", "attackPending" },
     Melee = { "reset", "request", "prepare", "strike", "state", "inRange" },
-    Pearl = { "busy", "observe", "prepare", "cancelPrepared", "state" },
+    Pearl = { "busy", "observe", "prepare", "cancelPrepared", "state", "pursuing" },
     Supplies = { "busy", "step", "totemStep", "observe", "refillStep", "release", "state" },
     Survival = { "busy", "step", "reset", "state" },
   },

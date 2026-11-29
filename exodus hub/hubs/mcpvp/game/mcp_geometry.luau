@@ -200,34 +200,35 @@ function Geometry.maceDirection(snap, value, tool)
   if not value or not value.character.Parent or not value.root.Parent then
     return nil
   end
-  -- Measure the actual eye ray against the native hitbox, never the root radius.
-  local relative = units.toBlocks(snap.eye - value.root.Position)
-  local crouch = value.character:GetAttribute("Sneaking") and 0.3 or 0
-  -- VoxelMeleeGeometry.Hit uses 0.96 + 0.32 studs horizontally and
-  -- 2.3 + 0.32 studs above the root, reduced by 0.96 when sneaking.
-  local edge = units.toBlocks(1.28 - 0.001)
-  local x, z = math.clamp(relative.X, -edge, edge), math.clamp(relative.Z, -edge, edge)
-  local top = units.toBlocks(2.62 - 0.001) - crouch
-  local points = {
-    value.root.Position + units.offset(x, math.clamp(relative.Y, units.toBlocks(-4.32 + 0.001), top), z),
-    value.root.Position + units.offset(0, top, 0),
-    value.root.Position + units.offset(x, top, z),
-    Geometry.point(value.character, value.root),
-    value.root.Position + units.offset(x, 0, z),
-    value.root.Position + units.offset(0, -1, 0),
-  }
-  local bestDirection, bestPoint, bestDistance
-  for _, point in ipairs(points) do
-    local delta = point - snap.eye
-    if delta.Magnitude > 0.001 then
-      local direction = delta.Unit
-      local distance = Geometry.hit(snap, value, tool, direction)
-      if distance and (not bestDistance or distance < bestDistance) then
-        bestDirection, bestPoint, bestDistance = direction, point, distance
+  -- VoxelCombatClient.autoSmashTarget: body box, reach - 0.3, inward blends.
+  -- The old ray touched the expanded hitbox edge and left no replication margin.
+  local crouch = value.character:GetAttribute("Sneaking") == true
+  local low = value.root.Position + Vector3.new(-0.96, -4, -0.96)
+  local high = value.root.Position + Vector3.new(0.96, 2.3 - (crouch and 0.96 or 0), 0.96)
+  local nearest = snap.eye:Max(low):Min(high)
+  local reach = units.toWorld(Geometry.stats(tool).reach or 3)
+  if (nearest - snap.eye).Magnitude > reach + 0.32 then
+    return nil
+  end
+  local center = (low + high) * 0.5
+  -- Prefer the native inward margin, then use the legal outer window if that is all that remains.
+  for _, margin in ipairs({ 0.1, 0 }) do
+    for _, blend in ipairs({ 0.4, 0.15, 0.7, 0.05 }) do
+      local point = nearest:Lerp(center, blend)
+      local delta = point - snap.eye
+      if delta.Magnitude > 0.05 then
+        local direction = delta.Unit
+        local hit = boxes.Hit(snap.eye, direction, value.root.Position, crouch, reach - margin)
+        if hit then
+          local distance = Geometry.hit(snap, value, tool, direction)
+          if distance then
+            return direction, point, distance
+          end
+        end
       end
     end
   end
-  return bestDirection, bestPoint, bestDistance
+  return nil
 end
 function Geometry.aimed(snap, value)
   local origin = snap.camera.CFrame.Position
@@ -257,7 +258,7 @@ function Geometry.incoming(snap, target)
   return not obstruction or obstruction.Distance >= distance - units.toWorld(1 / 320)
 end
 function Geometry.maceReady(snap)
-  return (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(1.5)
+  return (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(1.75)
     and snap.root.AssemblyLinearVelocity.Y < 0
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand

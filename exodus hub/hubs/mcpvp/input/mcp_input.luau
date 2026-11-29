@@ -1,8 +1,9 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope
+local modules, scope, mace
 function Input.setup(deps)
+  mace = deps.Mace
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -36,6 +37,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if not modules.utils.isActive() then
       return true
     end
+    if mace.canUse(snap) then
+      return false
+    end -- one owner for native mobile auto-smash and hub strikes
     if not modules.mcpgeometry.melee(snap.tool) then
       return true
     end
@@ -168,8 +172,17 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
 end
 Input.__contract = {
   provides = { "setup", "bind", "teardown" },
-  requires = { Utils = "utils", Native = "mcpnative", Geometry = "mcpgeometry", Inventory = "mcpinventory", Supplies = "mcpsupplies", Lifetime = "lifetime" },
+  requires = {
+    Utils = "utils",
+    Native = "mcpnative",
+    Geometry = "mcpgeometry",
+    Inventory = "mcpinventory",
+    Supplies = "mcpsupplies",
+    Lifetime = "lifetime",
+    Mace = "mcpmace",
+  },
   requiresMethods = {
+    Mace = { "canUse" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate" },
     Geometry = { "melee", "hit" },

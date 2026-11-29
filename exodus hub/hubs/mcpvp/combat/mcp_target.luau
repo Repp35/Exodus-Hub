@@ -2,7 +2,7 @@
 --!optimize 2
 local Target = {}
 local geometry, native, units, tuning, players, aim
-local owner, fight, health, attempted, recent
+local owner, fight, health, attempted, recent, hurtStamp
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
@@ -10,7 +10,7 @@ function Target.setup(deps)
   return true
 end
 function Target.reset()
-  owner, fight, health, attempted, recent, swings = nil, nil, nil, nil, nil, {}
+  owner, fight, health, attempted, recent, hurtStamp, swings = nil, nil, nil, nil, nil, nil, {}
   serial, activity = serial + 1, -math.huge
 end
 local function candidate(player, snap, range)
@@ -111,6 +111,9 @@ function Target.observeView(snap)
       aim.reset()
     end
     fight.lookAt = snap.now
+    return
+  end
+  if fight.chasing then
     return
   end
   local idle = combatTime(snap.now) - math.max(fight.lastAttackAt, fight.pursuitAt or -math.huge)
@@ -295,44 +298,76 @@ function Target.threat(snap)
   end
   return best
 end
+-- VoxelHurtAt / VoxelHurtFrom belong to the Humanoid in the client dump.
+-- A swing alone is not an attack on us. Prefer the replicated damage origin.
+local function attacker(snap, hurt)
+  local at = snap.humanoid:GetAttribute("VoxelHurtAt")
+  local from = snap.humanoid:GetAttribute("VoxelHurtFrom")
+  local fresh = type(at) == "number" and at ~= hurtStamp and workspace:GetServerTimeNow() - at < 0.75
+  if fresh and typeof(from) == "Vector3" then
+    local best, nearest
+    for _, player in ipairs(players:GetPlayers()) do
+      local value = candidate(player, snap, math.huge)
+      local distance = value and units.distance(value.root.Position, from)
+      if distance and distance <= 3 and (not nearest or distance < nearest or distance == nearest and player.UserId < best.player.UserId) then
+        best, nearest = value, distance
+      end
+    end
+    if best then
+      hurtStamp = at
+      return best
+    end
+  end
+  if not hurt then
+    return nil
+  end
+  local best, latest
+  for player, swungAt in pairs(swings) do
+    local value = candidate(player, snap, tuning.focusRangeBlocks + 3)
+    if
+      value
+      and snap.now - swungAt <= 0.35
+      and geometry.incoming(snap, value)
+      and (not latest or swungAt > latest or swungAt == latest and player.UserId < best.player.UserId)
+    then
+      best, latest = value, swungAt
+    end
+  end
+  if best then
+    hurtStamp = at
+  end
+  return best
+end
 function Target.observe(snap)
   if owner ~= snap.character then
     Target.reset()
     owner = snap.character
   end
-  if geometry.maceKind(snap.tool) == "wind" then
-    -- Suspend ground processing while using an aerial mace, but keep its independent target.
-    return
-  end
-  local current = Target.current(snap)
-  if current and not fight.chasing and current.distance > tuning.focusRangeBlocks and aim.yielding(snap, current) then
-    suspend(snap, current)
-    current = nil
-  end
-  local hurt = health and snap.humanoid.Health < health
+  local hurt = health ~= nil and snap.humanoid.Health < health
   health = snap.humanoid.Health
-  if hurt then
+  local incoming = attacker(snap, hurt)
+  local changed = false
+  if incoming then
+    local previous = Target.tracked(snap)
+    changed = not previous or previous.character ~= incoming.character
+    if changed then
+      select(snap, incoming)
+    end
+    fight.suspended, fight.chasing, fight.manualChase = false, false, nil
+    fight.lastAttackAt, fight.hurtAt, activity = combatTime(snap.now), snap.now, snap.now
+  elseif hurt then
     activity = snap.now
     if fight then
       fight.hurtAt = snap.now
     end
   end
-  if current then
-    for player, at in pairs(swings) do
-      if snap.now - at > 0.35 then
-        swings[player] = nil
-        continue
-      end
-      local value = candidate(player, snap, tuning.focusRangeBlocks)
-      if value and value.player == current.player then
-        fight.replyAt = snap.now
-        if fight.hurtAt and math.abs(at - fight.hurtAt) <= 0.35 then
-          fight.lastAttackAt = combatTime(snap.now)
-        end
-      end
+  for player, at in pairs(swings) do
+    if snap.now - at > 0.35 then
+      swings[player] = nil
     end
   end
   Target.observeView(snap)
+  return changed
 end
 function Target.hit(now, blocked)
   if not blocked and fight and attempted and attempted.id == fight.id and now - attempted.at < 1 then
