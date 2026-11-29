@@ -1,0 +1,233 @@
+-- [[ mcpmace ]]
+--!optimize 2
+local Mace = {}
+local native, geometry, target, inventory, units, utils, aim
+local action, owner, spent, retryAt = nil, nil, false, 0
+function Mace.setup(deps)
+  native, geometry, target, inventory, units, utils, aim = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils, deps.Aim
+  return true
+end
+local function enabled() return utils.getConfigValue("MCAutoMace") == true end
+local function clear(snap)
+  if action and action.phase == "armor" then
+    inventory.cancelChest()
+  end
+  if action and snap and action.character == snap.character then
+    native.restore(snap, action.previous, false, action.selection)
+  end
+  action = nil
+end
+function Mace.reset()
+  clear(native.snapshot())
+  owner, spent, retryAt = nil, false, 0
+end
+function Mace.busy() return action ~= nil end
+function Mace.state() return action and action.phase or "idle" end
+function Mace.canUse(snap) return enabled() and not inventory.manual() and (not native.manualItem(snap) or geometry.stats(snap.tool).type == "mace") end
+local function falling(snap)
+  return not geometry.grounded(snap)
+    and snap.root.AssemblyLinearVelocity.Y < 0
+    and not snap.humanoid.Sit
+    and not snap.humanoid.PlatformStand
+    and snap.character:GetAttribute("LocalInWater") ~= true
+    and snap.character:GetAttribute("InWater") ~= true
+    and snap.character:GetAttribute("InLava") ~= true
+end
+local function opportunity(snap)
+  if not Mace.canUse(snap) or spent or snap.now < retryAt or native.blocked(snap) or not falling(snap) then
+    return nil
+  end
+  local elytra = snap.character:GetAttribute("ArmorChest") == "Elytra"
+  if elytra then
+    if utils.getConfigValue("MCMaceChest") ~= true or not inventory.chestplate() then
+      return nil
+    end
+  elseif not geometry.maceReady(snap) then
+    return nil
+  end
+  local tool = native.find(snap, "mace", true)
+  local value = tool and target.mace(snap, tool)
+  return value, tool
+end
+function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
+function Mace.prepare(snap)
+  if owner ~= snap.character then
+    clear(snap)
+    owner, spent = snap.character, false
+  end
+  if geometry.grounded(snap) or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1) then
+    spent = false
+  end
+  if not Mace.canUse(snap) or native.blocked(snap) then
+    clear(snap)
+    return false
+  end
+  if action then
+    if action.selection ~= snap.selection or not target.isCurrent(snap, action.chosen) then
+      clear(snap)
+      return false
+    end
+    if action.phase == "recover" then
+      if snap.now - action.at >= 0.05 then
+        action.phase = "wait"
+      end
+      return action ~= nil
+    end
+    if action.phase == "wait" then
+      if geometry.grounded(snap) then
+        clear(snap)
+        return false
+      end
+      if not spent and geometry.maceReady(snap) then
+        action.phase, action.at, action.swing = "fall", snap.now, snap.character:GetAttribute("LocalAttackSwing")
+      end
+      return true
+    end
+    if snap.tool == action.tool and snap.character:GetAttribute("LocalAttackSwing") ~= action.swing then
+      spent, action.phase, action.at = true, "recover", snap.now
+      target.attacked(snap, action.chosen)
+      return true
+    end
+    if snap.now - action.at > 1 or not falling(snap) then
+      clear(snap)
+      retryAt = snap.now + 0.2
+      return false
+    end
+  else
+    local value, tool = opportunity(snap)
+    if not value then
+      return false
+    end
+    value = target.engage(snap, value)
+    if not value then
+      return false
+    end
+    aim.reset()
+    action = {
+      character = snap.character,
+      chosen = value,
+      tool = tool,
+      previous = snap.tool,
+      selection = snap.selection,
+      at = snap.now,
+      phase = "armor",
+      swing = snap.character:GetAttribute("LocalAttackSwing"),
+    }
+  end
+  if snap.character:GetAttribute("ArmorChest") == "Elytra" or action.phase == "armor" then
+    if snap.character:GetAttribute("ArmorChest") == "Elytra" and utils.getConfigValue("MCMaceChest") ~= true then
+      clear(snap)
+      return false
+    end
+    if snap.character:GetAttribute("ArmorChest") == "Elytra" or action.armorRequested then
+      action.armorRequested = true
+      local ready = inventory.equipChest(snap)
+      if ready == false then
+        clear(snap)
+        retryAt = snap.now + 1
+        return false
+      end
+      if not ready then
+        return true
+      end
+    end
+    action.phase = "equip"
+  end
+  if snap.character:GetAttribute("Gliding") == true or snap.player:GetAttribute("LocalGliding") == true then
+    return true
+  end
+  if snap.tool ~= action.tool then
+    if native.equip(snap, action.tool) then
+      action.equippedAt = snap.now
+    end
+    return true
+  end
+  action.phase = "fall"
+  return true
+end
+function Mace.strike(snap)
+  if
+    not action
+    or action.phase ~= "fall"
+    or action.character ~= snap.character
+    or action.selection ~= snap.selection
+    or not Mace.canUse(snap)
+    or snap.tool ~= action.tool
+    or not geometry.maceReady(snap)
+    or action.equippedAt and snap.now <= action.equippedAt
+  then
+    return
+  end
+  if not target.isCurrent(snap, action.chosen) then
+    clear(snap)
+    return
+  end
+  local direction, point = geometry.maceDirection(snap, action.chosen, action.tool)
+  local delta = point and point - snap.camera.CFrame.Position
+  if not delta or delta.Magnitude < 0.001 or snap.camera.CFrame.LookVector:Dot(delta.Unit) < math.cos(math.rad(0.75)) then
+    return
+  end
+  if direction and native.smash(snap, action.chosen, direction) then
+    spent, action.phase, action.at = true, "recover", snap.now
+    target.attacked(snap, action.chosen)
+  end
+end
+function Mace.focus(snap)
+  if
+    not action
+    or action.phase == "recover"
+    or not Mace.canUse(snap)
+    or action.selection ~= snap.selection
+    or not falling(snap)
+    or not target.isCurrent(snap, action.chosen)
+  then
+    return nil
+  end
+  local direction, point = geometry.maceDirection(snap, action.chosen, action.tool)
+  if not direction then
+    if not geometry.visible(snap, action.chosen.root.Position, action.chosen.character) then
+      return nil
+    end
+    point = geometry.point(action.chosen.character, action.chosen.root)
+  end
+  local value = table.clone(action.chosen)
+  value.mace, value.point = true, point
+  return value
+end
+function Mace.aim(snap, dt)
+  local focus = Mace.focus(snap)
+  if not focus then
+    return false
+  end
+  if utils.getConfigValue("MCAimLock") then
+    aim.step(snap, focus, dt)
+  else
+    local delta = focus.point - snap.camera.CFrame.Position
+    if delta.Magnitude > 0.001 then
+      aim.turn(snap, delta.Unit, dt, true)
+    end
+  end
+  return true
+end
+Mace.__contract = {
+  provides = { "setup", "reset", "busy", "state", "canUse", "inRange", "prepare", "strike", "focus", "aim" },
+  requires = {
+    Native = "mcpnative",
+    Geometry = "mcpgeometry",
+    Target = "mcptarget",
+    Inventory = "mcpinventory",
+    Units = "mcpunits",
+    Utils = "utils",
+    Aim = "mcpaim",
+  },
+  requiresMethods = {
+    Native = { "snapshot", "restore", "manualItem", "blocked", "find", "equip", "smash" },
+    Geometry = { "stats", "grounded", "maceReady", "maceDirection", "point", "visible" },
+    Target = { "mace", "engage", "isCurrent", "attacked" },
+    Inventory = { "manual", "chestplate", "equipChest", "cancelChest" },
+    Units = { "toWorld" },
+    Utils = { "getConfigValue" },
+    Aim = { "step", "turn", "reset" },
+  },
+}
+return Mace

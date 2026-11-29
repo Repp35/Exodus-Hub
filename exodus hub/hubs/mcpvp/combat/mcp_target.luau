@@ -157,6 +157,56 @@ local function select(snap, value)
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
+function Target.mace(snap, tool)
+  local reach = (geometry.stats(tool).reach or 3) + 0.15
+  local lead = math.min(5, math.max(0, -units.toBlocks(snap.root.AssemblyLinearVelocity.Y)) * 0.25)
+  local current, best, bestScore = Target.current(snap), nil, nil
+  if current and geometry.maceDirection(snap, current, tool) then
+    return current
+  end
+  local function approaching(value)
+    local gap = units.toBlocks(value.root.Position - snap.root.Position)
+    return gap.Y < 0
+      and -gap.Y <= reach + lead
+      and (gap * Vector3.new(1, 0, 1)).Magnitude <= reach
+      and geometry.visible(snap, value.root.Position, value.character)
+  end
+  local function find(immediate)
+    for _, player in ipairs(players:GetPlayers()) do
+      local value = candidate(player, snap, reach + lead + 2)
+      if value and aim.looking(snap, value, 0) and (immediate and geometry.maceDirection(snap, value, tool) or not immediate and approaching(value)) then
+        local delta = value.root.Position - snap.camera.CFrame.Position
+        local score = delta.Magnitude > 0.001 and snap.camera.CFrame.LookVector:Dot(delta.Unit) or 1
+        if
+          not best
+          or score > bestScore
+          or score == bestScore and (value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId)
+        then
+          best, bestScore = value, score
+        end
+      end
+    end
+    return best
+  end
+  return find(true) or current and approaching(current) and current or find(false)
+end
+function Target.engage(snap, value)
+  if owner ~= snap.character then
+    Target.reset()
+    owner = snap.character
+  end
+  local valid = candidate(value and value.player, snap, math.huge)
+  if not valid or valid.character ~= value.character then
+    return nil
+  end
+  local current = Target.current(snap)
+  if not current or current.character ~= valid.character then
+    select(snap, valid)
+  else
+    valid.id = current.id
+  end
+  return valid
+end
 function Target.manual(snap, direction)
   if owner ~= snap.character then
     Target.reset()
@@ -335,6 +385,8 @@ Target.__contract = {
     "setup",
     "reset",
     "manual",
+    "mace",
+    "engage",
     "observe",
     "current",
     "tracked",
@@ -357,9 +409,9 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
-    Geometry = { "allowed", "hit", "incoming", "visible" },
+    Geometry = { "stats", "maceDirection", "allowed", "hit", "incoming", "visible" },
     Native = { "snapshot", "blocked" },
-    Units = { "distance" },
+    Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },
   },
   requiresData = { Options = { "tuning" } },

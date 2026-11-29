@@ -2,6 +2,7 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
+  { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
   { title = "Assistência de mira", label = "MIRA", key = "MCAimAssist", prefix = "MCAimAssistBall" },
@@ -41,7 +42,7 @@ for _, mini in ipairs(miniBalls) do
 end
 GameUI.definition = {
   miniBalls = miniBalls,
-  pageOrder = { "mcpvp", "mcpvp-mini" },
+  pageOrder = { "mcpvp", "mcpvp-mace", "mcpvp-mini" },
   pages = {
     {
       id = "mcpvp",
@@ -154,6 +155,20 @@ GameUI.definition = {
             },
           },
         },
+      },
+    },
+  },
+}
+GameUI.definition.pages[#GameUI.definition.pages + 1] = {
+  id = "mcpvp-mace",
+  title = "Mace",
+  columns = 1,
+  sections = {
+    {
+      title = "Ataque de queda",
+      components = {
+        { kind = "toggle", title = "Mace automática", key = "MCAutoMace", description = "Equipa e golpeia na janela de queda, com alcance e caminho livres." },
+        { kind = "toggle", title = "Trocar elytra pelo peitoral", key = "MCMaceChest", description = "Troca antes do golpe e aguarda o fim do voo." },
       },
     },
   },

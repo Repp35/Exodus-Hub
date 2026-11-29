@@ -65,7 +65,7 @@ function Runtime.bind(loaded)
         run("supplies", function()
           local current = loaded.utils.isActive() and native.snapshot()
           if current and current.character == owner then
-            supplies.step(current, not pearl.busy() and not survival.busy(), not loaded.mcpmelee.inRange(current))
+            supplies.step(current, not pearl.busy() and not survival.busy(), not loaded.mcpmace.busy() and not loaded.mcpmelee.inRange(current))
           end
         end)
       end)
@@ -93,6 +93,9 @@ function Runtime.bind(loaded)
   local function gate(snap, direction)
     if not loaded.utils.isActive() then
       return true
+    end
+    if loaded.mcpmace.busy() and loaded.mcpmace.canUse(snap) then
+      return false
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
       -- Item automation must never swallow the player's own native input.
@@ -255,10 +258,11 @@ function Runtime.bind(loaded)
       if snap then
         target.observeView(snap)
         survival.move(snap)
-        if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then
-          local aimingPearl = pearl.aim(snap, dt)
-          if not aimingPearl and not survival.busy() then
-            aim.step(snap, target.near(snap), dt)
+        if not supplies.busy() and not native.blocked(snap) and (not native.manualItem(snap) or loaded.mcpmace.busy() and loaded.mcpmace.canUse(snap)) then
+          local aimingMace = loaded.mcpmace.aim(snap, dt)
+          local aimingPearl = not aimingMace and pearl.aim(snap, dt)
+          if not aimingMace and not aimingPearl and not survival.busy() then
+            aim.step(snap, loaded.mcpmace.focus(snap) or target.near(snap), dt)
           end
         end
         aim.observe(snap)
@@ -275,7 +279,7 @@ function Runtime.createAPI(loaded)
       onStopPvP = Runtime.reset,
       onPursue = function()
         local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
-        if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() then
+        if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.mcpmace.busy() then
           return false
         end
         return loaded.autopearl.pursue(snap)

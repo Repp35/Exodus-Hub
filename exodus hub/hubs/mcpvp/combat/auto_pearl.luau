@@ -424,6 +424,9 @@ function Pearl.prepare(snap)
     advance(snap)
     return
   end
+  if not shot and not geometry.melee(snap.tool) then
+    return
+  end
   local value = target.current(snap)
   if shot and shot.phase ~= "equip" then
     return
@@ -539,7 +542,7 @@ Pearl.__contract = {
   },
   requiresMethods = {
     Native = { "snapshot", "find", "weapon", "restore", "equip", "use", "useState", "blocked", "manualItem" },
-    Geometry = { "direction", "pearlSafe" },
+    Geometry = { "direction", "pearlSafe", "melee" },
     Target = { "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit", "pursuing", "recent", "pursue", "arrived" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept", "direct" },

@@ -4,6 +4,7 @@ local Inventory = {}
 local utils, bridge, cachedFn, values, lease, pending
 local retryAt, nextToggle = 0, 0
 local controller
+local armorPending, armorRetry = nil, 0
 local nextControllerScan = 0
 local dispatching = false
 local selectionSerial, selectionCharacter, selectionTool = 0, nil, nil
@@ -259,7 +260,94 @@ function Inventory.step(snap)
     end
   end
 end
+function Inventory.chestplate()
+  local best, rank = nil, -1
+  local materials = { "leather", "gold", "chain", "iron", "diamond", "netherite" }
+  local slots = Inventory.slots() or {}
+  for slot = 1, 36 do
+    local tool = slots[slot]
+    if
+      owned(tool)
+      and tool:GetAttribute("ArmorSlot") == "Chest"
+      and tool.Name ~= "Elytra"
+      and tool:GetAttribute("ClassItem") ~= "Elytra"
+      and tool:GetAttribute("ArmorMaterial") ~= "Elytra"
+    then
+      local score = 0
+      local name = string.lower(tostring(tool:GetAttribute("ArmorMaterial") or tool.Name))
+      for index, material in ipairs(materials) do
+        if string.find(name, material, 1, true) then
+          score = index
+        end
+      end
+      if score > rank then
+        best, rank = tool, score
+      end
+    end
+  end
+  return best
+end
+function Inventory.cancelChest()
+  if armorPending then
+    armorPending.cancelled = true
+  end
+end
+function Inventory.equipChest(snap)
+  local chest = snap.character:GetAttribute("ArmorChest")
+  local wearing = chest ~= nil and chest ~= 0 and chest ~= "" and chest ~= "Elytra"
+  if armorPending then
+    local operation = armorPending
+    if not operation.done then
+      return nil
+    end
+    if operation.character == snap.character and operation.accepted and wearing then
+      armorPending = nil
+      return true
+    end
+    if snap.now - operation.at < 1 and operation.accepted then
+      return nil
+    end
+    armorPending, armorRetry = nil, snap.now + 1
+    return false
+  end
+  if wearing then
+    return true
+  end
+  if Inventory.manual() or pending or snap.now < armorRetry then
+    return false
+  end
+  local tool = Inventory.chestplate()
+  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+  local remote = folder and folder:FindFirstChild("InventoryAction")
+  if not tool or not remote then
+    return false
+  end
+  local operation = { character = snap.character, tool = tool, at = snap.now, chest = chest, hand = snap.tool }
+  armorPending = operation
+  task.spawn(function()
+    if
+      operation.cancelled
+      or utils.getLocalPlayer().Character ~= operation.character
+      or Inventory.manual()
+      or not owned(tool)
+      or operation.character:GetAttribute("ArmorChest") ~= operation.chest
+      or operation.character:FindFirstChildOfClass("Tool") ~= operation.hand
+    then
+      operation.done, operation.accepted = true, false
+      return
+    end
+    local ok, result = pcall(remote.InvokeServer, remote, "EquipArmor", tool)
+    operation.done, operation.accepted = true, ok and result ~= nil and result ~= false
+    if operation.accepted and cachedFn then
+      pcall(cachedFn)
+    end
+  end)
+  return nil
+end
 function Inventory.totem(snap)
+  if armorPending and not armorPending.done then
+    return false
+  end
   Inventory.step(snap)
   if pending then
     if pending.expired then
@@ -355,6 +443,9 @@ Inventory.__contract = {
     "move",
     "step",
     "totem",
+    "chestplate",
+    "equipChest",
+    "cancelChest",
     "busy",
     "reset",
     "teardown",

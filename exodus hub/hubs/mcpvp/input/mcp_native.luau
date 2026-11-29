@@ -370,6 +370,21 @@ function Native.attack(snap, target, direction)
   end
   return sent
 end
+function Native.smash(snap, target, direction)
+  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
+    return false
+  end
+  local latest = math.max(lastAttack, tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge)
+  if snap.now - latest < 1 / 15 - 1e-6 or not geometry.hit(snap, target, snap.tool, direction, 0.15) then
+    return false
+  end
+  -- The dump's automatic smash checks its swing throttle, not full weapon charge.
+  local sent = call("Attack", snap, direction)
+  if sent then
+    lastAttack = snap.now
+  end
+  return sent
+end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
   if type(class) ~= "string" or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or not Native.equip(snap, tool) or Native.blocked(snap) then
@@ -506,6 +521,7 @@ Native.__contract = {
     "manualItem",
     "restore",
     "attack",
+    "smash",
     "use",
     "useState",
     "realAim",
@@ -521,7 +537,7 @@ Native.__contract = {
   requiresMethods = {
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "ready", "allowed", "eye", "stats", "direction", "melee", "blocking" },
+    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "direction", "melee", "blocking" },
     Inventory = { "slots", "select", "manual", "selection" },
   },
 }

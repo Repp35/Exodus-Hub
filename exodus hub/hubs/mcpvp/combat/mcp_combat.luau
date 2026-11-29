@@ -2,18 +2,23 @@
 --!optimize 2
 -- The coordinator owns action priority. Modes own their requests and transitions.
 local Combat = {}
-local native, melee, pearl, supplies, survival, target, apple
+local native, melee, pearl, supplies, survival, target, apple, mace
 local phase = "idle"
 function Combat.setup(deps)
-  native, melee, pearl, supplies, survival, target, apple = deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple
+  native, melee, pearl, supplies, survival, target, apple, mace =
+    deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
   return true
 end
 function Combat.reset()
+  mace.reset()
   apple.reset()
   melee.reset()
   phase = "idle"
 end
 local function occupied()
+  if mace.busy() then
+    return "mace"
+  end
   if apple.busy() then
     return "apple"
   end
@@ -40,13 +45,34 @@ end
 function Combat.prepare(snap)
   pearl.observe(snap)
   apple.observe(snap)
-  if native.manualItem(snap) then
+  if native.manualItem(snap) and not mace.canUse(snap) then
+    mace.reset()
     apple.reset()
     melee.reset()
     pearl.cancelPrepared(snap)
     survival.reset()
     supplies.release()
     phase = "manual"
+    return
+  end
+  if mace.busy() then
+    melee.reset()
+    supplies.step(snap, not native.busy(), false)
+    if supplies.busy() then
+      phase = "supplies"
+      return
+    end
+    mace.prepare(snap)
+    phase = mace.busy() and "mace" or "idle"
+    return
+  end
+  if native.manualItem(snap) then
+    apple.reset()
+    melee.reset()
+    survival.reset()
+    supplies.release()
+    pearl.cancelPrepared(snap)
+    phase = mace.prepare(snap) and "mace" or "manual"
     return
   end
   if apple.step(snap, not supplies.busy() and not native.busy() and not pearl.busy() and not survival.busy()) then
@@ -56,9 +82,20 @@ function Combat.prepare(snap)
     return
   end
   local surviving = survival.step(snap, not supplies.busy() and not native.busy())
-  supplies.step(snap, not pearl.busy() and not surviving and not native.busy(), not melee.inRange(snap))
+  supplies.step(snap, not pearl.busy() and not surviving and not native.busy(), not melee.inRange(snap) and not mace.inRange(snap))
   phase = occupied() or "idle"
   if (phase ~= "idle" and phase ~= "pearl") or native.blocked(snap) then
+    melee.reset()
+    return
+  end
+  if phase == "idle" and mace.prepare(snap) then
+    melee.reset()
+    pearl.cancelPrepared(snap)
+    phase = "mace"
+    return
+  end
+  if native.manualItem(snap) then
+    phase = "manual"
     melee.reset()
     return
   end
@@ -74,6 +111,10 @@ function Combat.prepare(snap)
   end
 end
 function Combat.strike(snap)
+  if phase == "mace" then
+    mace.strike(snap)
+    return
+  end
   if phase ~= "melee" or occupied() or native.blocked(snap) then
     return
   end
@@ -83,6 +124,7 @@ function Combat.state()
   return {
     owner = phase,
     apple = apple.state(),
+    mace = mace.state(),
     target = target.state(),
     melee = melee.state(),
     pearl = pearl.state(),
@@ -100,8 +142,10 @@ Combat.__contract = {
     Survival = "mcpsurvival",
     Target = "mcptarget",
     Apple = "mcpapple",
+    Mace = "mcpmace",
   },
   requiresMethods = {
+    Mace = { "reset", "busy", "state", "canUse", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem" },

@@ -57,11 +57,7 @@ function Geometry.melee(tool)
     return false
   end
   local kind = Geometry.stats(tool).type
-  return kind == "sword"
-    or kind == "axe"
-    or kind == "spear"
-    or kind == "pickaxe"
-    or kind == "mace" and (tonumber(tool:GetAttribute("Breach")) or 0) > 0 and (tonumber(tool:GetAttribute("Density")) or 0) <= 0
+  return kind == "sword" or kind == "axe"
 end
 function Geometry.blocking(character) return shields ~= nil and shields.IsBlocking(character) == true end
 function Geometry.allowed(character)
@@ -123,12 +119,20 @@ function Geometry.point(character, root)
   end
   return root.Position + units.offset(0, character:GetAttribute("Sneaking") and 3 / 64 or 5 / 32, 0) + rear
 end
-function Geometry.hit(snap, target, tool, direction)
+function Geometry.hit(snap, target, tool, direction, horizontalMargin)
   if not Geometry.allowed(target.character) or target.humanoid.Health <= 0 then
     return nil
   end
   local reach = units.toWorld(Geometry.stats(tool).reach or 3)
-  local distance = boxes.Hit(snap.eye, direction, target.root.Position, target.character:GetAttribute("Sneaking"), reach)
+  local margin = Geometry.stats(tool).type == "mace" and units.toWorld(math.clamp(horizontalMargin or 0, 0, 0.15)) or 0
+  local distance = boxes.Hit(snap.eye, direction, target.root.Position, target.character:GetAttribute("Sneaking"), reach + margin)
+  if distance and distance > reach then
+    local offset = direction * distance
+    local horizontal = (offset * Vector3.new(1, 0, 1)).Magnitude
+    if math.abs(offset.Y) > reach or horizontal > math.sqrt(math.max(0, reach * reach - offset.Y * offset.Y)) + margin then
+      return nil
+    end
+  end
   if not distance then
     return nil
   end
@@ -174,7 +178,7 @@ function Geometry.hit(snap, target, tool, direction)
   end
   return units.toBlocks(distance)
 end
-function Geometry.direction(snap, target, tool)
+function Geometry.direction(snap, target, tool, horizontalMargin)
   if not target or not target.character.Parent or not target.root.Parent then
     return nil
   end
@@ -188,12 +192,13 @@ function Geometry.direction(snap, target, tool)
   }
   for _, point in ipairs(points) do
     local delta = point - snap.eye
-    if delta.Magnitude > 0.001 and Geometry.hit(snap, target, tool, delta.Unit) then
-      return delta.Unit
+    if delta.Magnitude > 0.001 and Geometry.hit(snap, target, tool, delta.Unit, horizontalMargin) then
+      return delta.Unit, point
     end
   end
   return nil
 end
+function Geometry.maceDirection(snap, value, tool) return Geometry.direction(snap, value, tool, 0.15) end
 function Geometry.incoming(snap, target)
   local eye = Geometry.eye(target.root, target.character)
   local aim = target.player:GetAttribute("FrontCameraAimDirection")
@@ -210,6 +215,19 @@ function Geometry.incoming(snap, target)
   end
   local obstruction = world:Raycast(eye, aim.Unit * distance, params(snap, true))
   return not obstruction or obstruction.Distance >= distance - units.toWorld(1 / 320)
+end
+function Geometry.maceReady(snap)
+  return not Geometry.grounded(snap)
+    and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(1.75)
+    and snap.root.AssemblyLinearVelocity.Y < 0
+    and not snap.humanoid.Sit
+    and not snap.humanoid.PlatformStand
+    and snap.character:GetAttribute("LocalInWater") ~= true
+    and snap.character:GetAttribute("InWater") ~= true
+    and snap.character:GetAttribute("InLava") ~= true
+    and snap.character:GetAttribute("ArmorChest") ~= "Elytra"
+    and snap.character:GetAttribute("Gliding") ~= true
+    and snap.player:GetAttribute("LocalGliding") ~= true
 end
 function Geometry.aerialMace(snap, target)
   if Geometry.stats(target.character:FindFirstChildOfClass("Tool")).type ~= "mace" then
@@ -322,6 +340,8 @@ Geometry.__contract = {
     "direction",
     "incoming",
     "aerialMace",
+    "maceReady",
+    "maceDirection",
     "jumpRisk",
     "pearlSafe",
     "headroom",
