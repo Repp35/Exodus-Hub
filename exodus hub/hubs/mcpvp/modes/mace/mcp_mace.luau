@@ -350,7 +350,7 @@ function Mace.strike(snap)
   if direction then
     sent, operation = native.smash(snap, chosen, direction)
   end
-  if sent then
+  if sent or (pinned and operation) then
     action.operation = operation
     action.chosen, action.phase, action.at = chosen, "recover", snap.now
     action.swing = snap.character:GetAttribute("LocalAttackSwing")

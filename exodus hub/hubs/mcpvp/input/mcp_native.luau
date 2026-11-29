@@ -294,6 +294,10 @@ local function potionAllowed(snap, tool)
   local class = tool and tool:GetAttribute("ClassItem")
   return type(class) ~= "string" or not string.find(class, "Potion", 1, true) or geometry.potionGrounded(snap)
 end
+local function aimFrameAt(origin, direction)
+  local up = math.abs(direction.Unit.Y) > 0.9999 and Vector3.new(0, 0, -1) or Vector3.new(0, 1, 0)
+  return CFrame.lookAt(origin, origin + direction, up)
+end
 local function call(action, snap, direction)
   if Native.blocked(snap) or action == "Use" and not potionAllowed(snap, snap.tool) then
     return false
@@ -322,7 +326,7 @@ local function call(action, snap, direction)
   restoreAim, dispatching, dispatchUntil = restore, true, os.clock() + 0.5
   local marker = snap.character:GetAttribute("LocalAttackSwing")
   local ok, accepted = pcall(function()
-    aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction)
+    aimFrame = aimFrameAt(snap.eye, direction)
     player:SetAttribute("FrontCameraAimDirection", direction)
     player:SetAttribute("FrontCameraAimCFrame", aimFrame)
     -- Revalidate after all equip/aim work, immediately before the native click.
@@ -614,13 +618,13 @@ function Native.steer(snap, direction, render, dt)
       originalFrame = player:GetAttribute("FrontCameraAimCFrame"),
     }
   direction = direction.Unit
-  local frame = CFrame.lookAt(snap.eye, snap.eye + direction)
+  local frame = aimFrameAt(snap.eye, direction)
   flightAim.direction, flightAim.frame = direction, frame
   player:SetAttribute("FrontCameraAimDirection", direction)
   player:SetAttribute("FrontCameraAimCFrame", frame)
   if render then
     local camera = snap.camera.CFrame
-    local desired = CFrame.lookAt(camera.Position, camera.Position + direction)
+    local desired = aimFrameAt(camera.Position, direction)
     local angle = math.acos(math.clamp(camera.LookVector:Dot(direction), -1, 1))
     local elapsed = math.clamp(dt or 1 / 60, 0, 0.05)
     local alpha = math.min(1 - math.exp(-55 * elapsed), math.rad(2160) * elapsed / math.max(angle, 0.0001))

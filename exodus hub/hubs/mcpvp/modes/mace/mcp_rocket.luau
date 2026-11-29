@@ -7,10 +7,8 @@ local Rocket = {}
 local native, inventory, geometry, mace, plan, actions, units
 local session, lastReason
 local FLAT = Vector3.new(1, 0, 1)
-local CLIMB_HEIGHT, REBOUND_HEIGHT, MAX_TARGET_DISTANCE = 20, 4.5, 32
-local TICK = 0.05
-local DIVE_BOOST_TIME = 2 * TICK
-local MIN_SMASH_FALL = 1.75
+local CLIMB_HEIGHT, REBOUND_HEIGHT = 20, 4.5
+local DIVE_BOOST_TIME = 0.05
 function Rocket.setup(deps)
   native, inventory, geometry, mace, plan, actions, units = deps.Native, deps.Inventory, deps.Geometry, deps.Mace, deps.Plan, deps.Actions, deps.Units
   return true
@@ -141,11 +139,8 @@ local function fail(snap, reason)
     session.misses = session.failures[character]
   end
   lastReason = reason
-  if session.misses >= 3 then
-    Rocket.reset(false, "three_misses")
-    return
-  end
-  -- End this attempt; never steer a missed pass back toward the opponent.
+  -- Retry the same living target; no miss counter can disable the session.
+  session.rocketAt = nil
   phase("recover", snap.now)
 end
 local function horizontalDistance(snap)
@@ -159,11 +154,7 @@ local function lockDirection(snap, direction)
   if snap.character:GetAttribute("ArmorChest") == "Elytra" or gliding(snap) or direction.Magnitude < 0.01 then
     return false
   end
-  local horizontal = direction * FLAT
-  if horizontal.Magnitude < math.abs(direction.Y) * 0.015 then
-    direction = session.heading * (math.abs(direction.Y) * 0.015) + Vector3.new(0, direction.Y, 0)
-  end
-  session.direction = direction.Unit
+  session.direction = session.leg == "climb" and Vector3.new(0, 1, 0) or direction.Unit
   session.aimReady = false
   native.steer(snap, session.direction, false)
   return true
@@ -214,7 +205,7 @@ end
 local function startShot(snap)
   local tool = native.find(snap, "FireworkRocket", true)
   if not tool then
-    Rocket.reset(false, "no_rockets")
+    fail(snap, "no_rockets")
     return false
   end
   if not native.equip(snap, tool) then
@@ -267,26 +258,22 @@ function Rocket.feedback(snap, blocked, value, operation)
   end
   return true
 end
--- The ordinary Auto Mace has its own independent target/armor transaction.
--- The Elytra combo attacks directly through the shared native input API instead.
+-- Reuse the normal Auto Mace contact/attack routine verbatim; the rocket mode
+-- owns only the flight, chestplate timing, target pin and cycle acknowledgement.
 function Rocket.strike(snap)
   if not session or session.phase ~= "strike" or not session.chosen
-    or native.blocked(snap) or gliding(snap) or not geometry.maceReady(snap) then
+    or native.blocked(snap) or gliding(snap) or snap.character:GetAttribute("ArmorChest") == "Elytra" then
     return
   end
   if not native.equip(snap, session.tool) or snap.character:FindFirstChildOfClass("Tool") ~= session.tool then
     return
   end
   snap.tool = session.tool
-  if (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(MIN_SMASH_FALL) then
-    return
-  end
-  local direction = geometry.maceDirection(snap, session.chosen, session.tool)
-  if not direction then return end
-  -- A single real contact attempt, even if dispatch returns an ambiguous result.
+  mace.pin(session.chosen)
+  if not mace.prepare(snap) then return end
   session.attemptAt = snap.now
   phase("feedback", snap.now)
-  local sent, operation = native.smash(snap, session.chosen, direction)
+  local sent, operation = mace.strike(snap)
   if sent or operation then
     session.attackOp = operation
     local event = session.feedbackEvent
@@ -317,9 +304,25 @@ function Rocket.step(snap)
   if not session then
     return false
   end
-  if session.character ~= snap.character or session.selection ~= snap.selection or inventory.manual() then
-    Rocket.reset(true, "manual_override")
+  if session.character ~= snap.character then
+    Rocket.reset(true, "character_changed")
     return false
+  end
+  if inventory.manual() then
+    if session.phase ~= "paused" then
+      clearPass(snap, "manual_inventory")
+      native.releaseSteer()
+      session.direction = nil
+      phase("paused", snap.now)
+    end
+    return true
+  end
+  if session.selection ~= snap.selection then
+    session.selection = snap.selection
+    clearPass(snap, "selection_changed")
+    phase("recover", snap.now)
+  elseif session.phase == "paused" then
+    phase("recover", snap.now)
   end
   if
     snap.humanoid.Sit
@@ -328,12 +331,12 @@ function Rocket.step(snap)
     or snap.character:GetAttribute("InWater") == true
     or snap.character:GetAttribute("InLava") == true
   then
-    Rocket.reset(false, "movement_unavailable")
-    return false
+    if session.phase ~= "recover" then fail(snap, "movement_unavailable") end
+    return true
   end
   if session.chosen and session.leg ~= "climb" and
     (session.chosen.player.Character ~= session.chosen.character or not session.chosen.root.Parent
-      or session.chosen.humanoid.Health <= 0 or horizontalDistance(snap) > MAX_TARGET_DISTANCE) then
+      or session.chosen.humanoid.Health <= 0) then
     clearPass(snap, "target_gone")
     session.chosen, session.misses = nil, 0
     session.reboundOnly = false
@@ -349,6 +352,9 @@ function Rocket.step(snap)
     -- The first climb is independent of the opponent's position or presence.
     session.climbStartY, session.rocketAt = nil, nil
     session.leg = "climb"
+    session.direction, session.aimReady = nil, false
+    native.releaseSteer()
+    mace.reset()
     phase("chest_aim", snap.now)
   elseif current == "chest_aim" then
     local ready = swapArmor(snap, false)
@@ -364,15 +370,12 @@ function Rocket.step(snap)
         if not session.chosen then
           local route = plan.choose(snap)
           if not route then
-            Rocket.reset(false, "no_target")
-            return false
+            fail(snap, "no_target")
+            return true
           end
           session.chosen = route.value
           session.misses = session.failures[route.value.character] or 0
-          if horizontalDistance(snap) > MAX_TARGET_DISTANCE then
-            Rocket.reset(false, "target_too_far")
-            return false
-          end
+ 
         end
         -- Exactly one prediction at the start of the dive, never updated in flight.
         local point = plan.predict(snap, session.chosen) + units.offset(0, 0.5, 0)
@@ -443,15 +446,17 @@ function Rocket.step(snap)
     else
       local confirmed = startShot(snap)
       if not session then return false end
-      -- The Java sequence releases the wings two ticks after its forward rocket.
-      -- Start the clock at dispatch, not at the delayed server acknowledgement.
+      -- Time the early swap from dispatch, not from server acknowledgement.
       if session.phase == "boost" and session.leg == "dive" then
         local sentAt = session.rocketAt or (session.shot and session.shot.requestAt)
-        if sentAt and snap.now - sentAt >= DIVE_BOOST_TIME then
-          phase("drop", snap.now)
-          swapArmor(snap, false)
-        elseif confirmed then
+        if sentAt then
+          -- Schedule the armor switch from dispatch, never from hit proximity.
+          session.rocketAt = sentAt
           phase("flight", snap.now)
+          if snap.now - sentAt >= DIVE_BOOST_TIME then
+            phase("drop", snap.now)
+            swapArmor(snap, false)
+          end
         end
       elseif confirmed then
         phase("flight", snap.now)
@@ -484,8 +489,7 @@ function Rocket.step(snap)
           return session ~= nil
         end
         if session.chosen and (session.chosen.player.Character ~= session.chosen.character
-          or not session.chosen.root.Parent or session.chosen.humanoid.Health <= 0
-          or horizontalDistance(snap) > MAX_TARGET_DISTANCE) then
+          or not session.chosen.root.Parent or session.chosen.humanoid.Health <= 0) then
           session.chosen, session.misses = nil, 0
         end
         session.leg = "dive"
@@ -505,7 +509,8 @@ function Rocket.step(snap)
       -- Pre-equip the mace as soon as chestplate is acknowledged, even if the
       -- local glide flag has not yet cleared. The strike gate still requires it off.
       native.equip(snap, session.tool)
-      session.strikeUntil = snap.now + 2
+      mace.pin(session.chosen)
+      session.strikeUntil = snap.now + 3
       phase("strike", snap.now)
       Rocket.strike(snap)
     elseif ready == false or elapsed > 1.2 + latency(snap) then
@@ -520,6 +525,7 @@ function Rocket.step(snap)
   elseif current == "feedback" then
     if session.result == true then
       session.hits += 1
+      mace.reset()
       session.reboundOnly = true
       session.rocketAt = nil
       session.result, session.attackOp, session.attemptAt, session.feedbackEvent = nil, nil, nil, nil
@@ -535,22 +541,22 @@ function Rocket.step(snap)
       session.leg = "dive"
       phase("chest_aim", snap.now)
     elseif geometry.grounded(snap) and elapsed > 0.2 or elapsed > 1.25 then
-      Rocket.reset(false, "insufficient_mace_impulse")
+      fail(snap, "insufficient_mace_impulse")
     end
   elseif current == "recover" then
     local ready = swapArmor(snap, false)
     if ready == true and not gliding(snap) and not inventory.pending() and inventory.close() then
       if geometry.grounded(snap) then
-        if session.reboundOnly then
-          Rocket.reset(false, "combo_lost")
-        else
-          phase("acquire", snap.now)
-        end
-      elseif elapsed > 2.5 then
-        Rocket.reset(false, "recovery_timeout")
+        session.reboundOnly = false
+        phase("acquire", snap.now)
+      elseif session.chosen and height(snap) >= REBOUND_HEIGHT and snap.root.AssemblyLinearVelocity.Y > 0 then
+        session.leg = "dive"
+        phase("chest_aim", snap.now)
       end
     elseif ready == false or elapsed > 3 then
-      Rocket.reset(false, "recovery_failed")
+      -- Wait/retry armor instead of terminating the active combo.
+      if session.swap then actions.cancel(session.swap, snap.now, "recover_retry"); session.swap = nil end
+      phase("recover", snap.now)
     end
   end
   return session ~= nil
@@ -570,7 +576,7 @@ Rocket.__contract = {
     Native = { "find", "blocked", "equip", "snapshot", "restore", "steer", "releaseSteer", "flightJump", "beginUse", "useState", "attackPending", "smash" },
     Inventory = { "manual", "pending", "slots", "step", "close" },
     Geometry = { "stats", "maceKind", "grounded", "maceReady", "maceDirection" },
-    Mace = { "reset" },
+    Mace = { "reset", "pin", "prepare", "strike" },
     Plan = { "reset", "observe", "choose", "predict", "clear" },
     Actions = { "create", "cancel" },
     Units = { "toWorld", "offset", "distance" },
