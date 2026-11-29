@@ -5,6 +5,7 @@ local Plan = {}
 local geometry, units, scene, target, world, players
 local gaze, observedAt, observer = {}, nil, nil
 local FLAT = Vector3.new(1, 0, 1)
+local MIN_HEIGHT, CRUISE_HEIGHT = 6, 8
 function Plan.setup(deps)
   geometry, units, scene, target = deps.Geometry, deps.Units, deps.World, deps.Target
   world, players = deps.Utils.getWorkspace(), game:GetService("Players")
@@ -91,27 +92,20 @@ function Plan.route(snap, value)
   local from = snap.root.Position + units.offset(0, 0.02, 0)
   -- A roof above the opponent invalidates the slam even if their feet are visible.
   local contact = point + units.offset(0, 0.8, 0)
-  local apex = point + units.offset(0, 4, 0)
+  local apex = point + units.offset(0, MIN_HEIGHT, 0)
   if not Plan.clear(snap, apex, contact) then
     return nil
   end
-  if from.Y >= apex.Y and snap.root.AssemblyLinearVelocity.Y < 0 and geometry.maceDirection(snap, value, snap.tool) then
-    return { value = value, point = point, waypoint = contact, direct = true }
-  end
-  if from.Y >= apex.Y and Plan.clear(snap, from, contact) then
-    local close = ((point - from) * FLAT).Magnitude <= units.toWorld(1.5) and snap.root.AssemblyLinearVelocity.Y < 0
-    return { value = value, point = point, waypoint = contact, descending = true, direct = close }
-  end
-  -- Try compact overflight routes. No FOV or distance cutoffs hide a legal target.
   local flat = (point - from) * FLAT
-  local forward = flat.Magnitude > 0.01 and flat.Unit or Vector3.new(0, 0, -1)
-  local side = Vector3.new(-forward.Z, 0, forward.X)
-  for _, height in ipairs({ 4, 5, 6 }) do
-    for _, lateral in ipairs({ 0, 2, -2 }) do
-      local waypoint = point + units.offset(0, height, 0) + side * units.toWorld(lateral)
-      if Plan.clear(snap, from, waypoint) and Plan.clear(snap, waypoint, contact) then
-        return { value = value, point = point, waypoint = waypoint }
-      end
+  local close = flat.Magnitude <= units.toWorld(1.35)
+  if from.Y >= apex.Y and close and snap.root.AssemblyLinearVelocity.Y < 0 and Plan.clear(snap, from, contact) then
+    return { value = value, point = point, waypoint = point + units.offset(0, CRUISE_HEIGHT, 0), direct = true }
+  end
+  -- The flight waypoint is above the target, not a diagonal route into its hitbox.
+  for _, height in ipairs({ CRUISE_HEIGHT, 10, 12, MIN_HEIGHT }) do
+    local waypoint = point + units.offset(0, height, 0)
+    if Plan.clear(snap, from, waypoint) and Plan.clear(snap, waypoint, contact) then
+      return { value = value, point = point, waypoint = waypoint }
     end
   end
   return nil
@@ -160,7 +154,7 @@ function Plan.lift(snap, value)
     y += velocity * 0.05
     velocity = (velocity - units.toWorld(1.6)) * 0.98
   end
-  return position.Y >= value.root.Position.Y + units.toWorld(1) and y >= value.root.Position.Y + units.toWorld(4)
+  return position.Y >= value.root.Position.Y + units.toWorld(1) and y >= value.root.Position.Y + units.toWorld(MIN_HEIGHT)
 end
 function Plan.contact(snap, value)
   local delta = value.root.Position - snap.root.Position
@@ -171,23 +165,24 @@ function Plan.contact(snap, value)
 end
 function Plan.drop(snap, route, latency)
   local value, velocity = route.value, snap.root.AssemblyLinearVelocity
-  if snap.root.Position.Y < value.root.Position.Y + units.toWorld(2.8) then
+  local delta = snap.root.Position - value.root.Position
+  local relativeVelocity = (velocity - value.root.AssemblyLinearVelocity) * FLAT
+  if delta.Y < units.toWorld(MIN_HEIGHT)
+    or (delta * FLAT).Magnitude > units.toWorld(1.35)
+    or ((delta * FLAT) + relativeVelocity * latency).Magnitude > units.toWorld(1.35)
+    or velocity.Y >= 0 then
     return false
   end
   -- Coast through the armor acknowledgement, then simulate the native air drag.
   local position = snap.root.Position + velocity * latency
   local fall = 0
   local peak = position
-  local gainedHeight = snap.root.Position.Y >= value.root.Position.Y + units.toWorld(4)
   for index = 1, 100 do
     local displacement = velocity * 0.01
     local nextPosition = position + displacement
     local opponent = value.root.Position + value.root.AssemblyLinearVelocity * (latency + index * 0.01)
     if nextPosition.Y > peak.Y then
       peak = nextPosition
-    end
-    if nextPosition.Y >= opponent.Y + units.toWorld(4) then
-      gainedHeight = true
     end
     if displacement.Y < 0 then
       fall -= displacement.Y
@@ -199,6 +194,7 @@ function Plan.drop(snap, route, latency)
       and above <= units.toWorld(2)
       and fall >= units.toWorld(1.5)
       and horizontal <= units.toWorld(0.9)
+      and ((velocity - value.root.AssemblyLinearVelocity) * FLAT).Magnitude <= math.max(units.toWorld(3), -velocity.Y * 0.45)
       and Plan.clear(snap, snap.root.Position, peak)
       and Plan.clear(snap, peak, nextPosition)
     then
