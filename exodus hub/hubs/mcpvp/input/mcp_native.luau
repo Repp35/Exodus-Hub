@@ -289,8 +289,12 @@ function Native.realAim(snap)
   local direction = player:GetAttribute("FrontCameraAimDirection")
   return typeof(direction) == "Vector3" and direction.Magnitude > 0.001 and direction.Unit or snap.camera.CFrame.LookVector
 end
+local function potionAllowed(snap, tool)
+  local class = tool and tool:GetAttribute("ClassItem")
+  return type(class) ~= "string" or not string.find(class, "Potion", 1, true) or geometry.potionGrounded(snap)
+end
 local function call(action, snap, direction)
-  if Native.blocked(snap) then
+  if Native.blocked(snap) or action == "Use" and not potionAllowed(snap, snap.tool) then
     return false
   end
   local fn = bridge.get(action == "Attack" and "attack" or "use")
@@ -320,6 +324,10 @@ local function call(action, snap, direction)
     aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction)
     player:SetAttribute("FrontCameraAimDirection", direction)
     player:SetAttribute("FrontCameraAimCFrame", aimFrame)
+    -- Revalidate after all equip/aim work, immediately before the native click.
+    if action == "Use" and not potionAllowed(snap, snap.tool) then
+      return false
+    end
     if fn then
       return fn(direction) ~= false
     end
@@ -517,7 +525,13 @@ function Native.smash(snap, value, direction)
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
-  if type(class) ~= "string" or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or not Native.equip(snap, tool) or Native.blocked(snap) then
+  if
+    type(class) ~= "string"
+    or not potionAllowed(snap, tool)
+    or (tonumber(tool:GetAttribute("Count")) or 0) < 1
+    or not Native.equip(snap, tool)
+    or Native.blocked(snap)
+  then
     return false
   end
   local config = library("GameConfig")
@@ -712,7 +726,7 @@ Native.__contract = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking", "point", "swordMode" },
+    Geometry = { "potionGrounded", "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking", "point", "swordMode" },
     Inventory = { "slots", "select", "manual", "selection" },
   },
 }

@@ -46,7 +46,7 @@ function Supplies.release()
 end
 function Supplies.busy() return inventory.busy() or potion ~= nil end
 local function servicePotion(snap)
-  if not geometry.grounded(snap) and potion.phase == "equip" then
+  if not geometry.potionGrounded(snap) and potion.phase == "equip" then
     cycle.cancel(potion, snap, "airborne")
     potion = nil
     return
@@ -231,7 +231,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   if allowMaintenance ~= false and enabled("MCAutoRefill") and not refill(snap, slots) then
     return
   end
-  if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") and geometry.grounded(snap) then
+  if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") and geometry.potionGrounded(snap) then
     for _, effect in ipairs(effects) do
       if
         enabled(effect.key)
@@ -259,7 +259,7 @@ Supplies.__contract = {
   provides = { "state", "setup", "reset", "step", "observe", "manualEdit", "refillStep", "totemStep", "busy", "release" },
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils", Cycle = "mcpitemcycle", Geometry = "mcpgeometry" },
   requiresMethods = {
-    Geometry = { "grounded" },
+    Geometry = { "potionGrounded" },
     Cycle = { "create", "step", "cancel" },
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
     Native = { "snapshot", "equip", "restore", "beginUse", "useState", "blocked", "manualItem" },

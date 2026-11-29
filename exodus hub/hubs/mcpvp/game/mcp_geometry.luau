@@ -97,6 +97,39 @@ function Geometry.grounded(snap)
   local value = snap.character:GetAttribute("VoxelGrounded")
   return value == true or value == nil and snap.humanoid.FloorMaterial ~= Enum.Material.Air
 end
+-- Potions require current physical support, not a possibly stale grounded attribute.
+function Geometry.potionGrounded(snap)
+  if
+    not Geometry.grounded(snap)
+    or math.abs(snap.root.AssemblyLinearVelocity.Y) > units.toWorld(1 / 32)
+    or snap.humanoid.Jump
+    or snap.humanoid.Sit
+    or snap.humanoid.PlatformStand
+    or snap.character:GetAttribute("Gliding") == true
+    or snap.player:GetAttribute("LocalGliding") == true
+    or snap.character:GetAttribute("LocalInWater") == true
+    or snap.character:GetAttribute("InWater") == true
+    or snap.character:GetAttribute("InLava") == true
+  then
+    return false
+  end
+  Geometry.ready()
+  if not collision or type(collision.Collect) ~= "function" or type(collision.Support) ~= "function" then
+    return false
+  end
+  local ignored = table.clone(scene.characters(snap))
+  ignored[#ignored + 1] = snap.character
+  if snap.camera then
+    ignored[#ignored + 1] = snap.camera
+  end
+  local overlap = OverlapParams.new()
+  overlap.FilterType = Enum.RaycastFilterType.Exclude
+  overlap.FilterDescendantsInstances = ignored
+  overlap.RespectCanCollide = true
+  local position = snap.root.Position
+  local surfaces = collision.Collect(world, position, Vector3.zero, overlap)
+  return collision.Support(position, surfaces, 0.001) ~= nil
+end
 function Geometry.falling(snap)
   return not Geometry.grounded(snap)
     and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) > 0
@@ -387,6 +420,7 @@ Geometry.__contract = {
     "allowed",
     "eye",
     "grounded",
+    "potionGrounded",
     "falling",
     "visible",
     "point",
