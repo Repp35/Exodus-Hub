@@ -52,7 +52,7 @@ function Pearl.cancelPrepared(snap)
 end
 function Pearl.trackRange(snap)
   local value = target.current(snap)
-  if not value or not utils.getConfigValue("MCAutoPearl") then
+  if not value or not target.initiated(snap, value) or not utils.getConfigValue("MCAutoPearl") then
     queued = nil
     return
   end
@@ -259,6 +259,11 @@ local function advance(snap)
     return
   end
   if shot.chosen then
+    if not target.initiated(snap, shot.chosen) then
+      restore(snap)
+      discard(snap, "not_player_initiated")
+      return
+    end
     local value = target.current(snap)
     if not value or value.id ~= shot.chosen.id then
       restore(snap)
@@ -299,6 +304,9 @@ local function advance(snap)
   end
 end
 function Pearl.launch(snap, route, escaping)
+  if escaping and not target.initiated(snap) then
+    return false
+  end
   if shot or not route or snap.now < retryAt or not eligible(snap) then
     return false
   end
@@ -332,6 +340,14 @@ function Pearl.aim(snap, dt)
 end
 function Pearl.prepare(snap)
   Pearl.observe(snap)
+  if not target.initiated(snap) then
+    queued, pursuit = nil, nil
+    if shot and shot.chosen and shot.phase == "equip" then
+      restore(snap)
+      discard(snap, "not_player_initiated")
+    end
+    if not shot or not shot.manual then return end
+  end
   if shot then
     advance(snap)
     return
@@ -386,7 +402,7 @@ end
 function Pearl.pursuing() return pursuit ~= nil end
 function Pearl.pursue(snap)
   local value = target.tracked(snap) or target.recent(snap)
-  if not value then
+  if not value or not target.initiated(snap, value) then
     return false
   end
   value = target.pursue(snap, value)
@@ -439,7 +455,7 @@ Pearl.__contract = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem" },
     Geometry = { "direction", "pearlSafe", "melee", "swordMode" },
-    Target = { "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit", "pursuing", "recent", "pursue", "arrived" },
+    Target = { "initiated", "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit", "pursuing", "recent", "pursue", "arrived" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept", "direct" },
     Utils = { "getConfigValue", "recordError" },

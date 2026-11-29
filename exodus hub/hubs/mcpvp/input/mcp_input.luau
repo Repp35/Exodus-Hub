@@ -50,7 +50,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if native.blocked(snap) then
       return true
     end
-    local chosen = target.manual(snap, direction, true)
+    local chosen = target.current(snap)
     direction = direction or native.realAim(snap)
     if chosen and not modules.mcpgeometry.hit(snap, chosen, snap.tool, direction) then
       chosen = nil

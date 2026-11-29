@@ -258,6 +258,7 @@ function Target.manual(snap, direction)
     chosen.id = current.id
   end
   recent = { player = chosen.player, character = chosen.character, at = snap.now }
+  fight.initiated = true
   fight.lastAttackAt = combatTime(snap.now)
   fight.at, attempted = snap.now, { at = snap.now, id = fight.id }
   return chosen
@@ -334,6 +335,10 @@ function Target.attacked(snap, value)
     attempted = { at = snap.now, id = fight.id }
   end
 end
+function Target.initiated(snap, value)
+  local current = Target.current(snap)
+  return current ~= nil and fight.initiated == true and (value == nil or value.character == current.character)
+end
 function Target.chasing(snap, value) return Target.isCurrent(snap, value) and fight.chasing == true end
 -- A confirmed pursuit pearl is progress even before the next sword hit.
 function Target.pursuing(snap, value)
@@ -398,6 +403,7 @@ Target.__contract = {
     "attacked",
     "quiet",
     "chasing",
+    "initiated",
     "pursuing",
     "recent",
     "pursue",
