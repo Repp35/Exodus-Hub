@@ -15,6 +15,7 @@ local actions
 local jumpAction, sprintAction, resumeAction
 local holdingUse
 local flightAim, flightJumpHeld
+local directionOnly = false
 local pendingAttacks, visualHits = {}, {}
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
@@ -326,9 +327,11 @@ local function call(action, snap, direction)
   restoreAim, dispatching, dispatchUntil = restore, true, os.clock() + 0.5
   local marker = snap.character:GetAttribute("LocalAttackSwing")
   local ok, accepted = pcall(function()
-    aimFrame = aimFrameAt(snap.eye, direction)
     player:SetAttribute("FrontCameraAimDirection", direction)
-    player:SetAttribute("FrontCameraAimCFrame", aimFrame)
+    if not directionOnly then
+      aimFrame = aimFrameAt(snap.eye, direction)
+      player:SetAttribute("FrontCameraAimCFrame", aimFrame)
+    end
     -- Revalidate after all equip/aim work, immediately before the native click.
     if action == "Use" and not potionAllowed(snap, snap.tool) then
       return false
@@ -511,7 +514,7 @@ local function submitAttack(snap, value, direction, mode)
   pendingAttacks[#pendingAttacks + 1] = operation
   -- Preserve the native 15 Hz throttle even when dispatch has an ambiguous return.
   lastAttack = snap.now
-  Native.face(snap, value, mode)
+  if not directionOnly then Native.face(snap, value, mode) end
   local sent = call("Attack", snap, direction)
   return sent, operation
 end
@@ -600,9 +603,12 @@ function Native.releaseSteer()
   if player:GetAttribute("FrontCameraAimDirection") == previous.direction then
     player:SetAttribute("FrontCameraAimDirection", previous.originalDirection)
   end
-  if player:GetAttribute("FrontCameraAimCFrame") == previous.frame then
+  if previous.frame and player:GetAttribute("FrontCameraAimCFrame") == previous.frame then
     player:SetAttribute("FrontCameraAimCFrame", previous.originalFrame)
   end
+end
+function Native.flightDirectionOnly(value)
+  directionOnly = value == true
 end
 function Native.steer(snap, direction, render, dt)
   if not direction or direction.Magnitude < 0.001 then
@@ -618,9 +624,13 @@ function Native.steer(snap, direction, render, dt)
       originalFrame = player:GetAttribute("FrontCameraAimCFrame"),
     }
   direction = direction.Unit
-  local frame = aimFrameAt(snap.eye, direction)
-  flightAim.direction, flightAim.frame = direction, frame
+  flightAim.direction = direction
   player:SetAttribute("FrontCameraAimDirection", direction)
+  if directionOnly then
+    return true
+  end
+  local frame = aimFrameAt(snap.eye, direction)
+  flightAim.frame = frame
   player:SetAttribute("FrontCameraAimCFrame", frame)
   if render then
     local camera = snap.camera.CFrame
@@ -804,6 +814,7 @@ Native.__contract = {
     "flightJump",
     "steer",
     "releaseSteer",
+    "flightDirectionOnly",
     "sprint",
     "gate",
     "isDispatching",
