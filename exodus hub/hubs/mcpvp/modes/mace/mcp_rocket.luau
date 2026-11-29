@@ -56,7 +56,9 @@ function Rocket.reset(manual, reason)
     if current.humanoid and current.humanoid.Parent and current.moving then
       current.humanoid:Move(Vector3.zero, false)
     end
-    inventory.cancelChest()
+    if current.swap then
+      actions.cancel(current.swap, os.clock(), "rocket_stopped")
+    end
     mace.reset(manual)
     if not manual then
       local snap = native.snapshot()
@@ -89,11 +91,8 @@ function Rocket.start(snap)
   if not native.find(snap, "FireworkRocket", true) then
     return false, "Coloque foguetes na barra rápida."
   end
-  if not inventory.chestplate() and snap.character:GetAttribute("ArmorChest") == "Elytra" then
-    return false, "Precisa de um peitoral para golpear."
-  end
-  if snap.character:GetAttribute("ArmorChest") ~= "Elytra" and not inventory.elytra() then
-    return false, "Precisa de uma elytra no inventário."
+  if snap.character:GetAttribute("ArmorChest") ~= "Elytra" and not native.find(snap, "SwapElytra", true) then
+    return false, "Coloque o item de trocar para elytra na barra rápida."
   end
   mace.reset()
   local forward = snap.camera.CFrame.LookVector * FLAT
@@ -105,7 +104,7 @@ function Rocket.start(snap)
     selection = snap.selection,
     previous = snap.tool,
     tool = tool,
-    phase = "prime",
+    phase = "acquire",
     phaseAt = snap.now,
     at = snap.now,
     initialAir = not geometry.grounded(snap),
@@ -130,6 +129,10 @@ end
 local function fail(snap, reason)
   releaseMove()
   native.flightJump(nil, false)
+  if session.swap then
+    actions.cancel(session.swap, snap.now, "pass_failed")
+    session.swap = nil
+  end
   mace.reset()
   if session.shot then
     actions.cancel(session.shot, snap.now, reason)
@@ -172,6 +175,46 @@ local function steerFlight(snap)
   end
   session.aimPoint = point
   aim(snap, point)
+end
+-- The kit supplies hotbar Use items that alternate SwapElytra/SwapChestplate.
+-- Do not search for or remotely equip a separate armor Tool from the inventory.
+local function swapArmor(snap, wings)
+  local function matches()
+    local chest = snap.character:GetAttribute("ArmorChest")
+    return wings and chest == "Elytra" or not wings and chest ~= nil and chest ~= "Elytra" and chest ~= 0 and chest ~= ""
+  end
+  local operation = session.swap
+  if operation then
+    local result = native.useState(snap, operation)
+    if result == nil then
+      return nil
+    end
+    session.swap = nil
+    if not result then
+      return false
+    end
+    return matches()
+  end
+  if matches() then
+    return true
+  end
+  local tool = native.find(snap, wings and "SwapElytra" or "SwapChestplate", true)
+  if not tool then
+    return false
+  end
+  if not native.equip(snap, tool) then
+    return nil
+  end
+  operation = actions.create(snap, "armor_swap", {
+    tool = tool,
+    wings = wings,
+    timeout = 0.8 + latency(snap),
+  })
+  if not native.beginUse(snap, operation, session.direction) then
+    return nil
+  end
+  session.swap = operation
+  return nil
 end
 local function startShot(snap)
   local tool = native.find(snap, "FireworkRocket", true)
@@ -299,6 +342,10 @@ function Rocket.step(snap)
       actions.cancel(session.shot, snap.now, "target_gone")
     end
     releaseMove()
+    if session.swap then
+      actions.cancel(session.swap, snap.now, "target_gone")
+      session.swap = nil
+    end
     native.flightJump(nil, false)
     mace.reset()
     session.chosen, session.route, session.result, session.shot, session.attackOp = nil, nil, nil, nil, nil
@@ -311,14 +358,11 @@ function Rocket.step(snap)
     native.steer(snap, session.direction, false)
   end
   local current, elapsed = session.phase, snap.now - session.phaseAt
-  if current == "prime" then
-    local ready = inventory.equipChest(snap)
-    if ready == true and not inventory.pending() and inventory.close() and native.equip(snap, session.tool) then
-      phase("acquire", snap.now)
-    elseif ready == false or elapsed > 3 then
-      Rocket.reset(false, "chest_unavailable")
+  if current == "acquire" then
+    if not native.equip(snap, session.tool) then
+      Rocket.reset(false, "mace_unavailable")
+      return false
     end
-  elseif current == "acquire" then
     if snap.now >= session.nextScan then
       session.nextScan = snap.now + 0.1
       local route = plan.refresh(snap, session.chosen)
@@ -350,7 +394,7 @@ function Rocket.step(snap)
       end
     end
   elseif current == "wings" then
-    local ready = inventory.equipElytra(snap)
+    local ready = swapArmor(snap, true)
     if ready == true and not inventory.pending() and inventory.close() then
       native.flightJump(nil, false)
       phase(gliding(snap) and "boost" or "release_jump", snap.now)
@@ -442,7 +486,7 @@ function Rocket.step(snap)
     end
   elseif current == "drop" then
     aim(snap, plan.predict(snap, session.chosen))
-    local ready = inventory.equipChest(snap)
+    local ready = swapArmor(snap, false)
     if ready == true and not inventory.pending() and not gliding(snap) and inventory.close() and native.equip(snap, session.tool) then
       session.strikeAt = snap.now
       phase("strike", snap.now)
@@ -497,7 +541,7 @@ Rocket.__contract = {
   },
   requiresMethods = {
     Native = { "find", "blocked", "equip", "snapshot", "restore", "steer", "releaseSteer", "flightJump", "beginUse", "useState", "attackPending" },
-    Inventory = { "manual", "pending", "slots", "chestplate", "elytra", "equipChest", "equipElytra", "cancelChest", "step", "close" },
+    Inventory = { "manual", "pending", "slots", "step", "close" },
     Geometry = { "stats", "maceKind", "grounded" },
     Mace = { "reset", "pin", "prepare", "strike", "renderAim" },
     Plan = { "reset", "observe", "choose", "refresh", "predict", "clear", "drop" },

@@ -382,6 +382,11 @@ function Native.useState(snap, action, effect)
     if expiry > (action.effectBefore or 0) and expiry > workspace:GetServerTimeNow() then
       evidence = true
     end
+  elseif action.kind == "armor_swap" then
+    local chest = snap.character:GetAttribute("ArmorChest")
+    if action.wings and chest == "Elytra" or not action.wings and chest ~= nil and chest ~= "Elytra" and chest ~= 0 and chest ~= "" then
+      evidence = true
+    end
   elseif action.kind == "rocket" then
     local boost = snap.character:GetAttribute("RocketBoostSerial")
     if boost ~= nil and boost ~= action.boostBefore then
