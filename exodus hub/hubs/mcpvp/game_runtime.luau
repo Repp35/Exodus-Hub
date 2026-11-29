@@ -65,7 +65,7 @@ function Runtime.bind(loaded)
         run("supplies", function()
           local current = loaded.utils.isActive() and native.snapshot()
           if current and current.character == owner then
-            supplies.step(current, not pearl.busy() and not survival.busy(), not loaded.mcpmace.busy() and not loaded.mcpmelee.inRange(current))
+            melee.serviceTotem(current)
           end
         end)
       end)

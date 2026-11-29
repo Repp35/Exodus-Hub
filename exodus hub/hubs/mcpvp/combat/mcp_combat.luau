@@ -42,10 +42,25 @@ function Combat.request(snap, chosen)
   end
   return melee.request(snap, chosen)
 end
+function Combat.serviceTotem(snap)
+  return supplies.totemStep(snap, function()
+    return not apple.busy()
+      and not survival.busy()
+      and not pearl.busy()
+      and not native.busy()
+      and not mace.windBusy()
+      and not mace.totemBlocked(snap)
+  end)
+end
 function Combat.prepare(snap)
   if mace.windStep(snap) then
     melee.reset()
     phase = "wind"
+    return
+  end
+  if Combat.serviceTotem(snap) then
+    melee.reset()
+    phase = "supplies"
     return
   end
   mace.observe(snap)
@@ -139,7 +154,7 @@ function Combat.state()
   }
 end
 Combat.__contract = {
-  provides = { "setup", "reset", "request", "prepare", "strike", "state" },
+  provides = { "setup", "reset", "request", "prepare", "strike", "state", "serviceTotem" },
   requires = {
     Native = "mcpnative",
     Melee = "mcpmelee",
@@ -151,13 +166,13 @@ Combat.__contract = {
     Mace = "mcpmace",
   },
   requiresMethods = {
-    Mace = { "reset", "busy", "state", "canUse", "observe", "windStep", "prepare", "strike", "inRange" },
+    Mace = { "reset", "busy", "state", "canUse", "observe", "windStep", "windBusy", "totemBlocked", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem" },
     Melee = { "reset", "request", "prepare", "strike", "state", "inRange" },
     Pearl = { "busy", "observe", "prepare", "cancelPrepared", "state" },
-    Supplies = { "busy", "step", "release", "state" },
+    Supplies = { "busy", "step", "totemStep", "release", "state" },
     Survival = { "busy", "step", "reset", "state" },
   },
 }

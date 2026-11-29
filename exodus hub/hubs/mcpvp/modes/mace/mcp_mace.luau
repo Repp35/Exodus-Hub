@@ -162,6 +162,24 @@ local function opportunity(snap)
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
+-- Protect the current smash, not the whole time spent airborne.
+function Mace.totemBlocked(snap)
+  if action then
+    return action.phase == "armor" or action.phase == "equip" or action.phase == "fall"
+  end
+  if opportunity(snap) then
+    return true
+  end
+  if not falling(snap) or not geometry.maceKind(snap.tool) or not geometry.maceReady(snap) then
+    return false
+  end
+  local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
+  if snap.now - swing < 0.2 then
+    return false
+  end
+  local chosen = target.mace(snap, snap.tool)
+  return chosen ~= nil and geometry.maceDirection(snap, chosen, snap.tool) ~= nil
+end
 function Mace.prepare(snap)
   if owner ~= snap.character then
     clear(snap)
@@ -324,7 +342,7 @@ function Mace.aim(snap, dt)
   return true
 end
 Mace.__contract = {
-  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "throwWind", "windBusy", "windStep", "inRange", "prepare", "strike", "focus", "aim" },
+  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "throwWind", "windBusy", "windStep", "inRange", "totemBlocked", "prepare", "strike", "focus", "aim" },
   requires = {
     Native = "mcpnative",
     Geometry = "mcpgeometry",

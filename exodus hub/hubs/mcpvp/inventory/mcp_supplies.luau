@@ -3,6 +3,7 @@
 local Supplies = {}
 local inventory, native, utils
 local owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
+local totemActive = false
 local effects = { { key = "MCAutoStrength", class = "StrengthPotion", effect = "strength" }, { key = "MCAutoSpeed", class = "SpeedPotion", effect = "speed" } }
 local function enabled(key) return utils.getConfigValue(key) == true end
 local function alive(tool) return tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 end
@@ -33,10 +34,12 @@ function Supplies.reset()
     native.restore(snap, potion.previous, false, potion.selection)
   end
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
+  totemActive = false
   inventory.reset()
 end
 function Supplies.release()
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
+  totemActive = false
   inventory.release()
 end
 function Supplies.busy() return inventory.busy() or potion ~= nil end
@@ -122,14 +125,41 @@ local function beginPotion(snap, slots, effect, tool)
   servicePotion(snap, slots)
   return true
 end
+local function synchronize(snap)
+  if owner ~= snap.character then
+    owner, layout, seen, potion, awaiting = snap.character, {}, {}, nil, {}
+    totemActive = false
+    inventory.reset()
+  end
+end
+-- Emergency offhand service is scheduled independently of background supplies.
+function Supplies.totemStep(snap, allowed)
+  synchronize(snap)
+  inventory.step(snap)
+  if not enabled("MCAutoTotem") or snap.character:GetAttribute("OffhandItem") == "totem" or not inventory.find("Totem") then
+    if totemActive then
+      if inventory.state() == "offhand" or not inventory.close() then
+        return inventory.busy()
+      end
+      totemActive = false
+    end
+    return false
+  end
+  if potion or inventory.manual() or snap.character:GetAttribute("EatingApple") or snap.character:GetAttribute("DrinkingPotion") or not allowed() then
+    return false
+  end
+  inventory.totem(snap)
+  totemActive = inventory.busy() or inventory.state() == "offhand"
+  return inventory.busy()
+end
 function Supplies.step(snap, allowBackground, allowMaintenance)
+  synchronize(snap)
+  if totemActive then
+    return
+  end
   if native.manualItem(snap) then
     Supplies.release()
     return
-  end
-  if owner ~= snap.character then
-    owner, layout, seen, potion, awaiting = snap.character, {}, {}, nil, {}
-    inventory.reset()
   end
   inventory.step(snap)
   local slots = inventory.slots()
@@ -164,11 +194,6 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
     end
     seen[slot] = alive(tool) and tool or nil
   end
-  if enabled("MCAutoTotem") and snap.character:GetAttribute("OffhandItem") ~= "totem" and inventory.find("Totem") then
-    if inventory.totem(snap) == false then
-      return
-    end
-  end
   -- All depleted items are restored before considering an extra hotbar totem.
   if allowMaintenance ~= false and enabled("MCAutoRefill") and not refill(snap, slots) then
     return
@@ -198,10 +223,10 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
 end
 function Supplies.state() return potion and potion.phase or inventory.state() end
 Supplies.__contract = {
-  provides = { "state", "setup", "reset", "step", "busy", "release" },
+  provides = { "state", "setup", "reset", "step", "totemStep", "busy", "release" },
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils" },
   requiresMethods = {
-    Inventory = { "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
+    Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
     Native = { "snapshot", "equip", "restore", "use", "useState", "blocked", "manualItem" },
     Utils = { "getConfigValue" },
   },
