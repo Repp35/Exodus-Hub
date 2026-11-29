@@ -169,6 +169,12 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
       components = {
         { kind = "toggle", title = "Mace automática", key = "MCAutoMace", description = "Equipa e golpeia na janela de queda, com alcance e caminho livres." },
         { kind = "toggle", title = "Trocar elytra pelo peitoral", key = "MCMaceChest", description = "Troca antes do golpe e aguarda o fim do voo." },
+        {
+          kind = "toggle",
+          title = "Trocar para Breach após vento",
+          key = "MCMaceWindSwap",
+          description = "Depois de usar uma Carga de Vento, equipa uma mace de Breach da barra rápida.",
+        },
       },
     },
   },

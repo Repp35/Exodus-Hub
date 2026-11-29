@@ -27,7 +27,7 @@ function Apple.observe(snap)
     if loss > 0 then
       local threat = target.threat(snap)
       local foe = threat or target.current(snap)
-      if foe and geometry.stats(foe.character:FindFirstChildOfClass("Tool")).type == "sword" and (threat or geometry.incoming(snap, foe)) then
+      if foe and geometry.melee(foe.character:FindFirstChildOfClass("Tool")) and (threat or geometry.incoming(snap, foe)) then
         local interval = 1 / math.max(0.1, geometry.stats(foe.character:FindFirstChildOfClass("Tool")).speed or 1.6)
         if model and model.character == foe.character and snap.now - model.at <= 3 then
           local gap = snap.now - model.at
@@ -136,7 +136,7 @@ Apple.__contract = {
   requiresMethods = {
     Native = { "snapshot", "holdUse", "restore", "equip", "blocked", "appleDuration" },
     Inventory = { "slots" },
-    Geometry = { "stats", "incoming" },
+    Geometry = { "stats", "melee", "incoming" },
     Target = { "current", "threat" },
     Utils = { "getConfigValue" },
   },

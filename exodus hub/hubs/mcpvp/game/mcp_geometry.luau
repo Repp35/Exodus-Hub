@@ -52,12 +52,25 @@ function Geometry.stats(tool)
   end
   return { type = value.type, speed = value.speed, reach = value.reachBlocks or units.toBlocks(value.reach), damage = value.damage }
 end
+function Geometry.maceKind(tool)
+  if not tool or Geometry.stats(tool).type ~= "mace" then
+    return nil
+  end
+  if (tonumber(tool:GetAttribute("WindBurst")) or 0) > 0 then
+    return "wind"
+  end
+  if (tonumber(tool:GetAttribute("Breach")) or 0) > 0 then
+    return "breach"
+  end
+  return nil
+end
+function Geometry.windCharge(tool) return tool and tool:GetAttribute("ClassItem") == "WindCharge" end
 function Geometry.melee(tool)
   if not tool then
     return false
   end
   local kind = Geometry.stats(tool).type
-  return kind == "sword" or kind == "axe"
+  return kind == "sword" or kind == "axe" or Geometry.maceKind(tool) == "breach"
 end
 function Geometry.blocking(character) return shields ~= nil and shields.IsBlocking(character) == true end
 function Geometry.allowed(character)
@@ -124,7 +137,7 @@ function Geometry.hit(snap, target, tool, direction, horizontalMargin)
     return nil
   end
   local reach = units.toWorld(Geometry.stats(tool).reach or 3)
-  local margin = Geometry.stats(tool).type == "mace" and units.toWorld(math.clamp(horizontalMargin or 0, 0, 0.15)) or 0
+  local margin = Geometry.maceKind(tool) == "breach" and units.toWorld(math.clamp(horizontalMargin or 0, 0, 0.15)) or 0
   local distance = boxes.Hit(snap.eye, direction, target.root.Position, target.character:GetAttribute("Sneaking"), reach + margin)
   if distance and distance > reach then
     local offset = direction * distance
@@ -330,6 +343,8 @@ Geometry.__contract = {
     "setup",
     "ready",
     "stats",
+    "maceKind",
+    "windCharge",
     "allowed",
     "eye",
     "grounded",

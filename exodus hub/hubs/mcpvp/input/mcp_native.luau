@@ -371,7 +371,7 @@ function Native.attack(snap, target, direction)
   return sent
 end
 function Native.smash(snap, target, direction)
-  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
+  if Native.blocked(snap) or geometry.maceKind(snap.tool) ~= "breach" or not geometry.maceReady(snap) then
     return false
   end
   local latest = math.max(lastAttack, tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge)
@@ -537,7 +537,7 @@ Native.__contract = {
   requiresMethods = {
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "direction", "melee", "blocking" },
+    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking" },
     Inventory = { "slots", "select", "manual", "selection" },
   },
 }

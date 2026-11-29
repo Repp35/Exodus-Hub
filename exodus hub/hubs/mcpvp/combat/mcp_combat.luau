@@ -43,6 +43,7 @@ function Combat.request(snap, chosen)
   return melee.request(snap, chosen)
 end
 function Combat.prepare(snap)
+  mace.observe(snap)
   pearl.observe(snap)
   apple.observe(snap)
   if native.manualItem(snap) and not mace.canUse(snap) then
@@ -145,7 +146,7 @@ Combat.__contract = {
     Mace = "mcpmace",
   },
   requiresMethods = {
-    Mace = { "reset", "busy", "state", "canUse", "prepare", "strike", "inRange" },
+    Mace = { "reset", "busy", "state", "canUse", "observe", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem" },

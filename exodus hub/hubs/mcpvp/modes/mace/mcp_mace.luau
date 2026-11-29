@@ -3,11 +3,13 @@
 local Mace = {}
 local native, geometry, target, inventory, units, utils, aim
 local action, owner, spent, retryAt = nil, nil, false, 0
+local windTool, windSwing, windCount
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils, aim = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils, deps.Aim
   return true
 end
 local function enabled() return utils.getConfigValue("MCAutoMace") == true end
+local function windSwapEnabled() return utils.getConfigValue("MCMaceWindSwap") == true end
 local function clear(snap)
   if action and action.phase == "armor" then
     inventory.cancelChest()
@@ -18,12 +20,44 @@ local function clear(snap)
   action = nil
 end
 function Mace.reset()
-  clear(native.snapshot())
+  local snap = native.snapshot()
+  clear(snap)
   owner, spent, retryAt = nil, false, 0
+  if not snap or not geometry.windCharge(snap.tool) then
+    windTool, windSwing, windCount = nil, nil, nil
+  end
 end
 function Mace.busy() return action ~= nil end
 function Mace.state() return action and action.phase or "idle" end
-function Mace.canUse(snap) return enabled() and not inventory.manual() and (not native.manualItem(snap) or geometry.stats(snap.tool).type == "mace") end
+function Mace.canUse(snap) return enabled() and not inventory.manual() and (not native.manualItem(snap) or geometry.maceKind(snap.tool) == "breach") end
+local function breachMace(snap)
+  local slots = inventory.slots() or {}
+  for slot = 1, 9 do
+    local tool = slots[slot]
+    if tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 and geometry.maceKind(tool) == "breach" then
+      return tool
+    end
+  end
+  return nil
+end
+function Mace.observe(snap)
+  if not snap then
+    return
+  end
+  if not geometry.windCharge(snap.tool) then
+    windTool, windSwing, windCount = nil, nil, nil
+    return false
+  end
+  local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing"))
+  local count = tonumber(snap.tool:GetAttribute("Count"))
+  local used = windTool == snap.tool and (swing ~= nil and windSwing ~= nil and swing ~= windSwing or count ~= nil and windCount ~= nil and count < windCount)
+  windTool, windSwing, windCount = snap.tool, swing, count
+  if not used or not windSwapEnabled() or inventory.manual() then
+    return false
+  end
+  local mace = breachMace(snap)
+  return mace and native.equip(snap, mace) or false
+end
 local function falling(snap)
   return not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
@@ -45,7 +79,7 @@ local function opportunity(snap)
   elseif not geometry.maceReady(snap) then
     return nil
   end
-  local tool = native.find(snap, "mace", true)
+  local tool = breachMace(snap)
   local value = tool and target.mace(snap, tool)
   return value, tool
 end
@@ -210,7 +244,7 @@ function Mace.aim(snap, dt)
   return true
 end
 Mace.__contract = {
-  provides = { "setup", "reset", "busy", "state", "canUse", "inRange", "prepare", "strike", "focus", "aim" },
+  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "inRange", "prepare", "strike", "focus", "aim" },
   requires = {
     Native = "mcpnative",
     Geometry = "mcpgeometry",
@@ -221,10 +255,10 @@ Mace.__contract = {
     Aim = "mcpaim",
   },
   requiresMethods = {
-    Native = { "snapshot", "restore", "manualItem", "blocked", "find", "equip", "smash" },
-    Geometry = { "stats", "grounded", "maceReady", "maceDirection", "point", "visible" },
+    Native = { "snapshot", "restore", "manualItem", "blocked", "equip", "smash" },
+    Geometry = { "maceKind", "windCharge", "grounded", "maceReady", "maceDirection", "point", "visible" },
     Target = { "mace", "engage", "isCurrent", "attacked" },
-    Inventory = { "manual", "chestplate", "equipChest", "cancelChest" },
+    Inventory = { "manual", "slots", "chestplate", "equipChest", "cancelChest" },
     Units = { "toWorld" },
     Utils = { "getConfigValue" },
     Aim = { "step", "turn", "reset" },
