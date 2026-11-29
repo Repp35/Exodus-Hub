@@ -142,7 +142,7 @@ function Context.create(deps, deviceDesktop)
       end))
     end))
   end
-  local function makeDraggable(handle, target, onDragEnd, disableOnMobile, coordinateScale, onDragMove, lifetime)
+  local function makeDraggable(handle, target, onDragEnd, disableOnMobile, coordinateScale, onDragMove, lifetime, canDrag)
     local scope = lifetime or context.scope
     local function trackConn(connection) return scope.add(connection) end
     local dragInput, dragOffX, dragOffY = nil, 0, 0
@@ -155,7 +155,7 @@ function Context.create(deps, deviceDesktop)
       if not UIState.panelOpen and target == context.refs.configPanel then
         return
       end
-      if UIState.closing or not deps.Runtime.isVisible(handle) then
+      if UIState.closing or not deps.Runtime.isVisible(handle) or canDrag and not canDrag() then
         return
       end
       if disableOnMobile and not UIState.desktop then
@@ -174,7 +174,7 @@ function Context.create(deps, deviceDesktop)
       if state == "Idle" or not dragInput then
         return
       end
-      if UIState.closing or not deps.Runtime.isVisible(handle) then
+      if UIState.closing or not deps.Runtime.isVisible(handle) or canDrag and not canDrag() then
         state, dragInput, wasDragged = "Idle", nil, false
         return
       end
@@ -281,6 +281,7 @@ function Context.create(deps, deviceDesktop)
     write = setConfigValue,
     observe = Utils.observeConfig,
     miniScale = deps.MiniScale,
+    miniLocked = deps.MiniLocked,
     notify = function(...) return context.notifications.toast(...) end,
     choices = deps.Model.getChoices,
     validateShortcut = function(key, binding) return context.actions.validateShortcut(key, binding) end,

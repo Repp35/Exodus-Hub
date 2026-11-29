@@ -262,7 +262,7 @@ function Geometry.incoming(snap, target)
   return not obstruction or obstruction.Distance >= distance - units.toWorld(1 / 320)
 end
 function Geometry.maceReady(snap)
-  return (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(1.75)
+  return not Geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand

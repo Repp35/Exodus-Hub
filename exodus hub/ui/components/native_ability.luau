@@ -20,6 +20,7 @@ function Ability.create(ability, options)
     read = options.read,
     observe = options.observe,
     miniScale = options.miniScale,
+    miniLocked = options.miniLocked,
   })
   local view = kit.Components.mini(original.Parent, {
     scaleKey = options.scaleKey,

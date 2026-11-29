@@ -2,7 +2,7 @@
 --!optimize 2
 local Target = {}
 local geometry, native, units, tuning, players, aim
-local owner, fight, health, attempted, recent, hurtStamp
+local owner, fight, health, attempted, recent
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
@@ -10,7 +10,7 @@ function Target.setup(deps)
   return true
 end
 function Target.reset()
-  owner, fight, health, attempted, recent, hurtStamp, swings = nil, nil, nil, nil, nil, nil, {}
+  owner, fight, health, attempted, recent, swings = nil, nil, nil, nil, nil, {}
   serial, activity = serial + 1, -math.huge
 end
 local function candidate(player, snap, range)
@@ -197,8 +197,8 @@ function Target.mace(snap, tool, immediateOnly)
       elseif not immediateOnly then
         local gap = units.toBlocks(value.root.Position - snap.root.Position)
         if
-          gap.Y < 0
-          and -gap.Y <= reach + lead
+          gap.Y <= reach
+          and gap.Y >= -reach - lead
           and (gap * Vector3.new(1, 0, 1)).Magnitude <= reach + 0.3
           and geometry.visible(snap, value.root.Position, value.character)
           and (not approach or value.distance < approach.distance or value.distance == approach.distance and value.player.UserId < approach.player.UserId)
@@ -298,46 +298,6 @@ function Target.threat(snap)
   end
   return best
 end
--- VoxelHurtAt / VoxelHurtFrom belong to the Humanoid in the client dump.
--- A swing alone is not an attack on us. Prefer the replicated damage origin.
-local function attacker(snap, hurt)
-  local at = snap.humanoid:GetAttribute("VoxelHurtAt")
-  local from = snap.humanoid:GetAttribute("VoxelHurtFrom")
-  local fresh = type(at) == "number" and at ~= hurtStamp and workspace:GetServerTimeNow() - at < 0.75
-  if fresh and typeof(from) == "Vector3" then
-    local best, nearest
-    for _, player in ipairs(players:GetPlayers()) do
-      local value = candidate(player, snap, math.huge)
-      local distance = value and units.distance(value.root.Position, from)
-      if distance and distance <= 3 and (not nearest or distance < nearest or distance == nearest and player.UserId < best.player.UserId) then
-        best, nearest = value, distance
-      end
-    end
-    if best then
-      hurtStamp = at
-      return best
-    end
-  end
-  if not hurt then
-    return nil
-  end
-  local best, latest
-  for player, swungAt in pairs(swings) do
-    local value = candidate(player, snap, tuning.focusRangeBlocks + 3)
-    if
-      value
-      and snap.now - swungAt <= 0.35
-      and geometry.incoming(snap, value)
-      and (not latest or swungAt > latest or swungAt == latest and player.UserId < best.player.UserId)
-    then
-      best, latest = value, swungAt
-    end
-  end
-  if best then
-    hurtStamp = at
-  end
-  return best
-end
 function Target.observe(snap)
   if owner ~= snap.character then
     Target.reset()
@@ -345,17 +305,8 @@ function Target.observe(snap)
   end
   local hurt = health ~= nil and snap.humanoid.Health < health
   health = snap.humanoid.Health
-  local incoming = attacker(snap, hurt)
-  local changed = false
-  if incoming then
-    local previous = Target.tracked(snap)
-    changed = not previous or previous.character ~= incoming.character
-    if changed then
-      select(snap, incoming)
-    end
-    fight.suspended, fight.chasing, fight.manualChase = false, false, nil
-    fight.lastAttackAt, fight.hurtAt, activity = combatTime(snap.now), snap.now, snap.now
-  elseif hurt then
+  -- Damage is activity, never permission to select or switch an attack target.
+  if hurt then
     activity = snap.now
     if fight then
       fight.hurtAt = snap.now
@@ -367,7 +318,7 @@ function Target.observe(snap)
     end
   end
   Target.observeView(snap)
-  return changed
+  return false
 end
 function Target.hit(now, blocked)
   if not blocked and fight and attempted and attempted.id == fight.id and now - attempted.at < 1 then

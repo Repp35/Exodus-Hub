@@ -57,13 +57,21 @@ local function weapon(snap)
   if geometry.swordMode(snap) then
     return nil
   end -- a held sword/axe always owns its mode
-  if snap.tool and geometry.stats(snap.tool).type == "mace" and geometry.maceKind(snap.tool) == "breach" then
+  if snap.tool and geometry.stats(snap.tool).type == "mace" then
     return snap.tool
   end
-  if snap.tool and geometry.maceKind(snap.tool) == "wind" then
-    return snap.tool
+  local preferred = windMace(snap)
+  if preferred then
+    return preferred
   end
-  return windMace(snap)
+  local slots = inventory.slots() or {}
+  for slot = 1, 9 do
+    local tool = slots[slot]
+    if tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 and geometry.stats(tool).type == "mace" then
+      return tool
+    end
+  end
+  return nil
 end
 function Mace.releaseAttack()
   if action and action.phase == "armor" then
@@ -225,11 +233,7 @@ function Mace.prepare(snap)
     clear(snap)
     owner, spent = snap.character, false
   end
-  if
-    geometry.grounded(snap)
-    or snap.root.AssemblyLinearVelocity.Y >= 0
-    or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) <= units.toWorld(1.5)
-  then
+  if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y >= 0 then
     spent = false
   end
   if action and snap.now - action.at >= 3 then

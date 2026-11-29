@@ -26,9 +26,18 @@ UIPage.definition = {
       title = "Interface",
       components = {
         { kind = "toggle", title = "Modo PC", key = "ForcePCUI", description = "Usa os controles de desktop.", desktopExpanded = true },
+        { kind = "toggle", title = "Mini UI", key = "MiniUISettings", description = "Configura os botões flutuantes de todos os jogos." },
+        {
+          kind = "toggle",
+          title = "Travar posição",
+          key = "MiniUILocked",
+          parentKey = "MiniUISettings",
+          description = "Impede mover as Mini UIs e mantém seus botões funcionando.",
+        },
         {
           kind = "slider",
           title = "Tamanho geral das Mini UIs",
+          parentKey = "MiniUISettings",
           key = "MiniUIScale",
           min = 0.5,
           max = 2,

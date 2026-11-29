@@ -130,6 +130,8 @@ function Combat.prepare(snap)
   -- A falling mace contact is more urgent than inventory maintenance.
   if not geometry.swordMode(snap) and mace.canUse(snap) and mace.prepare(snap) then
     enter("mace")
+    -- Submit an already legal contact before simulation; PostSimulation catches new contacts.
+    mace.strike(snap)
     return
   end
   if supplies.refillStep(snap, not native.blocked(snap) and not mace.inRange(snap)) then

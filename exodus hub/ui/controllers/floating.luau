@@ -147,7 +147,7 @@ function Controller.create(context)
       if d.xKey and d.yKey then
         utils.setConfig({ [d.xKey] = handle.Root.Position.X.Offset, [d.yKey] = handle.Root.Position.Y.Offset })
       end
-    end, false, nil, nil, handle.scope)
+    end, false, nil, nil, handle.scope, function() return not handle.isLocked() end)
     function entry.layout()
       local factor = math.clamp(d.scaleKey and tonumber(utils.getConfigValue(d.scaleKey)) or 1, 0.5, 2)
       local multiplier = handle.getScale()

@@ -181,6 +181,7 @@ function GameScope.create(loaded, profile, bindings)
           result[method] = function(ability, options)
             options = table.clone(options or {})
             options.miniScale = bindings and bindings.miniScale or options.miniScale
+            options.miniLocked = bindings and bindings.miniLocked or options.miniLocked
             return callback(ability, options)
           end
         elseif source == "ui" and method == "createMini" then

@@ -150,6 +150,22 @@ function Mini.install(context)
     local onText = definition.onText or (actionButton and caption or (caption ~= "" and caption .. "\nON" or "ON"))
     local offText = definition.offText or (actionButton and caption or (caption ~= "" and caption .. "\nOFF" or "OFF"))
     local dragStart, initial, dragged, held
+    local locked = definition.locked == true
+    function handle.setLocked(value)
+      locked = value == true
+      if locked then
+        dragStart, initial, dragged = nil, nil, false
+      end
+    end
+    function handle.isLocked() return locked end
+    local lockSource = context.options.miniLocked
+    if lockSource then
+      local function refreshLock() handle.setLocked(lockSource.read and lockSource.read() == true) end
+      if lockSource.observe then
+        scope.add(lockSource.observe(refreshLock))
+      end
+      refreshLock()
+    end
     local sizeScale = 1
     local function paint(immediate)
       button.Text = current and onText or offText
@@ -324,7 +340,7 @@ function Mini.install(context)
           math.clamp(initial.Y.Offset + delta.Y / scale, 0, math.max(0, view.Y / scale - root.Size.Y.Offset))
         )
         target = root.Position
-      end, available)
+      end, function() return available() and not locked end)
     end
     scope.connect(button.InputBegan, function(input)
       if available() and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then

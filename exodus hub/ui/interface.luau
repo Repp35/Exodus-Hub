@@ -21,6 +21,7 @@ local function mount(options, preview)
   deps.State, deps.Model, deps.Controls = options.state, options.model, options.controls
   deps.BeforePresent, deps.Information = options.beforePresent, options.information
   deps.MiniScale = options.miniScale
+  deps.MiniLocked = options.miniLocked
   if active then
     active.destroy()
     active = nil

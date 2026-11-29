@@ -1,7 +1,7 @@
 -- [[ mcpsupplies ]]
 --!optimize 2
 local Supplies = {}
-local inventory, native, utils, cycle
+local inventory, native, utils, cycle, geometry
 local owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
 local totemActive = false
 local depleted, ignored, editing, settleUntil = {}, {}, false, 0
@@ -26,7 +26,7 @@ local function destination(slots, wanted)
   return nil
 end
 function Supplies.setup(deps)
-  inventory, native, utils, cycle = deps.Inventory, deps.Native, deps.Utils, deps.Cycle
+  inventory, native, utils, cycle, geometry = deps.Inventory, deps.Native, deps.Utils, deps.Cycle, deps.Geometry
   return true
 end
 function Supplies.reset()
@@ -46,6 +46,11 @@ function Supplies.release()
 end
 function Supplies.busy() return inventory.busy() or potion ~= nil end
 local function servicePotion(snap)
+  if not geometry.grounded(snap) and potion.phase == "equip" then
+    cycle.cancel(potion, snap, "airborne")
+    potion = nil
+    return
+  end
   if cycle.step(potion, snap, Vector3.new(0, -1, 0), utils.getConfigValue("MCAutoPotion") == true) then
     awaiting[potion.effect] = snap.now + (potion.confirmed and 0.5 or 1)
     potion = nil
@@ -226,7 +231,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   if allowMaintenance ~= false and enabled("MCAutoRefill") and not refill(snap, slots) then
     return
   end
-  if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") then
+  if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") and geometry.grounded(snap) then
     for _, effect in ipairs(effects) do
       if
         enabled(effect.key)
@@ -252,8 +257,9 @@ end
 function Supplies.state() return potion and potion.phase or inventory.state() end
 Supplies.__contract = {
   provides = { "state", "setup", "reset", "step", "observe", "manualEdit", "refillStep", "totemStep", "busy", "release" },
-  requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils", Cycle = "mcpitemcycle" },
+  requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils", Cycle = "mcpitemcycle", Geometry = "mcpgeometry" },
   requiresMethods = {
+    Geometry = { "grounded" },
     Cycle = { "create", "step", "cancel" },
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
     Native = { "snapshot", "equip", "restore", "beginUse", "useState", "blocked", "manualItem" },
