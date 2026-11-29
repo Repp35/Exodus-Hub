@@ -209,8 +209,8 @@ function Runtime.command(kind)
   end
   local snap = modules.mcpnative.snapshot()
   if kind == "rocket" and modules.mcprocket.busy() then
-    modules.mcprocket.reset(false, "cancelled")
-    return true
+    modules.mcprocket.reset(false, "restarted")
+    snap = modules.mcpnative.snapshot()
   end
   if kind == "rocket" and snap then
     if modules.mcpsupplies.busy() or modules.mcpsurvival.busy() or modules.mcpapple.busy() or modules.autopearl.busy() or modules.mcpmace.windBusy() then

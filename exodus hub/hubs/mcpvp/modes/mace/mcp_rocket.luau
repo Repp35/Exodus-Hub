@@ -77,8 +77,7 @@ function Rocket.observe(snap)
 end
 function Rocket.start(snap)
   if session then
-    Rocket.reset(false, "cancelled")
-    return true
+    Rocket.reset(false, "restarted")
   end
   if inventory.manual() or inventory.pending() or native.blocked(snap) then
     return false, "Aguarde o item ou inventário atual terminar."
@@ -439,8 +438,6 @@ function Rocket.step(snap)
       end
       if snap.now - session.progressAt > 0.7 then
         fail(snap, "no_progress")
-      elseif snap.now >= (session.nextBoost or 0) and snap.root.AssemblyLinearVelocity.Magnitude < units.toWorld(16) then
-        phase("boost", snap.now)
       end
     end
   elseif current == "drop" then
