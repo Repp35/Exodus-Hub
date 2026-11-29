@@ -6,12 +6,14 @@ local action, owner, spent = nil, nil, false
 local windTool, windCount, windCharacter, windSelection
 local cycle
 local windAction, visualAim, windVisual
+local pinned
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
   cycle = deps.Cycle
   return true
 end
-local function enabled() return utils.getConfigValue("MCAutoMace") == true end
+local function enabled() return pinned ~= nil or utils.getConfigValue("MCAutoMace") == true end
+function Mace.pin(value) pinned = value end
 local function windSwapEnabled() return utils.getConfigValue("MCMaceWindSwap") == true end
 local function clear(snap)
   if action and action.phase == "armor" then
@@ -31,6 +33,7 @@ local function finishWindAim()
   end
 end
 function Mace.reset(manual)
+  pinned = nil
   finishWindAim()
   local snap = not manual and native.snapshot() or nil
   cycle.cancel(windAction, snap, "reset")
@@ -189,11 +192,11 @@ local function opportunity(snap)
   if not Mace.canUse(snap) or spent or native.blocked(snap) or not falling(snap) then
     return nil
   end
-  if snap.character:GetAttribute("ArmorChest") == "Elytra" and (utils.getConfigValue("MCMaceChest") ~= true or not inventory.chestplate()) then
+  if snap.character:GetAttribute("ArmorChest") == "Elytra" and (not pinned and utils.getConfigValue("MCMaceChest") ~= true or not inventory.chestplate()) then
     return nil
   end
   local tool = weapon(snap)
-  local value = target.mace(snap, tool)
+  local value = target.mace(snap, tool, false, pinned)
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
@@ -205,7 +208,7 @@ function Mace.totemBlocked(snap)
     if action.phase == "recover" then
       return false
     end
-    return falling(snap) and target.mace(snap, action.tool) ~= nil
+    return falling(snap) and target.mace(snap, action.tool, false, pinned) ~= nil
   end
   if opportunity(snap) then
     return true
@@ -214,10 +217,13 @@ function Mace.totemBlocked(snap)
     return false
   end
   local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
-  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true) ~= nil
+  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true, pinned) ~= nil
 end
-function Mace.confirmHit(snap, blocked, value)
+function Mace.confirmHit(snap, blocked, value, operation)
   if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
+    if operation and action.operation and operation ~= action.operation then
+      return false
+    end
     if value and action.chosen.character ~= value.character then
       return false
     end
@@ -268,7 +274,7 @@ function Mace.prepare(snap)
     return action ~= nil
   end
   if action then
-    local nextTarget = target.mace(snap, action.tool)
+    local nextTarget = target.mace(snap, action.tool, false, pinned)
     if not nextTarget then
       clear(snap)
       return false
@@ -292,7 +298,7 @@ function Mace.prepare(snap)
     }
   end
   if snap.character:GetAttribute("ArmorChest") == "Elytra" or action.phase == "armor" then
-    if snap.character:GetAttribute("ArmorChest") == "Elytra" and utils.getConfigValue("MCMaceChest") ~= true then
+    if snap.character:GetAttribute("ArmorChest") == "Elytra" and not pinned and utils.getConfigValue("MCMaceChest") ~= true then
       clear(snap)
       return false
     end
@@ -335,22 +341,28 @@ function Mace.strike(snap)
   then
     return
   end
-  local chosen = target.mace(snap, action.tool, true)
+  local chosen = target.mace(snap, action.tool, true, pinned)
   if not chosen then
     return
   end
   local direction = geometry.maceDirection(snap, chosen, action.tool)
-  if direction and native.smash(snap, chosen, direction) then
+  local sent, operation
+  if direction then
+    sent, operation = native.smash(snap, chosen, direction)
+  end
+  if sent then
+    action.operation = operation
     action.chosen, action.phase, action.at = chosen, "recover", snap.now
     action.swing = snap.character:GetAttribute("LocalAttackSwing")
     -- Native.face owns the visible hit pose; the submitted ray remains exact.
+    return true, operation
   end
 end
 function Mace.focus(snap)
   if not Mace.canUse(snap) or not geometry.maceReady(snap) or native.blocked(snap) or spent then
     return nil
   end
-  local chosen = target.mace(snap, weapon(snap), true)
+  local chosen = target.mace(snap, weapon(snap), true, pinned)
   if not chosen then
     return nil
   end
@@ -426,6 +438,7 @@ end
 Mace.__contract = {
   provides = {
     "setup",
+    "pin",
     "reset",
     "busy",
     "state",

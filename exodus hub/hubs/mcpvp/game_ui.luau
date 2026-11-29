@@ -2,6 +2,14 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
+  {
+    title = "Foguete",
+    label = "FOGUETE",
+    action = "onRocket",
+    read = "isRocketActive",
+    prefix = "MCRocketBall",
+    description = "Inicia ou encerra o combo de elytra, foguete e mace no mesmo alvo. Para após três erros nesse jogador.",
+  },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
@@ -166,6 +174,17 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
   columns = 1,
   sections = {
     {
+      title = "Combo de elytra",
+      components = {
+        {
+          kind = "button",
+          title = "Foguete — iniciar / parar",
+          action = "onRocket",
+          description = "Escolhe um alvo visível com rota livre, voa, troca para peitoral e golpeia em queda. Exige mace e foguetes na barra, elytra e peitoral.",
+        },
+      },
+    },
+    {
       title = "Ataque de queda",
       components = {
         { kind = "toggle", title = "Mace automática", key = "MCAutoMace", description = "Equipa e golpeia na janela de queda, com alcance e caminho livres." },
@@ -197,7 +216,7 @@ for _, ball in ipairs(miniBalls) do
   GameUI.__config.defaults[ball.squareKey] = false
   GameUI.__config.schema[ball.prefix .. "X"] = "position"
   GameUI.__config.schema[ball.prefix .. "Y"] = "position"
-  GameUI.__config.defaults[visibleKey] = false
+  GameUI.__config.defaults[visibleKey] = ball.action == "onRocket"
   miniComponents[#miniComponents + 1] = {
     kind = "toggle",
     title = ball.title,

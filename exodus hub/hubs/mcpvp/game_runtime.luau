@@ -64,6 +64,7 @@ function Runtime.bind(loaded)
   end
   local function cancelItems()
     loaded.mcpapple.reset(true)
+    loaded.mcprocket.reset(true)
     loaded.mcpmace.reset(true)
     pearl.reset(true)
   end
@@ -98,7 +99,8 @@ function Runtime.bind(loaded)
           local rejected = kind == "Immune" or blocked == true
           local operation = native.attackFeedback(current, rejected)
           if operation and operation.mode == "mace" then
-            loaded.mcpmace.confirmHit(current, rejected, operation.target)
+            loaded.mcpmace.confirmHit(current, rejected, operation.target, operation)
+            loaded.mcprocket.feedback(current, rejected, operation.target, operation)
           elseif operation and operation.mode == "melee" then
             target.hit(os.clock(), rejected)
           elseif current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
@@ -150,6 +152,11 @@ function Runtime.bind(loaded)
       loaded.mcpinventory.present()
       local snap = snapshot()
       if snap then
+        if loaded.mcprocket.busy() then
+          loaded.mcprocket.render(snap, dt)
+          loaded.mcprocket.strike(snap)
+          return
+        end
         survival.move(snap)
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
@@ -201,6 +208,20 @@ function Runtime.command(kind)
     return false
   end
   local snap = modules.mcpnative.snapshot()
+  if kind == "rocket" and modules.mcprocket.busy() then
+    modules.mcprocket.reset(false, "cancelled")
+    return true
+  end
+  if kind == "rocket" and snap then
+    if modules.mcpsupplies.busy() or modules.mcpsurvival.busy() or modules.mcpapple.busy() or modules.autopearl.busy() or modules.mcpmace.windBusy() then
+      return false, "Aguarde o item atual terminar."
+    end
+    modules.autopearl.cancelPrepared(snap)
+    return modules.mcprocket.start(snap)
+  end
+  if modules.mcprocket.busy() then
+    return false, "Encerre o combo Foguete primeiro."
+  end
   if kind == "pursue" and snap then
     return modules.autopearl.pursue(snap)
   end
@@ -233,6 +254,8 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
+      onRocket = function() return Runtime.command("rocket") end,
+      isRocketActive = function() return loaded.mcprocket.busy() end,
       onWindFeet = function() return Runtime.command("wind") end,
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,
@@ -246,6 +269,7 @@ function Runtime.createAPI(loaded)
       loaded.mcpapple.busy,
       loaded.mcpmace.busy,
       loaded.mcpmace.windBusy,
+      loaded.mcprocket.busy,
       loaded.mcpinventory.pending,
       function()
         local snap = loaded.mcpnative.snapshot()

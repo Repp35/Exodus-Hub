@@ -218,6 +218,18 @@ function Controller.create(context)
     end
   end
   function controller.applyMiniScale() controller.layout() end
+  local function pollReadBindings()
+    if not context.scope.alive then
+      return
+    end
+    for _, entry in ipairs(order) do
+      if entry.definition.read then
+        refresh(entry)
+      end
+    end
+    context.scope.delay(0.1, pollReadBindings)
+  end
+  context.scope.delay(0.1, pollReadBindings)
   context.scope.connect(context.refs.responsiveScale:GetPropertyChangedSignal("Scale"), controller.layout)
   return controller
 end

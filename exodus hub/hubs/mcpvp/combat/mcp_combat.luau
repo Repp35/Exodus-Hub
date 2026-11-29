@@ -2,7 +2,7 @@
 --!optimize 2
 -- Observe first, continue the current transaction, then choose exactly one owner.
 local Combat = {}
-local native, melee, pearl, supplies, survival, target, apple, mace, geometry
+local native, melee, pearl, supplies, survival, target, apple, mace, geometry, rocket
 local phase, character, revision = "idle", nil, 0
 local function enter(nextPhase)
   if phase ~= nextPhase then
@@ -15,16 +15,20 @@ end
 function Combat.setup(deps)
   native, melee, pearl, supplies, survival, target, apple, mace =
     deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
-  geometry = deps.Geometry
+  geometry, rocket = deps.Geometry, deps.Rocket
   return true
 end
 function Combat.reset()
+  rocket.reset()
   mace.reset()
   apple.reset()
   melee.reset()
   phase, character, revision = "idle", nil, revision + 1
 end
 local function occupied()
+  if rocket.busy() then
+    return "rocket"
+  end
   if mace.windBusy() then
     return "wind"
   end
@@ -58,7 +62,13 @@ function Combat.serviceTotem(snap)
   return supplies.totemStep(
     snap,
     function()
-      return not apple.busy() and not survival.busy() and not pearl.busy() and not native.busy() and not mace.windBusy() and not mace.totemBlocked(snap)
+      return not apple.busy()
+        and not survival.busy()
+        and not pearl.busy()
+        and not native.busy()
+        and not mace.windBusy()
+        and not rocket.busy()
+        and not mace.totemBlocked(snap)
     end
   )
 end
@@ -92,7 +102,7 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
-  if geometry.swordMode(snap) then
+  if not rocket.busy() and geometry.swordMode(snap) then
     mace.releaseAttack()
   end
   -- Observers run even while another action owns input. Nothing advances twice per frame.
@@ -100,6 +110,12 @@ function Combat.prepare(snap)
   apple.observe(snap)
   pearl.observe(snap)
   native.attackPending(snap) -- service acknowledgements without stalling another feature
+  rocket.observe(snap)
+  if rocket.busy() then
+    rocket.step(snap)
+    enter(rocket.busy() and "rocket" or "idle")
+    return
+  end
   local continuing = continueTransaction(snap)
   if continuing then
     enter(continuing)
@@ -168,6 +184,10 @@ function Combat.strike(snap)
   if snap.character ~= character or native.blocked(snap) then
     return
   end
+  if rocket.busy() then
+    rocket.strike(snap)
+    return
+  end
   if not geometry.swordMode(snap) and (phase == "mace" or mace.canUse(snap)) then
     if not apple.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
       mace.strike(snap)
@@ -182,6 +202,7 @@ function Combat.state()
     revision = revision,
     apple = apple.state(),
     mace = mace.state(),
+    rocket = rocket.state(),
     target = target.state(),
     melee = melee.state(),
     pearl = pearl.state(),
@@ -201,8 +222,10 @@ Combat.__contract = {
     Apple = "mcpapple",
     Mace = "mcpmace",
     Geometry = "mcpgeometry",
+    Rocket = "mcprocket",
   },
   requiresMethods = {
+    Rocket = { "reset", "busy", "observe", "step", "strike", "state" },
     Geometry = { "melee", "swordMode" },
     Mace = { "reset", "busy", "state", "canUse", "releaseAttack", "observe", "windStep", "windBusy", "totemBlocked", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },

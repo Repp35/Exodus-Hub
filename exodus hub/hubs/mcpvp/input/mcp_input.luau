@@ -1,9 +1,9 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope, mace
+local modules, scope, mace, rocket
 function Input.setup(deps)
-  mace = deps.Mace
+  mace, rocket = deps.Mace, deps.Rocket
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -37,7 +37,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if not modules.utils.isActive() then
       return true
     end
-    if mace.canUse(snap) then
+    if rocket.busy() or mace.canUse(snap) then
       return false
     end -- one owner for native mobile auto-smash and hub strikes
     if not modules.mcpgeometry.swordMode(snap) then
@@ -90,7 +90,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       if type(event) == "table" and event.RepeatedAttack then
         return
       end
-      target.manual(snap, nil, true)
+      if not rocket.busy() then
+        target.manual(snap, nil, true)
+      end
       if modules.utils.getConfigValue("MCAutoCrit") and not warned then
         local ready, reason = native.gate(gate)
         if not ready and reason then
@@ -137,7 +139,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
           run("input", function()
             local snap = snapshot()
             if snap then
-              target.manual(snap, nil, true)
+              if not rocket.busy() then
+                target.manual(snap, nil, true)
+              end
             end
           end)
         end
@@ -180,8 +184,10 @@ Input.__contract = {
     Supplies = "mcpsupplies",
     Lifetime = "lifetime",
     Mace = "mcpmace",
+    Rocket = "mcprocket",
   },
   requiresMethods = {
+    Rocket = { "busy" },
     Mace = { "canUse" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate" },

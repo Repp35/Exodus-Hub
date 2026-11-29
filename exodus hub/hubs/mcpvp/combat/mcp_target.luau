@@ -184,13 +184,13 @@ local function select(snap, value)
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
-function Target.mace(snap, tool, immediateOnly)
+function Target.mace(snap, tool, immediateOnly, pinned)
   local reach = geometry.stats(tool).reach or 3
   local lead = math.min(5, math.max(0, -units.toBlocks(snap.root.AssemblyLinearVelocity.Y)) * 0.25)
   local best, bestDistance, approach
-  for _, player in ipairs(players:GetPlayers()) do
+  for _, player in ipairs(pinned and { pinned.player } or players:GetPlayers()) do
     local value = candidate(player, snap, reach + lead + 2)
-    if value then
+    if value and (not pinned or value.character == pinned.character) then
       local direction, _, distance = geometry.maceDirection(snap, value, tool)
       if direction and (not bestDistance or distance < bestDistance or distance == bestDistance and value.player.UserId < best.player.UserId) then
         best, bestDistance = value, distance
