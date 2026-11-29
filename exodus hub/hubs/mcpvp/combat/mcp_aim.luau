@@ -226,15 +226,14 @@ function Aim.step(snap, focus, dt, recovery)
   end
   local aim, pull, speed, radius
   if lock and focus then
-    local point = focus.mace and focus.point or lockPoint(focus)
-    local range = focus.mace and math.max(focus.distance, tuning.focusRangeBlocks) or tuning.focusRangeBlocks
-    aim = direction(snap, focus.character, range, point)
+    local point = focus.point or lockPoint(focus)
+    aim = direction(snap, focus.character, tuning.focusRangeBlocks, point)
     if aim then
       held, pull = focus.character, 120
       speed, radius = math.rad(3600), 0
     end
   end
-  if not aim and enabled then
+  if not aim and enabled and not lock then
     if recovery then
       if snap.now - manualAt < 0.15 or stick then
         return

@@ -94,7 +94,7 @@ function Runtime.bind(loaded)
     if not loaded.utils.isActive() then
       return true
     end
-    if loaded.mcpgeometry.stats(snap.tool).type == "mace" then
+    if not loaded.mcpgeometry.melee(snap.tool) then
       return true
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
@@ -230,8 +230,11 @@ function Runtime.bind(loaded)
         native.gate(gate)
         bindRemote("VoxelCombat", "Swing", target.noteSwing)
         bindRemote("VoxelCombat", "Feedback", function(kind, blocked)
-          if kind == "HitConfirm" and not blocked and not loaded.mcpmace.confirmHit() then
-            target.hit(os.clock())
+          if kind == "HitConfirm" and not blocked then
+            local current = native.snapshot()
+            if not loaded.mcpmace.confirmHit(current) and current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
+              target.hit(os.clock())
+            end
           end
         end)
         bindRemote("Remotes", "ItemAction", pearl.projectile)
@@ -256,19 +259,23 @@ function Runtime.bind(loaded)
     run("aim", function()
       local snap = snapshot()
       if snap then
-        target.observeView(snap)
         survival.move(snap)
-        if
-          not loaded.mcpmace.windBusy()
-          and not supplies.busy()
-          and not native.blocked(snap)
-          and (not native.manualItem(snap) or loaded.mcpgeometry.maceKind(snap.tool) == "wind")
-        then
-          local aimingMace = loaded.mcpmace.aim(snap, dt)
-          local aimingPearl = not aimingMace and pearl.aim(snap, dt)
-          if not aimingMace and not aimingPearl and not survival.busy() and not loaded.mcpmace.busy() and loaded.mcpgeometry.maceKind(snap.tool) ~= "wind" then
-            local focus = loaded.utils.getConfigValue("MCAimLock") and target.lock(snap, snap.tool) or target.near(snap)
-            aim.step(snap, focus, dt)
+        if loaded.mcpgeometry.maceKind(snap.tool) == "wind" or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
+          -- Wind Burst owns only its submitted smash ray; no sword aim state is touched.
+          return
+        end
+        target.observeView(snap)
+        if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then
+          local aimingPearl = pearl.aim(snap, dt)
+          if not aimingPearl and not survival.busy() and loaded.mcpgeometry.melee(snap.tool) then
+            if loaded.utils.getConfigValue("MCAimLock") then
+              local focus = target.lock(snap, snap.tool)
+              if focus then
+                aim.step(snap, focus, dt)
+              end
+            else
+              aim.step(snap, nil, dt)
+            end
           end
         end
         aim.observe(snap)

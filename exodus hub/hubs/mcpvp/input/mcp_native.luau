@@ -374,7 +374,7 @@ function Native.attack(snap, target, direction)
   return sent
 end
 function Native.smash(snap, target, direction)
-  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
+  if Native.blocked(snap) or geometry.maceKind(snap.tool) ~= "wind" or not geometry.maceReady(snap) then
     return false
   end
   local latest = math.max(lastAttack, tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge)

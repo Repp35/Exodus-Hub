@@ -34,6 +34,12 @@ function Melee.request(snap, chosen)
   return true
 end
 local function chosen(snap)
+  if not geometry.melee(snap.tool) then
+    if cycle then
+      Melee.reset()
+    end
+    return nil
+  end
   if cycle and cycle.character == snap.character and cycle.tool == snap.tool and not target.isCurrent(snap, cycle.chosen) and enabled("MCAutoSword") then
     local nextTarget = target.near(snap)
     if nextTarget then
@@ -163,9 +169,6 @@ function Melee.strike(snap)
   if not direction then
     return
   end
-  if enabled("MCAimLock") and not geometry.aimed(snap, value) then
-    return
-  end
   if native.charge(snap) < 1 then
     return
   end
@@ -202,7 +205,7 @@ Melee.__contract = {
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "attack" },
-    Geometry = { "grounded", "direction", "aimed", "stats", "jumpRisk", "criticalWindow", "melee", "falling" },
+    Geometry = { "grounded", "direction", "stats", "jumpRisk", "criticalWindow", "melee", "falling" },
     Target = { "isCurrent", "near", "attacked" },
     Utils = { "getConfigValue" },
   },

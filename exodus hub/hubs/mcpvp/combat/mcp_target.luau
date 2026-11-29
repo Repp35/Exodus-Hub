@@ -137,22 +137,19 @@ function Target.near(snap)
   return value and value.distance <= tuning.focusRangeBlocks and value or nil
 end
 function Target.lock(snap, tool)
+  if not geometry.melee(tool) then
+    return nil
+  end
   local current = Target.near(snap)
-  if current and geometry.direction(snap, current, tool) then
-    return current
+  if not current then
+    return nil
   end
-  local best
-  for _, player in ipairs(players:GetPlayers()) do
-    local value = candidate(player, snap, tuning.focusRangeBlocks)
-    if
-      value
-      and geometry.direction(snap, value, tool)
-      and (not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId)
-    then
-      best = value
-    end
+  local direction, point = geometry.direction(snap, current, tool)
+  if not direction then
+    return nil
   end
-  return best
+  current.point = point
+  return current
 end
 function Target.isCurrent(snap, value)
   local current = Target.current(snap)
@@ -290,9 +287,12 @@ function Target.observe(snap)
     Target.reset()
     owner = snap.character
   end
-  if geometry.stats(snap.tool).type == "mace" and fight then
-    Target.abandon(snap)
-    recent = nil
+  if geometry.maceKind(snap.tool) == "wind" then
+    if fight then
+      Target.abandon(snap)
+    end
+    recent, attempted = nil, nil
+    return
   end
   local current = Target.current(snap)
   if current and not fight.chasing and current.distance > tuning.focusRangeBlocks and aim.yielding(snap, current) then
@@ -308,27 +308,18 @@ function Target.observe(snap)
     end
   end
   if current then
-    local best = current
     for player, at in pairs(swings) do
       if snap.now - at > 0.35 then
         swings[player] = nil
         continue
       end
       local value = candidate(player, snap, tuning.focusRangeBlocks)
-      local responding = current.distance > tuning.focusRangeBlocks or fight.hurtAt and math.abs(at - fight.hurtAt) <= 0.35
-      if value and responding and value.distance < best.distance and geometry.visible(snap, value.root.Position, value.character) then
-        best = value
-      end
       if value and value.player == current.player then
         fight.replyAt = snap.now
         if fight.hurtAt and math.abs(at - fight.hurtAt) <= 0.35 then
           fight.lastAttackAt = combatTime(snap.now)
         end
       end
-    end
-    if best ~= current then
-      select(snap, best)
-      fight.replyAt = snap.now
     end
   end
   Target.observeView(snap)
@@ -424,7 +415,7 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
-    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee" },
+    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind" },
     Native = { "snapshot", "blocked" },
     Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },
