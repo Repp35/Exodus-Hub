@@ -15,14 +15,13 @@ local CONFIG = {
   RATE_LIMIT_DEFAULT_DELAY = 5,
   MAX_AUTO_RETRY_DELAY = 60,
   PLAYER_TIMEOUT = 10,
-  CACHE_WAIT_TIMEOUT = 60,
+  CACHE_WAIT_TIMEOUT = 240,
   BYPASS_IMMUTABLE_CACHE = false,
   DEBUG = false,
   DOWNLOAD_WORKERS = 1,
-  REQUEST_INTERVAL = 0,
   REQUEST_TIMEOUT = 5,
-  MAX_PENDING_REQUESTS = 3,
-  DOWNLOAD_TIMEOUT = 5,
+  FALLBACK_TIMEOUT = 100,
+  DOWNLOAD_TIMEOUT = 230,
   PROJECT_PATH = "exodus%20hub/",
   REPOSITORY_API = "https://api.github.com/repositories/",
   RAW_BASE_URL = "https://raw.githubusercontent.com/",
@@ -375,6 +374,21 @@ for _, entry in ipairs(MODULE_MANIFEST) do
 end
 
 -- http
+local function headerValue(headers, expected)
+  for key, value in pairs(type(headers) == "table" and headers or {}) do
+    if string.lower(tostring(key)) == string.lower(expected) then
+      return value
+    end
+  end
+  return nil
+end
+local function rateLimitedResponse(code, headers, body)
+  return code == 429 or code == 403 and (
+    tonumber(headerValue(headers, "x-ratelimit-remaining")) == 0
+    or headerValue(headers, "retry-after") ~= nil
+    or string.lower(tostring(body or "")):find("rate limit", 1, true) ~= nil
+  )
+end
 local function getRequestFunction()
   local environment = type(getgenv) == "function" and getgenv() or _G
   local candidates, seen = {}, {}
@@ -395,38 +409,76 @@ local function getRequestFunction()
   add(function(options) return { StatusCode = 200, Body = game:HttpGet(options.Url) } end)
   add(function(options) return { StatusCode = 200, Body = game:HttpGetAsync(options.Url) } end)
   add(function(options) return { StatusCode = 200, Body = HttpService:GetAsync(options.Url) } end)
-  local first = 1
-  local function advance() first = first % #candidates + 1 end
+  local preferred, running = {}, {}
   return function(options)
-    local reason = "Nenhum transporte HTTP respondeu"
-    local start = first
+    local key = options.Url:match("^https://([^/]+)") or ""
+    local first = preferred[key] or 1
+    local deadline = os.clock() + CONFIG.REQUEST_TIMEOUT
+    local lastResponse, reason
     for offset = 0, #candidates - 1 do
-      local index = (start + offset - 1) % #candidates + 1
-      local ok, response = pcall(candidates[index], options)
-      if ok and type(response) == "table" then
-        local code = tonumber(response.StatusCode or response.status_code)
-        local body = response.Body or response.body or response.ResponseBody
-        if code and (code < 200 or code >= 300) or type(body) == "string" and body ~= "" then
-          first = index
-          if not code then
-            response.StatusCode = 200
-          end
-          return response
-        end
+      local index = (first + offset - 1) % #candidates + 1
+      if os.clock() >= deadline then
+        break
       end
-      reason = tostring(response)
+      if running[index] then
+        continue
+      end
+      local ok, response
+      if type(task) == "table" and type(task.spawn) == "function" and type(task.wait) == "function" then
+        local finished = false
+        local adapterDeadline = math.min(deadline, os.clock() + 1.5)
+        running[index] = true
+        task.spawn(function()
+          ok, response = pcall(candidates[index], options)
+          running[index], finished = nil, true
+        end)
+        while not finished and os.clock() < adapterDeadline do
+          task.wait()
+        end
+        if not finished then
+          reason = "Tempo limite do transporte HTTP"
+          continue
+        end
+      else
+        ok, response = pcall(candidates[index], options)
+      end
       if not ok then
+        reason = tostring(response)
         local code = tonumber(reason:match("[Hh][Tt][Tt][Pp]%s*:?%s*(%d%d%d)"))
         if code then
-          return { StatusCode = code, Body = reason }
+          response, ok = { StatusCode = code, Body = reason }, true
+        end
+      elseif type(response) == "string" and response ~= "" then
+        response = { StatusCode = 200, Body = response }
+      end
+      if ok and type(response) == "table" then
+        local code = tonumber(response.StatusCode or response.status_code or response.Status or response.status)
+        local body = response.Body or response.body or response.ResponseBody
+        if not code and type(body) == "string" and body ~= "" and response.Success ~= false then
+          code = 200
+        end
+        if code then
+          response.StatusCode = code
+          if code >= 200 and code < 300 and type(body) == "string" and body ~= "" then
+            preferred[key] = index
+            return response
+          end
+          if code < 200 or code >= 300 then
+            lastResponse = response
+            if rateLimitedResponse(code, response.Headers or response.headers, body) or code == 401 or code == 404 or code == 451 then
+              return response
+            end
+          end
         end
       end
     end
-    error(reason, 0)
-  end,
-    advance
+    if lastResponse then
+      return lastResponse
+    end
+    error(reason or "Nenhum transporte HTTP disponível", 0)
+  end
 end
-local requestFunction, advanceTransport = getRequestFunction()
+local requestFunction = getRequestFunction()
 local function validateExecutor()
   if type(requestFunction) ~= "function" then
     return false, "executor sem request HTTP suportado"
@@ -452,14 +504,6 @@ local function waitBeforeRetry(attempt)
     task.wait(delays[attempt] or delays[#delays] or 0)
   end
 end
-local function headerValue(headers, expected)
-  for key, value in pairs(type(headers) == "table" and headers or {}) do
-    if string.lower(tostring(key)) == string.lower(expected) then
-      return value
-    end
-  end
-  return nil
-end
 local function retryAfter(headers)
   local delay = tonumber(headerValue(headers, "retry-after"))
   if delay and delay >= 0 then
@@ -468,10 +512,7 @@ local function retryAfter(headers)
   local reset = tonumber(headerValue(headers, "x-ratelimit-reset"))
   return reset and math.max(0, reset - os.time()) or CONFIG.RATE_LIMIT_DEFAULT_DELAY
 end
-local requestState = type(_G.ExodusRequestState) == "table" and _G.ExodusRequestState or { pending = 0 }
-if type(requestState.pending) ~= "number" or requestState.pending < 0 then
-  requestState.pending = 0
-end
+local requestState = type(_G.ExodusRequestState) == "table" and _G.ExodusRequestState or {}
 if type(requestState.cooldowns) ~= "table" then
   requestState.cooldowns = {}
   if type(requestState.retryAt) == "number" then
@@ -491,51 +532,11 @@ local function requestOnce(url, headers)
   if not requestFunction then
     return nil, "Nenhum serviço HTTP disponível"
   end
-  if type(task) == "table" and type(task.wait) == "function" then
-    if requestState.pending >= CONFIG.MAX_PENDING_REQUESTS then
-      return nil, "Transportes HTTP ocupados"
-    end
-    local queueDeadline = os.clock() + CONFIG.REQUEST_TIMEOUT
-    while true do
-      local cooldown = blocked(url)
-      if cooldown then
-        return nil, "Aguardando limite HTTP", cooldown
-      end
-      local now = os.clock()
-      if now >= queueDeadline then
-        return nil, "Tempo limite ao esperar a fila HTTP"
-      end
-      local wait = (requestState.nextRequestAt or 0) - now
-      if wait <= 0 and requestState.pending < CONFIG.MAX_PENDING_REQUESTS then
-        requestState.nextRequestAt = now + CONFIG.REQUEST_INTERVAL
-        break
-      end
-      task.wait(math.max(0.05, math.min(wait > 0 and wait or 0.1, 1)))
-    end
+  local cooldown = blocked(url)
+  if cooldown then
+    return nil, "Aguardando limite HTTP", cooldown
   end
-  local ok, response
-  if type(task) == "table" and type(task.spawn) == "function" and type(task.wait) == "function" then
-    if requestState.pending >= CONFIG.MAX_PENDING_REQUESTS then
-      return nil, "Limite de requisições pendentes atingido"
-    end
-    local finished = false
-    requestState.pending += 1
-    task.spawn(function()
-      local success, result = pcall(requestFunction, { Url = url, Method = "GET", Headers = headers })
-      requestState.pending -= 1
-      ok, response, finished = success, result, true
-    end)
-    local deadline = os.clock() + CONFIG.REQUEST_TIMEOUT
-    while not finished and os.clock() < deadline do
-      task.wait()
-    end
-    if not finished then
-      advanceTransport()
-      return nil, "Tempo limite da requisição HTTP"
-    end
-  else
-    ok, response = pcall(requestFunction, { Url = url, Method = "GET", Headers = headers })
-  end
+  local ok, response = pcall(requestFunction, { Url = url, Method = "GET", Headers = headers })
   if not ok then
     return nil, tostring(response)
   end
@@ -546,10 +547,7 @@ local function requestOnce(url, headers)
   local responseHeaders = response.Headers or response.headers
   local responseBody = response.Body or response.body or response.ResponseBody
   if not statusCode or statusCode < 200 or statusCode >= 300 then
-    local remaining = tonumber(headerValue(responseHeaders, "x-ratelimit-remaining"))
-    local details = string.lower(tostring(responseBody or ""))
-    local limited = statusCode == 429
-      or (statusCode == 403 and (remaining == 0 or headerValue(responseHeaders, "retry-after") ~= nil or details:find("rate limit", 1, true) ~= nil))
+    local limited = rateLimitedResponse(statusCode, responseHeaders, responseBody)
     return nil,
       "HTTP " .. tostring(statusCode or "sem status"),
       limited and { rateLimited = true, retryAfter = retryAfter(responseHeaders), statusCode = statusCode } or {
@@ -644,10 +642,8 @@ local function request(url, headers)
   if not pinned then
     return nil, reason, meta
   end
-  if meta and meta.rateLimited and (meta.retryAfter or 0) <= 5 then
-    return nil, reason, meta
-  end
   reason = reason or "Resposta inválida da origem"
+  local failures = { host(url) .. ": " .. reason }
   pcall(notifyPersistent, "Exodus · Falha na origem. Tentando fontes alternativas…", "loader_transport", "critical", 5)
   local prefix = owner .. "/" .. repo
   local suffix = prefix .. "@" .. revision .. "/" .. path
@@ -680,7 +676,7 @@ local function request(url, headers)
       break
     end
   end
-  local deadline = os.clock() + CONFIG.REQUEST_TIMEOUT
+  local deadline = os.clock() + CONFIG.FALLBACK_TIMEOUT
   for _, mirror in ipairs(mirrors) do
     if os.clock() >= deadline then
       break
@@ -708,7 +704,10 @@ local function request(url, headers)
       end
       target = validRevision(blob) and (target .. blob) or nil
     end
-    local source = target and requestSingle(target, mirror.headers)
+    local source, mirrorError
+    if target then
+      source, mirrorError = requestSingle(target, mirror.headers)
+    end
     if source and mirror.json then
       local decoded, blob = githubPayload(source)
       source = decoded
@@ -722,9 +721,11 @@ local function request(url, headers)
       pcall(clearPersistent, "loader_transport")
       return source
     end
+    failures[#failures + 1] = host(mirror.url) .. ": " .. (mirrorError or "Conteúdo inválido ou blob indisponível")
   end
   requestState.retryAt = requestState.cooldowns[host(url)]
-  return nil, reason .. "; fontes alternativas indisponíveis", meta
+  pcall(clearPersistent, "loader_transport")
+  return nil, table.concat(failures, "; "), meta
 end
 
 -- registry
@@ -795,15 +796,12 @@ local function resolveGitRevision()
   local repo = repositoryMetadata or { full_name = CONFIG.REPOSITORY_NAME, default_branch = CONFIG.DEFAULT_BRANCH }
   local branch = CONFIG.BRANCH or repo.default_branch
   local body, reason = requestSingle("https://github.com/" .. repo.full_name .. ".git/info/refs?service=git-upload-pack", { ["Git-Protocol"] = "version=0" })
-  if not body then
-    local cached = _G.ExodusLastLoadedRevision
-    if validRevision(cached) then
-      BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
-      _G.ExodusRepositoryBaseURL = BASE_URL
-      return cached
-    end
-    return nil, reason
+  if CONFIG.REVISION and validRevision(CONFIG.REVISION) then
+    BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
+    _G.ExodusRepositoryBaseURL = BASE_URL
+    return CONFIG.REVISION
   end
+  body = body or ""
   local cursor = 1
   while cursor + 3 <= #body do
     local length = tonumber(body:sub(cursor, cursor + 3), 16)
@@ -820,12 +818,29 @@ local function resolveGitRevision()
       if validRevision(revision) and ref == "refs/heads/" .. branch then
         BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
         _G.ExodusRepositoryBaseURL = BASE_URL
+        requestState.retryAt = nil
         return revision
       end
       cursor += length
     end
   end
-  return nil, "Não foi possível resolver a revisão pelo protocolo Git"
+  local encodedBranch = branch:gsub("[^/]+", function(segment) return HttpService:UrlEncode(segment) end)
+  local feed, feedError = requestSingle("https://github.com/" .. repo.full_name .. "/commits/" .. encodedBranch .. ".atom")
+  local revision = feed and feed:match("<entry>.-<id>tag:github%.com,2008:Grit::Commit/([%x]+)</id>")
+  if validRevision(revision) then
+    BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
+    _G.ExodusRepositoryBaseURL = BASE_URL
+    requestState.retryAt = nil
+    return revision
+  end
+  local cached = _G.ExodusLastLoadedRevision
+  if validRevision(cached) and _G.ExodusRepositoryBaseURL == CONFIG.RAW_BASE_URL .. repo.full_name .. "/" then
+    BASE_URL = _G.ExodusRepositoryBaseURL
+    requestState.retryAt = nil
+    pcall(notifyPersistent, "Exodus · Usando a última revisão carregada.", "loader_transport", "info", 5)
+    return cached
+  end
+  return nil, (reason or "Revisão Git inválida") .. "; feed: " .. (feedError or "revisão inválida")
 end
 local function resolveLatestRevision()
   local repositoryURL = CONFIG.REPOSITORY_API .. tostring(CONFIG.REPOSITORY_ID)
@@ -834,11 +849,12 @@ local function resolveLatestRevision()
   if not repo then
     local metadata, metadataError, metadataMeta = request(repositoryURL .. "?" .. CONFIG.CACHE_QUERY_KEY .. "=" .. cacheBuster(), headers)
     if not metadata then
-      if not metadataMeta or not metadataMeta.rateLimited or metadataMeta.retryAfter > 5 then
-        pcall(notifyPersistent, "Exodus · API limitada. Consultando revisão por Git…", "loader_transport", "critical", 5)
-        return resolveGitRevision()
+      pcall(notifyPersistent, "Exodus · API indisponível. Consultando revisão por Git…", "loader_transport", "critical", 5)
+      local revision, reason = resolveGitRevision()
+      if revision then
+        return revision
       end
-      return nil, metadataError
+      return nil, tostring(metadataError) .. "; Git: " .. tostring(reason)
     end
     local decoded
     decoded, repo = pcall(HttpService.JSONDecode, HttpService, metadata)
@@ -864,10 +880,11 @@ local function resolveLatestRevision()
     local headURL = repositoryURL .. CONFIG.HEAD_REF_PATH .. encodedBranch
     local body, requestError, requestMeta = request(headURL .. "?" .. CONFIG.CACHE_QUERY_KEY .. "=" .. cacheBuster(), headers)
     if not body then
-      if not requestMeta or not requestMeta.rateLimited or requestMeta.retryAfter > 5 then
-        return resolveGitRevision()
+      local revision, reason = resolveGitRevision()
+      if revision then
+        return revision
       end
-      return nil, requestError
+      return nil, tostring(requestError) .. "; Git: " .. tostring(reason)
     end
     local ok, document = pcall(HttpService.JSONDecode, HttpService, body)
     revision = ok and type(document) == "table" and type(document.object) == "table" and document.object.sha
@@ -893,7 +910,7 @@ end
 local downloadCache = {}
 local sourceCache = type(_G.ExodusSourceCache) == "table" and _G.ExodusSourceCache or { sources = {}, bytes = 0 }
 _G.ExodusSourceCache = sourceCache
-local sourceBundle
+local sourceBundle, bundleFailure
 local function bundledSource(path, url)
   local root = url:sub(1, #url - #path)
   if sourceBundle and sourceBundle.root == root then
@@ -904,8 +921,12 @@ local function bundledSource(path, url)
     sourceBundle = cached
     return cached.sources[path]
   end
+  if bundleFailure and bundleFailure.root == root then
+    return nil, bundleFailure.reason
+  end
   local body, reason = request(root .. CONFIG.BUNDLE_PATH)
   if not body then
+    bundleFailure = { root = root, reason = reason }
     return nil, reason
   end
   local ok, bundle = pcall(HttpService.JSONDecode, HttpService, body)
@@ -1068,6 +1089,14 @@ local function loadModule(name, relativePath, url, fingerprint)
         source, fetchError = request(downloadURL, headers)
       else
         source, fetchError = bundledSource(relativePath, url)
+        if not source or fingerprint and sourceDigest(source) ~= fingerprint then
+          local bundleError = fetchError or "Integridade inválida no pacote"
+          local directError
+          source, directError = request(downloadURL, headers)
+          if not source then
+            fetchError = bundleError .. "; arquivo: " .. tostring(directError)
+          end
+        end
       end
     end
     if not source then
@@ -1293,6 +1322,7 @@ end
 local startToken = {}
 local startupPerformed = false
 local function startInternal()
+  bundleFailure = nil
   local wasStarted = Exodus.Started == true
   local requested = _G.ExodusRequestedRevision
   _G.ExodusRequestedRevision = nil

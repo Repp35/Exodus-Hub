@@ -22,6 +22,57 @@ class RuntimeAPI(unittest.TestCase):
             self.skipTest(f'{env} or {name} required; CI installs Luau 0.748')
         return binary
 
+
+    def test_loader_transport_fallback(self):
+        import tempfile
+        binary = self.binary('LUAU_BIN', 'luau')
+        source = (ROOT / 'loader.luau').read_text()
+        start = source.index('local function headerValue(')
+        end = source.index('local function validateExecutor()', start)
+        harness = r"""
+local CONFIG = { REQUEST_TIMEOUT = 5 }
+local calls = {}
+local scenario = "forbidden"
+local env = {}
+local function getgenv() return env end
+local game = {}
+function game:HttpGet() error("unexpected raw transport") end
+function game:HttpGetAsync() error("unexpected async transport") end
+local HttpService = {}
+function HttpService:GetAsync() error("unexpected service transport") end
+env.request = function()
+  calls[#calls + 1] = "first"
+  if scenario == "limited" then
+    return { StatusCode = 403, Body = "API rate limit exceeded", Headers = { ["X-RateLimit-Remaining"] = "0" } }
+  elseif scenario == "thrown" then
+    error("HTTP 403")
+  end
+  return { StatusCode = 403, Body = "Forbidden" }
+end
+env.http_request = function()
+  calls[#calls + 1] = "second"
+  return { status_code = 200, body = "source" }
+end
+"""
+        assertions = r"""
+local response = requestFunction({ Url = "https://public.example/source" })
+assert(response.StatusCode == 200 and response.body == "source")
+assert(table.concat(calls, ",") == "first,second")
+calls = {}
+scenario = "thrown"
+response = requestFunction({ Url = "https://other.example/source" })
+assert(response.StatusCode == 200 and table.concat(calls, ",") == "first,second")
+calls = {}
+scenario = "limited"
+response = requestFunction({ Url = "https://limit.example/source" })
+assert(response.StatusCode == 403 and table.concat(calls, ",") == "first")
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'transport.luau'
+            path.write_text(harness + source[start:end] + assertions)
+            result = subprocess.run([binary, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_actual_luau_compilation(self):
         binary = self.binary('LUAU_COMPILE_BIN', 'luau-compile')
         for path in [ROOT / 'loader.luau', *sorted((ROOT / 'hubs').glob('*.luau')), *[p for folder in ('core','universal','ui') for p in sorted((ROOT / folder).rglob('*.luau'))], *sorted((ROOT / 'indeed/checks').glob('*.luau')), *sorted((ROOT / 'indeed/diagnostics').glob('*.luau'))]:
