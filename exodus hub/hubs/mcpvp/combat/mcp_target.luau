@@ -136,6 +136,24 @@ function Target.near(snap)
   local value = Target.current(snap)
   return value and value.distance <= tuning.focusRangeBlocks and value or nil
 end
+function Target.lock(snap, tool)
+  local current = Target.near(snap)
+  if current and geometry.direction(snap, current, tool) then
+    return current
+  end
+  local best
+  for _, player in ipairs(players:GetPlayers()) do
+    local value = candidate(player, snap, tuning.focusRangeBlocks)
+    if
+      value
+      and geometry.direction(snap, value, tool)
+      and (not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId)
+    then
+      best = value
+    end
+  end
+  return best
+end
 function Target.isCurrent(snap, value)
   local current = Target.current(snap)
   return current ~= nil and value ~= nil and current.id == value.id and current.character == value.character
@@ -174,7 +192,7 @@ function Target.mace(snap, tool)
   local function find(immediate)
     for _, player in ipairs(players:GetPlayers()) do
       local value = candidate(player, snap, reach + lead + 2)
-      if value and aim.looking(snap, value, 0) and (immediate and geometry.maceDirection(snap, value, tool) or not immediate and approaching(value)) then
+      if value and (immediate and geometry.maceDirection(snap, value, tool) or not immediate and approaching(value)) then
         local delta = value.root.Position - snap.camera.CFrame.Position
         local score = delta.Magnitude > 0.001 and snap.camera.CFrame.LookVector:Dot(delta.Unit) or 1
         if
@@ -391,6 +409,7 @@ Target.__contract = {
     "current",
     "tracked",
     "near",
+    "lock",
     "isCurrent",
     "hit",
     "noteSwing",
@@ -409,7 +428,7 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
-    Geometry = { "stats", "maceDirection", "allowed", "hit", "incoming", "visible" },
+    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible" },
     Native = { "snapshot", "blocked" },
     Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },

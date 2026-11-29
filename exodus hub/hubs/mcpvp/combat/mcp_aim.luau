@@ -214,6 +214,9 @@ local function assist(snap)
 end
 function Aim.step(snap, focus, dt, recovery)
   local lock, enabled = utils.getConfigValue("MCAimLock"), utils.getConfigValue("MCAimAssist")
+  if lock and focus then
+    resumeAt = 0
+  end
   if snap.now < resumeAt then
     return
   end
@@ -227,8 +230,8 @@ function Aim.step(snap, focus, dt, recovery)
     local range = focus.mace and math.max(focus.distance, tuning.focusRangeBlocks) or tuning.focusRangeBlocks
     aim = direction(snap, focus.character, range, point)
     if aim then
-      held, pull = focus.character, 32
-      speed, radius = math.rad(720), 0
+      held, pull = focus.character, 120
+      speed, radius = math.rad(3600), 0
     end
   end
   if not aim and enabled then
