@@ -304,16 +304,6 @@ function Mace.prepare(snap)
   action.phase = "fall"
   return true
 end
-function Mace.trySmash(snap, chosen)
-  if not chosen or not geometry.maceReady(snap) or native.blocked(snap) or native.attackPending(snap) then
-    return nil
-  end
-  local direction = geometry.maceDirection(snap, chosen, snap.tool)
-  if direction and native.smash(snap, chosen, direction) then
-    return direction
-  end
-  return nil
-end
 function Mace.strike(snap)
   -- Contact can become valid between PreSimulation and PostSimulation.
   if not action and Mace.canUse(snap) and geometry.maceReady(snap) and not spent and not native.attackPending(snap) then
@@ -327,8 +317,8 @@ function Mace.strike(snap)
   if not chosen then
     return
   end
-  local direction = Mace.trySmash(snap, chosen)
-  if direction then
+  local direction = geometry.maceDirection(snap, chosen, action.tool)
+  if direction and native.smash(snap, chosen, direction) then
     action.chosen, action.phase, action.at = chosen, "recover", snap.now
     action.swing = snap.character:GetAttribute("LocalAttackSwing")
     Mace.aim(snap, direction)
@@ -408,7 +398,7 @@ function Mace.renderAim(snap, dt)
   return true
 end
 Mace.__contract = {
-  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "throwWind", "windBusy", "windStep", "inRange", "totemBlocked", "prepare", "strike", "trySmash", "focus", "aim", "renderAim", "confirmHit" },
+  provides = { "setup", "reset", "busy", "state", "canUse", "observe", "throwWind", "windBusy", "windStep", "inRange", "totemBlocked", "prepare", "strike", "focus", "aim", "renderAim", "confirmHit" },
   requires = {
     Native = "mcpnative",
     Geometry = "mcpgeometry",
