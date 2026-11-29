@@ -137,7 +137,7 @@ function Geometry.hit(snap, target, tool, direction, horizontalMargin)
     return nil
   end
   local reach = units.toWorld(Geometry.stats(tool).reach or 3)
-  local margin = Geometry.maceKind(tool) == "breach" and units.toWorld(math.clamp(horizontalMargin or 0, 0, 0.15)) or 0
+  local margin = Geometry.maceKind(tool) == "wind" and units.toWorld(math.clamp(horizontalMargin or 0, 0, 0.15)) or 0
   local distance = boxes.Hit(snap.eye, direction, target.root.Position, target.character:GetAttribute("Sneaking"), reach + margin)
   if distance and distance > reach then
     local offset = direction * distance

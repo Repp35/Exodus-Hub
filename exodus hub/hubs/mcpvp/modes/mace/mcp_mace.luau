@@ -29,12 +29,12 @@ function Mace.reset()
 end
 function Mace.busy() return action ~= nil end
 function Mace.state() return action and action.phase or "idle" end
-function Mace.canUse(snap) return enabled() and not inventory.manual() and (not native.manualItem(snap) or geometry.maceKind(snap.tool) == "breach") end
-local function breachMace(snap)
+function Mace.canUse(snap) return enabled() and not inventory.manual() and (not native.manualItem(snap) or geometry.maceKind(snap.tool) == "wind") end
+local function windMace(snap)
   local slots = inventory.slots() or {}
   for slot = 1, 9 do
     local tool = slots[slot]
-    if tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 and geometry.maceKind(tool) == "breach" then
+    if tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 and geometry.maceKind(tool) == "wind" then
       return tool
     end
   end
@@ -55,7 +55,7 @@ function Mace.observe(snap)
   if not used or not windSwapEnabled() or inventory.manual() then
     return false
   end
-  local mace = breachMace(snap)
+  local mace = windMace(snap)
   return mace and native.equip(snap, mace) or false
 end
 local function falling(snap)
@@ -79,7 +79,7 @@ local function opportunity(snap)
   elseif not geometry.maceReady(snap) then
     return nil
   end
-  local tool = breachMace(snap)
+  local tool = windMace(snap)
   local value = tool and target.mace(snap, tool)
   return value, tool
 end

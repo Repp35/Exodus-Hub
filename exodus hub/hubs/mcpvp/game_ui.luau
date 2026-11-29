@@ -171,9 +171,9 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
         { kind = "toggle", title = "Trocar elytra pelo peitoral", key = "MCMaceChest", description = "Troca antes do golpe e aguarda o fim do voo." },
         {
           kind = "toggle",
-          title = "Trocar para Breach após vento",
+          title = "Trocar para Wind Burst após vento",
           key = "MCMaceWindSwap",
-          description = "Depois de usar uma Carga de Vento, equipa uma mace de Breach da barra rápida.",
+          description = "Depois de usar uma Carga de Vento, equipa a mace de Wind Burst da barra rápida.",
         },
       },
     },
