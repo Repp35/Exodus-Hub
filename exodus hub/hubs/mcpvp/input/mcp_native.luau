@@ -11,7 +11,7 @@ local inventorySelection = 0
 local sprintOwner, sprintWasOn, sprintAt
 local nextLibraryScan = 0
 local dispatchUntil = 0
-local holdingUse
+local holdingUse, pendingAttack
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
     if restoreAim then
@@ -132,7 +132,8 @@ function Native.equip(snap, tool)
   if dispatching and tool.Parent ~= snap.character then
     return false
   end
-  if snap.tool == tool then
+  if snap.character:FindFirstChildOfClass("Tool") == tool then
+    snap.tool = tool
     return true
   end
   expected = tool
@@ -349,7 +350,8 @@ function Native.useState(snap, action, effect)
     return false
   end
   local tool = action.tool
-  local consumed = not tool.Parent or (tonumber(tool:GetAttribute("Count")) or action.count) < action.count
+  local remaining = tonumber(tool:GetAttribute("Count"))
+  local consumed = remaining ~= nil and remaining < action.count or not tool.Parent and action.count <= 1
   if effect then
     local expiry = tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0
     if expiry > (action.effectBefore or 0) and expiry > workspace:GetServerTimeNow() then
@@ -379,19 +381,46 @@ function Native.beginUse(snap, action, direction, effect)
   action.submitted = sent == true
   return true
 end
+-- Feedback does not contain a request id. Serialize automatic attacks.
+function Native.attackPending(snap)
+  if pendingAttack and (pendingAttack.character ~= snap.character or snap.now - pendingAttack.at >= 1) then
+    pendingAttack = nil
+  end
+  return pendingAttack ~= nil
+end
+function Native.attackFeedback(snap, blocked)
+  if not snap or not Native.attackPending(snap) then
+    return nil
+  end
+  local result = pendingAttack
+  pendingAttack = nil
+  result.confirmed = not blocked
+  return result
+end
+local function submitAttack(snap, direction, mode)
+  if Native.attackPending(snap) then
+    return false
+  end
+  local operation = { character = snap.character, selection = snap.selection, at = snap.now, mode = mode }
+  pendingAttack = operation
+  if call("Attack", snap, direction) then
+    lastAttack = snap.now
+    return true
+  end
+  if pendingAttack == operation then
+    pendingAttack = nil
+  end
+  return false
+end
 function Native.attack(snap, target, direction)
-  if Native.blocked(snap) or Native.charge(snap) < 1 then
+  if Native.blocked(snap) or Native.attackPending(snap) or Native.charge(snap) < 1 then
     return false
   end
   direction = direction or geometry.direction(snap, target, snap.tool)
   if not direction then
     return false
   end
-  local sent = call("Attack", snap, direction)
-  if sent then
-    lastAttack = snap.now
-  end
-  return sent
+  return submitAttack(snap, direction, "melee")
 end
 function Native.smash(snap, target, direction)
   if Native.blocked(snap) or geometry.maceKind(snap.tool) ~= "wind" or not geometry.maceReady(snap) then
@@ -402,11 +431,7 @@ function Native.smash(snap, target, direction)
     return false
   end
   -- The dump's automatic smash checks its swing throttle, not full weapon charge.
-  local sent = call("Attack", snap, direction)
-  if sent then
-    lastAttack = snap.now
-  end
-  return sent
+  return submitAttack(snap, direction, "mace")
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
@@ -509,7 +534,7 @@ function Native.busy()
 end
 function Native.reset()
   Native.holdUse(nil, false)
-  preferred, expected = nil, nil
+  preferred, expected, pendingAttack = nil, nil, nil
   selectionRevision, manualChoice = 0, false
   inventorySelection = 0
   if restoreAim then
@@ -545,6 +570,8 @@ Native.__contract = {
     "keep",
     "restore",
     "attack",
+    "attackPending",
+    "attackFeedback",
     "smash",
     "use",
     "useState",

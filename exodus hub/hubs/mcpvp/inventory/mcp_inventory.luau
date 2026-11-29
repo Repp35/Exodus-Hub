@@ -247,8 +247,10 @@ function Inventory.step(snap)
   local popped = snap.character:GetAttribute("TotemPoppedAt")
   local confirmed = consumed and (snap.character:GetAttribute("OffhandItem") == "totem" or popped ~= nil and popped ~= pending.pop)
     or pending.done and pending.accepted and snap.character:GetAttribute("OffhandItem") == "totem"
-  if confirmed or pending.done and not pending.accepted then
-    pending.confirmed, pending.restoreAt = confirmed, pending.restoreAt or snap.now
+  pending.confirmed = pending.confirmed or confirmed
+  if pending.done and (pending.confirmed or not pending.accepted) then
+    confirmed = pending.confirmed
+    pending.restoreAt = pending.restoreAt or snap.now
     if restoreHand(snap, pending) then
       pending, retryAt = nil, confirmed and 0 or snap.now + 1
     elseif snap.now - pending.restoreAt >= 3 then
@@ -308,7 +310,9 @@ function Inventory.equipChest(snap)
     if not operation.done then
       return nil
     end
-    if operation.character == snap.character and operation.accepted and wearing then
+    local tier = tonumber(operation.tool:GetAttribute("ArmorTier"))
+    local matches = wearing and chest ~= operation.chest and (not tier or tonumber(chest) == tier)
+    if operation.character == snap.character and operation.accepted and matches then
       armorPending = nil
       return true
     end

@@ -233,7 +233,12 @@ function Runtime.bind(loaded)
           if kind == "HitConfirm" or kind == "Immune" then
             local current = native.snapshot()
             local rejected = kind == "Immune" or blocked == true
-            if not loaded.mcpmace.confirmHit(current, rejected) and current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
+            local operation = native.attackFeedback(current, rejected)
+            if operation and operation.mode == "mace" then
+              loaded.mcpmace.confirmHit(current, rejected)
+            elseif operation and operation.mode == "melee" then
+              target.hit(os.clock(), rejected)
+            elseif current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
               target.hit(os.clock(), rejected)
             end
           end

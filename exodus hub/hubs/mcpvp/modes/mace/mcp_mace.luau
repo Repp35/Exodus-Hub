@@ -194,6 +194,9 @@ function Mace.prepare(snap)
   if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y >= 0 or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) <= units.toWorld(1.5) then
     spent = false
   end
+  if action and action.phase == "recover" and action.selection == snap.selection and native.attackPending(snap) then
+    return true
+  end
   if not Mace.canUse(snap) or not falling(snap) then
     clear(snap)
     return false
@@ -351,7 +354,7 @@ Mace.__contract = {
     Utils = "utils",
   },
   requiresMethods = {
-    Native = { "snapshot", "restore", "manualItem", "keep", "blocked", "find", "equip", "beginUse", "useState", "smash" },
+    Native = { "snapshot", "restore", "manualItem", "keep", "blocked", "find", "equip", "beginUse", "useState", "smash", "attackPending" },
     Geometry = { "maceKind", "stats", "windCharge", "grounded", "maceReady", "maceDirection", "point" },
     Target = { "mace" },
     Inventory = { "manual", "slots", "chestplate", "equipChest", "cancelChest" },

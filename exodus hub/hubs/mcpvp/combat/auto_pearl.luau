@@ -124,7 +124,7 @@ function Pearl.observe(snap)
   elseif shot.phase == "flight" then
     local teleport = snap.character:GetAttribute("PearlTeleportAt")
     -- Knockback or ordinary movement is not proof that a pearl landed.
-    local arrived = teleport ~= nil and teleport ~= shot.teleport
+    local arrived = type(teleport) == "number" and teleport ~= shot.teleport and teleport >= (shot.serverRequestAt or math.huge) - 0.1
     if arrived or snap.now >= shot.untilAt then
       local delay = arrived and 0 or 1
       endTransit(snap)
@@ -371,6 +371,7 @@ local function advance(snap)
   end
   shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
   shot.teleport = snap.character:GetAttribute("PearlTeleportAt")
+  shot.serverRequestAt = workspace:GetServerTimeNow()
   shot.position, shot.positionAt = snap.root.Position, snap.now
   shot.phase = "confirm"
   if not native.beginUse(snap, shot, shot.plan.direction) then
