@@ -274,9 +274,8 @@ function Mace.strike(snap)
     clear(snap)
     return
   end
-  local direction, point = geometry.maceDirection(snap, action.chosen, action.tool)
-  local delta = point and point - snap.camera.CFrame.Position
-  if not delta or delta.Magnitude < 0.001 or snap.camera.CFrame.LookVector:Dot(delta.Unit) < math.cos(math.rad(0.75)) then
+  local direction = geometry.maceDirection(snap, action.chosen, action.tool)
+  if not direction or not geometry.aimed(snap, action.chosen) then
     return
   end
   if direction and native.smash(snap, action.chosen, direction) then
@@ -332,7 +331,7 @@ Mace.__contract = {
   },
   requiresMethods = {
     Native = { "snapshot", "restore", "manualItem", "keep", "blocked", "find", "equip", "use", "smash" },
-    Geometry = { "maceKind", "windCharge", "grounded", "maceReady", "maceDirection", "point", "visible" },
+    Geometry = { "maceKind", "windCharge", "grounded", "maceReady", "maceDirection", "aimed", "point", "visible" },
     Target = { "mace", "engage", "isCurrent", "attacked" },
     Inventory = { "manual", "slots", "chestplate", "equipChest", "cancelChest" },
     Units = { "toWorld" },

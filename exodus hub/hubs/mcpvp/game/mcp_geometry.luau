@@ -212,6 +212,16 @@ function Geometry.direction(snap, target, tool, horizontalMargin)
   return nil
 end
 function Geometry.maceDirection(snap, value, tool) return Geometry.direction(snap, value, tool, 0.15) end
+function Geometry.aimed(snap, value)
+  local origin = snap.camera.CFrame.Position
+  return boxes.Hit(
+    origin,
+    snap.camera.CFrame.LookVector,
+    value.root.Position,
+    value.character:GetAttribute("Sneaking"),
+    (value.root.Position - origin).Magnitude + units.toWorld(3)
+  ) ~= nil
+end
 function Geometry.incoming(snap, target)
   local eye = Geometry.eye(target.root, target.character)
   local aim = target.player:GetAttribute("FrontCameraAimDirection")
@@ -357,6 +367,7 @@ Geometry.__contract = {
     "aerialMace",
     "maceReady",
     "maceDirection",
+    "aimed",
     "jumpRisk",
     "pearlSafe",
     "headroom",
