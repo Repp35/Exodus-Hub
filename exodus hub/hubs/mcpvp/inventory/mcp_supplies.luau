@@ -4,6 +4,7 @@ local Supplies = {}
 local inventory, native, utils
 local owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
 local totemActive = false
+local depleted, ignored, editing, settleUntil = {}, {}, false, 0
 local effects = { { key = "MCAutoStrength", class = "StrengthPotion", effect = "strength" }, { key = "MCAutoSpeed", class = "SpeedPotion", effect = "speed" } }
 local function enabled(key) return utils.getConfigValue(key) == true end
 local function alive(tool) return tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 end
@@ -13,7 +14,7 @@ end
 local function destination(slots, wanted)
   -- An exhausted stack still owns its slot. Backup items cannot claim it.
   for slot = 1, 9 do
-    if not alive(slots[slot]) and wanted and layout[slot] == wanted then
+    if not alive(slots[slot]) and wanted and depleted[slot] == wanted then
       return slot
     end
   end
@@ -34,6 +35,7 @@ function Supplies.reset()
     native.restore(snap, potion.previous, false, potion.selection)
   end
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
+  depleted, ignored, editing, settleUntil = {}, {}, false, 0
   totemActive = false
   inventory.reset()
 end
@@ -103,13 +105,14 @@ local function servicePotion(snap, slots)
 end
 local function refill(snap, slots)
   for slot = 1, 9 do
-    if not alive(slots[slot]) and layout[slot] then
+    if not alive(slots[slot]) and depleted[slot] then
       for from = 10, 36 do
         local tool = slots[from]
-        if identity(tool) == layout[slot] then
+        if identity(tool) == depleted[slot] then
           if not inventory.move(snap, tool, from, slot) then
             return false
           end
+          depleted[slot] = nil
           break
         end
       end
@@ -133,30 +136,84 @@ end
 local function synchronize(snap)
   if owner ~= snap.character then
     owner, layout, seen, potion, awaiting = snap.character, {}, {}, nil, {}
+    depleted, ignored, editing, settleUntil = {}, {}, false, 0
     totemActive = false
     inventory.reset()
   end
 end
+-- Slot history and depletion requests are independent. A vacant slot is not proof of use.
+function Supplies.manualEdit(snap, dropping)
+  if not snap then
+    return
+  end
+  if dropping then
+    if snap.tool then
+      ignored[snap.tool] = true
+      for slot = 1, 9 do
+        if seen[slot] and seen[slot].tool == snap.tool then
+          depleted[slot], seen[slot], layout[slot] = nil, nil, nil
+        end
+      end
+    end
+  else
+    editing, settleUntil = true, snap.now + 0.25
+    depleted, seen, layout = {}, {}, {}
+  end
+end
 function Supplies.observe(snap)
   synchronize(snap)
+  if inventory.manual() then
+    editing, settleUntil = true, snap.now + 0.25
+    depleted, seen, layout = {}, {}, {}
+    return
+  end
   local slots = inventory.slots()
   if not slots then
     return
   end
-  for slot = 1, 9 do
-    local tool = slots[slot]
-    if alive(tool) then
-      layout[slot] = identity(tool)
-    elseif alive(seen[slot]) then
-      -- A live stack was moved rather than consumed.
-      layout[slot] = nil
+  if editing then
+    if snap.now < settleUntil then
+      return
     end
-    seen[slot] = tool or seen[slot]
+    editing = false
+  end
+  local backpack = snap.player:FindFirstChild("Backpack")
+  local positions = {}
+  for slot = 1, 36 do
+    if slots[slot] then
+      positions[slots[slot]] = slot
+    end
+  end
+  for slot = 1, 9 do
+    local tool, old = slots[slot], seen[slot]
+    if alive(tool) then
+      local count = tonumber(tool:GetAttribute("Count"))
+      if old and old.tool == tool and ignored[tool] and count ~= old.count then
+        ignored[tool] = nil
+      end
+      layout[slot] = identity(tool)
+      depleted[slot] = nil
+      seen[slot] = { tool = tool, count = count, key = layout[slot], held = tool == snap.tool or old and old.tool == tool and old.held }
+    elseif old then
+      local previous = old.tool
+      local count = tonumber(previous:GetAttribute("Count"))
+      local position = positions[previous]
+      local moved = position and position ~= slot
+      local stillOwned = previous.Parent ~= nil and (previous.Parent == snap.character or previous.Parent == backpack)
+      local exhausted = not moved and not ignored[previous] and old.count and old.count > 0
+        and (count ~= nil and count <= 0 or old.count == 1 and old.held and previous.Parent == nil)
+      if exhausted then
+        depleted[slot] = old.key
+        seen[slot] = nil
+      elseif moved or stillOwned and previous ~= tool or ignored[previous] or not stillOwned then
+        depleted[slot], seen[slot], layout[slot] = nil, nil, nil
+      end
+    end
   end
 end
 function Supplies.refillStep(snap, allowed)
   Supplies.observe(snap)
-  if totemActive or potion or inventory.manual() then
+  if totemActive or potion or inventory.manual() or editing then
     return false
   end
   if not allowed or not enabled("MCAutoRefill") then
@@ -167,11 +224,13 @@ function Supplies.refillStep(snap, allowed)
     return false
   end
   for slot = 1, 9 do
-    if not alive(slots[slot]) and layout[slot] then
+    if not alive(slots[slot]) and depleted[slot] then
       for from = 10, 36 do
         local tool = slots[from]
-        if identity(tool) == layout[slot] then
-          inventory.move(snap, tool, from, slot)
+        if identity(tool) == depleted[slot] then
+          if inventory.move(snap, tool, from, slot) then
+            depleted[slot] = nil
+          end
           return true
         end
       end
@@ -204,7 +263,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   if totemActive then
     return
   end
-  if inventory.manual() and not potion then
+  if (inventory.manual() or editing) and not potion then
     return
   end
   inventory.step(snap)
@@ -259,7 +318,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
 end
 function Supplies.state() return potion and potion.phase or inventory.state() end
 Supplies.__contract = {
-  provides = { "state", "setup", "reset", "step", "observe", "refillStep", "totemStep", "busy", "release" },
+  provides = { "state", "setup", "reset", "step", "observe", "manualEdit", "refillStep", "totemStep", "busy", "release" },
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils" },
   requiresMethods = {
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },

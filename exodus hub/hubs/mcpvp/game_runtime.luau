@@ -117,7 +117,12 @@ function Runtime.bind(loaded)
     run("input", function()
       if not native.isDispatching() and not input:GetFocusedTextBox() then
         local inventoryInput = controller and controller.Matches(event, "Inventory") or not controller and event.KeyCode == Enum.KeyCode.E
+        local dropInput = controller and controller.Matches(event, "Drop") or not controller and event.KeyCode == Enum.KeyCode.Q
+        if dropInput then
+          supplies.manualEdit(snapshot(), true)
+        end
         if inventoryInput and not loaded.mcpinventory.isDispatching() then
+          supplies.manualEdit(snapshot(), false)
           loaded.mcpinventory.release()
           loaded.mcpsupplies.release()
           melee.reset()
@@ -175,6 +180,11 @@ function Runtime.bind(loaded)
       local current, lifetime = controller, inputScope
       local original = current.BeginTouch
       local function begin(action)
+        if lifetime.alive and not native.isDispatching() and not loaded.mcpinventory.isDispatching() then
+          if action == "Drop" or action == "Inventory" then
+            supplies.manualEdit(snapshot(), action == "Drop")
+          end
+        end
         if lifetime.alive and action == "Attack" and not native.isDispatching() then
           run("input", function()
             local snap = snapshot()
