@@ -50,14 +50,14 @@ local function create(API)
     end
     return character, humanoid, root
   end
-  local function getContext()
+  local function getContext(ignoreRole)
     local active, character, humanoid, root = MatchService:GetContext()
     if not active then
       return nil
     end
     local profiles = getRoleData()
     local mine = profiles and profiles[Player.Name]
-    if type(mine) ~= "table" or mine.Role ~= "Murderer" or mine.Dead or mine.Killed then
+    if not ignoreRole and (type(mine) ~= "table" or mine.Role ~= "Murderer" or mine.Dead or mine.Killed) then
       return nil
     end
     local knife = character:FindFirstChild("Knife")
@@ -313,7 +313,7 @@ local function create(API)
       cancelThrow()
       return
     end
-    local character, _, root, knife, profiles = getContext()
+    local character, _, root, knife, profiles = getContext(true)
     if character ~= pending.Character or knife ~= pending.Knife or not profiles or character:GetAttribute("Zombie") == true then
       cancelThrow()
       return
@@ -355,7 +355,7 @@ local function create(API)
     if self.Destroyed or Runtime.ShuttingDown or not API.IsActive() or self.PendingThrow or now < self.NextThrowAt or now - self.LastStabAt < 0.4 then
       return false
     end
-    local character, _, root, knife, profiles = getContext()
+    local character, _, root, knife, profiles = getContext(true)
     if not character or not knife or not profiles or character:GetAttribute("Zombie") == true then
       return false
     end

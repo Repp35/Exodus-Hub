@@ -174,13 +174,13 @@ function Runtime.bind(loaded)
     for key, value in pairs(changes) do
       apply(key, value)
       if value == true and key == "ManualShootMurder" then
-        notify("Shoot Murder manual", "Disponível na partida como Xerife ou Herói: tecla no PC ou Mini UI no celular.", {
+        notify("Shoot Murder manual", "Ativado: use a tecla ou a Mini UI. O envio é tentado sem checar seu cargo.", {
           id = "mm2.manual-shoot-role",
           duration = 5,
           color = Color3.fromRGB(70, 155, 255),
         })
       elseif value == true and key == "ManualKnifeThrow" then
-        notify("Lançamento manual", "Disponível na partida como Assassino: tecla no PC ou Mini UI no celular.", {
+        notify("Lançamento manual", "Ativado: use a tecla ou a Mini UI. O envio é tentado sem checar seu cargo.", {
           id = "mm2.manual-knife-role",
           duration = 5,
           color = Color3.fromRGB(255, 65, 65),
@@ -263,17 +263,11 @@ function Runtime.createAPI(loaded)
       if not api then
         return false
       end
-      local match = api.Services.Match
-      local data = match:GetPlayerData()
-      local mine = data and data[api.Player.Name]
-      if not match:IsAlive(api.Player, mine) or not match:GetRoundContext() then
-        return false
-      end
       if name == "mm2Shoot" then
-        return mine.Role == "Sheriff" or mine.Role == "Hero"
+        return loaded.utils.getConfigValue("ManualShootMurder") == true
       end
       if name == "mm2Throw" then
-        return mine.Role == "Murderer"
+        return loaded.utils.getConfigValue("ManualKnifeThrow") == true
       end
       return false
     end,

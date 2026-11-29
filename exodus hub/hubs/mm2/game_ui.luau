@@ -252,7 +252,6 @@ GameUI.definition = {
       shape = "square",
       color = "accent",
       ability = "mm2Shoot",
-      mobileOnly = true,
     },
     {
       id = "MM2Knife",
@@ -267,7 +266,6 @@ GameUI.definition = {
       shape = "square",
       color = "red",
       ability = "mm2Throw",
-      mobileOnly = true,
     },
   },
 

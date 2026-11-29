@@ -58,12 +58,8 @@ local function create(API)
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     local root = character and character:FindFirstChild("HumanoidRootPart")
     local profile = self.RoleData and self.RoleData[Player.Name]
-    local roleCanShoot = type(profile) == "table" and (profile.Role == "Sheriff" or profile.Role == "Hero")
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    local hasGun = character and character:FindFirstChild("Gun") ~= nil or backpack and backpack:FindFirstChild("Gun") ~= nil
     if
-      (not roleCanShoot and not hasGun)
-      or type(profile) == "table" and (profile.Dead == true or profile.Killed == true)
+      type(profile) == "table" and (profile.Dead == true or profile.Killed == true)
       or not character
       or not humanoid
       or humanoid.Health <= 0
@@ -186,9 +182,6 @@ local function create(API)
     if not automatic then
       self:RefreshRoleData(true)
     end
-    if not self:HasSheriffRole() then
-      return false
-    end
     local localCharacter, humanoid, localRoot = self:GetLocalContext()
     if not localCharacter then
       return false
@@ -240,7 +233,7 @@ local function create(API)
     end
     self:RefreshRoleData(false)
     local localCharacter = self:GetLocalContext()
-    local canShoot = localCharacter ~= nil and self:HasSheriffRole()
+    local canShoot = localCharacter ~= nil
     if self.AutoEnabled and canShoot then
       self:TryShoot(true)
     end
