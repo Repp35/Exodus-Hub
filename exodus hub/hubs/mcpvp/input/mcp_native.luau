@@ -197,6 +197,9 @@ function Native.restore(snap, previous, exact, selection)
   return not tool or Native.equip(snap, tool)
 end
 function Native.manualItem(snap) return inventory.manual() or manualChoice and (preferred == nil or not geometry.melee(preferred)) end
+function Native.keep(tool)
+  preferred, manualChoice = tool, true
+end
 function Native.weapon(snap, target)
   if Native.manualItem(snap) then
     return nil
@@ -519,6 +522,7 @@ Native.__contract = {
     "appleDuration",
     "weapon",
     "manualItem",
+    "keep",
     "restore",
     "attack",
     "smash",

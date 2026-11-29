@@ -43,6 +43,11 @@ function Combat.request(snap, chosen)
   return melee.request(snap, chosen)
 end
 function Combat.prepare(snap)
+  if mace.windStep(snap) then
+    melee.reset()
+    phase = "wind"
+    return
+  end
   mace.observe(snap)
   pearl.observe(snap)
   apple.observe(snap)
@@ -146,7 +151,7 @@ Combat.__contract = {
     Mace = "mcpmace",
   },
   requiresMethods = {
-    Mace = { "reset", "busy", "state", "canUse", "observe", "prepare", "strike", "inRange" },
+    Mace = { "reset", "busy", "state", "canUse", "observe", "windStep", "prepare", "strike", "inRange" },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem" },

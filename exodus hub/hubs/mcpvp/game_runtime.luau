@@ -258,7 +258,12 @@ function Runtime.bind(loaded)
       if snap then
         target.observeView(snap)
         survival.move(snap)
-        if not supplies.busy() and not native.blocked(snap) and (not native.manualItem(snap) or loaded.mcpmace.busy() and loaded.mcpmace.canUse(snap)) then
+        if
+          not loaded.mcpmace.windBusy()
+          and not supplies.busy()
+          and not native.blocked(snap)
+          and (not native.manualItem(snap) or loaded.mcpmace.busy() and loaded.mcpmace.canUse(snap))
+        then
           local aimingMace = loaded.mcpmace.aim(snap, dt)
           local aimingPearl = not aimingMace and pearl.aim(snap, dt)
           if not aimingMace and not aimingPearl and not survival.busy() then
@@ -277,9 +282,23 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
+      onWindFeet = function()
+        local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
+        if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.autopearl.busy() then
+          return false
+        end
+        return loaded.mcpmace.throwWind(snap)
+      end,
       onPursue = function()
         local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
-        if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() or loaded.mcpmace.busy() then
+        if
+          not snap
+          or loaded.mcpsupplies.busy()
+          or loaded.mcpsurvival.busy()
+          or loaded.mcpapple.busy()
+          or loaded.mcpmace.busy()
+          or loaded.mcpmace.windBusy()
+        then
           return false
         end
         return loaded.autopearl.pursue(snap)
@@ -289,7 +308,7 @@ function Runtime.createAPI(loaded)
         if not snap then
           return false
         end
-        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpnative.blocked(snap) then
+        if loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpmace.windBusy() or loaded.mcpnative.blocked(snap) then
           return false
         end
         return loaded.autopearl.throw(snap)

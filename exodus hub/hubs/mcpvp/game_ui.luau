@@ -13,6 +13,7 @@ local miniBalls = {
   { title = "Pérola automática", label = "PÉROLA", key = "MCAutoPearl", prefix = "MCPearlBall" },
   { title = "Totem automático", label = "TOTEM", key = "MCAutoTotem", prefix = "MCTotemBall" },
   { title = "Reposição automática", label = "REPOR", key = "MCAutoRefill", prefix = "MCRefillBall" },
+  { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
   {
     title = "Lançar pérola",
     label = "LANÇAR\nPÉROLA",
@@ -32,7 +33,7 @@ local miniBalls = {
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly = true
   mini.textSize = 14
-  if mini.action == "onThrowPearl" or mini.action == "onPursue" then
+  if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" then
     mini.offColor, mini.pulse = "accent", true
   end
   mini.id = mini.prefix
@@ -169,12 +170,6 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
       components = {
         { kind = "toggle", title = "Mace automática", key = "MCAutoMace", description = "Equipa e golpeia na janela de queda, com alcance e caminho livres." },
         { kind = "toggle", title = "Trocar elytra pelo peitoral", key = "MCMaceChest", description = "Troca antes do golpe e aguarda o fim do voo." },
-        {
-          kind = "toggle",
-          title = "Trocar para Wind Burst após vento",
-          key = "MCMaceWindSwap",
-          description = "Depois de usar uma Carga de Vento, equipa a mace de Wind Burst da barra rápida.",
-        },
       },
     },
   },
@@ -223,6 +218,16 @@ for _, ball in ipairs(miniBalls) do
     mobileOnly = true,
   }
   miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
+  if ball.action == "onWindFeet" then
+    miniComponents[#miniComponents + 1] = {
+      kind = "toggle",
+      title = "Trocar para Wind Burst após vento",
+      key = "MCMaceWindSwap",
+      parentKey = visibleKey,
+      description = "Equipa a mace de Wind Burst após usar o vento.",
+      mobileOnly = true,
+    }
+  end
 
 end
 GameUI.definition.pages[#GameUI.definition.pages + 1] = {
