@@ -275,13 +275,6 @@ local function call(action, snap, direction)
   if Native.blocked(snap) then
     return false
   end
-  local visibleUse = action == "Use" and snap.tool and snap.tool:GetAttribute("ClassItem") == "Pearl"
-  if
-    visibleUse
-    and (snap.camera.CFrame.LookVector:Dot(direction) < math.cos(math.rad(0.75)) or Native.realAim(snap):Dot(direction) < math.cos(math.rad(0.75)))
-  then
-    return false
-  end
   local fn = bridge.get(action == "Attack" and "attack" or "use")
   local oldDirection, oldFrame = player:GetAttribute("FrontCameraAimDirection"), player:GetAttribute("FrontCameraAimCFrame")
   local aimFrame
@@ -292,10 +285,10 @@ local function call(action, snap, direction)
     -- Release ownership first, even if an attribute restoration fails.
     restoreAim, dispatching = nil, false
     local ok, reason = pcall(function()
-      if not visibleUse and player:GetAttribute("FrontCameraAimDirection") == direction then
+      if player:GetAttribute("FrontCameraAimDirection") == direction then
         player:SetAttribute("FrontCameraAimDirection", oldDirection)
       end
-      if not visibleUse and aimFrame and player:GetAttribute("FrontCameraAimCFrame") == aimFrame then
+      if aimFrame and player:GetAttribute("FrontCameraAimCFrame") == aimFrame then
         player:SetAttribute("FrontCameraAimCFrame", oldFrame)
       end
     end)
@@ -306,11 +299,9 @@ local function call(action, snap, direction)
   restoreAim, dispatching, dispatchUntil = restore, true, os.clock() + 0.5
   local marker = snap.character:GetAttribute("LocalAttackSwing")
   local ok, accepted = pcall(function()
-    if not visibleUse then
-      aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction)
-      player:SetAttribute("FrontCameraAimDirection", direction)
-      player:SetAttribute("FrontCameraAimCFrame", aimFrame)
-    end
+    aimFrame = CFrame.lookAt(snap.eye, snap.eye + direction)
+    player:SetAttribute("FrontCameraAimDirection", direction)
+    player:SetAttribute("FrontCameraAimCFrame", aimFrame)
     if fn then
       return fn(direction) ~= false
     end

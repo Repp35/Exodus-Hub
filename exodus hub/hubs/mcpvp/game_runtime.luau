@@ -257,7 +257,7 @@ function Runtime.bind(loaded)
         survival.move(snap)
         if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then
           local aimingPearl = pearl.aim(snap, dt)
-          if not aimingPearl and not pearl.busy() and not survival.busy() then
+          if not aimingPearl and not survival.busy() then
             aim.step(snap, target.near(snap), dt)
           end
         end
@@ -273,6 +273,13 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
+      onPursue = function()
+        local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
+        if not snap or loaded.mcpsupplies.busy() or loaded.mcpsurvival.busy() or loaded.mcpapple.busy() then
+          return false
+        end
+        return loaded.autopearl.pursue(snap)
+      end,
       onThrowPearl = function()
         local snap = loaded.utils.isActive() and loaded.mcpnative.snapshot()
         if not snap then

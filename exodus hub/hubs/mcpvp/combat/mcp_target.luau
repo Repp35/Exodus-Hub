@@ -2,7 +2,7 @@
 --!optimize 2
 local Target = {}
 local geometry, native, units, tuning, players, aim
-local owner, fight, health, attempted
+local owner, fight, health, attempted, recent
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
@@ -10,7 +10,7 @@ function Target.setup(deps)
   return true
 end
 function Target.reset()
-  owner, fight, health, attempted, swings = nil, nil, nil, nil, {}
+  owner, fight, health, attempted, recent, swings = nil, nil, nil, nil, nil, {}
   serial, activity = serial + 1, -math.huge
 end
 local function candidate(player, snap, range)
@@ -89,6 +89,7 @@ local function observeTeleport(snap, value)
   local teleport = value.character:GetAttribute("PearlTeleportAt")
   if teleport ~= nil and teleport ~= fight.teleport then
     fight.chasing, fight.suspended, fight.lookAt = true, false, snap.now
+    fight.pursuitAt, fight.manualChase = combatTime(snap.now), nil
     aim.reset()
   end
   fight.teleport = teleport
@@ -103,7 +104,7 @@ function Target.observeView(snap)
   if looking then
     fight.lookAt = snap.now
   end
-  local idle = combatTime(snap.now) - fight.lastAttackAt
+  local idle = combatTime(snap.now) - math.max(fight.lastAttackAt, fight.pursuitAt or -math.huge)
   if idle > tuning.attackIdleSeconds or not fight.chasing and snap.now - fight.lookAt > tuning.lookAwaySeconds then
     Target.abandon(snap, value)
     return
@@ -152,6 +153,7 @@ local function select(snap, value)
     replyAt = -math.huge,
     teleport = value.character:GetAttribute("PearlTeleportAt"),
   }
+  recent = { player = value.player, character = value.character, at = snap.now }
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
@@ -182,6 +184,7 @@ function Target.manual(snap, direction)
   else
     chosen.id = current.id
   end
+  recent = { player = chosen.player, character = chosen.character, at = snap.now }
   fight.lastAttackAt = combatTime(snap.now)
   fight.at, attempted = snap.now, { at = snap.now, id = fight.id }
   return chosen
@@ -268,6 +271,7 @@ function Target.observe(snap)
 end
 function Target.hit(now)
   if fight and attempted and attempted.id == fight.id and now - attempted.at < 1 then
+    recent = { player = fight.player, character = fight.character, at = now }
     fight.lastAttackAt = combatTime(now)
     fight.at, activity = now, now
   end
@@ -275,11 +279,46 @@ function Target.hit(now)
 end
 function Target.attacked(snap, value)
   if Target.isCurrent(snap, value) then
+    recent = { player = value.player, character = value.character, at = snap.now }
     fight.lastAttackAt = combatTime(snap.now)
     fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id }
   end
 end
 function Target.chasing(snap, value) return Target.isCurrent(snap, value) and fight.chasing == true end
+-- A confirmed pursuit pearl is progress even before the next sword hit.
+function Target.pursuing(snap, value)
+  if Target.isCurrent(snap, value) then
+    recent = { player = value.player, character = value.character, at = snap.now }
+    fight.pursuitAt = combatTime(snap.now)
+  end
+end
+function Target.recent(snap)
+  if owner ~= snap.character or not recent or snap.now - recent.at > 5 then
+    return nil
+  end
+  local value = candidate(recent.player, snap, math.huge)
+  return value and value.character == recent.character and value or nil
+end
+function Target.pursue(snap, value)
+  local valid = candidate(value and value.player, snap, math.huge)
+  if not valid or valid.character ~= value.character or owner ~= snap.character then
+    return nil
+  end
+  if not Target.isCurrent(snap, value) then
+    select(snap, valid)
+  end
+  fight.manualChase = fight.manualChase or not fight.chasing
+  fight.chasing, fight.suspended = true, false
+  fight.pursuitAt = combatTime(snap.now)
+  aim.reset()
+  return Target.current(snap)
+end
+function Target.arrived(snap, value)
+  if Target.isCurrent(snap, value) and fight.manualChase then
+    fight.chasing, fight.manualChase = false, nil
+    fight.lookAt = snap.now
+  end
+end
 function Target.quiet(snap, seconds) return snap.now - activity >= seconds end
 function Target.state()
   if not fight then
@@ -306,6 +345,10 @@ Target.__contract = {
     "attacked",
     "quiet",
     "chasing",
+    "pursuing",
+    "recent",
+    "pursue",
+    "arrived",
     "beginTransit",
     "endTransit",
     "abandon",

@@ -208,9 +208,8 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
       local direction = velocity.Unit
       local launchVelocity = direction * speed + inherited
       local highShot = policy and (direction.Y > policy.lowPitch or launchVelocity.Unit.Y > policy.lowPitch)
-      local predictedGap = (target.predict(duration) - ownPosition) * Vector3.new(1, 0, 1)
-      -- Height never grants permission: both current and future horizontal range must be far.
-      if policy and policy.groundAim and direction.Y >= 0 or highShot and (not policy.allowHigh or predictedGap.Magnitude < policy.lobRange) then
+      -- Elevated shots require a confirmed enemy pearl escape.
+      if policy and policy.groundAim and direction.Y >= 0 or highShot and not policy.allowHigh then
         low, previous = high, error
         continue
       end

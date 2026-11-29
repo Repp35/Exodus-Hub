@@ -19,12 +19,19 @@ local miniBalls = {
     prefix = "MCThrowPearlBall",
     description = "Lança uma pérola na direção da mira.",
   },
+  {
+    title = "Perseguir oponente",
+    label = "PERSEGUIR",
+    action = "onPursue",
+    prefix = "MCPursuitBall",
+    description = "Segue com pérolas o alvo atual ou o último PvP de até 5 segundos.",
+  },
   { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
 }
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly = true
   mini.textSize = 14
-  if mini.action == "onThrowPearl" then
+  if mini.action == "onThrowPearl" or mini.action == "onPursue" then
     mini.offColor, mini.pulse = "accent", true
   end
   mini.id = mini.prefix
