@@ -342,22 +342,42 @@ local function call(action, snap, direction)
   end
   return accepted == true
 end
+-- Three-state result: nil = outstanding, true = observed success, false = failure/cancellation.
+-- A local swing, input return, or elapsed time is never a success signal.
 function Native.useState(snap, action, effect)
-  if action.character ~= snap.character then
+  if action.character ~= snap.character or not action.requestAt then
     return false
   end
   local tool = action.tool
-  if not tool.Parent or (tonumber(tool:GetAttribute("Count")) or action.count) < action.count then
+  local consumed = not tool.Parent or (tonumber(tool:GetAttribute("Count")) or action.count) < action.count
+  if effect then
+    local expiry = tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0
+    if expiry > (action.effectBefore or 0) and expiry > workspace:GetServerTimeNow() then
+      return true
+    end
+  elseif consumed then
     return true
   end
-  if effect and (tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0) > workspace:GetServerTimeNow() then
-    return true
-  end
-  -- Expiry is cancellation, never a fabricated consumption confirmation.
-  if snap.now - action.requestAt >= 3 then
+  if snap.now - action.requestAt >= (action.timeout or 3) then
     return false
   end
   return nil
+end
+function Native.beginUse(snap, action, direction, effect)
+  if action.character ~= snap.character or snap.character:FindFirstChildOfClass("Tool") ~= action.tool then
+    return false
+  end
+  action.count = tonumber(action.tool:GetAttribute("Count")) or 0
+  action.effectBefore = effect and (tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0) or nil
+  action.requestAt = snap.now
+  local sent, attempted = Native.use(snap, action.tool, direction)
+  if not attempted then
+    action.requestAt = nil
+    return false
+  end
+  -- Even a missing local submission marker is ambiguous once the native input was called.
+  action.submitted = sent == true
+  return true
 end
 function Native.attack(snap, target, direction)
   if Native.blocked(snap) or Native.charge(snap) < 1 then
@@ -406,7 +426,7 @@ function Native.use(snap, tool, direction)
   if sent then
     lastUse[class] = snap.now
   end
-  return sent
+  return sent, true
 end
 function Native.jump(snap)
   if Native.blocked(snap) or snap.humanoid.Sit or snap.humanoid.PlatformStand then
@@ -528,6 +548,7 @@ Native.__contract = {
     "smash",
     "use",
     "useState",
+    "beginUse",
     "realAim",
     "jump",
     "sprint",

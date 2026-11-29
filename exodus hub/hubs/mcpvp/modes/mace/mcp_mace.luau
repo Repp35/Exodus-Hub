@@ -67,11 +67,9 @@ function Mace.windStep(snap)
     return false
   end
   if current.phase == "confirm" then
-    local count = tonumber(current.tool:GetAttribute("Count"))
-    if count and count < current.count or not current.tool.Parent then
-      current.phase = "restore"
-    elseif snap.now - current.requestAt >= 3 then
-      current.failed, current.phase = true, "restore"
+    local state = native.useState(snap, current)
+    if state ~= nil then
+      current.failed, current.phase = not state, "restore"
     end
   end
   if current.phase == "restore" then
@@ -105,10 +103,11 @@ function Mace.windStep(snap)
   if current.equippedAt and snap.now <= current.equippedAt then
     return true
   end
-  current.count = tonumber(current.tool:GetAttribute("Count")) or 0
   local direction = Vector3.new(0, -1, 0)
-  if native.use(snap, current.tool, direction) then
-    current.phase, current.requestAt = "confirm", snap.now
+  current.phase = "confirm"
+  if not native.beginUse(snap, current, direction) then
+    current.phase = "equip"
+  else
     Mace.aim(snap, direction)
   end
   return true
@@ -178,10 +177,11 @@ function Mace.totemBlocked(snap)
   local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
   return snap.now - swing >= 0.2 and target.mace(snap, snap.tool, true) ~= nil
 end
-function Mace.confirmHit(snap)
+function Mace.confirmHit(snap, blocked)
   if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
-    action.confirmed = true
-    spent = true
+    action.confirmed = not blocked
+    action.rejected = blocked == true
+    spent = action.confirmed
     return true
   end
   return false
@@ -208,9 +208,10 @@ function Mace.prepare(snap)
       return false
     end
     -- Only wait for hit feedback; a missed swing is not a successful smash.
-    if snap.now - action.at < 0.15 then
+    if not action.rejected and snap.now - action.at < 0.5 then
       return true
     end
+    action.rejected = nil
     action.phase, action.swing = "fall", snap.character:GetAttribute("LocalAttackSwing")
   end
   if spent then
@@ -350,7 +351,7 @@ Mace.__contract = {
     Utils = "utils",
   },
   requiresMethods = {
-    Native = { "snapshot", "restore", "manualItem", "keep", "blocked", "find", "equip", "use", "smash" },
+    Native = { "snapshot", "restore", "manualItem", "keep", "blocked", "find", "equip", "beginUse", "useState", "smash" },
     Geometry = { "maceKind", "stats", "windCharge", "grounded", "maceReady", "maceDirection", "point" },
     Target = { "mace" },
     Inventory = { "manual", "slots", "chestplate", "equipChest", "cancelChest" },

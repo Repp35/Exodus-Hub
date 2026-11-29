@@ -91,19 +91,14 @@ function Pearl.observe(snap)
   end
   if shot.phase == "confirm" then
     local state = native.useState(snap, shot)
-    if state == nil and not shot.calibrated then
-      -- A local rejection is not server feedback. Keep the pearl selected and retry
-      -- only when the native call did not submit, within the original equip deadline.
-      if shot.failed and snap.now < shot.deadline and snap.now - shot.requestAt >= 0.1 then
-        shot.phase = "equip"
-      end
+    if state == nil then
       return
     end
-    state = state == true or shot.calibrated == true
     if state == false then
       shot.failed, shot.restoreAt, shot.phase = true, snap.now, "restore"
     else
       if shot.chosen then
+        queued = nil
         target.pursuing(snap, shot.chosen)
       end
       shot.failed, shot.restoreAt, shot.phase = false, snap.now, "restore"
@@ -111,7 +106,12 @@ function Pearl.observe(snap)
     end
   end
   if shot.phase == "restore" and not native.blocked(snap) then
-    if restore(snap) or snap.now - shot.restoreAt >= 1 then
+    local restored = restore(snap)
+    if not restored and snap.now - shot.restoreAt >= 3 then
+      shot.failed = true
+      utils.recordError("mcpvp.pearl.restore", "Item anterior não confirmado")
+    end
+    if restored or shot.failed and snap.now - shot.restoreAt >= 3 then
       if shot.failed or shot.manual or shot.orphaned then
         endTransit(snap)
         local delay = shot.failed and 1 or 0.15
@@ -372,15 +372,15 @@ local function advance(snap)
   if shot.chosen and not geometry.pearlSafe(snap, units.toWorld(shot.plan.landing)) then
     return
   end
-  shot.count = shot.count or tonumber(shot.tool:GetAttribute("Count")) or 0
-  shot.requestAt = snap.now
   shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
   shot.teleport = snap.character:GetAttribute("PearlTeleportAt")
   shot.position, shot.positionAt = snap.root.Position, snap.now
   shot.phase = "confirm"
-  shot.failed = not native.use(snap, shot.tool, shot.plan.direction)
-  if not shot.failed and shot.chosen then
-    queued = nil
+  if not native.beginUse(snap, shot, shot.plan.direction) then
+    shot.phase = "equip"
+    return
+  end
+  if shot.chosen then
     target.beginTransit(snap, shot.chosen, snap.now + math.max(3, shot.plan.duration + 0.7))
   end
 
@@ -533,12 +533,12 @@ Pearl.__contract = {
     Prediction = "mcpmotion",
   },
   requiresMethods = {
-    Native = { "snapshot", "find", "weapon", "restore", "equip", "use", "useState", "blocked", "manualItem" },
+    Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem" },
     Geometry = { "direction", "pearlSafe", "melee" },
     Target = { "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit", "pursuing", "recent", "pursue", "arrived" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept", "direct" },
-    Utils = { "getConfigValue" },
+    Utils = { "getConfigValue", "recordError" },
     Aim = { "looking", "turn" },
     Prediction = { "sample", "actor" },
   },

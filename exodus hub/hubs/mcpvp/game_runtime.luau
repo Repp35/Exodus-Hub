@@ -230,10 +230,11 @@ function Runtime.bind(loaded)
         native.gate(gate)
         bindRemote("VoxelCombat", "Swing", target.noteSwing)
         bindRemote("VoxelCombat", "Feedback", function(kind, blocked)
-          if kind == "HitConfirm" and not blocked then
+          if kind == "HitConfirm" or kind == "Immune" then
             local current = native.snapshot()
-            if not loaded.mcpmace.confirmHit(current) and current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
-              target.hit(os.clock())
+            local rejected = kind == "Immune" or blocked == true
+            if not loaded.mcpmace.confirmHit(current, rejected) and current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
+              target.hit(os.clock(), rejected)
             end
           end
         end)

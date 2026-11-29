@@ -47,7 +47,9 @@ local function finish(snap)
   if not inventory.close() then
     return
   end
-  native.restore(snap, potion.previous, false, potion.selection)
+  if not native.restore(snap, potion.previous, true, potion.selection) then
+    return
+  end
   awaiting[potion.effect] = snap.now + (potion.confirmed and 0.5 or 1)
   potion = nil
 end
@@ -67,7 +69,9 @@ local function servicePotion(snap, slots)
     potion.cleanupAt = potion.cleanupAt or snap.now
     if snap.now - potion.cleanupAt > 3 then
       inventory.close(true)
-      native.restore(snap, potion.previous, false, potion.selection)
+      if not native.restore(snap, potion.previous, true, potion.selection) then
+        utils.recordError("mcpvp.potion.restore", "Item anterior não confirmado")
+      end
       awaiting[potion.effect] = snap.now + 2
       potion = nil
       return
@@ -90,9 +94,9 @@ local function servicePotion(snap, slots)
     return
   end
   if native.equip(snap, potion.tool) then
-    potion.count, potion.requestAt = tonumber(potion.tool:GetAttribute("Count")) or 1, snap.now
-    if native.use(snap, potion.tool, Vector3.new(0, -1, 0)) then
-      potion.phase = "confirm"
+    potion.phase = "confirm"
+    if not native.beginUse(snap, potion, Vector3.new(0, -1, 0), potion.effect) then
+      potion.phase = "use"
     end
   end
 end
@@ -157,17 +161,17 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   if totemActive then
     return
   end
-  if native.manualItem(snap) then
+  if native.manualItem(snap) and not potion and not inventory.busy() then
     Supplies.release()
     return
   end
   inventory.step(snap)
   local slots = inventory.slots()
   if not slots then
-    if potion and snap.now - potion.at > 4 then
-      inventory.close(true)
-      native.restore(snap, potion.previous, false, potion.selection)
-      potion = nil
+    if potion and (potion.phase == "confirm" or potion.phase == "cleanup") then
+      servicePotion(snap, {})
+    elseif potion and snap.now - potion.at > 4 then
+      potion.phase = "cleanup"
     end
     return
   end
@@ -227,8 +231,8 @@ Supplies.__contract = {
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils" },
   requiresMethods = {
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
-    Native = { "snapshot", "equip", "restore", "use", "useState", "blocked", "manualItem" },
-    Utils = { "getConfigValue" },
+    Native = { "snapshot", "equip", "restore", "beginUse", "useState", "blocked", "manualItem" },
+    Utils = { "getConfigValue", "recordError" },
   },
 }
 return Supplies

@@ -74,8 +74,21 @@ function Combat.prepare(snap)
     phase = "pearl"
     return
   end
-  mace.observe(snap)
   apple.observe(snap)
+  -- Continue existing transactions before starting or cancelling unrelated automation.
+  if apple.busy() then
+    melee.reset()
+    apple.step(snap, false)
+    phase = "apple"
+    return
+  end
+  if supplies.busy() then
+    melee.reset()
+    supplies.step(snap, false, false)
+    phase = "supplies"
+    return
+  end
+  mace.observe(snap)
   if native.manualItem(snap) and not mace.canUse(snap) then
     mace.reset()
     apple.reset()

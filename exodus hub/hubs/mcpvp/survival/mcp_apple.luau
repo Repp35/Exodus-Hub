@@ -88,26 +88,35 @@ function Apple.step(snap, available)
       release(snap)
       return false
     end
-    local consumed = not action.tool.Parent or (tonumber(action.tool:GetAttribute("Count")) or action.count) < action.count
-    if consumed then
-      release(snap)
-      retryAt = snap.now + 0.5
-      return false
+    if action.phase == "restore" then
+      if native.restore(snap, action.previous, true, action.selection) then
+        retryAt = snap.now + (action.confirmed and 0.5 or 1)
+        action = nil
+        return false
+      end
+      if snap.now - action.restoreAt >= 3 then
+        utils.recordError("mcpvp.apple.restore", "Item anterior não confirmado")
+        action, retryAt = nil, snap.now + 1
+        return false
+      end
+      return true
     end
     if action.phase == "equip" then
       if snap.now - action.at > 1 then
         release(snap)
         retryAt = snap.now + 1
-      elseif native.equip(snap, action.tool) and native.holdUse(snap, true) then
-        action.phase, action.at = "consume", snap.now
+      elseif native.equip(snap, action.tool) and snap.character:FindFirstChildOfClass("Tool") == action.tool then
+        action.count = tonumber(action.tool:GetAttribute("Count")) or 1
+        if native.holdUse(snap, true) then
+          action.phase, action.requestAt = "confirm", snap.now
+          action.timeout = native.appleDuration(action.tool) + 2
+        end
       end
     else
-      local active = snap.character:GetAttribute("EatingApple") == true
-      action.ack = action.ack or active
-      local duration = native.appleDuration(action.tool)
-      if snap.tool ~= action.tool or action.ack and not active or not action.ack and snap.now - action.at > 0.75 or snap.now - action.at > duration + 2 then
-        release(snap)
-        retryAt = snap.now + 1
+      local state = native.useState(snap, action)
+      if state ~= nil then
+        native.holdUse(nil, false)
+        action.confirmed, action.restoreAt, action.phase = state, snap.now, "restore"
       end
     end
     return action ~= nil
@@ -134,11 +143,11 @@ Apple.__contract = {
   provides = { "setup", "observe", "forecast", "step", "busy", "state", "reset" },
   requires = { Native = "mcpnative", Inventory = "mcpinventory", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
-    Native = { "snapshot", "holdUse", "restore", "equip", "blocked", "appleDuration" },
+    Native = { "snapshot", "holdUse", "restore", "equip", "blocked", "appleDuration", "useState" },
     Inventory = { "slots" },
     Geometry = { "stats", "melee", "incoming" },
     Target = { "current", "threat" },
-    Utils = { "getConfigValue" },
+    Utils = { "getConfigValue", "recordError" },
   },
 }
 return Apple

@@ -212,18 +212,20 @@ function Inventory.move(snap, tool, from, to)
     slots[from], slots[to] = tool, previous
     return false
   end
-  return slots[to] == tool
+  local observed = Inventory.slots()
+  return observed ~= nil and observed[to] == tool and observed[from] == previous
 end
 local function restoreHand(snap, operation)
-  if operation.hand and operation.previous and (not snap.tool or snap.tool == operation.tool) then
-    local slots = Inventory.slots()
-    for slot = 1, 9 do
-      if slots and slots[slot] == operation.previous then
-        Inventory.select(snap, slot)
-        return
-      end
+  if not operation.hand or not operation.previous or snap.tool and snap.tool ~= operation.tool then
+    return true
+  end
+  local slots = Inventory.slots()
+  for slot = 1, 9 do
+    if slots and slots[slot] == operation.previous then
+      return Inventory.select(snap, slot)
     end
   end
+  return not owned(operation.previous)
 end
 function Inventory.step(snap)
   if lease then
@@ -246,16 +248,22 @@ function Inventory.step(snap)
   local confirmed = consumed and (snap.character:GetAttribute("OffhandItem") == "totem" or popped ~= nil and popped ~= pending.pop)
     or pending.done and pending.accepted and snap.character:GetAttribute("OffhandItem") == "totem"
   if confirmed or pending.done and not pending.accepted then
-    restoreHand(snap, pending)
-    pending, retryAt = nil, confirmed and 0 or snap.now + 1
+    pending.confirmed, pending.restoreAt = confirmed, pending.restoreAt or snap.now
+    if restoreHand(snap, pending) then
+      pending, retryAt = nil, confirmed and 0 or snap.now + 1
+    elseif snap.now - pending.restoreAt >= 3 then
+      utils.recordError("mcpvp.totem.restore", "Item anterior não confirmado")
+      pending, retryAt = nil, snap.now + 1
+    end
   elseif snap.now - pending.at >= 3 then
-    if not pending.expired then
-      pending.expired = true
-      restoreHand(snap, pending)
+    -- A timeout is a failed/unknown result, not a successful offhand equip.
+    pending.expired = true
+    if restoreHand(snap, pending) then
+      pending.hand = false
       Inventory.close(true)
     end
-    -- A yielding RPC may finish later; don't launch a duplicate while it is outstanding.
-    if pending.done then
+    -- Never issue a second RPC while the first is still outstanding.
+    if pending.done and not pending.hand then
       pending, retryAt = nil, snap.now + 1
     end
   end
@@ -304,7 +312,7 @@ function Inventory.equipChest(snap)
       armorPending = nil
       return true
     end
-    if snap.now - operation.at < 1 and operation.accepted then
+    if snap.now - operation.at < 3 and operation.accepted then
       return nil
     end
     armorPending, armorRetry = nil, snap.now + 1
@@ -402,7 +410,7 @@ function Inventory.totem(snap)
   end)
   return false
 end
-function Inventory.busy() return lease ~= nil or pending ~= nil and pending.hand and not pending.expired end
+function Inventory.busy() return lease ~= nil or pending ~= nil and (pending.hand or not pending.expired) end
 function Inventory.reset()
   Inventory.close(true)
   if pending and pending.character ~= utils.getLocalPlayer().Character then
@@ -451,6 +459,6 @@ Inventory.__contract = {
     "teardown",
   },
   requires = { Utils = "utils", Bridge = "mcpbridge" },
-  requiresMethods = { Utils = { "getLocalPlayer" }, Bridge = { "get", "upvalues" } },
+  requiresMethods = { Utils = { "getLocalPlayer", "recordError" }, Bridge = { "get", "upvalues" } },
 }
 return Inventory

@@ -324,8 +324,8 @@ function Target.observe(snap)
   end
   Target.observeView(snap)
 end
-function Target.hit(now)
-  if fight and attempted and attempted.id == fight.id and now - attempted.at < 1 then
+function Target.hit(now, blocked)
+  if not blocked and fight and attempted and attempted.id == fight.id and now - attempted.at < 1 then
     recent = { player = fight.player, character = fight.character, at = now }
     fight.lastAttackAt = combatTime(now)
     fight.at, activity = now, now
@@ -334,9 +334,8 @@ function Target.hit(now)
 end
 function Target.attacked(snap, value)
   if Target.isCurrent(snap, value) then
-    recent = { player = value.player, character = value.character, at = snap.now }
-    fight.lastAttackAt = combatTime(snap.now)
-    fight.at, activity, attempted = snap.now, snap.now, { at = snap.now, id = fight.id }
+    -- Submission is not damage. Only Feedback/HitConfirm refreshes successful combat.
+    attempted = { at = snap.now, id = fight.id }
   end
 end
 function Target.chasing(snap, value) return Target.isCurrent(snap, value) and fight.chasing == true end
