@@ -109,7 +109,23 @@ for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput" }) do
 end
 assert(loaded.config.defaults().MCAutoSword == true)
 assert(loaded.config.defaults().MCAutoApple == false)
+local nativeDependencies = loaded.permissions.resolve("mcpnative", loaded)
+assert(type(nativeDependencies.Geometry.point) == "function")
 """)
+
+    def test_native_and_mace_consumed_apis_are_declared(self):
+        bindings = {
+            'mcpnative': {'geometry': 'Geometry', 'inventory': 'Inventory', 'bridge': 'Bridge',
+                          'utils': 'Utils', 'actions': 'Actions'},
+            'mcpmace': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',
+                        'inventory': 'Inventory', 'units': 'Units', 'utils': 'Utils', 'cycle': 'Cycle'},
+        }
+        for name, aliases in bindings.items():
+            module = self.contracts[name]
+            for variable, alias in aliases.items():
+                consumed = set(re.findall(r'\b' + variable + r'\.(\w+)\s*\(', module['source']))
+                declared = set(module['methods'].get(alias, []))
+                self.assertFalse(consumed - declared, f'{name}.{alias}: undeclared {sorted(consumed - declared)}')
 
     def test_action_result_api(self):
         runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')

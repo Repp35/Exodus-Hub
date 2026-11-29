@@ -695,7 +695,7 @@ Native.__contract = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking" },
+    Geometry = { "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking", "point" },
     Inventory = { "slots", "select", "manual", "selection" },
   },
 }

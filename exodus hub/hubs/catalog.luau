@@ -9,7 +9,7 @@ return {
     title = "MCPvP",
     placeIds = { 75260404327641 },
     universeIds = { 10774244015 },
-    version = "3.1.1",
+    version = "3.1.2",
     author = "deltapolinha_2915",
     notification = "Exodus Hub · MCPvP carregado.",
     modules = {
@@ -29,7 +29,7 @@ return {
       { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "281d0662155dd64560cc77b7a0a4a7f8d9284cc149f8823c2a853c7bc023f23b" },
       { name = "mcpbridge", path = "hubs/mcpvp/input/mcp_bridge.luau", hash = "f961711ee942b5fb16a936fcf1bd667d52ade889fb3e730538b97bf12c67fa48" },
       { name = "mcpinput", path = "hubs/mcpvp/input/mcp_input.luau", hash = "7f6d45fa92bf00c0decfa7f713aa524c7bef035adb69e32954e743d26415982b" },
-      { name = "mcpnative", path = "hubs/mcpvp/input/mcp_native.luau", hash = "20c08496d34d69574d8dc74355cec71311ee4070afcc88944a5c89d6daa27daa" },
+      { name = "mcpnative", path = "hubs/mcpvp/input/mcp_native.luau", hash = "5a317a0df28a27493184fcd9e7ccaa0d65ed25b4b2695525554a0e140f9ce3c7" },
       { name = "mcpinventory", path = "hubs/mcpvp/inventory/mcp_inventory.luau", hash = "1c0ea61c2b31eaca2a9e2dd781b442dbdb3034959727afb26572e1ba33f62b2d" },
       { name = "mcpsupplies", path = "hubs/mcpvp/inventory/mcp_supplies.luau", hash = "3862ee15c0c7ee86c2a421f23c1b007f1e8860a9e73ac3a7d0b88198615a7c47" },
       { name = "mcpoptions", path = "hubs/mcpvp/mcp_options.luau", hash = "562c20e95b3b358cdbc7a80467267de8c362895e1d68e40dddff52b439fe3d18" },
