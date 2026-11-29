@@ -7,11 +7,11 @@
 local function create(API)
   local Services = API.Roblox
   local Players, Workspace = Services.Players, Services.Workspace
-  local ReplicatedStorage, RunService = Services.ReplicatedStorage, Services.RunService
+  local RunService = Services.RunService
   local Player, Runtime, MatchService = API.Player, API.Runtime, API.Services.Match
   local CollectionService = Services.CollectionService
   local CONFIG = {
-    MELEE_RANGE = 8,
+    MELEE_RANGE = 7,
     THROW_MAX_RANGE = 240,
     DEFAULT_KNIFE_SPEED = 96,
   }
@@ -27,6 +27,9 @@ local function create(API)
     RoleData = nil,
     RoleDataAt = 0,
     Motion = setmetatable({}, { __mode = "k" }),
+    LastStabAt = -math.huge,
+    NextThrowAt = 0,
+    PendingThrow = nil,
     Destroyed = false,
   }
 
@@ -54,7 +57,7 @@ local function create(API)
     end
     local profiles = getRoleData()
     local mine = profiles and profiles[Player.Name]
-    if type(mine) ~= "table" or mine.Role ~= "Murderer" or mine.Dead or mine.Killed or character:GetAttribute("Zombie") == true then
+    if type(mine) ~= "table" or mine.Role ~= "Murderer" or mine.Dead or mine.Killed then
       return nil
     end
     local knife = character:FindFirstChild("Knife")
@@ -200,17 +203,12 @@ local function create(API)
     end
     return list
   end
-  local function getMeleeRange(knife, targetRoot)
-    local configured = tonumber(knife:GetAttribute("StabRange") or knife:GetAttribute("KnifeReach"))
-    local radius = configured and math.clamp(configured, 4, 16) or MELEE_RANGE
-    return radius
-  end
   local function chooseMelee(character, root, knife, profiles)
     local nearest, shortest
     local _, _, coinContainer = MatchService:GetRoundContext()
     local origin = getOrigin(character, root, knife)
     for _, entry in ipairs(getTargets(root, profiles, Combat.AttackTargets)) do
-      if entry.Distance <= getMeleeRange(knife, entry.Root) and (not shortest or entry.Distance < shortest) then
+      if entry.Distance > 0 and entry.Distance <= MELEE_RANGE and (not shortest or entry.Distance < shortest) then
         local part = entry.Character:FindFirstChild("UpperTorso") or entry.Character:FindFirstChild("Torso") or entry.Root
         if visible(origin, part, entry.Character, character, coinContainer) then
           nearest, shortest = entry, entry.Distance
@@ -219,25 +217,17 @@ local function create(API)
     end
     return nearest
   end
-  local function tryStab(knife, target)
+  local function tryStab(knife)
     local events = knife:FindFirstChild("Events")
     local stabbed = events and events:FindFirstChild("KnifeStabbed")
     local touched = events and events:FindFirstChild("HandleTouched")
-    local hitPart = target.Character:FindFirstChild("UpperTorso")
-      or target.Character:FindFirstChild("Torso")
-      or target.Character:FindFirstChild("Head")
-      or target.Root
-    if stabbed and stabbed:IsA("RemoteEvent") and touched and touched:IsA("RemoteEvent") then
-      stabbed:FireServer()
-      touched:FireServer(hitPart)
-      return true
+    if not stabbed or not stabbed:IsA("RemoteEvent") or not touched or not touched:IsA("RemoteEvent") then
+      return false
     end
-    local remote = ReplicatedStorage:FindFirstChild("Stab", true)
-    if remote and remote:IsA("RemoteEvent") then
-      remote:FireServer(hitPart)
-      return true
-    end
-    return false
+    -- Activated runs KnifeClient's animations and attack window. Its Handle.Touched
+    -- callback sends HandleTouched only for physical contacts during that window.
+    knife:Activate()
+    return true
   end
   local function chooseThrow(character, root, knife, profiles)
     local camera = Workspace.CurrentCamera
@@ -296,45 +286,109 @@ local function create(API)
     remote:FireServer(handle.CFrame, CFrame.new(data.Aim))
     return true
   end
-  function Combat:Update()
-    if self.Destroyed or not API.IsActive() or not self.AutoAttack and not self.AutoThrow then
+  local function getChargeDuration(knife)
+    -- KnifeClient uses ThrowSpeed as charge time, then locks both attacks for
+    -- twice that duration measured from the start of the charge.
+    local charge = tonumber(knife:GetAttribute("ThrowSpeed"))
+    if not charge or charge ~= charge or charge <= 0 or charge == math.huge then
+      return nil
+    end
+    return charge
+  end
+  local function cancelThrow()
+    Combat.PendingThrow = nil
+    Combat.NextThrowAt = 0
+  end
+  local function updateThrow()
+    local pending = Combat.PendingThrow
+    if not pending then
       return
     end
-    if self.AutoAttack then
-      local character, _, root, knife, profiles = getContext()
-      if character and knife and profiles then
-        local target = chooseMelee(character, root, knife, profiles)
-        if target and os.clock() >= (self.NextKnifeAt or 0) and tryStab(knife, target) then
-          self.NextKnifeAt = os.clock() + 0.85
+    if
+      Player.Character ~= pending.Character
+      or pending.Knife.Parent ~= pending.Character
+      or pending.Automatic and not Combat.AutoThrow
+      or not pending.Automatic and API.Get("ManualKnifeThrow") ~= true
+    then
+      cancelThrow()
+      return
+    end
+    local character, _, root, knife, profiles = getContext()
+    if character ~= pending.Character or knife ~= pending.Knife or not profiles or character:GetAttribute("Zombie") == true then
+      cancelThrow()
+      return
+    end
+    if os.clock() < pending.ReleaseAt then
+      return
+    end
+    Combat.PendingThrow = nil
+    -- Target motion, visibility and Handle.CFrame can change during the charge.
+    local selected = chooseThrow(character, root, knife, profiles)
+    if selected then
+      tryThrow(knife, selected)
+    end
+  end
+  function Combat:Update()
+    if self.Destroyed or Runtime.ShuttingDown or not API.IsActive() then
+      cancelThrow()
+      return
+    end
+    updateThrow()
+    if self.AutoAttack and not self.PendingThrow then
+      local now = os.clock()
+      if now - self.LastStabAt >= 0.85 and now >= self.NextThrowAt then
+        local character, _, root, knife, profiles = getContext()
+        if character and knife and profiles then
+          local target = chooseMelee(character, root, knife, profiles)
+          if target and tryStab(knife) then
+            self.LastStabAt = os.clock()
+          end
         end
       end
     end
     if self.AutoThrow then
-      self:ThrowManual()
+      self:ThrowManual(true)
     end
   end
-  function Combat:ThrowManual()
-    if self.Destroyed or Runtime.ShuttingDown or not API.IsActive() or os.clock() < (self.NextKnifeAt or 0) then
+  function Combat:ThrowManual(automatic)
+    local now = os.clock()
+    if self.Destroyed or Runtime.ShuttingDown or not API.IsActive() or self.PendingThrow or now < self.NextThrowAt or now - self.LastStabAt < 0.4 then
       return false
     end
     local character, _, root, knife, profiles = getContext()
-    if not character or not knife or not profiles then
+    if not character or not knife or not profiles or character:GetAttribute("Zombie") == true then
       return false
     end
-    local selected = chooseThrow(character, root, knife, profiles)
-    if not selected then
+    local events = knife:FindFirstChild("Events")
+    local remote = events and events:FindFirstChild("KnifeThrown")
+    local handle = knife:FindFirstChild("Handle")
+    if not remote or not remote:IsA("RemoteEvent") or not handle or not handle:IsA("BasePart") then
       return false
     end
-    if not tryThrow(knife, selected) then
+    if not chooseThrow(character, root, knife, profiles) then
       return false
     end
-    local charge = tonumber(knife:GetAttribute("ThrowSpeed"))
-    local fallback = charge and charge > 0 and charge < 5 and charge * 2 or 0.85
-    self.NextKnifeAt = os.clock() + math.clamp(tonumber(knife:GetAttribute("ThrowCooldown")) or fallback, 0.1, 5)
+    local charge = getChargeDuration(knife)
+    if not charge then
+      return false
+    end
+    now = os.clock()
+    self.NextThrowAt = now + charge * 2
+    self.PendingThrow = {
+      Character = character,
+      Knife = knife,
+      ReleaseAt = now + charge,
+      Automatic = automatic == true,
+    }
     return true
   end
   function Combat:SetAutoAttack(value) self.AutoAttack = value == true end
-  function Combat:SetAutoThrow(value) self.AutoThrow = value == true end
+  function Combat:SetAutoThrow(value)
+    self.AutoThrow = value == true
+    if not self.AutoThrow and self.PendingThrow and self.PendingThrow.Automatic then
+      cancelThrow()
+    end
+  end
   function Combat:SetAttackTargets(mode)
     if mode == "All" or mode == "Sheriff/Hero" or mode == "Innocent" then
       self.AttackTargets = mode
@@ -347,6 +401,7 @@ local function create(API)
   end
   function Combat:Destroy()
     self.Destroyed = true
+    cancelThrow()
     self.AutoAttack = false
     self.AutoThrow = false
     self.RoleData = nil

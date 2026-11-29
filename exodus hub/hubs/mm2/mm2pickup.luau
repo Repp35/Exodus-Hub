@@ -9,7 +9,6 @@ local function create(API)
   local Util = API.Util
   local MatchService = API.Services.Match
   local Workspace = Services.Workspace
-  local ReplicatedStorage = Services.ReplicatedStorage
   local PathfindingService = Services.PathfindingService
   local SCAN_INTERVAL = 0.12
   local ROLE_REFRESH_INTERVAL = 0.75
@@ -646,7 +645,7 @@ local function create(API)
   end
 
   -- knifethrowobservation
-  local function observeKnifeThrow()
+  local function observeKnifeThrow(projectile)
     if Runtime.ShuttingDown then
       return
     end
@@ -654,8 +653,13 @@ local function create(API)
     if not character or not root or not map then
       return
     end
-    local _, threatRoot = Pickup:GetMurdererRoot(character, root, map, roleData)
+    local murderer, threatRoot = Pickup:GetMurdererRoot(character, root, map, roleData)
     if not threatRoot then
+      return
+    end
+    local link = projectile:FindFirstChild("HandleLink")
+    local handle = link and link:IsA("ObjectValue") and link.Value
+    if not handle or not murderer.Character or not handle:IsDescendantOf(murderer.Character) then
       return
     end
     local distance = (root.Position - threatRoot.Position).Magnitude
@@ -667,33 +671,18 @@ local function create(API)
     Pickup.ThrowObservedAt = os.clock()
   end
   local function connectKnifeThrown(generation)
-    local ok, service = pcall(function()
-      local clientServices = ReplicatedStorage:WaitForChild("ClientServices", 5)
-      local module = clientServices and clientServices:WaitForChild("WeaponService", 5)
-      if not module or not module:IsA("ModuleScript") then
-        return nil
-      end
-      return require(module)
-    end)
-    if not ok or type(service) ~= "table" then
-      return
-    end
-    if not Pickup.Enabled or Pickup.Generation ~= generation or Runtime.ShuttingDown then
-      return
-    end
-    local signal = rawget(service, "KnifeThrown")
-    if not signal then
-      return
-    end
-    local connectOk, connection = pcall(function()
-      if typeof(signal) == "Instance" and signal:IsA("BindableEvent") then
-        return signal.Event:Connect(observeKnifeThrow)
-      end
-      return signal:Connect(observeKnifeThrow)
-    end)
-    if connectOk and connection then
-      Pickup.KnifeThrownConnection = Runtime:Track(connection)
-    end
+    -- WeaponService.KnifeThrown is a local input BindableEvent, not a broadcast
+    -- from other players. Native projectile visuals observe this replicated tag.
+    local collection = Services.CollectionService
+    Pickup.KnifeThrownConnection = Runtime:Track(collection:GetInstanceAddedSignal("ThrowingKnife"):Connect(function(projectile)
+      local thread = task.spawn(function()
+        local link = projectile:WaitForChild("HandleLink", 5)
+        if link and projectile.Parent and Pickup.Enabled and Pickup.Generation == generation and not Runtime.ShuttingDown then
+          observeKnifeThrow(projectile)
+        end
+      end)
+      Runtime:TrackTask(thread)
+    end))
   end
   local function connectPlayerDataChanges()
     local remote = MatchService:GetRemote({ "PlayerDataChanged" }, "RemoteEvent")
@@ -752,8 +741,7 @@ local function create(API)
     end)
     self.Thread = thread
     connectPlayerDataChanges()
-    local throwThread = task.spawn(connectKnifeThrown, generation)
-    Runtime:TrackTask(throwThread)
+    connectKnifeThrown(generation)
   end
   function Pickup:Stop()
     self.Enabled = false
