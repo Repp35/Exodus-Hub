@@ -94,8 +94,8 @@ function Runtime.bind(loaded)
     if not loaded.utils.isActive() then
       return true
     end
-    if loaded.mcpmace.busy() and loaded.mcpmace.canUse(snap) then
-      return false
+    if loaded.mcpgeometry.stats(snap.tool).type == "mace" then
+      return true
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
       -- Item automation must never swallow the player's own native input.
@@ -230,7 +230,7 @@ function Runtime.bind(loaded)
         native.gate(gate)
         bindRemote("VoxelCombat", "Swing", target.noteSwing)
         bindRemote("VoxelCombat", "Feedback", function(kind, blocked)
-          if kind == "HitConfirm" and not blocked then
+          if kind == "HitConfirm" and not blocked and not loaded.mcpmace.confirmHit() then
             target.hit(os.clock())
           end
         end)

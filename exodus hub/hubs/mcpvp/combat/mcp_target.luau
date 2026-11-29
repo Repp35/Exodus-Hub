@@ -175,38 +175,27 @@ local function select(snap, value)
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
-function Target.mace(snap, tool)
-  local reach = (geometry.stats(tool).reach or 3) + 0.15
+function Target.mace(snap, tool, immediateOnly)
+  local reach = geometry.stats(tool).reach or 3
   local lead = math.min(5, math.max(0, -units.toBlocks(snap.root.AssemblyLinearVelocity.Y)) * 0.25)
-  local current, best, bestScore = Target.current(snap), nil, nil
-  if current and geometry.maceDirection(snap, current, tool) then
-    return current
-  end
-  local function approaching(value)
-    local gap = units.toBlocks(value.root.Position - snap.root.Position)
-    return gap.Y < 0
-      and -gap.Y <= reach + lead
-      and (gap * Vector3.new(1, 0, 1)).Magnitude <= reach
-      and geometry.visible(snap, value.root.Position, value.character)
-  end
-  local function find(immediate)
-    for _, player in ipairs(players:GetPlayers()) do
-      local value = candidate(player, snap, reach + lead + 2)
-      if value and (immediate and geometry.maceDirection(snap, value, tool) or not immediate and approaching(value)) then
-        local delta = value.root.Position - snap.camera.CFrame.Position
-        local score = delta.Magnitude > 0.001 and snap.camera.CFrame.LookVector:Dot(delta.Unit) or 1
-        if
-          not best
-          or score > bestScore
-          or score == bestScore and (value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId)
-        then
-          best, bestScore = value, score
+  local best, bestDistance, approach
+  for _, player in ipairs(players:GetPlayers()) do
+    local value = candidate(player, snap, reach + lead + 2)
+    if value then
+      local direction, _, distance = geometry.maceDirection(snap, value, tool)
+      if direction and (not bestDistance or distance < bestDistance or distance == bestDistance and value.player.UserId < best.player.UserId) then
+        best, bestDistance = value, distance
+      elseif not immediateOnly then
+        local gap = units.toBlocks(value.root.Position - snap.root.Position)
+        if gap.Y < 0 and -gap.Y <= reach + lead and (gap * Vector3.new(1, 0, 1)).Magnitude <= reach + 0.3
+          and geometry.visible(snap, value.root.Position, value.character)
+          and (not approach or value.distance < approach.distance) then
+          approach = value
         end
       end
     end
-    return best
   end
-  return find(true) or current and approaching(current) and current or find(false)
+  return best or approach
 end
 function Target.engage(snap, value)
   if owner ~= snap.character then
@@ -226,6 +215,9 @@ function Target.engage(snap, value)
   return valid
 end
 function Target.manual(snap, direction)
+  if not geometry.melee(snap.tool) then
+    return nil
+  end
   if owner ~= snap.character then
     Target.reset()
     owner = snap.character
@@ -297,6 +289,10 @@ function Target.observe(snap)
   if owner ~= snap.character then
     Target.reset()
     owner = snap.character
+  end
+  if geometry.stats(snap.tool).type == "mace" and fight then
+    Target.abandon(snap)
+    recent = nil
   end
   local current = Target.current(snap)
   if current and not fight.chasing and current.distance > tuning.focusRangeBlocks and aim.yielding(snap, current) then
@@ -428,7 +424,7 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
-    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible" },
+    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee" },
     Native = { "snapshot", "blocked" },
     Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },
