@@ -4,7 +4,7 @@ local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
 local windTool, windCount, windCharacter, windSelection
-local windAction, visualAim
+local windAction, visualAim, windVisual
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
   return true
@@ -20,7 +20,16 @@ local function clear(snap)
   end
   action = nil
 end
+local function finishWindAim()
+  local current = windVisual
+  windVisual = nil
+  if current and workspace.CurrentCamera == current.camera then
+    local camera = current.camera
+    camera.CFrame = CFrame.new(camera.CFrame.Position) * current.original
+  end
+end
 function Mace.reset()
+  finishWindAim()
   local snap = native.snapshot()
   if windAction and snap and windAction.character == snap.character then
     native.restore(snap, windAction.previous, true, windAction.selection)
@@ -63,6 +72,7 @@ function Mace.windStep(snap)
     return false
   end
   if current.character ~= snap.character or current.selection ~= snap.selection or inventory.manual() then
+    finishWindAim()
     windAction = nil
     return false
   end
@@ -73,6 +83,12 @@ function Mace.windStep(snap)
     end
   end
   if current.phase == "restore" then
+    if windVisual then
+      if snap.now < windVisual.deadline then
+        return true
+      end
+      finishWindAim()
+    end
     local mace = not current.failed and windSwapEnabled() and windMace(snap)
     if mace then
       if snap.tool == mace then
@@ -104,11 +120,25 @@ function Mace.windStep(snap)
     return true
   end
   local direction = Vector3.new(0, -1, 0)
+  local original = snap.camera.CFrame.Rotation
   current.phase = "confirm"
   if not native.beginUse(snap, current, direction) then
     current.phase = "equip"
   else
-    Mace.aim(snap, direction)
+    local axis = original.LookVector:Cross(direction)
+    local angle = math.acos(math.clamp(original.LookVector:Dot(direction), -1, 1))
+    if axis.Magnitude < 1e-6 then
+      axis = original.UpVector
+    end
+    windVisual = {
+      camera = snap.camera,
+      character = snap.character,
+      original = original,
+      down = CFrame.fromAxisAngle(axis.Unit, angle) * original,
+      phase = "down",
+      elapsed = 0,
+      deadline = snap.now + 0.5,
+    }
   end
   return true
 end
@@ -317,6 +347,28 @@ function Mace.aim(snap, direction)
   return true
 end
 function Mace.renderAim(snap, dt)
+  if windVisual then
+    local wind = windVisual
+    if wind.camera ~= snap.camera or wind.character ~= snap.character or snap.now >= wind.deadline then
+      finishWindAim()
+      return true
+    end
+    wind.elapsed += math.clamp(dt or 1 / 60, 0, 0.05)
+    local returning = wind.phase == "return"
+    local alpha = math.clamp(wind.elapsed / (returning and 0.1 or 0.08), 0, 1)
+    local eased = alpha * alpha * (3 - 2 * alpha)
+    local rotation = returning and wind.down:Lerp(wind.original, eased) or wind.original:Lerp(wind.down, eased)
+    -- Restore only rotation, never rewind camera position after the wind launch.
+    snap.camera.CFrame = CFrame.new(snap.camera.CFrame.Position) * rotation
+    if alpha >= 1 then
+      if returning then
+        finishWindAim()
+      else
+        wind.phase, wind.elapsed = "return", 0
+      end
+    end
+    return true
+  end
   local current = visualAim
   if not current then
     return false
