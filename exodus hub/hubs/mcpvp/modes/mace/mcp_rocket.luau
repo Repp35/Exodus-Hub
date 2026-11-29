@@ -1,13 +1,16 @@
 -- [[ mcprocket ]]
 --!optimize 2
--- One owner for armor, native jump edges, confirmed rocket boosts and pinned mace hits.
+-- Independent Elytra smash sequence. Stage ordering follows the Java macro model:
+-- https://github.com/Jz2012/elytra-rocket-mace-macro (MIT).
+-- Native kit armor, movement, hit geometry and confirmation replace Minecraft APIs.
 local Rocket = {}
 local native, inventory, geometry, mace, plan, actions, units
 local session, lastReason
 local FLAT = Vector3.new(1, 0, 1)
 local CLIMB_HEIGHT, REBOUND_HEIGHT, MAX_TARGET_DISTANCE = 20, 4.5, 32
-local CHEST_FALL_RESERVE = 7
-local MIN_OBSERVED_ASCENT = 12
+local TICK = 0.05
+local DIVE_BOOST_TIME = 2 * TICK
+local MIN_SMASH_FALL = 1.75
 function Rocket.setup(deps)
   native, inventory, geometry, mace, plan, actions, units = deps.Native, deps.Inventory, deps.Geometry, deps.Mace, deps.Plan, deps.Actions, deps.Units
   return true
@@ -168,26 +171,6 @@ end
 local function cameraReady(snap, elapsed)
   return session.direction and session.aimReady == true
 end
--- VoxelAirMovement: 0.05 s steps, repeated rocket acceleration, then chestplate drag.
-local function ascentPeak(snap)
-  local y, vy = snap.root.Position.Y, math.max(0, snap.root.AssemblyLinearVelocity.Y)
-  local delay = math.clamp(latency(snap) + 0.06, 0.10, 0.45)
-  local scale = units.toWorld(1) / 3.2
-  local boostTicks = math.max(0, (session.rocketTicks or 0) - math.floor((snap.now - (session.rocketAt or snap.now)) / 0.05))
-  for index = 1, math.ceil(delay / 0.05) do
-    if index <= boostTicks then
-      vy += 6.4 * scale + (96 * scale - vy) * 0.5
-    end
-    vy = (vy - 5.12 * scale) * 0.98
-    y += math.max(0, vy) * 0.05
-  end
-  for _ = 1, 50 do
-    if vy <= 0 then break end
-    y += vy * 0.05
-    vy = (vy - 5.12 * scale) * 0.98
-  end
-  return y
-end
 -- The kit supplies hotbar Use items that alternate SwapElytra/SwapChestplate.
 -- Do not search for or remotely equip a separate armor Tool from the inventory.
 local function swapArmor(snap, wings)
@@ -222,7 +205,7 @@ local function swapArmor(snap, wings)
     wings = wings,
     timeout = 0.8 + latency(snap),
   })
-  if not native.beginUse(snap, operation, session.direction) then
+  if not native.beginUse(snap, operation, session.direction or snap.camera.CFrame.LookVector) then
     return nil
   end
   session.swap = operation
@@ -254,8 +237,7 @@ local function startShot(snap)
     fail(snap, "boost_unconfirmed")
     return false
   end
-  session.rocketAt = snap.now
-  session.rocketTicks = math.clamp(tonumber(snap.character:GetAttribute("RocketBoostTicks")) or 0, 0, 40)
+  session.rocketAt = shot.requestAt or snap.now
   return true
 end
 function Rocket.feedback(snap, blocked, value, operation)
@@ -285,35 +267,33 @@ function Rocket.feedback(snap, blocked, value, operation)
   end
   return true
 end
+-- The ordinary Auto Mace has its own independent target/armor transaction.
+-- The Elytra combo attacks directly through the shared native input API instead.
 function Rocket.strike(snap)
-  if not session or session.phase ~= "strike" or native.blocked(snap) or gliding(snap)
-    or snap.character:GetAttribute("ArmorChest") == "Elytra" then
+  if not session or session.phase ~= "strike" or not session.chosen
+    or native.blocked(snap) or gliding(snap) or not geometry.maceReady(snap) then
     return
   end
-  -- Native mobile auto-mace also runs during falls. Equip only at valid contact.
-  if (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1.75) then
+  if not native.equip(snap, session.tool) or snap.character:FindFirstChildOfClass("Tool") ~= session.tool then
     return
   end
-  if not plan.contact(snap, session.chosen, session.tool) or not native.equip(snap, session.tool) then
+  snap.tool = session.tool
+  if (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(MIN_SMASH_FALL) then
     return
   end
-  mace.pin(session.chosen)
-  if not mace.prepare(snap) then
-    return
-  end
-  -- Register the wait before dispatch so synchronous feedback cannot be lost.
+  local direction = geometry.maceDirection(snap, session.chosen, session.tool)
+  if not direction then return end
+  -- A single real contact attempt, even if dispatch returns an ambiguous result.
   session.attemptAt = snap.now
   phase("feedback", snap.now)
-  local sent, operation = mace.strike(snap)
+  local sent, operation = native.smash(snap, session.chosen, direction)
   if sent or operation then
     session.attackOp = operation
     local event = session.feedbackEvent
-    if event and event.operation == operation then
-      session.result = event.result
-    end
+    if event and event.operation == operation then session.result = event.result end
     session.feedbackEvent = nil
     session.feedbackUntil = snap.now + 0.45 + latency(snap)
-  elseif session and session.result == nil then
+  else
     session.attemptAt, session.feedbackEvent = nil, nil
     phase("strike", snap.now)
   end
@@ -367,7 +347,7 @@ function Rocket.step(snap)
   local current, elapsed = session.phase, snap.now - session.phaseAt
   if current == "acquire" then
     -- The first climb is independent of the opponent's position or presence.
-    session.climbStartY, session.rocketAt, session.rocketTicks = nil, nil, nil
+    session.climbStartY, session.rocketAt = nil, nil
     session.leg = "climb"
     phase("chest_aim", snap.now)
   elseif current == "chest_aim" then
@@ -460,50 +440,46 @@ function Rocket.step(snap)
   elseif current == "boost" then
     if not gliding(snap) then
       if elapsed > 0.15 then fail(snap, "glide_lost") end
-    elseif session.leg == "dive" and not session.shot and plan.contact(snap, session.chosen) then
-      phase("drop", snap.now)
-      swapArmor(snap, false)
-    elseif startShot(snap) and session then
-      phase("flight", snap.now)
-    elseif session and session.phase == "boost" and elapsed > 1.4 then
-      fail(snap, "rocket_timeout")
+    else
+      local confirmed = startShot(snap)
+      if not session then return false end
+      -- The Java sequence releases the wings two ticks after its forward rocket.
+      -- Start the clock at dispatch, not at the delayed server acknowledgement.
+      if session.phase == "boost" and session.leg == "dive" then
+        local sentAt = session.rocketAt or (session.shot and session.shot.requestAt)
+        if sentAt and snap.now - sentAt >= DIVE_BOOST_TIME then
+          phase("drop", snap.now)
+          swapArmor(snap, false)
+        elseif confirmed then
+          phase("flight", snap.now)
+        end
+      elseif confirmed then
+        phase("flight", snap.now)
+      end
+      if session and session.phase == "boost" and elapsed > 1.4 then
+        fail(snap, "rocket_timeout")
+      end
     end
   elseif current == "flight" then
-    -- No target refresh, steering recalculation, movement input or extra rocket in this phase.
-    local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
     if session.leg == "climb" then
-      local gained = (position.Y - session.climbStartY) / units.toWorld(1)
-      -- A queued rocket is not evidence of vertical movement. Never end the
-      -- ascent near the ground solely on the predicted apex or a nearby actor.
-      if gained >= CLIMB_HEIGHT or (gained >= MIN_OBSERVED_ASCENT and velocity.Y > 0
-        and ascentPeak(snap) >= session.climbStartY + units.toWorld(CLIMB_HEIGHT)) then
+      local gained = (snap.root.Position.Y - session.climbStartY) / units.toWorld(1)
+      if gained >= CLIMB_HEIGHT then
         phase("climb_coast", snap.now)
         swapArmor(snap, false)
       elseif elapsed > 2.5 or not gliding(snap) or (elapsed > 0.2 and geometry.grounded(snap)) then
         fail(snap, "climb_failed")
       end
-    else
-      local delta = session.divePoint - position
-      local along = delta:Dot(session.direction)
-      local speed = math.max(units.toWorld(12), velocity:Dot(session.direction))
-      local armorLead = math.clamp(latency(snap) + 0.28, 0.34, 0.8)
-      local remainingHeight = (position.Y - session.divePoint.Y) / units.toWorld(1)
-      local fallLead = math.max(0, -velocity.Y) * armorLead / units.toWorld(1)
-      if along <= units.toWorld(4) + speed * armorLead
-        or remainingHeight <= CHEST_FALL_RESERVE + fallLead
-        or plan.contact(snap, session.chosen) then
-        phase("drop", snap.now)
-        swapArmor(snap, false)
-      elseif elapsed > 2.2 or geometry.grounded(snap) or not gliding(snap) then
-        fail(snap, "dive_missed")
-      end
+    elseif snap.now - (session.rocketAt or session.phaseAt) >= DIVE_BOOST_TIME then
+      -- No pursuit, no mid-flight steering, no waiting until the target is close.
+      phase("drop", snap.now)
+      swapArmor(snap, false)
     end
   elseif current == "climb_coast" then
     local ready = swapArmor(snap, false)
     if ready == true and not gliding(snap) and not inventory.pending() and inventory.close() then
       if snap.root.AssemblyLinearVelocity.Y <= units.toWorld(2) then
         local gained = (snap.root.Position.Y - session.climbStartY) / units.toWorld(1)
-        if gained < MIN_OBSERVED_ASCENT then
+        if gained < CLIMB_HEIGHT then
           fail(snap, "climb_height_not_reached")
           return session ~= nil
         end
@@ -513,15 +489,23 @@ function Rocket.step(snap)
           session.chosen, session.misses = nil, 0
         end
         session.leg = "dive"
+        session.rocketAt = nil
         phase("chest_aim", snap.now)
       end
     end
     if ready == false or elapsed > 2.5 then fail(snap, "climb_coast_failed") end
   elseif current == "drop" then
-    -- Equip chestplate without changing the locked direction.
+    if session.shot then
+      -- A late rocket ack must not delay the independent armor transaction.
+      local result = native.useState(snap, session.shot)
+      if result ~= nil then session.shot = nil end
+    end
     local ready = swapArmor(snap, false)
-    if ready == true and not inventory.pending() and not gliding(snap) and inventory.close() then
-      session.strikeUntil = snap.now + 1.6
+    if ready == true and not inventory.pending() and inventory.close() then
+      -- Pre-equip the mace as soon as chestplate is acknowledged, even if the
+      -- local glide flag has not yet cleared. The strike gate still requires it off.
+      native.equip(snap, session.tool)
+      session.strikeUntil = snap.now + 2
       phase("strike", snap.now)
       Rocket.strike(snap)
     elseif ready == false or elapsed > 1.2 + latency(snap) then
@@ -530,15 +514,16 @@ function Rocket.step(snap)
   elseif current == "strike" then
     Rocket.strike(snap)
     if session and session.phase == "strike" and
-      (geometry.grounded(snap) or snap.now >= session.strikeUntil or height(snap) < -3) then
+      ((elapsed > 0.10 and geometry.grounded(snap)) or snap.now >= session.strikeUntil or height(snap) < -3) then
       fail(snap, "missed_contact")
     end
   elseif current == "feedback" then
     if session.result == true then
       session.hits += 1
       session.reboundOnly = true
+      session.rocketAt = nil
       session.result, session.attackOp, session.attemptAt, session.feedbackEvent = nil, nil, nil, nil
-      mace.reset()
+      if session.shot then actions.cancel(session.shot, snap.now, "strike_complete"); session.shot = nil end
       phase("rebound", snap.now)
     elseif session.result == false or snap.now >= (session.feedbackUntil or snap.now + 1) then
       fail(snap, session.result == false and "hit_rejected" or "hit_unconfirmed")
@@ -582,11 +567,11 @@ Rocket.__contract = {
     Units = "mcpunits",
   },
   requiresMethods = {
-    Native = { "find", "blocked", "equip", "snapshot", "restore", "steer", "releaseSteer", "flightJump", "beginUse", "useState", "attackPending" },
+    Native = { "find", "blocked", "equip", "snapshot", "restore", "steer", "releaseSteer", "flightJump", "beginUse", "useState", "attackPending", "smash" },
     Inventory = { "manual", "pending", "slots", "step", "close" },
-    Geometry = { "stats", "maceKind", "grounded" },
-    Mace = { "reset", "pin", "prepare", "strike", "renderAim" },
-    Plan = { "reset", "observe", "choose", "refresh", "predict", "clear", "lift", "contact", "drop" },
+    Geometry = { "stats", "maceKind", "grounded", "maceReady", "maceDirection" },
+    Mace = { "reset" },
+    Plan = { "reset", "observe", "choose", "predict", "clear" },
     Actions = { "create", "cancel" },
     Units = { "toWorld", "offset", "distance" },
   },

@@ -138,6 +138,10 @@ function Runtime.bind(loaded)
       if not snap then
         return
       end
+      if loaded.mcprocket.busy() then
+        loaded.mcprocket.strike(snap)
+        return
+      end
       pearl.trackRange(snap)
       if survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
         return
