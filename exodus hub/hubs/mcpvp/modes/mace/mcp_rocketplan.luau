@@ -91,11 +91,11 @@ function Plan.route(snap, value)
   local from = snap.root.Position + units.offset(0, 0.02, 0)
   -- A roof above the opponent invalidates the slam even if their feet are visible.
   local contact = point + units.offset(0, 0.8, 0)
-  local apex = point + units.offset(0, 2.5, 0)
+  local apex = point + units.offset(0, 4, 0)
   if not Plan.clear(snap, apex, contact) then
     return nil
   end
-  if snap.root.AssemblyLinearVelocity.Y < 0 and geometry.maceDirection(snap, value, snap.tool) then
+  if from.Y >= apex.Y and snap.root.AssemblyLinearVelocity.Y < 0 and geometry.maceDirection(snap, value, snap.tool) then
     return { value = value, point = point, waypoint = contact, direct = true }
   end
   if from.Y >= apex.Y and Plan.clear(snap, from, contact) then
@@ -106,7 +106,7 @@ function Plan.route(snap, value)
   local flat = (point - from) * FLAT
   local forward = flat.Magnitude > 0.01 and flat.Unit or Vector3.new(0, 0, -1)
   local side = Vector3.new(-forward.Z, 0, forward.X)
-  for _, height in ipairs({ 2.5, 3.5, 5 }) do
+  for _, height in ipairs({ 4, 5, 6 }) do
     for _, lateral in ipairs({ 0, 2, -2 }) do
       local waypoint = point + units.offset(0, height, 0) + side * units.toWorld(lateral)
       if Plan.clear(snap, from, waypoint) and Plan.clear(snap, waypoint, contact) then
@@ -149,22 +149,72 @@ function Plan.choose(snap, excluded)
   end
   return nil
 end
+-- Height is relative to the moving opponent, never merely height over terrain.
+function Plan.lift(snap, value)
+  local position = snap.root.Position
+  local y, velocity = position.Y, math.max(0, snap.root.AssemblyLinearVelocity.Y)
+  for _ = 1, 24 do
+    if velocity <= 0 then
+      break
+    end
+    y += velocity * 0.05
+    velocity = (velocity - units.toWorld(1.6)) * 0.98
+  end
+  return position.Y >= value.root.Position.Y + units.toWorld(1) and y >= value.root.Position.Y + units.toWorld(4)
+end
+function Plan.contact(snap, value)
+  local delta = value.root.Position - snap.root.Position
+  return snap.root.AssemblyLinearVelocity.Y < 0
+    and delta.Y < -units.toWorld(0.35)
+    and (delta * FLAT).Magnitude <= units.toWorld(1.1)
+    and geometry.maceDirection(snap, value, snap.tool) ~= nil
+end
 function Plan.drop(snap, route, latency)
   local value, velocity = route.value, snap.root.AssemblyLinearVelocity
-  if geometry.maceDirection(snap, value, snap.tool) and velocity.Y < 0 then
-    return true
+  if snap.root.Position.Y < value.root.Position.Y + units.toWorld(2.8) then
+    return false
   end
-  local delta = route.point - snap.root.Position
-  local relative = (velocity - value.root.AssemblyLinearVelocity) * FLAT
-  local flat = delta * FLAT
-  local time = relative.Magnitude > 0.01 and flat:Dot(relative) / relative:Dot(relative) or 0
-  local closest = (flat - relative * math.max(0, time)).Magnitude
-  local reach = units.toWorld(geometry.stats(snap.tool).reach or 3)
-  local yWindow = reach + math.max(0, -velocity.Y) * (latency + 0.12)
-  return delta.Y <= -units.toWorld(1.6) and -delta.Y <= yWindow + units.toWorld(1) and closest <= reach and time >= -0.04 and time <= latency + 0.12
+  -- Coast through the armor acknowledgement, then simulate the native air drag.
+  local position = snap.root.Position + velocity * latency
+  local fall = 0
+  local peak = position
+  local gainedHeight = snap.root.Position.Y >= value.root.Position.Y + units.toWorld(4)
+  for index = 1, 100 do
+    local displacement = velocity * 0.01
+    local nextPosition = position + displacement
+    local opponent = value.root.Position + value.root.AssemblyLinearVelocity * (latency + index * 0.01)
+    if nextPosition.Y > peak.Y then
+      peak = nextPosition
+    end
+    if nextPosition.Y >= opponent.Y + units.toWorld(4) then
+      gainedHeight = true
+    end
+    if displacement.Y < 0 then
+      fall -= displacement.Y
+    end
+    local above = nextPosition.Y - opponent.Y
+    local horizontal = ((nextPosition - opponent) * FLAT).Magnitude
+    if
+      above > units.toWorld(0.35)
+      and above <= units.toWorld(2)
+      and fall >= units.toWorld(1.5)
+      and horizontal <= units.toWorld(0.9)
+      and Plan.clear(snap, snap.root.Position, peak)
+      and Plan.clear(snap, peak, nextPosition)
+    then
+      route.impactAfter = latency + index * 0.01
+      return true
+    end
+    if above <= units.toWorld(0.35) then
+      return false
+    end
+    position = nextPosition
+    velocity = Vector3.new(velocity.X * 0.91 ^ 0.2, -units.toWorld(78.4) + (velocity.Y + units.toWorld(78.4)) * 0.98 ^ 0.2, velocity.Z * 0.91 ^ 0.2)
+  end
+  return false
 end
 Plan.__contract = {
-  provides = { "setup", "reset", "observe", "clear", "predict", "route", "refresh", "choose", "drop" },
+  provides = { "setup", "reset", "observe", "clear", "predict", "route", "refresh", "choose", "lift", "contact", "drop" },
   requires = { Geometry = "mcpgeometry", Units = "mcpunits", World = "mcpworld", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
     Geometry = { "allowed", "point", "visible", "maceDirection", "stats" },

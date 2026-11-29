@@ -13,7 +13,7 @@ local function phase(name, now)
   session.phase, session.phaseAt = name, now
 end
 local function gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
-local function latency(snap) return math.clamp(snap.player:GetNetworkPing() * 2 + 0.06, 0.08, 0.5) end
+local function latency(snap) return math.clamp(snap.player:GetNetworkPing() + 0.06, 0.08, 0.5) end
 local function weapon(snap)
   if snap.tool and geometry.stats(snap.tool).type == "mace" then
     return snap.tool
@@ -164,16 +164,33 @@ local function steerFlight(snap)
   if not route then
     return
   end
-  local point = route.waypoint
-  local above = snap.root.Position.Y >= route.point.Y + units.toWorld(2.3)
-  if above and plan.clear(snap, snap.root.Position, route.point + units.offset(0, 0.8, 0)) then
-    point = route.point + units.offset(0, 0.15, 0)
+  local height = snap.root.Position.Y - route.point.Y
+  if not session.diving and height >= units.toWorld(4) then
+    session.diving = true
+  elseif session.diving and height < units.toWorld(2.8) then
+    session.diving = false
   end
-  if session.flightLeg ~= above then
-    session.flightLeg, session.progressAt = above, snap.now
-    session.bestDistance = units.distance(snap.root.Position, point)
+  local point
+  if session.diving then
+    point = route.point + units.offset(0, 0.6, 0)
+  else
+    -- Nearby opponents require a steep climb, not a low diagonal fly-through.
+    local flat = (route.point - snap.root.Position) * FLAT
+    local distance = flat.Magnitude
+    local toward = distance > 0.01 and flat.Unit or Vector3.zero
+    local advance = math.min(distance, units.toWorld(1))
+    local cruiseY = math.max(route.waypoint.Y, route.point.Y + units.toWorld(4))
+    local rise = math.max(units.toWorld(2), cruiseY - snap.root.Position.Y)
+    point = snap.root.Position + toward * advance + Vector3.new(0, rise, 0)
+    if not plan.clear(snap, snap.root.Position, point) then
+      point = route.waypoint
+    end
   end
-  session.aimPoint = point
+  if session.flightLeg ~= session.diving then
+    session.flightLeg, session.progressAt = session.diving, snap.now
+    session.bestDistance = units.distance(snap.root.Position, session.diving and route.point or route.waypoint)
+  end
+  session.aimPoint = session.diving and route.point or route.waypoint
   aim(snap, point)
 end
 -- The kit supplies hotbar Use items that alternate SwapElytra/SwapChestplate.
@@ -283,6 +300,9 @@ function Rocket.strike(snap)
   if (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1.5) then
     return
   end
+  if not plan.contact(snap, session.chosen) then
+    return
+  end
   mace.pin(session.chosen)
   if not mace.prepare(snap) then
     return
@@ -304,15 +324,12 @@ function Rocket.strike(snap)
     phase("strike", snap.now)
   end
 end
-function Rocket.render(snap)
+function Rocket.render(snap, dt)
   if not session or session.character ~= snap.character then
     return false
   end
   if session.direction then
-    native.steer(snap, session.direction, true)
-  end
-  if session.phase == "strike" or session.phase == "feedback" then
-    mace.renderAim(snap, 1 / 60)
+    native.steer(snap, session.direction, true, dt)
   end
   return true
 end
@@ -382,8 +399,8 @@ function Rocket.step(snap)
         end
         session.passAt, session.progressAt, session.bestDistance = snap.now, snap.now, route.value.distance
         session.flightUntil = snap.now + math.max(1.6, route.value.distance / 24 * 1.8 + 1)
-        session.flightStarted, session.flightLeg = nil, nil
-        if route.direct and not geometry.grounded(snap) then
+        session.flightStarted, session.flightLeg, session.diving = nil, nil, false
+        if route.direct and plan.drop(snap, route, latency(snap)) and not geometry.grounded(snap) then
           phase("drop", snap.now)
         else
           steerFlight(snap)
@@ -489,6 +506,7 @@ function Rocket.step(snap)
     local ready = swapArmor(snap, false)
     if ready == true and not inventory.pending() and not gliding(snap) and inventory.close() and native.equip(snap, session.tool) then
       session.strikeAt = snap.now
+      session.strikeUntil = snap.now + math.max(0.8, (session.route.impactAfter or 0) + 0.2)
       phase("strike", snap.now)
       Rocket.strike(snap)
     elseif ready == false or elapsed > 1.2 + latency(snap) then
@@ -505,7 +523,7 @@ function Rocket.step(snap)
     if
       session
       and session.phase == "strike"
-      and (geometry.grounded(snap) or snap.now - session.strikeAt > 0.8 or snap.root.Position.Y < session.chosen.root.Position.Y - units.toWorld(3))
+      and (geometry.grounded(snap) or snap.now >= session.strikeUntil or snap.root.Position.Y < session.chosen.root.Position.Y - units.toWorld(3))
     then
       fail(snap, "missed_contact")
     end
@@ -520,8 +538,12 @@ function Rocket.step(snap)
       fail(snap, session.result == false and "hit_rejected" or "hit_unconfirmed")
     end
   elseif current == "rebound" then
-    local risen = snap.root.Position.Y - session.bounceY
-    if risen >= units.toWorld(0.5) or elapsed >= 0.18 then
+    if
+      plan.lift(snap, session.chosen)
+      or geometry.grounded(snap)
+      or elapsed >= 0.06 and snap.root.AssemblyLinearVelocity.Y > 0
+      or elapsed >= 0.08 and snap.root.AssemblyLinearVelocity.Y <= 0
+    then
       session.result, session.nextScan, session.attackOp = nil, 0, nil
       phase("acquire", snap.now)
     end
@@ -544,7 +566,7 @@ Rocket.__contract = {
     Inventory = { "manual", "pending", "slots", "step", "close" },
     Geometry = { "stats", "maceKind", "grounded" },
     Mace = { "reset", "pin", "prepare", "strike", "renderAim" },
-    Plan = { "reset", "observe", "choose", "refresh", "predict", "clear", "drop" },
+    Plan = { "reset", "observe", "choose", "refresh", "predict", "clear", "lift", "contact", "drop" },
     Actions = { "create", "cancel" },
     Units = { "toWorld", "offset", "distance" },
   },

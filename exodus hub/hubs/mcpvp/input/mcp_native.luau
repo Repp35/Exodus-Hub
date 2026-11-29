@@ -600,7 +600,7 @@ function Native.releaseSteer()
     player:SetAttribute("FrontCameraAimCFrame", previous.originalFrame)
   end
 end
-function Native.steer(snap, direction, render)
+function Native.steer(snap, direction, render, dt)
   if not direction or direction.Magnitude < 0.001 then
     return false
   end
@@ -619,7 +619,13 @@ function Native.steer(snap, direction, render)
   player:SetAttribute("FrontCameraAimDirection", direction)
   player:SetAttribute("FrontCameraAimCFrame", frame)
   if render then
-    snap.camera.CFrame = CFrame.lookAt(snap.camera.CFrame.Position, snap.camera.CFrame.Position + direction)
+    local camera = snap.camera.CFrame
+    local desired = CFrame.lookAt(camera.Position, camera.Position + direction)
+    local angle = math.acos(math.clamp(camera.LookVector:Dot(direction), -1, 1))
+    local elapsed = math.clamp(dt or 1 / 60, 0, 0.05)
+    local alpha = math.min(1 - math.exp(-16 * elapsed), math.rad(720) * elapsed / math.max(angle, 0.0001))
+    -- Only the visible rotation is eased. Network aim above remains exact.
+    snap.camera.CFrame = CFrame.new(camera.Position) * camera.Rotation:Lerp(desired.Rotation, alpha)
   end
   return true
 end
