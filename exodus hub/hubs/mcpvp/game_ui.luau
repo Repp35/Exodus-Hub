@@ -168,7 +168,12 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
     {
       title = "Ataque de queda",
       components = {
-        { kind = "toggle", title = "Mace automática", key = "MCAutoMace", description = "Equipa e golpeia na janela de queda, com alcance e caminho livres." },
+        {
+          kind = "toggle",
+          title = "Mace automática",
+          key = "MCAutoMace",
+          description = "Troca a elytra por peitoral na aproximação e golpeia na queda, com alcance e caminho livres.",
+        },
       },
     },
   },

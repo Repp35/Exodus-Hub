@@ -184,18 +184,21 @@ local function select(snap, value)
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
-function Target.mace(snap, tool, immediateOnly)
+function Target.mace(snap, tool, immediateOnly, approachTime)
   local reach = geometry.stats(tool).reach or 3
   local lead = math.min(5, math.max(0, -units.toBlocks(snap.root.AssemblyLinearVelocity.Y)) * 0.25)
+  approachTime = math.clamp(approachTime or 0, 0, 0.35)
+  local travel = units.toBlocks(snap.root.AssemblyLinearVelocity.Magnitude) * approachTime
   local best, bestDistance, approach
   for _, player in ipairs(players:GetPlayers()) do
-    local value = candidate(player, snap, reach + lead + 2)
+    local value = candidate(player, snap, reach + lead + travel + 2)
     if value then
       local direction, _, distance = geometry.maceDirection(snap, value, tool)
       if direction and (not bestDistance or distance < bestDistance or distance == bestDistance and value.player.UserId < best.player.UserId) then
         best, bestDistance = value, distance
       elseif not immediateOnly then
-        local gap = units.toBlocks(value.root.Position - snap.root.Position)
+        local gap =
+          units.toBlocks(value.root.Position - snap.root.Position + (value.root.AssemblyLinearVelocity - snap.root.AssemblyLinearVelocity) * approachTime)
         if
           gap.Y <= reach
           and gap.Y >= -reach - lead

@@ -105,6 +105,10 @@ function Combat.prepare(snap)
     enter(continuing)
     return
   end
+  if mace.prepareLanding(snap) then
+    enter("mace")
+    return
+  end
   if Combat.serviceTotem(snap) then
     enter("supplies")
     return
@@ -204,7 +208,21 @@ Combat.__contract = {
   },
   requiresMethods = {
     Geometry = { "melee", "swordMode" },
-    Mace = { "reset", "busy", "state", "canUse", "releaseAttack", "observe", "windStep", "windBusy", "totemBlocked", "prepare", "strike", "inRange" },
+    Mace = {
+      "reset",
+      "busy",
+      "state",
+      "canUse",
+      "prepareLanding",
+      "releaseAttack",
+      "observe",
+      "windStep",
+      "windBusy",
+      "totemBlocked",
+      "prepare",
+      "strike",
+      "inRange",
+    },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
     Native = { "busy", "blocked", "snapshot", "manualItem", "attackPending" },
