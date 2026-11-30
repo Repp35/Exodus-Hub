@@ -51,24 +51,6 @@ GameUI.definition = {
       columns = 2,
       sections = {
         {
-          title = "Controles",
-          column = 1,
-          components = {
-            {
-              kind = "toggle",
-              title = "Controles livres",
-              key = "MCFreeControls",
-              description = "Mantém o movimento e a câmera livres de bloqueios locais do jogo.",
-            },
-            {
-              kind = "button",
-              title = "Recuperar controles",
-              action = "onRecoverControls",
-              description = "Encerra as ações automáticas e libera os controles presos.",
-            },
-          },
-        },
-        {
           title = "Espada",
           column = 1,
           components = {

@@ -147,6 +147,13 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if snap then
         survival.move(snap)
+        if loaded.mcpcamera.manual() then
+          native.clearAim()
+          loaded.mcpmace.releaseAim()
+          target.observeView(snap)
+          aim.observe(snap)
+          return
+        end
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
           loaded.mcpmace.releaseAttack()
@@ -229,10 +236,6 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
-      onRecoverControls = function()
-        Runtime.reset()
-        return loaded.mcpcontrols.recover()
-      end,
       onWindFeet = function() return Runtime.command("wind") end,
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,

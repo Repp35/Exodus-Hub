@@ -7,11 +7,7 @@ local movementBlocked, originalBlocked
 local owner, lastSpeed, lastErrorAt = nil, nil, -math.huge
 local movementScripts = { VoxelAirMovement = true, VoxelLavaMovement = true }
 
-Controls.__config = {
-  schema = { MCFreeControls = "boolean" },
-  defaults = { MCFreeControls = true },
-}
-local function enabled() return utils and utils.isActive() and utils.getConfigValue("MCFreeControls") == true end
+local function enabled() return utils and utils.isActive() end
 local function typing() return input:GetFocusedTextBox() ~= nil or gui.MenuIsOpen end
 local function live()
   local character = player and player.Character
@@ -250,7 +246,7 @@ local function ensureCamera(human)
     camera.CameraSubject = human
   end
 end
-function Controls.recover()
+local function recover()
   if not utils or not utils.isActive() then
     return false, "Controles indisponíveis"
   end
@@ -330,7 +326,7 @@ function Controls.setup(deps)
     if token.alive then
       local character = live()
       if enabled() and character and character ~= repairedCharacter then
-        safe(Controls.recover)
+        safe(recover)
         repairedCharacter = character
       end
       lifetime.delay(0.5, maintain)
@@ -346,8 +342,6 @@ function Controls.setup(deps)
     safe(function()
       releaseBindings(false)
       ensureInputs()
-      local _, human = live()
-      ensureCamera(human)
     end)
   end)
   lifetime.connect(run.PreSimulation, function()
@@ -355,18 +349,13 @@ function Controls.setup(deps)
       safe(ensureCharacter)
     end
   end)
-  lifetime.add(utils.observeConfig(function(changes)
-    if changes.MCFreeControls == true then
-      safe(Controls.recover)
-    end
-  end))
   return true
 end
 Controls.__contract = {
-  provides = { "setup", "teardown", "recover", "moving" },
+  provides = { "setup", "teardown", "moving" },
   requires = { Utils = "utils", Options = "options", Bridge = "mcpbridge", Lifetime = "lifetime" },
   requiresMethods = {
-    Utils = { "getLocalPlayer", "getConfigValue", "isActive", "recordError", "observeConfig" },
+    Utils = { "getLocalPlayer", "isActive", "recordError" },
     Options = { "isEnabled" },
     Bridge = { "get" },
     Lifetime = { "scope" },

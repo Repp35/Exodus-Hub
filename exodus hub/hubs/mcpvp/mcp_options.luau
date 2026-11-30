@@ -2,7 +2,7 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow" },
+  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow", "MCFreeControls" },
   defaults = {
     MCAimLock = true,
     MCAimAssist = true,
@@ -59,6 +59,7 @@ function Options.migrateConfig(data)
     "MCCritJump",
     "MCCombatStartHits",
     "MCCombatStartWindow",
+    "MCFreeControls",
     "MCAdvancedSettings",
     "MCAppleBallVisible",
     "MCAppleBallScale",

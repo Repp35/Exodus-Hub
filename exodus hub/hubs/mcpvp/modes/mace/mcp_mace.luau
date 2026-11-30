@@ -75,6 +75,10 @@ function Mace.releaseAttack()
   spent = false
   native.clearAim("mace")
 end
+function Mace.releaseAim()
+  visualAim, windVisual = nil, nil
+  native.clearAim("mace")
+end
 function Mace.canUse(snap)
   return enabled()
     and not inventory.manual()
@@ -416,6 +420,7 @@ Mace.__contract = {
     "state",
     "canUse",
     "releaseAttack",
+    "releaseAim",
     "observe",
     "throwWind",
     "windBusy",

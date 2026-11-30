@@ -143,7 +143,7 @@ assert(not Native.attackPending(snap))
         from runtime_api import smoke
         smoke(runtime, hub_id='mcpvp', assertions="""
 local controls = loaded.hubapi.getControls()
-for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue", "onRecoverControls" }) do
+for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue" }) do
   assert(type(controls[name]) == "function", name)
 end
 for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols" }) do
@@ -151,8 +151,8 @@ for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols" }
 end
 assert(loaded.config.defaults().MCAutoSword == true)
 assert(loaded.config.defaults().MCAutoApple == false)
-assert(loaded.config.defaults().MCFreeControls == true)
-assert(loaded.config.describe("MCFreeControls").scope == "mcpvp")
+assert(loaded.config.describe("MCFreeControls") == nil)
+assert(controls.onRecoverControls == nil)
 assert(type(loaded.permissions.resolve("mcpsurvival", loaded).Controls.moving) == "function")
 for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
   local lockKey = mini.scaleKey .. "Locked"
