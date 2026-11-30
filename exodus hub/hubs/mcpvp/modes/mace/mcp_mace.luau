@@ -215,7 +215,9 @@ function Mace.totemBlocked(snap)
 end
 function Mace.confirmHit(snap, blocked, value, operation)
   if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
-    if operation and action.operation and operation ~= action.operation then
+    -- Early native clicks may still be awaiting feedback when the legal-contact
+    -- retry is submitted. Accept feedback from this approach, not a previous one.
+    if operation and operation.at < (action.startedAt or action.at) then
       return false
     end
     if value and action.chosen.character ~= value.character then
@@ -287,6 +289,7 @@ function Mace.prepare(snap)
       previous = snap.tool,
       selection = snap.selection,
       at = snap.now,
+      startedAt = snap.now,
       phase = "equip",
       swing = snap.character:GetAttribute("LocalAttackSwing"),
     }
@@ -319,13 +322,23 @@ function Mace.strike(snap)
     return
   end
   local chosen = target.mace(snap, action.tool, true)
-  if not chosen then
-    return
+  local direction, lead
+  if chosen then
+    direction = geometry.maceDirection(snap, chosen, action.tool)
+  elseif action.chosen then
+    -- Native performAttack accepts a mace click before smash eligibility. Only
+    -- anticipate an approaching contact inside its 15 Hz submission window.
+    for _, seconds in ipairs({ 1 / 60, 1 / 30, 0.05, 1 / 15 }) do
+      direction = geometry.maceDirection(snap, action.chosen, action.tool, seconds)
+      if direction then
+        chosen, lead = action.chosen, seconds
+        break
+      end
+    end
   end
-  local direction = geometry.maceDirection(snap, chosen, action.tool)
   local sent, operation
   if direction then
-    sent, operation = native.smash(snap, chosen, direction)
+    sent, operation = native.smash(snap, chosen, direction, lead)
   end
   if sent then
     action.operation = operation

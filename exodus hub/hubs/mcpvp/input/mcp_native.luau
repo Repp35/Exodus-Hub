@@ -533,11 +533,16 @@ function Native.attack(snap, value, direction)
   end
   return submitAttack(snap, value, direction, "melee")
 end
-function Native.smash(snap, value, direction)
+function Native.smash(snap, value, direction, lead)
   if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
     return false
   end
-  if not geometry.hit(snap, value, snap.tool, direction) then
+  if lead and lead > 0 then
+    direction = geometry.maceDirection(snap, value, snap.tool, math.min(lead, 1 / 15))
+    if not direction then
+      return false
+    end
+  elseif not geometry.hit(snap, value, snap.tool, direction) then
     return false
   end
   return submitAttack(snap, value, direction, "mace")
@@ -745,7 +750,22 @@ Native.__contract = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get" },
-    Geometry = { "potionGrounded", "maceReady", "hit", "ready", "allowed", "eye", "stats", "maceKind", "direction", "melee", "blocking", "point", "swordMode" },
+    Geometry = {
+      "potionGrounded",
+      "maceReady",
+      "maceDirection",
+      "hit",
+      "ready",
+      "allowed",
+      "eye",
+      "stats",
+      "maceKind",
+      "direction",
+      "melee",
+      "blocking",
+      "point",
+      "swordMode",
+    },
     Inventory = { "slots", "select", "manual", "selection" },
   },
 }

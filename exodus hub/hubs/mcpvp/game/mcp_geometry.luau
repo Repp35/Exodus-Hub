@@ -233,9 +233,25 @@ function Geometry.direction(snap, target, tool, horizontalMargin)
   end
   return nil
 end
-function Geometry.maceDirection(snap, value, tool)
+function Geometry.maceDirection(snap, value, tool, lead)
   if not value or not value.character.Parent or not value.root.Parent then
     return nil
+  end
+  if lead and lead > 0 then
+    -- One native attack interval, never additional reach or invented telemetry.
+    lead = math.min(lead, 1 / 15)
+    local ownVelocity, otherVelocity = snap.root.AssemblyLinearVelocity, value.root.AssemblyLinearVelocity
+    if (value.root.Position - snap.eye):Dot(ownVelocity - otherVelocity) <= 0 then
+      return nil
+    end
+    local offset = ownVelocity * lead
+    if offset.Magnitude > 0.001 and world:Raycast(snap.eye, offset, params(snap, true)) then
+      return nil
+    end
+    snap = table.clone(snap)
+    snap.eye += offset
+    value = table.clone(value)
+    value.root = { Position = value.root.Position + otherVelocity * lead, Parent = value.root.Parent }
   end
   -- VoxelCombatClient.autoSmashTarget: body box, reach - 0.3, inward blends.
   -- The old ray touched the expanded hitbox edge and left no replication margin.
