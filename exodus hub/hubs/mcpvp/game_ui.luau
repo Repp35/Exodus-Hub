@@ -9,7 +9,7 @@ local miniBalls = {
     read = "rocketActive",
     prefix = "MCRocketBall",
     mobileOnly = false,
-    description = "Inicia o combo contínuo. Para somente em Stop PvP.",
+    description = "Liga ou desliga o voo contínuo. Stop PvP também encerra.",
   },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },

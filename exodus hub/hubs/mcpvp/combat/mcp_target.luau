@@ -187,27 +187,24 @@ local function select(snap, value)
   value.id, attempted, swings = serial, nil, {}
 end
 function Target.pin(value) pinned = value end
-function Target.flight(snap)
-  if pinned then
-    local value = candidate(pinned.player, snap, math.huge)
-    return value and value.character == pinned.character and value or nil
-  end
-  local current = Target.tracked(snap)
-  if current then
-    return current
-  end
-  local best
+function Target.flight(snap, preferred)
+  local best, retained
   for _, player in ipairs(players:GetPlayers()) do
-    local value = candidate(player, snap, 96)
-    if
-      value
-      and geometry.flightClear(snap, value.root.Position, value.character)
-      and (not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId)
-    then
-      best = value
+    local value = candidate(player, snap, 48)
+    if value and geometry.flightClear(snap, value.root.Position, value.character) then
+      if preferred and preferred.character == value.character then
+        retained = value
+      end
+      if not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId then
+        best = value
+      end
     end
   end
-  return best
+  -- A previous distant fight never outranks somebody in the nearby group.
+  if best and best.distance <= 12 then
+    return retained and retained.distance <= 12 and retained or best
+  end
+  return retained or best
 end
 function Target.mace(snap, tool, immediateOnly, approachTime)
   local reach = geometry.stats(tool).reach or 3

@@ -144,7 +144,7 @@ function Runtime.bind(loaded)
   end)
   local binding = "ExodusMCPAim_" .. tostring(scope)
   scope.add(function() service:UnbindFromRenderStep(binding) end)
-  service:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 1, function(dt)
+  service:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 3, function(dt)
     run("aim", function()
       loaded.mcpinventory.present()
       local snap = snapshot()
@@ -219,7 +219,7 @@ function Runtime.command(kind)
   end
   local snap = modules.mcpnative.snapshot()
   if kind == "rocket" then
-    return modules.mcpcombo.start()
+    return modules.mcpcombo.toggle()
   end
   if modules.mcpcombo.active() then
     return false

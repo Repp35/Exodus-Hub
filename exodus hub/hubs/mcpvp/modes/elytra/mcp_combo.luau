@@ -74,13 +74,19 @@ function Combo.teardown()
   end
 end
 function Combo.start()
-  -- Repeated clicks are idempotent. Only Stop PvP clears the activation flag.
   utils.setConfig({ MCElytraCombo = true })
   return true
 end
 function Combo.stop()
   utils.setConfig({ MCElytraCombo = false })
   Combo.reset()
+end
+function Combo.toggle()
+  if Combo.active() then
+    Combo.stop()
+    return true
+  end
+  return Combo.start()
 end
 local function enter(snap, phase)
   session.phase, session.at = phase, snap.now
@@ -121,7 +127,9 @@ local function flight(snap)
       native.releaseJump(snap)
       if native.jumpState(snap) == true then
         takeoff.phase, takeoff.at = "release", snap.now
-      end -- no repeated ground jumps while waiting for actual lift-off
+      elseif elapsed >= 0.7 and geometry.grounded(snap) then
+        current.takeoff = nil -- failed ground launch: recover instead of waiting forever
+      end
     end
   elseif takeoff.phase == "release" then
     -- One complete movement tick with Jump=false separates the two presses.
@@ -137,6 +145,8 @@ local function flight(snap)
       and native.startGlide(snap)
     then
       takeoff.phase, takeoff.at = "glide", snap.now
+    elseif elapsed >= 0.15 and geometry.grounded(snap) then
+      current.takeoff = nil
     end
   elseif takeoff.phase == "glide" then
     if elapsed >= 0.05 then
@@ -144,7 +154,12 @@ local function flight(snap)
     end
     -- Submit the second press once, then wait for glide acknowledgement.
     -- Do not toggle Jump repeatedly while flight/replication is catching up.
-    -- Missing acknowledgement never authorizes another jump.
+    if geometry.grounded(snap) and elapsed >= 0.15 then
+      current.takeoff, current.hasFlown = nil, false
+    elseif elapsed >= 0.35 then
+      -- Still airborne but the opening press was lost: release before retrying it.
+      takeoff.phase, takeoff.at = "release", snap.now
+    end
   end
   return false
 end
@@ -262,29 +277,42 @@ function Combo.step(snap)
     current.boostSerial = serial
     current.boostUntil = snap.now + (tonumber(snap.character:GetAttribute("RocketBoostTicks")) or 0) * 0.05
   end
-  if current.chosen then
-    local value = current.chosen
-    if value.player.Character ~= value.character or not value.root.Parent or value.humanoid.Health <= 0 then
-      Combo.reset()
-      return true
-    end
-  else
-    current.chosen = target.flight(snap)
-  end
-  local chosen = current.chosen
-  if not chosen or not geometry.allowed(chosen.character) or chosen.character:FindFirstChildOfClass("ForceField") then
-    releaseSteering()
-    return true
-  end
-  if not geometry.flightClear(snap, chosen.root.Position, chosen.character) then
-    serviceRocket(snap, native.realAim(snap), false)
-    releaseSteering()
-    return true -- keep the opponent, wait for an opening; never attack through cover
+  if geometry.grounded(snap) and (current.hasFlown or current.phase ~= "launch") then
+    restart(snap) -- every actual landing immediately starts a fresh takeoff
   end
   current.tool = tool(snap)
   if not current.tool or snap.character:GetAttribute("ArmorChest") ~= "Elytra" then
     releaseSteering()
-    return true -- flight never changes the player's armor or enables Auto Mace
+    return true
+  end
+  local nextTarget = target.flight(snap, current.chosen)
+  if nextTarget and current.chosen and nextTarget.character ~= current.chosen.character then
+    if current.repeatScope then
+      current.repeatScope.destroy()
+      current.repeatScope = nil
+    end
+    current.hitAt, current.attemptAt, current.repeatReady = nil, nil, false
+    current.cycleAt = snap.now
+    if current.phase == "rebound" then
+      enter(snap, "approach")
+    end
+  end
+  current.chosen = nextTarget
+  local chosen = current.chosen
+  if not chosen then
+    -- No reachable opponent: remain in flight, without aiming through cover.
+    local forward = snap.camera.CFrame.LookVector * FLAT
+    forward = forward.Magnitude > 0.001 and forward.Unit or Vector3.new(0, 0, -1)
+    local direction = (forward + Vector3.new(0, 0.25, 0)).Unit
+    if geometry.flightClear(snap, snap.root.Position + direction * units.toWorld(4), nil) then
+      steer(snap, direction)
+      if flight(snap) then
+        rocket(snap, direction)
+      end
+    else
+      releaseSteering()
+    end
+    return true
   end
   current.aimBlocked = false
   local gap = chosen.root.Position - snap.root.Position
@@ -339,7 +367,7 @@ function Combo.step(snap)
     else
       local flat = (point - snap.root.Position) * FLAT
       local heading = flat.Magnitude > 0.01 and flat.Unit or snap.camera.CFrame.LookVector * FLAT
-      local ascent = heading * 0.25 + Vector3.new(0, 1, 0)
+      local ascent = heading * 0.85 + Vector3.new(0, 0.6, 0)
       if not geometry.flightClear(snap, snap.root.Position + ascent * units.toWorld(4), nil) then
         current.aimBlocked = true
         releaseSteering()
@@ -380,6 +408,9 @@ function Combo.renderAim(snap, dt)
     return false
   end
   local current = session
+  if current and current.character == snap.character and steering then
+    steer(snap, steering.direction) -- reapply after the game's front-view aim publisher
+  end
   if not current or current.character ~= snap.character or current.aimBlocked or not current.chosen then
     return true
   end
@@ -393,15 +424,16 @@ function Combo.renderAim(snap, dt)
   local lead = math.clamp(distance / math.max(snap.root.AssemblyLinearVelocity.Magnitude, units.toWorld(20)), 0, 0.25)
   point += chosen.root.AssemblyLinearVelocity * lead
   local direction = point - snap.eye
-  if current.phase == "launch" and steering then
-    direction = steering.direction
-  end
   if direction.Magnitude < 0.001 then
     return true
   end
-  steer(snap, direction)
+  -- Flight pitch and visible aim have different jobs. Keep the camera on the
+  -- nearby opponent while preserving the flight direction chosen by physics.
+  if steering then
+    steer(snap, steering.direction)
+  end
   local camera = snap.camera
-  local visualDirection = current.phase == "launch" and direction or point - camera.CFrame.Position
+  local visualDirection = point - camera.CFrame.Position
   if visualDirection.Magnitude < 0.001 then
     return true
   end
@@ -417,7 +449,7 @@ function Combo.renderAim(snap, dt)
 end
 function Combo.state() return session and { phase = session.phase, hits = session.hits } or { phase = "waiting", hits = 0 } end
 Combo.__contract = {
-  provides = { "setup", "teardown", "active", "reset", "start", "stop", "step", "renderAim", "confirm", "state" },
+  provides = { "setup", "teardown", "active", "reset", "start", "stop", "toggle", "step", "renderAim", "confirm", "state" },
   requires = {
     Native = "mcpnative",
     Target = "mcptarget",
