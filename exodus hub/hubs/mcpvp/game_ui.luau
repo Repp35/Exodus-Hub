@@ -172,7 +172,7 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
           kind = "toggle",
           title = "Mace automática",
           key = "MCAutoMace",
-          description = "Troca a elytra por peitoral na aproximação e golpeia na queda, com alcance e caminho livres.",
+          description = "Interrompe o planeio na aproximação e golpeia na queda, mantendo a elytra equipada.",
         },
       },
     },

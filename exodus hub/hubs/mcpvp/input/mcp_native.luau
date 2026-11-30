@@ -136,7 +136,7 @@ function Native.find(snap, kind, hotbarOnly)
   end
   return nil
 end
-function Native.equip(snap, tool)
+function Native.equip(snap, tool, inventoryWeapon)
   if inventory.manual() then
     return false
   end
@@ -162,8 +162,17 @@ function Native.equip(snap, tool)
         return selected
       end
     end
-    expected = nil
-    return false
+    if not inventoryWeapon or geometry.stats(tool).type ~= "axe" then
+      expected = nil
+      return false
+    end
+  end
+  if inventoryWeapon and geometry.stats(tool).type == "axe" then
+    local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
+    snap.tool = snap.character:FindFirstChildOfClass("Tool")
+    if ok and snap.tool == tool then
+      return true
+    end
   end
   expected = nil
   return snap.character:FindFirstChildOfClass("Tool") == tool
@@ -533,6 +542,40 @@ function Native.attack(snap, value, direction)
   end
   return submitAttack(snap, value, direction, "melee")
 end
+function Native.breakShield(snap, value)
+  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "axe" then
+    return false
+  end
+  local direction = geometry.direction(snap, value, snap.tool)
+  if not direction then
+    return false
+  end
+  return submitAttack(snap, value, direction, "shield")
+end
+function Native.stopGlide(snap)
+  if Native.blocked(snap) then
+    return false
+  end
+  if controller and type(controller.BeginTouch) == "function" and type(controller.EndTouch) == "function" then
+    dispatching, dispatchUntil = true, os.clock() + 0.5
+    local ok, began = pcall(controller.BeginTouch, "Jump")
+    if ok and began then
+      pcall(controller.EndTouch, "Jump")
+    end
+    dispatching = false
+  end
+  snap.humanoid.Jump = true
+  local folder = storage:FindFirstChild("VoxelCombat")
+  local glide = folder and folder:FindFirstChild("Glide")
+  if glide and glide:IsA("RemoteEvent") then
+    local ok, reason = pcall(glide.FireServer, glide, false)
+    if not ok then
+      utils.recordError("mcpvp.glide.stop", tostring(reason))
+      return false
+    end
+  end
+  return true
+end
 function Native.smash(snap, value, direction, lead)
   if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
     return false
@@ -732,6 +775,8 @@ Native.__contract = {
     "renderAim",
     "attackFeedback",
     "smash",
+    "breakShield",
+    "stopGlide",
     "use",
     "useState",
     "beginUse",

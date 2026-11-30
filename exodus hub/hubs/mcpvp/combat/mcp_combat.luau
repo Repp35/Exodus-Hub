@@ -3,6 +3,7 @@
 -- Observe first, continue the current transaction, then choose exactly one owner.
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace, geometry
+local shield
 local phase, character, revision = "idle", nil, 0
 local function enter(nextPhase)
   if phase ~= nextPhase then
@@ -16,9 +17,11 @@ function Combat.setup(deps)
   native, melee, pearl, supplies, survival, target, apple, mace =
     deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
   geometry = deps.Geometry
+  shield = deps.Shield
   return true
 end
 function Combat.reset()
+  shield.reset()
   mace.reset()
   apple.reset()
   melee.reset()
@@ -92,6 +95,10 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
+  if shield.busy() and shield.prepare(snap) then
+    enter("shield")
+    return
+  end
   if geometry.swordMode(snap) then
     mace.releaseAttack()
   end
@@ -107,6 +114,10 @@ function Combat.prepare(snap)
   end
   if mace.prepareLanding(snap) then
     enter("mace")
+    return
+  end
+  if shield.prepare(snap) then
+    enter("shield")
     return
   end
   if Combat.serviceTotem(snap) then
@@ -191,6 +202,7 @@ function Combat.state()
     pearl = pearl.state(),
     supplies = supplies.state(),
     survival = survival.state(),
+    shield = shield.state(),
   }
 end
 Combat.__contract = {
@@ -205,9 +217,11 @@ Combat.__contract = {
     Apple = "mcpapple",
     Mace = "mcpmace",
     Geometry = "mcpgeometry",
+    Shield = "mcpshield",
   },
   requiresMethods = {
     Geometry = { "melee", "swordMode" },
+    Shield = { "reset", "busy", "prepare", "state" },
     Mace = {
       "reset",
       "busy",

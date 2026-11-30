@@ -7,7 +7,7 @@ function Runtime.reset()
   if not modules then
     return
   end
-  for _, name in ipairs({ "mcpcombat", "autopearl", "mcptarget", "mcpaim", "mcpsurvival", "mcpsupplies", "mcpinventory", "mcpnative" }) do
+  for _, name in ipairs({ "mcpcombat", "mcpshield", "autopearl", "mcptarget", "mcpaim", "mcpsurvival", "mcpsupplies", "mcpinventory", "mcpnative" }) do
     local ok, reason = pcall(modules[name].reset)
     if not ok then
       modules.utils.recordError("mcpvp.reset." .. name, tostring(reason))
@@ -62,6 +62,7 @@ function Runtime.bind(loaded)
     return snap
   end
   local function cancelItems()
+    loaded.mcpshield.reset(true)
     loaded.mcpapple.reset(true)
     loaded.mcpmace.reset(true)
     pearl.reset(true)
@@ -154,6 +155,11 @@ function Runtime.bind(loaded)
           aim.observe(snap)
           return
         end
+        if loaded.mcpshield.busy() then
+          native.renderAim(snap, dt, "shield")
+          aim.observe(snap)
+          return
+        end
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
           loaded.mcpmace.releaseAttack()
@@ -242,6 +248,7 @@ function Runtime.createAPI(loaded)
     },
     getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history() } end,
     updateBlockers = {
+      loaded.mcpshield.busy,
       loaded.autopearl.pending,
       loaded.mcpsupplies.busy,
       loaded.mcpsurvival.busy,
