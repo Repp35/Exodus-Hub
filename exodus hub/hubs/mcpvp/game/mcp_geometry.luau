@@ -147,6 +147,18 @@ function Geometry.visible(snap, point, character, origin)
   local hit = world:Raycast(origin, point - origin, params(snap, false))
   return not hit or character and hit.Instance:IsDescendantOf(character)
 end
+-- Sweep the body corridor as well as the eye ray before committing to flight.
+function Geometry.flightClear(snap, point, character)
+  local origin = snap.root.Position
+  local flat = (point - origin) * Vector3.new(1, 0, 1)
+  local side = flat.Magnitude > 0.001 and Vector3.new(-flat.Z, 0, flat.X).Unit * units.toWorld(0.35) or units.offset(0.35, 0, 0)
+  for _, offset in ipairs({ Vector3.zero, side, -side, units.offset(0, 0.65, 0), units.offset(0, -0.65, 0) }) do
+    if not Geometry.visible(snap, point + offset, character, origin + offset) then
+      return false
+    end
+  end
+  return true
+end
 function Geometry.point(character, root)
   local rear = Vector3.zero
   if shields and shields.IsBlocking(character) then
@@ -438,6 +450,7 @@ Geometry.__contract = {
     "potionGrounded",
     "falling",
     "visible",
+    "flightClear",
     "point",
     "hit",
     "direction",

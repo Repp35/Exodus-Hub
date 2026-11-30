@@ -3,6 +3,7 @@
 local Target = {}
 local geometry, native, units, tuning, players, aim
 local owner, fight, health, attempted, recent
+local pinned
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
@@ -10,6 +11,7 @@ function Target.setup(deps)
   return true
 end
 function Target.reset()
+  pinned = nil
   owner, fight, health, attempted, recent, swings = nil, nil, nil, nil, nil, {}
   serial, activity = serial + 1, -math.huge
 end
@@ -184,15 +186,38 @@ local function select(snap, value)
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
+function Target.pin(value) pinned = value end
+function Target.flight(snap)
+  if pinned then
+    local value = candidate(pinned.player, snap, math.huge)
+    return value and value.character == pinned.character and value or nil
+  end
+  local current = Target.tracked(snap)
+  if current then
+    return current
+  end
+  local best
+  for _, player in ipairs(players:GetPlayers()) do
+    local value = candidate(player, snap, 96)
+    if
+      value
+      and geometry.flightClear(snap, value.root.Position, value.character)
+      and (not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId)
+    then
+      best = value
+    end
+  end
+  return best
+end
 function Target.mace(snap, tool, immediateOnly, approachTime)
   local reach = geometry.stats(tool).reach or 3
   local lead = math.min(5, math.max(0, -units.toBlocks(snap.root.AssemblyLinearVelocity.Y)) * 0.25)
   approachTime = math.clamp(approachTime or 0, 0, 0.35)
   local travel = units.toBlocks(snap.root.AssemblyLinearVelocity.Magnitude) * approachTime
   local best, bestDistance, approach
-  for _, player in ipairs(players:GetPlayers()) do
+  for _, player in ipairs(pinned and { pinned.player } or players:GetPlayers()) do
     local value = candidate(player, snap, reach + lead + travel + 2)
-    if value then
+    if value and (not pinned or value.character == pinned.character) then
       local direction, _, distance = geometry.maceDirection(snap, value, tool)
       if direction and (not bestDistance or distance < bestDistance or distance == bestDistance and value.player.UserId < best.player.UserId) then
         best, bestDistance = value, distance
@@ -394,6 +419,8 @@ Target.__contract = {
     "reset",
     "manual",
     "mace",
+    "pin",
+    "flight",
     "engage",
     "observe",
     "current",
@@ -419,7 +446,7 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
-    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind", "swordMode" },
+    Geometry = { "flightClear", "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind", "swordMode" },
     Native = { "snapshot", "blocked" },
     Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },

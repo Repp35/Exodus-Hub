@@ -552,6 +552,14 @@ function Native.breakShield(snap, value)
   end
   return submitAttack(snap, value, direction, "shield")
 end
+function Native.startGlide(snap)
+  if Native.blocked(snap) or geometry.grounded(snap) or snap.character:GetAttribute("ArmorChest") ~= "Elytra" then
+    return false
+  end
+  -- Let VoxelAirMovement receive the jump edge and own LocalGliding.
+  snap.humanoid.Jump = true
+  return true
+end
 function Native.stopGlide(snap)
   if Native.blocked(snap) then
     return false
@@ -777,6 +785,7 @@ Native.__contract = {
     "smash",
     "breakShield",
     "stopGlide",
+    "startGlide",
     "use",
     "useState",
     "beginUse",
@@ -797,6 +806,7 @@ Native.__contract = {
     Bridge = { "get" },
     Geometry = {
       "potionGrounded",
+      "grounded",
       "maceReady",
       "maceDirection",
       "hit",

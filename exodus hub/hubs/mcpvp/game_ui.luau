@@ -2,6 +2,15 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
+  {
+    title = "Foguete",
+    label = "FOGUETE",
+    action = "onRocket",
+    read = "rocketActive",
+    prefix = "MCRocketBall",
+    mobileOnly = false,
+    description = "Inicia o combo contínuo. Para somente em Stop PvP.",
+  },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
@@ -28,10 +37,10 @@ local miniBalls = {
     prefix = "MCPursuitBall",
     description = "Uma pérola por toque no alvo atual ou no último PvP de até 10 segundos.",
   },
-  { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
+  { title = "Stop PvP", label = "STOP\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall", mobileOnly = false },
 }
 for _, mini in ipairs(miniBalls) do
-  mini.mobileOnly = true
+  mini.mobileOnly = mini.mobileOnly ~= false
   mini.textSize = 14
   if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" then
     mini.offColor, mini.pulse = "accent", true
@@ -201,14 +210,14 @@ for _, ball in ipairs(miniBalls) do
   GameUI.__config.defaults[ball.squareKey] = false
   GameUI.__config.schema[ball.prefix .. "X"] = "position"
   GameUI.__config.schema[ball.prefix .. "Y"] = "position"
-  GameUI.__config.defaults[visibleKey] = false
+  GameUI.__config.defaults[visibleKey] = ball.action == "onRocket" or ball.action == "onStopPvP"
   miniComponents[#miniComponents + 1] = {
     kind = "toggle",
     title = ball.title,
     key = visibleKey,
     parentKey = "MCMiniSettings",
     description = ball.description or (ball.action == "onStopPvP" and "Encerra o combate atual." or "Mostra o botão flutuante desta função."),
-    mobileOnly = true,
+    mobileOnly = ball.mobileOnly,
   }
   miniComponents[#miniComponents + 1] = {
     kind = "slider",
@@ -219,7 +228,7 @@ for _, ball in ipairs(miniBalls) do
     max = 2,
     increment = 0.05,
     valueName = "x",
-    mobileOnly = true,
+    mobileOnly = ball.mobileOnly,
   }
   miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
   if ball.action == "onWindFeet" then
