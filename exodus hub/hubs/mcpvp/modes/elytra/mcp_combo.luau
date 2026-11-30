@@ -21,8 +21,15 @@ local function releaseSteering()
     if steering.player:GetAttribute("FrontCameraAimDirection") == steering.direction then
       steering.player:SetAttribute("FrontCameraAimDirection", steering.before)
     end
+    if steering.player:GetAttribute("FrontCameraAimCFrame") == steering.frame then
+      steering.player:SetAttribute("FrontCameraAimCFrame", steering.beforeFrame)
+    end
     steering = nil
   end
+end
+local function frameAt(origin, direction)
+  local up = math.abs(direction.Y) > 0.9999 and Vector3.new(0, 0, -1) or Vector3.new(0, 1, 0)
+  return CFrame.lookAt(origin, origin + direction, up)
 end
 local function steer(snap, direction)
   if direction.Magnitude < 0.001 then
@@ -30,10 +37,16 @@ local function steer(snap, direction)
   end
   if not steering or steering.player ~= snap.player then
     releaseSteering()
-    steering = { player = snap.player, before = snap.player:GetAttribute("FrontCameraAimDirection") }
+    steering = {
+      player = snap.player,
+      before = snap.player:GetAttribute("FrontCameraAimDirection"),
+      beforeFrame = snap.player:GetAttribute("FrontCameraAimCFrame"),
+    }
   end
   steering.direction = direction.Unit
+  steering.frame = frameAt(snap.eye, steering.direction)
   snap.player:SetAttribute("FrontCameraAimDirection", steering.direction)
+  snap.player:SetAttribute("FrontCameraAimCFrame", steering.frame)
 end
 function Combo.reset()
   releaseSteering()
@@ -130,8 +143,8 @@ function Combo.confirm(snap, rejected, value, operation)
   end
   if session.phase == "fall" or session.phase == "approach" then
     session.hits += 1
+    session.sawImpulse = snap.root.AssemblyLinearVelocity.Y > 0
     enter(snap, "rebound")
-    releaseSteering()
   end
 end
 function Combo.step(snap)
@@ -146,10 +159,12 @@ function Combo.step(snap)
     session = { character = snap.character, phase = "launch", at = snap.now, cycleAt = snap.now, hits = 0 }
   end
   if native.blocked(snap) or inventory.manual() then
+    session.aimBlocked = true
     releaseSteering()
     return true
   end
   local current = session
+  current.aimBlocked = true
   local serial = snap.character:GetAttribute("RocketBoostSerial")
   if serial ~= current.boostSerial then
     current.boostSerial = serial
@@ -201,28 +216,41 @@ function Combo.step(snap)
     end
     return true
   end
+  current.aimBlocked = false
   local gap = chosen.root.Position - snap.root.Position
   local height = -units.toBlocks(gap.Y)
+  local lead = math.clamp(gap.Magnitude / math.max(snap.root.AssemblyLinearVelocity.Magnitude, units.toWorld(20)), 0, 0.25)
+  local point = geometry.point(chosen.character, chosen.root) + chosen.root.AssemblyLinearVelocity * lead
+  local direction = point - snap.eye
+  if direction.Magnitude < 0.001 then
+    return true
+  end
   if current.phase == "rebound" then
+    -- Keep tracking while the impulse arrives. Never point rockets upward after a hit.
+    steer(snap, direction)
     finishRocket(snap)
     native.equip(snap, current.tool)
-    releaseSteering()
     local rising = snap.root.AssemblyLinearVelocity.Y > 0
     current.sawImpulse = current.sawImpulse or rising
-    if current.sawImpulse and (height >= 6 or not rising) then
+    if height >= 2.5 and (current.sawImpulse or snap.now - current.at >= 0.15) then
       mace.reset(true)
       current.cycleAt, current.sawImpulse = snap.now, nil
-      enter(snap, height >= 3 and "approach" or "launch")
-    elseif snap.now - current.at >= 0.65 then
-      -- Confirmed damage without Wind Burst still starts another attempt.
+      current.jumpAt = nil
+      enter(snap, "approach")
+    elseif geometry.grounded(snap) and snap.now - current.at >= 0.65 then
       mace.reset(true)
-      current.cycleAt = snap.now
+      current.cycleAt, current.sawImpulse = snap.now, nil
       enter(snap, "launch")
+    elseif not rising and (current.sawImpulse and snap.now - current.at >= 0.15 or snap.now - current.at >= 0.65) then
+      mace.reset(true)
+      current.cycleAt, current.sawImpulse = snap.now, nil
+      enter(snap, "fall")
     end
     return true
   end
   if current.phase == "fall" then
-    releaseSteering()
+    -- Looking at the target does not steer a ballistic fall once glide is cancelled.
+    steer(snap, direction)
     if finishRocket(snap) then
       return true
     end
@@ -236,8 +264,6 @@ function Combo.step(snap)
     end
     return true
   end
-  local lead = math.clamp(gap.Magnitude / math.max(snap.root.AssemblyLinearVelocity.Magnitude, units.toWorld(20)), 0, 0.35)
-  local point = chosen.root.Position + chosen.root.AssemblyLinearVelocity * lead
   if current.phase == "launch" then
     if height >= 8 then
       enter(snap, "approach")
@@ -247,6 +273,7 @@ function Combo.step(snap)
       local heading = flat.Magnitude > 0.01 and flat.Unit or snap.camera.CFrame.LookVector * FLAT
       local ascent = heading * 0.25 + Vector3.new(0, 1, 0)
       if not geometry.flightClear(snap, snap.root.Position + ascent * units.toWorld(4), nil) then
+        current.aimBlocked = true
         releaseSteering()
         finishRocket(snap)
         return true
@@ -258,8 +285,8 @@ function Combo.step(snap)
       return true
     end
   end
-  local direction = point - snap.root.Position
   if direction.Magnitude < 0.001 or not geometry.flightClear(snap, point, chosen.character) then
+    current.aimBlocked = true
     releaseSteering()
     return true
   end
@@ -269,8 +296,9 @@ function Combo.step(snap)
   end
   if flight(snap) then
     native.equip(snap, current.tool)
-    if mace.prepareLanding(snap) then
-      releaseSteering()
+    -- Wind Burst may leave us within reach while still rising. Turn the flight
+    -- downward first; proximity alone must not cancel the new glide immediately.
+    if snap.root.AssemblyLinearVelocity.Y < -units.toWorld(0.5) and mace.prepareLanding(snap) then
       enter(snap, "fall")
       return true
     end
@@ -291,10 +319,40 @@ function Combo.renderAim(snap, dt)
   if not Combo.active() then
     return false
   end
-  if steering then
-    mace.aim(snap, steering.direction)
+  local current = session
+  if not current or current.character ~= snap.character or current.aimBlocked or not current.chosen then
+    return true
   end
-  mace.renderAim(snap, dt)
+  local chosen = current.chosen
+  if not chosen.root.Parent or chosen.humanoid.Health <= 0 then
+    return true
+  end
+  -- Refresh the target every render, including falling and waiting for Wind Burst.
+  local point = geometry.point(chosen.character, chosen.root)
+  local distance = (point - snap.eye).Magnitude
+  local lead = math.clamp(distance / math.max(snap.root.AssemblyLinearVelocity.Magnitude, units.toWorld(20)), 0, 0.25)
+  point += chosen.root.AssemblyLinearVelocity * lead
+  local direction = point - snap.eye
+  if current.phase == "launch" and steering then
+    direction = steering.direction
+  end
+  if direction.Magnitude < 0.001 then
+    return true
+  end
+  steer(snap, direction)
+  local camera = snap.camera
+  local visualDirection = current.phase == "launch" and direction or point - camera.CFrame.Position
+  if visualDirection.Magnitude < 0.001 then
+    return true
+  end
+  -- Keep our rotation between renders: the native camera may rebuild its pose every frame.
+  if current.camera ~= camera then
+    current.camera, current.rotation = camera, camera.CFrame.Rotation
+  end
+  local desired = frameAt(Vector3.zero, visualDirection.Unit).Rotation
+  local elapsed = math.clamp(dt or 1 / 60, 0, 0.05)
+  current.rotation = current.rotation:Lerp(desired, 1 - math.exp(-30 * elapsed))
+  camera.CFrame = CFrame.new(camera.CFrame.Position) * current.rotation
   return true
 end
 function Combo.state() return session and { phase = session.phase, hits = session.hits } or { phase = "waiting", hits = 0 } end
@@ -312,9 +370,9 @@ Combo.__contract = {
   },
   requiresMethods = {
     Native = { "snapshot", "blocked", "jump", "startGlide", "stopGlide", "realAim", "find", "equip", "use" },
-    Mace = { "reset", "prepareLanding", "prepare", "strike", "aim", "renderAim" },
+    Mace = { "reset", "prepareLanding", "prepare", "strike" },
     Target = { "pin", "flight" },
-    Geometry = { "maceKind", "allowed", "grounded", "flightClear" },
+    Geometry = { "maceKind", "allowed", "grounded", "flightClear", "point" },
     Units = { "toBlocks", "toWorld" },
     Inventory = { "slots", "manual" },
     Cycle = { "create", "step", "cancel" },

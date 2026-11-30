@@ -183,6 +183,9 @@ end
 
     def test_native_and_mace_consumed_apis_are_declared(self):
         bindings = {
+            'mcpcombo': {'native': 'Native', 'mace': 'Mace', 'target': 'Target',
+                         'geometry': 'Geometry', 'units': 'Units', 'inventory': 'Inventory',
+                         'cycle': 'Cycle', 'utils': 'Utils'},
             'mcpnative': {'geometry': 'Geometry', 'inventory': 'Inventory', 'bridge': 'Bridge',
                           'utils': 'Utils', 'actions': 'Actions'},
             'mcpmace': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',
