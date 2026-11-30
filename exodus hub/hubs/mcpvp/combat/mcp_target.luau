@@ -4,10 +4,14 @@ local Target = {}
 local geometry, native, units, tuning, players, aim
 local owner, fight, health, attempted, recent
 local pinned
+local combatCeiling
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
   geometry, native, units, tuning, players, aim = deps.Geometry, deps.Native, deps.Units, deps.Options.tuning, game:GetService("Players"), deps.Aim
+  local source = game:GetService("ReplicatedStorage"):FindFirstChild("SpawnBowRules")
+  local ok, rules = pcall(function() return source and require(source) end)
+  combatCeiling = ok and type(rules) == "table" and tonumber(rules.MinCombatY) or nil
   return true
 end
 function Target.reset()
@@ -187,20 +191,40 @@ local function select(snap, value)
   value.id, attempted, swings = serial, nil, {}
 end
 function Target.pin(value) pinned = value end
+local function flightCandidate(player, snap, range)
+  if
+    not player
+    or player:GetAttribute("InArena") ~= true
+    or player:GetAttribute("ArenaProtected") == true
+    or player:GetAttribute("DuelCombatActive") == false
+    or player:GetAttribute("Dead") == true
+  then
+    return nil
+  end
+  local value = candidate(player, snap, range)
+  if not value or value.character:GetAttribute("ArenaProtected") == true or value.character:GetAttribute("DuelCombatActive") == false then
+    return nil
+  end
+  -- Exclude grounded lobby occupants even during a stale InArena replication window.
+  if combatCeiling and value.root.Position.Y >= combatCeiling and value.character:GetAttribute("VoxelGrounded") == true then
+    return nil
+  end
+  return value
+end
 function Target.flight(snap, preferred)
-  local best, retained
+  local best
+  local retained = preferred and flightCandidate(preferred.player, snap, 48)
+  if retained and retained.character ~= preferred.character then
+    retained = nil
+  end
   for _, player in ipairs(players:GetPlayers()) do
-    local value = candidate(player, snap, 48)
+    local value = flightCandidate(player, snap, 48)
     if value and geometry.flightClear(snap, value.root.Position, value.character) then
-      if preferred and preferred.character == value.character then
-        retained = value
-      end
       if not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId then
         best = value
       end
     end
   end
-  -- A previous distant fight never outranks somebody in the nearby group.
   if best and best.distance <= 12 then
     return retained and retained.distance <= 12 and retained or best
   end

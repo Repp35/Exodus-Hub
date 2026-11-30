@@ -92,6 +92,27 @@ local function enter(snap, phase)
   session.phase, session.at = phase, snap.now
 end
 local function gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
+local function equip(snap, item)
+  if not item or not item.Parent then return false end
+  local current = session
+  if snap.character:FindFirstChildOfClass("Tool") == item then
+    current.equipRequest = nil
+    return true
+  end
+  local request = current.equipRequest
+  if request and request.tool == item and snap.now >= request.deadline then
+    current.equipRequest = nil
+    return false -- 100ms maximum per attempt; retry without claiming it equipped
+  end
+  if not request or request.tool ~= item then
+    current.equipRequest = { tool = item, deadline = snap.now + 0.1 }
+  end
+  if native.equip(snap, item) and snap.character:FindFirstChildOfClass("Tool") == item then
+    current.equipRequest = nil
+    return true
+  end
+  return false
+end
 local function flight(snap)
   local current = session
   if snap.player:GetAttribute("LocalGliding") == true then
@@ -107,7 +128,7 @@ local function flight(snap)
   local takeoff = current.takeoff
   if not takeoff then
     local firework = native.find(snap, "FireworkRocket", true)
-    if not firework or not native.equip(snap, firework) or snap.character:FindFirstChildOfClass("Tool") ~= firework then
+    if not firework or not equip(snap, firework) or snap.character:FindFirstChildOfClass("Tool") ~= firework then
       return false -- never jump before the rocket is actually in hand
     end
     if geometry.grounded(snap) then
@@ -140,7 +161,7 @@ local function flight(snap)
       and snap.humanoid.Jump == false
       and not geometry.grounded(snap)
       and firework
-      and native.equip(snap, firework)
+      and equip(snap, firework)
       and snap.character:FindFirstChildOfClass("Tool") == firework
       and native.startGlide(snap)
     then
@@ -177,6 +198,9 @@ local function serviceRocket(snap, direction, allowed)
   if not action then
     return false
   end
+  if action.phase == "equip" and allowed ~= false and not equip(snap, action.tool) then
+    return true
+  end
   if cycle.step(action, snap, direction, allowed) then
     session.rocket = nil
     session.rocketAt = snap.now + 0.1
@@ -197,8 +221,9 @@ local function rocket(snap, direction)
   end
   session.rocket = cycle.create(snap, "combo_rocket", item)
   session.rocket.previous = session.tool
-  session.rocketAt = snap.now + 0.4
-  cycle.step(session.rocket, snap, direction, true)
+  session.rocket.timeout = 0.3
+  session.rocketAt = snap.now + 0.1
+  serviceRocket(snap, direction, true)
 end
 local function restart(snap)
   local current = session
@@ -220,7 +245,9 @@ local function scheduleRepeat(snap)
   current.repeatReady = false
   enter(snap, "rebound")
   current.repeatScope = scope.child()
-  current.repeatScope.delay(0.1, function()
+  native.releaseJump(snap)
+  current.takeoff = { phase = "release", at = snap.now }
+  current.repeatScope.delay(0.3, function()
     if session == current and Combo.active() then
       current.repeatReady = true
     end
@@ -351,8 +378,12 @@ function Combo.step(snap)
   if current.phase == "rebound" then
     steer(snap, direction)
     serviceRocket(snap, direction.Unit, false)
+    local firework = native.find(snap, "FireworkRocket", true)
+    if firework then
+      equip(snap, firework)
+    end
     if current.repeatReady and height >= 1.5 then
-      current.takeoff, current.hasFlown, current.hadDescent = nil, false, false
+      current.hasFlown, current.hadDescent = false, false
       current.hitAt, current.attemptAt = nil, nil
       current.cycleAt = snap.now
       enter(snap, "approach") -- timer + actual clearance, then fly down at the same opponent
@@ -367,7 +398,7 @@ function Combo.step(snap)
     else
       local flat = (point - snap.root.Position) * FLAT
       local heading = flat.Magnitude > 0.01 and flat.Unit or snap.camera.CFrame.LookVector * FLAT
-      local ascent = heading * 0.85 + Vector3.new(0, 0.6, 0)
+      local ascent = heading * 0.15 + Vector3.new(0, 1, 0)
       if not geometry.flightClear(snap, snap.root.Position + ascent * units.toWorld(4), nil) then
         current.aimBlocked = true
         releaseSteering()
@@ -390,7 +421,7 @@ function Combo.step(snap)
     if serviceRocket(snap, direction.Unit, true) then
       return true
     end
-    if not native.equip(snap, current.tool) then
+    if not equip(snap, current.tool) then
       return true
     end
     -- The regular combat pipeline decides when to cancel glide and strike.
@@ -427,13 +458,12 @@ function Combo.renderAim(snap, dt)
   if direction.Magnitude < 0.001 then
     return true
   end
-  -- Flight pitch and visible aim have different jobs. Keep the camera on the
-  -- nearby opponent while preserving the flight direction chosen by physics.
+  -- Takeoff looks upward until measured clearance; approach then tracks the opponent.
   if steering then
     steer(snap, steering.direction)
   end
   local camera = snap.camera
-  local visualDirection = point - camera.CFrame.Position
+  local visualDirection = current.phase == "launch" and steering and steering.direction or point - camera.CFrame.Position
   if visualDirection.Magnitude < 0.001 then
     return true
   end
