@@ -162,12 +162,12 @@ function Native.equip(snap, tool, inventoryWeapon)
         return selected
       end
     end
-    if not inventoryWeapon or geometry.stats(tool).type ~= "axe" then
+    if not inventoryWeapon or (geometry.stats(tool).type ~= "axe" and tool:GetAttribute("ClassItem") ~= "FireworkRocket") then
       expected = nil
       return false
     end
   end
-  if inventoryWeapon and geometry.stats(tool).type == "axe" then
+  if inventoryWeapon and (geometry.stats(tool).type == "axe" or tool:GetAttribute("ClassItem") == "FireworkRocket") then
     local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
     snap.tool = snap.character:FindFirstChildOfClass("Tool")
     if ok and snap.tool == tool then
@@ -413,6 +413,8 @@ function Native.useState(snap, action, effect)
     if expiry > (action.effectBefore or 0) and expiry > workspace:GetServerTimeNow() then
       evidence = true
     end
+  elseif action.rocketSerial ~= nil and (snap.character:GetAttribute("RocketBoostSerial") or 0) ~= action.rocketSerial then
+    evidence = true
   elseif consumed then
     evidence = true
   end
@@ -422,6 +424,7 @@ function Native.beginUse(snap, action, direction, effect)
   if action.character ~= snap.character or snap.character:FindFirstChildOfClass("Tool") ~= action.tool or action.status ~= "prepared" then
     return false
   end
+  action.rocketSerial = action.tool:GetAttribute("ClassItem") == "FireworkRocket" and (snap.character:GetAttribute("RocketBoostSerial") or 0) or nil
   action.count = tonumber(action.tool:GetAttribute("Count")) or 0
   action.effectBefore = effect and (tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0) or nil
   -- Register before dispatch: synchronous callbacks may already observe this request.

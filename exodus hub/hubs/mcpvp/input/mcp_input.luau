@@ -1,9 +1,9 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope, mace
+local modules, scope, mace, combo
 function Input.setup(deps)
-  mace = deps.Mace
+  mace, combo = deps.Mace, deps.Combo
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -36,6 +36,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
   local function gate(snap, direction)
     if not modules.utils.isActive() then
       return true
+    end
+    if combo.active() then
+      return false
     end
     if mace.canUse(snap) then
       return false
@@ -173,6 +176,7 @@ end
 Input.__contract = {
   provides = { "setup", "bind", "teardown" },
   requires = {
+    Combo = "mcpcombo",
     Utils = "utils",
     Native = "mcpnative",
     Geometry = "mcpgeometry",
@@ -182,6 +186,7 @@ Input.__contract = {
     Mace = "mcpmace",
   },
   requiresMethods = {
+    Combo = { "active" },
     Mace = { "canUse" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate" },

@@ -7,7 +7,7 @@ function Runtime.reset()
   if not modules then
     return
   end
-  for _, name in ipairs({ "mcpcombat", "mcpshield", "autopearl", "mcptarget", "mcpaim", "mcpsurvival", "mcpsupplies", "mcpinventory", "mcpnative" }) do
+  for _, name in ipairs({ "mcpcombo", "mcpcombat", "mcpshield", "autopearl", "mcptarget", "mcpaim", "mcpsurvival", "mcpsupplies", "mcpinventory", "mcpnative" }) do
     local ok, reason = pcall(modules[name].reset)
     if not ok then
       modules.utils.recordError("mcpvp.reset." .. name, tostring(reason))
@@ -62,6 +62,7 @@ function Runtime.bind(loaded)
     return snap
   end
   local function cancelItems()
+    loaded.mcpcombo.reset(true)
     loaded.mcpshield.reset(true)
     loaded.mcpapple.reset(true)
     loaded.mcpmace.reset(true)
@@ -99,6 +100,7 @@ function Runtime.bind(loaded)
           local operation = native.attackFeedback(current, rejected)
           if operation and operation.mode == "mace" then
             loaded.mcpmace.confirmHit(current, rejected, operation.target, operation)
+            loaded.mcpcombo.confirmHit(current, rejected, operation.target, operation)
           elseif operation and operation.mode == "melee" then
             target.hit(os.clock(), rejected)
           elseif current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
@@ -122,6 +124,12 @@ function Runtime.bind(loaded)
         end
         return
       end
+      if loaded.mcpcombo.active() then
+        if loaded.mcpcombo.prepare(snap) then
+          melee.prepare(snap, loaded.mcpcombo.target())
+        end
+        return
+      end
       if target.observe(snap) then
         native.clearAim()
         loaded.mcpmelee.reset()
@@ -136,6 +144,12 @@ function Runtime.bind(loaded)
       if not snap then
         return
       end
+      if loaded.mcpcombo.active() then
+        if loaded.mcpcombo.striking() then
+          melee.strike(snap)
+        end
+        return
+      end
       pearl.trackRange(snap)
       melee.strike(snap)
     end)
@@ -147,6 +161,9 @@ function Runtime.bind(loaded)
       loaded.mcpinventory.present()
       local snap = snapshot()
       if snap then
+        if loaded.mcpcombo.active() then
+          return
+        end
         survival.move(snap)
         if loaded.mcpcamera.manual() then
           native.clearAim()
@@ -203,13 +220,47 @@ function Runtime.bind(loaded)
       end
     end)
   end)
+  scope.connect(service.PreAnimation, function()
+    if loaded.mcpcombo.active() then
+      run("combo", function()
+        local snap = snapshot()
+        if snap then
+          loaded.mcpcombo.apply(snap)
+        end
+      end)
+    end
+  end)
+  local comboBinding = "ExodusMCPCombo_" .. tostring(scope)
+  scope.add(function() service:UnbindFromRenderStep(comboBinding) end)
+  service:BindToRenderStep(comboBinding, Enum.RenderPriority.Camera.Value + 3, function(dt)
+    if loaded.mcpcombo.active() then
+      run("combo", function()
+        local snap = snapshot()
+        if snap then
+          loaded.mcpcombo.render(snap, dt)
+        end
+      end)
+    end
+  end)
   return { mode = "mcpvp" }
 end
 function Runtime.command(kind)
   if not modules or not modules.utils.isActive() then
     return false
   end
+  if kind == "rocket" and modules.mcpcombo.active() then
+    modules.mcpcombo.reset()
+    return true
+  end
   local snap = modules.mcpnative.snapshot()
+  if kind == "rocket" and snap then
+    Runtime.reset()
+    owner = snap.character
+    return modules.mcpcombo.start(snap)
+  end
+  if modules.mcpcombo.active() then
+    return false
+  end
   if kind == "pursue" and snap then
     return modules.autopearl.pursue(snap)
   end
@@ -242,12 +293,15 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
+      onRocketCombo = function() return Runtime.command("rocket") end,
+      isRocketComboActive = loaded.mcpcombo.active,
       onWindFeet = function() return Runtime.command("wind") end,
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,
     },
     getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history() } end,
     updateBlockers = {
+      loaded.mcpcombo.active,
       loaded.mcpshield.busy,
       loaded.autopearl.pending,
       loaded.mcpsupplies.busy,
