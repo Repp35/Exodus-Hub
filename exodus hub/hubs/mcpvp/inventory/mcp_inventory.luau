@@ -7,8 +7,10 @@ local controller
 local actions, scope
 local nextControllerScan = 0
 local dispatching = false
+local nextSlotsScan = 0
 local selectionSerial, selectionCharacter, selectionTool = 0, nil, nil
 function Inventory.setup(deps)
+  Inventory.teardown()
   utils, bridge, actions = deps.Utils, deps.Bridge, deps.Actions
   scope = deps.Lifetime.scope()
   controller, nextControllerScan = nil, 0
@@ -25,10 +27,15 @@ function Inventory.slots()
   local fn = bridge.get("refresh")
   if fn ~= cachedFn then
     cachedFn, values = fn, nil
+    nextSlotsScan = 0
   end
   if values then
     return values
   end
+  if os.clock() < nextSlotsScan then
+    return nil
+  end
+  nextSlotsScan = os.clock() + 0.25
   local upvalues = bridge.upvalues(fn)
   if not upvalues then
     return nil
@@ -140,7 +147,7 @@ local function setOpen(value)
   if matches() then
     return true
   end
-  local fn = bridge.get("open")
+  local fn = lease and lease.close or bridge.get("open")
   if fn then
     pcall(fn, value)
   end
@@ -171,7 +178,17 @@ function Inventory.open(snap)
     return false
   end
   if not lease then
-    lease = { character = snap.character, owned = not visible(), frames = 0, deadline = snap.now + 3 }
+    local input = game:GetService("UserInputService")
+    lease = {
+      character = snap.character,
+      owned = not visible(),
+      close = bridge.get("open"),
+      menu = snap.player:GetAttribute("MenuOpen"),
+      mouse = input.MouseBehavior,
+      icon = input.MouseIconEnabled,
+      frames = 0,
+      deadline = snap.now + 3,
+    }
   end
   lease.closeRequested = nil
   if not visible() then
@@ -193,7 +210,17 @@ function Inventory.close(force)
   if lease.owned then
     if not setOpen(false) then
       lease.closeRequested = true
-      return false
+      if not force then
+        return false
+      end
+      -- The native inventory owns these bindings. A partially failed close must
+      -- not keep overriding camera input after our lease/session has ended.
+      game:GetService("RunService"):UnbindFromRenderStep("PillarsInventoryMouse")
+      game:GetService("ContextActionService"):UnbindAction("InventoryController")
+      local input = game:GetService("UserInputService")
+      input.MouseBehavior, input.MouseIconEnabled = lease.mouse, lease.icon
+      utils.getLocalPlayer():SetAttribute("MenuOpen", lease.menu)
+      utils.recordError("mcpvp.inventory.close", "Fechamento nativo falhou; bloqueios do inventário liberados")
     end
   end
   lease = nil
@@ -350,12 +377,16 @@ function Inventory.reset()
   retryAt = 0
 end
 function Inventory.teardown()
-  Inventory.reset()
+  if utils then
+    Inventory.reset()
+  end
   if scope then
     scope.destroy()
     scope = nil
   end
   pending, cachedFn, values, controller = nil, nil, nil, nil
+  selectionSerial, selectionCharacter, selectionTool, dispatching = 0, nil, nil, false
+  nextSlotsScan = 0
 end
 function Inventory.state()
   if pending and not pending.expired then

@@ -76,6 +76,8 @@ function Controller.create(context)
       action = action == true,
       title = d.title,
       draggable = false,
+      lockKey = d.lockKey or d.scaleKey and d.scaleKey .. "Locked",
+      locked = d.locked,
       size = d.size,
       shape = d.shape,
       visible = false,

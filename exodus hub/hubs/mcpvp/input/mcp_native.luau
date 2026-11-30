@@ -240,18 +240,21 @@ function Native.weapon(snap, target)
   return tool
 end
 function Native.holdUse(snap, begin)
-  if not controller or type(controller.BeginTouch) ~= "function" or type(controller.EndTouch) ~= "function" then
-    return false
-  end
   if not begin then
     if holdingUse then
-      pcall(controller.EndTouch, "Use")
+      pcall(holdingUse.controller.EndTouch, "Use")
     end
     holdingUse = nil
     return true
   end
-  if holdingUse == snap.character then
+  if not controller or type(controller.BeginTouch) ~= "function" or type(controller.EndTouch) ~= "function" then
+    return false
+  end
+  if holdingUse and holdingUse.character == snap.character then
     return true
+  end
+  if holdingUse then
+    Native.holdUse(nil, false)
   end
   if Native.blocked(snap) then
     return false
@@ -259,7 +262,11 @@ function Native.holdUse(snap, begin)
   dispatching, dispatchUntil = true, os.clock() + 0.5
   local ok, accepted = pcall(controller.BeginTouch, "Use")
   dispatching = false
-  holdingUse = ok and accepted and snap.character or nil
+  if not ok then
+    pcall(controller.EndTouch, "Use")
+    utils.recordError("mcpvp.native.hold", tostring(accepted))
+  end
+  holdingUse = ok and accepted and { character = snap.character, controller = controller } or nil
   return holdingUse ~= nil
 end
 function Native.appleDuration(tool)
@@ -298,7 +305,14 @@ local function aimFrameAt(origin, direction)
   return CFrame.lookAt(origin, origin + direction, up)
 end
 local function call(action, snap, direction)
-  if Native.blocked(snap) or action == "Use" and not potionAllowed(snap, snap.tool) then
+  if
+    typeof(direction) ~= "Vector3"
+    or direction.Magnitude ~= direction.Magnitude
+    or direction.Magnitude < 0.001
+    or direction.Magnitude == math.huge
+    or Native.blocked(snap)
+    or action == "Use" and not potionAllowed(snap, snap.tool)
+  then
     return false
   end
   local fn = bridge.get(action == "Attack" and "attack" or "use")
@@ -338,7 +352,12 @@ local function call(action, snap, direction)
     if not controller or type(controller.BeginTouch) ~= "function" or type(controller.EndTouch) ~= "function" then
       return false
     end
-    if not controller.BeginTouch(action) then
+    local began, result = pcall(controller.BeginTouch, action)
+    if not began then
+      pcall(controller.EndTouch, action)
+      error(result, 0)
+    end
+    if not result then
       return false
     end
     controller.EndTouch(action)
@@ -630,11 +649,10 @@ function Native.gate(fn)
     if dispatching or not callback then
       return previous(direction)
     end
-    local snap = Native.snapshot()
-    if not snap then
-      return previous(direction)
-    end
-    local success, allow = pcall(callback, snap, direction)
+    local success, allow = pcall(function()
+      local snap = Native.snapshot()
+      return not snap or callback(snap, direction)
+    end)
     if not success then
       utils.recordError("mcpvp.manual", tostring(allow))
       return previous(direction)
@@ -672,6 +690,7 @@ function Native.reset()
   if restoreAim then
     restoreAim()
   end
+  dispatching, dispatchUntil = false, 0
   local snap = Native.snapshot()
   if snap then
     Native.sprint(snap, false)

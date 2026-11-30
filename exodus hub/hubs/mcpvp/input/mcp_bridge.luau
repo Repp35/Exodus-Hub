@@ -3,6 +3,7 @@
 local Bridge = {}
 local utils, owner, nextScan = nil, nil, 0
 local functions, probes = {}, {}
+local scanDelay = 1
 local names = {
   VoxelCombatClient = { performAttack = "attack" },
   ItemClient = { use = "use" },
@@ -57,7 +58,7 @@ end
 function Bridge.get(key)
   local scripts = utils.getLocalPlayer():FindFirstChild("PlayerScripts")
   if scripts ~= owner then
-    owner, functions, probes, nextScan = scripts, {}, {}, 0
+    owner, functions, probes, nextScan, scanDelay = scripts, {}, {}, 0, 1
   end
   local cached = functions[key]
   if cached and cached.source.Parent == scripts then
@@ -80,7 +81,7 @@ function Bridge.get(key)
   if os.clock() < nextScan or type(env.getgc) ~= "function" then
     return nil
   end
-  nextScan = os.clock() + 1
+  nextScan = now + scanDelay
   local ok, objects = pcall(env.getgc, false)
   if not ok or type(objects) ~= "table" then
     return nil
@@ -124,6 +125,9 @@ function Bridge.get(key)
       functions[field] = entry
     end
   end
+  -- Executors may never expose every native closure. Back off full GC scans
+  -- while keeping the cheap signal-based discovery responsive.
+  scanDelay = math.min(8, scanDelay * 2)
   return functions[key] and functions[key].fn
 end
 function Bridge.upvalues(fn)
@@ -136,7 +140,7 @@ function Bridge.upvalues(fn)
   return ok and type(values) == "table" and values or nil
 end
 function Bridge.teardown()
-  owner, functions, probes, nextScan = nil, {}, {}, 0
+  owner, functions, probes, nextScan, scanDelay = nil, {}, {}, 0, 1
 end
 Bridge.__contract =
   { provides = { "setup", "get", "upvalues", "teardown" }, requires = { Utils = "utils" }, requiresMethods = { Utils = { "getLocalPlayer" } } }

@@ -324,31 +324,40 @@ function Context.create(deps, deviceDesktop)
   trackConn(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera))
   bindCamera()
   context.updateResponsiveScale = updateResponsiveScale
+  local destroying = false
   function context.destroy()
-    if not context.scope.alive then
+    if destroying or not context.scope.alive then
       return
     end
+    destroying, UIState.closing = true, true
+    local function dispose(callback)
+      local ok, reason = pcall(callback)
+      if not ok then
+        warn("[Exodus] UI cleanup failed: " .. tostring(reason))
+      end
+    end
     if UIState.manualHoldInput then
-      local primary = context.inputDefinition.primary
+      UIState.manualHoldInput = nil
+      local primary = context.inputDefinition and context.inputDefinition.primary
       if primary and deps.Controls[primary.write] then
-        deps.Controls[primary.write](false)
+        dispose(function() deps.Controls[primary.write](false) end)
       end
     end
     if context.pages then
-      context.pages.destroy()
+      dispose(context.pages.destroy)
     end
     if context.kit then
-      context.kit.destroy()
+      dispose(context.kit.destroy)
     end
     context.scope.destroy()
     if context.refs.screenGui then
-      context.refs.screenGui:Destroy()
+      dispose(function() context.refs.screenGui:Destroy() end)
     end
     if context.refs.informationGui then
-      context.refs.informationGui:Destroy()
+      dispose(function() context.refs.informationGui:Destroy() end)
     end
     if context.notifications then
-      context.notifications.clear("closing")
+      dispose(function() context.notifications.clear("closing") end)
     end
     table.clear(context.refs)
   end

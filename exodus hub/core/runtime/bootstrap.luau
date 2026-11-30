@@ -8,6 +8,22 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   loaded.gamecontext.configure(profile)
   profile = loaded.gamecontext.getProfile()
   local utils = loaded.utils
+  local miniLocks = {}
+  for _, module in pairs(loaded) do
+    local config = module.__config
+    if config then
+      for key, kind in pairs(table.clone(config.schema or {})) do
+        if kind == "miniScale" and key:sub(-5) == "Scale" and key ~= "MiniUIScale" then
+          local lockKey = key .. "Locked"
+          assert(config.schema[lockKey] == nil or config.schema[lockKey] == "boolean", "Invalid Mini UI lock: " .. lockKey)
+          config.schema[lockKey] = "boolean"
+          config.defaults = config.defaults or {}
+          config.defaults[lockKey] = false
+          miniLocks[key] = lockKey
+        end
+      end
+    end
+  end
   local miniScale = {
     read = function() return utils.getConfigValue("MiniUIScale") end,
     observe = function(callback)
@@ -64,7 +80,7 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   for _, section in ipairs(sections) do
     universal[#universal + 1] = section.definition
   end
-  loaded.uiconfig.configure(definitions, universal)
+  loaded.uiconfig.configure(definitions, universal, miniLocks)
   loaded.config.reset()
   for name, module in pairs(loaded) do
     if module.__config then

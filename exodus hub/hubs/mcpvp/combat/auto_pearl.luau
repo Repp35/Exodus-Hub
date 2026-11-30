@@ -69,6 +69,10 @@ function Pearl.trackRange(snap)
   end
 end
 function Pearl.observe(snap)
+  if snap.pearlObserved then
+    return
+  end
+  snap.pearlObserved = true
   Pearl.trackRange(snap)
   local value = target.tracked(snap)
   motion = value and prediction.sample(value.root, value.character, snap.now, motion) or nil
@@ -346,7 +350,9 @@ function Pearl.prepare(snap)
       restore(snap)
       discard(snap, "not_player_initiated")
     end
-    if not shot or not shot.manual then return end
+    if not shot or not shot.manual then
+      return
+    end
   end
   if shot then
     advance(snap)
@@ -455,7 +461,21 @@ Pearl.__contract = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem" },
     Geometry = { "direction", "pearlSafe", "melee", "swordMode" },
-    Target = { "initiated", "current", "tracked", "near", "abandon", "isCurrent", "chasing", "beginTransit", "endTransit", "pursuing", "recent", "pursue", "arrived" },
+    Target = {
+      "initiated",
+      "current",
+      "tracked",
+      "near",
+      "abandon",
+      "isCurrent",
+      "chasing",
+      "beginTransit",
+      "endTransit",
+      "pursuing",
+      "recent",
+      "pursue",
+      "arrived",
+    },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept", "direct" },
     Utils = { "getConfigValue", "recordError" },

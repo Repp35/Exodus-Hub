@@ -126,7 +126,7 @@ function Controller.create(context)
       pcall(function() gui[property] = value and true or previous end)
     end
   end
-  local controllerNavigation = UIS.GamepadEnabled
+  local controllerNavigation = UIS:GetLastInputType().Name:match("^Gamepad") ~= nil
   local function focusFirst()
     local panel = context.refs.configPanel
     if not panel then
@@ -139,13 +139,12 @@ function Controller.create(context)
       end
     end
   end
-  trackConn(
-    UIS.LastInputTypeChanged:Connect(function(kind) controllerNavigation = kind.Name:match("^Gamepad") ~= nil or kind == Enum.UserInputType.Keyboard end)
-  )
+  trackConn(UIS.LastInputTypeChanged:Connect(function(kind) controllerNavigation = kind.Name:match("^Gamepad") ~= nil end))
   trackConn(context.services.RunService.Heartbeat:Connect(function()
     local selected = gui.SelectedObject
-    setNavigation(UIState.panelOpen and controllerNavigation)
-    if UIState.panelOpen and controllerNavigation then
+    local navigating = UIState.panelOpen and not UIState.closing and context.refs.screenGui.Enabled and controllerNavigation
+    setNavigation(navigating)
+    if navigating then
       if not visible(selected) then
         focusFirst()
       end

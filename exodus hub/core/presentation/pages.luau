@@ -3,6 +3,7 @@
 -- @modules uiconfig
 local UIConfig = {}
 local pages = {}
+local miniLocks = {}
 local function copy(value)
   if type(value) ~= "table" then
     return value
@@ -13,7 +14,8 @@ local function copy(value)
   end
   return result
 end
-function UIConfig.configure(definitions, universal)
+function UIConfig.configure(definitions, universal, locks)
+  miniLocks = copy(locks or {})
   pages = copy(definitions)
   for _, page in ipairs(pages) do
     if page.id == "indeed" then
@@ -50,6 +52,69 @@ function UIConfig.getPages(definition)
     assert(addition.page == "indeed" and addition.sectionTitle, "Only named universal extensions are supported")
     local page = assert(byId[addition.page], "Unknown extension page")
     page.sections[#page.sections + 1] = { title = addition.sectionTitle, column = 1, components = copy(addition.components or {}) }
+  end
+  local parents, parentOrder, captions, emitted = {}, {}, {}, {}
+  for _, mini in ipairs(definition.miniBalls or {}) do
+    if mini.scaleKey and mini.visibleKey then
+      parents[mini.scaleKey] = mini.visibleKey
+      parentOrder[#parentOrder + 1] = mini.scaleKey
+      captions[mini.scaleKey] = mini.title or mini.label or mini.id
+    end
+  end
+  local function lockControl(key, parentKey, source, title)
+    emitted[key] = true
+    return {
+      kind = "toggle",
+      title = title or "Travar posição",
+      description = "Impede arrastar esta Mini UI. O botão continua funcionando.",
+      key = miniLocks[key],
+      parentKey = parentKey,
+      mobileOnly = source.mobileOnly,
+      desktopOnly = source.desktopOnly,
+      requiresCapability = source.requiresCapability,
+      abilityOnly = source.abilityOnly,
+      visibleWhen = source.visibleWhen,
+    }
+  end
+  for _, page in ipairs(result) do
+    for _, section in ipairs(page.sections or {}) do
+      local components = {}
+      for _, component in ipairs(section.components or {}) do
+        components[#components + 1] = component
+        local lockKey = miniLocks[component.key]
+        if lockKey and component.parentKey and not emitted[component.key] then
+          components[#components + 1] = lockControl(component.key, component.parentKey, component)
+        end
+        for _, key in ipairs(parentOrder) do
+          local parentKey = parents[key]
+          if component.key == parentKey and miniLocks[key] and not emitted[key] then
+            components[#components + 1] = lockControl(key, parentKey, component)
+          end
+        end
+      end
+      section.components = components
+    end
+  end
+  -- Native replacements and Mini UIs without a visibility row still expose
+  -- their individual lock through the shared settings group.
+  local remaining = {}
+  for key in pairs(miniLocks) do
+    if not emitted[key] then
+      remaining[#remaining + 1] = key
+    end
+  end
+  table.sort(remaining)
+  for _, page in ipairs(result) do
+    for _, section in ipairs(page.sections or {}) do
+      for _, component in ipairs(table.clone(section.components or {})) do
+        if component.key == "MiniUISettings" then
+          for _, key in ipairs(remaining) do
+            local caption = captions[key] or key:gsub("Scale$", "")
+            section.components[#section.components + 1] = lockControl(key, component.key, {}, "Travar " .. caption)
+          end
+        end
+      end
+    end
   end
   return result
 end

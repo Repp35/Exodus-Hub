@@ -58,12 +58,7 @@ function Combat.serviceTotem(snap)
   return supplies.totemStep(
     snap,
     function()
-      return not apple.busy()
-        and not survival.busy()
-        and not pearl.busy()
-        and not native.busy()
-        and not mace.windBusy()
-        and not mace.totemBlocked(snap)
+      return not apple.busy() and not survival.busy() and not pearl.busy() and not native.busy() and not mace.windBusy() and not mace.totemBlocked(snap)
     end
   )
 end
@@ -174,7 +169,7 @@ function Combat.strike(snap)
     return
   end
   if not geometry.swordMode(snap) and (phase == "mace" or mace.canUse(snap)) then
-    if not apple.busy() and not supplies.busy() and not pearl.busy() and not mace.windBusy() then
+    if not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not mace.windBusy() then
       mace.strike(snap)
     end
   elseif phase == "melee" and not occupied() then

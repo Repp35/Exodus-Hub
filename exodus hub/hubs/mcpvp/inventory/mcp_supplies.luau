@@ -106,6 +106,10 @@ function Supplies.manualEdit(snap, dropping)
   end
 end
 function Supplies.observe(snap)
+  if snap.suppliesObserved then
+    return
+  end
+  snap.suppliesObserved = true
   synchronize(snap)
   inventory.step(snap)
   if inventory.manual() then

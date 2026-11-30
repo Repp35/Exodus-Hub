@@ -7,13 +7,12 @@ function Runtime.reset()
   if not modules then
     return
   end
-  modules.mcpcombat.reset()
-  modules.autopearl.reset()
-  modules.mcptarget.reset()
-  modules.mcpaim.reset()
-  modules.mcpsurvival.reset()
-  modules.mcpsupplies.reset()
-  modules.mcpnative.reset()
+  for _, name in ipairs({ "mcpcombat", "autopearl", "mcptarget", "mcpaim", "mcpsurvival", "mcpsupplies", "mcpinventory", "mcpnative" }) do
+    local ok, reason = pcall(modules[name].reset)
+    if not ok then
+      modules.utils.recordError("mcpvp.reset." .. name, tostring(reason))
+    end
+  end
 end
 function Runtime.teardown()
   if scope then
@@ -78,7 +77,7 @@ function Runtime.bind(loaded)
       return
     end
     if old then
-      old.connection:Disconnect()
+      scope.remove(old.connection)
       remotes[name] = nil
     end
     if remote and remote:IsA("RemoteEvent") then
@@ -137,9 +136,6 @@ function Runtime.bind(loaded)
         return
       end
       pearl.trackRange(snap)
-      if survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
-        return
-      end
       melee.strike(snap)
     end)
   end)

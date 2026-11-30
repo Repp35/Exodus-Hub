@@ -23,6 +23,47 @@ class MCPvPContracts(contracts.InternalAPIContracts):
         finally:
             contracts.MANIFEST = original
 
+    def test_collision_adapter_cleanup_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/noclip_adapter.luau').read_text()
+        script = 'local source = ' + json.dumps(source, ensure_ascii=False) + '\n' + r"""
+local native = { Resolve = function(...) return ... end }
+local base = native.Resolve
+local storage = { FindFirstChild = function() return {} end }
+local game = { GetService = function(_, name)
+  if name == "ReplicatedStorage" then return storage end
+  return { LocalPlayer = {} }
+end }
+local loader = assert(loadstring(source))
+setfenv(loader, setmetatable({game = game, require = function() return native end}, {__index = getfenv()}))
+local adapter = loader()
+local dependencies = {
+  Noclip = {isEnabled = function() return false end},
+  Utils = {recordError = function() error("unexpected setup failure") end},
+}
+assert(adapter.setup(dependencies))
+local installed = native.Resolve
+assert(installed ~= base)
+local external = function(...) return installed(...) end
+native.Resolve = external
+assert(adapter.teardown())
+assert(native.Resolve == external) -- preserve a later owner's wrapper
+assert(installed(11, 22) == 11) -- retained callbacks still delegate after teardown
+assert(adapter.teardown())
+assert(adapter.setup(dependencies))
+assert(installed(33, 44) == 33) -- a new setup cannot revive a retired callback
+assert(adapter.teardown())
+assert(native.Resolve == external)
+assert(external(55, 66) == 55)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'collision_cleanup_api.luau'
+            path.write_text(script)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_native_action_confirmation(self):
         runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
         if not runtime:
@@ -110,6 +151,13 @@ for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput" }) do
 end
 assert(loaded.config.defaults().MCAutoSword == true)
 assert(loaded.config.defaults().MCAutoApple == false)
+for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
+  local lockKey = mini.scaleKey .. "Locked"
+  local descriptor = loaded.config.describe(lockKey)
+  assert(descriptor and descriptor.kind == "boolean" and descriptor.scope == "mcpvp")
+  assert(loaded.config.defaults()[lockKey] == false)
+  assert(loaded.config.validatePatch({ [lockKey] = true }))
+end
 local nativeDependencies = loaded.permissions.resolve("mcpnative", loaded)
 assert(type(nativeDependencies.Geometry.point) == "function")
 for _, name in ipairs({ "mcpnative", "mcpmelee", "mcpmace", "mcpcombat", "mcptarget", "autopearl", "mcpinput" }) do

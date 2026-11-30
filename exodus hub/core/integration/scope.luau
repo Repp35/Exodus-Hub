@@ -195,6 +195,7 @@ function GameScope.create(loaded, profile, bindings)
               "bindingKey",
               "modeKey",
               "scaleKey",
+              "lockKey",
               "squareKey",
               "widthKey",
               "heightKey",
@@ -354,6 +355,7 @@ function GameScope.create(loaded, profile, bindings)
             or field == "xKey"
             or field == "yKey"
             or field == "scaleKey"
+            or field == "lockKey"
             or field == "squareKey"
             or field == "widthKey"
             or field == "heightKey"

@@ -150,7 +150,8 @@ function Mini.install(context)
     local onText = definition.onText or (actionButton and caption or (caption ~= "" and caption .. "\nON" or "ON"))
     local offText = definition.offText or (actionButton and caption or (caption ~= "" and caption .. "\nOFF" or "OFF"))
     local dragStart, initial, dragged, held
-    local locked = definition.locked == true
+    local locked, localLocked, globalLocked = false, definition.locked == true, false
+    local lockKey = definition.lockKey or definition.scaleKey and definition.scaleKey .. "Locked"
     function handle.setLocked(value)
       locked = value == true
       if locked then
@@ -158,14 +159,25 @@ function Mini.install(context)
       end
     end
     function handle.isLocked() return locked end
+    local function refreshLock()
+      localLocked = lockKey and context.read(lockKey, definition.locked == true) == true or not lockKey and definition.locked == true
+      handle.setLocked(localLocked or globalLocked)
+    end
+    if lockKey then
+      context.bind(handle, lockKey, refreshLock)
+    end
     local lockSource = context.options.miniLocked
     if lockSource then
-      local function refreshLock() handle.setLocked(lockSource.read and lockSource.read() == true) end
-      if lockSource.observe then
-        scope.add(lockSource.observe(refreshLock))
+      local function refreshGlobalLock()
+        globalLocked = lockSource.read and lockSource.read() == true
+        refreshLock()
       end
-      refreshLock()
+      if lockSource.observe then
+        scope.add(lockSource.observe(refreshGlobalLock))
+      end
+      refreshGlobalLock()
     end
+    refreshLock()
     local sizeScale = 1
     local function paint(immediate)
       button.Text = current and onText or offText

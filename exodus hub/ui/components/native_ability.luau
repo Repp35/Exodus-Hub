@@ -25,6 +25,8 @@ function Ability.create(ability, options)
   local view = kit.Components.mini(original.Parent, {
     scaleKey = options.scaleKey,
     squareKey = options.squareKey,
+    lockKey = options.lockKey,
+    locked = options.locked,
     name = options.name,
     onText = "ON",
     offText = "OFF",
