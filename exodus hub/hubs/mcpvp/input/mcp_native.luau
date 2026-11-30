@@ -552,6 +552,11 @@ function Native.breakShield(snap, value)
   end
   return submitAttack(snap, value, direction, "shield")
 end
+function Native.releaseJump(snap)
+  if snap then
+    snap.humanoid.Jump = false
+  end
+end
 function Native.startGlide(snap)
   if Native.blocked(snap) or geometry.grounded(snap) or snap.character:GetAttribute("ArmorChest") ~= "Elytra" then
     return false
@@ -786,6 +791,7 @@ Native.__contract = {
     "breakShield",
     "stopGlide",
     "startGlide",
+    "releaseJump",
     "use",
     "useState",
     "beginUse",

@@ -51,7 +51,11 @@ end
 function Combo.reset()
   releaseSteering()
   if session then
-    cycle.cancel(session.rocket, native.snapshot(), "flight_reset")
+    local snap = native.snapshot()
+    if session.takeoff then
+      native.releaseJump(snap)
+    end
+    cycle.cancel(session.rocket, snap, "flight_reset")
   end
   session = nil
   target.pin(nil)
@@ -70,15 +74,53 @@ local function enter(snap, phase)
 end
 local function gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
 local function flight(snap)
+  local current = session
   if gliding(snap) then
+    if current.takeoff then
+      native.releaseJump(snap)
+    end
+    current.takeoff = nil
     return true
   end
-  if snap.now >= (session.jumpAt or 0) then
-    session.jumpAt = snap.now + 0.3
+  local takeoff = current.takeoff
+  if not takeoff then
     if geometry.grounded(snap) then
-      native.jump(snap)
+      if native.jump(snap) then
+        current.takeoff = { phase = "liftoff", at = snap.now }
+      end
     else
-      native.startGlide(snap)
+      -- Wind Burst already put us in the air: only the elytra jump is needed.
+      native.releaseJump(snap)
+      current.takeoff = { phase = "release", at = snap.now }
+    end
+    return false
+  end
+  local elapsed = snap.now - takeoff.at
+  if takeoff.phase == "liftoff" then
+    if elapsed >= 0.05 then
+      native.releaseJump(snap)
+      if not geometry.grounded(snap) then
+        takeoff.phase, takeoff.at = "release", snap.now
+      elseif elapsed >= 0.7 then
+        current.takeoff = nil -- retry only a ground jump that never lifted off
+      end
+    end
+  elseif takeoff.phase == "release" then
+    -- One complete movement tick with Jump=false separates the two presses.
+    native.releaseJump(snap)
+    if elapsed >= 0.06 and native.startGlide(snap) then
+      takeoff.phase, takeoff.at = "glide", snap.now
+    elseif elapsed >= 0.2 and geometry.grounded(snap) then
+      current.takeoff = nil
+    end
+  elseif takeoff.phase == "glide" then
+    if elapsed >= 0.05 then
+      native.releaseJump(snap)
+    end
+    -- Submit the second press once, then wait for glide acknowledgement.
+    -- Do not toggle Jump repeatedly while flight/replication is catching up.
+    if elapsed >= 0.2 and geometry.grounded(snap) then
+      current.takeoff = nil
     end
   end
   return false
@@ -160,6 +202,9 @@ function Combo.step(snap)
   end
   if native.blocked(snap) or inventory.manual() then
     session.aimBlocked = true
+    if session.takeoff then
+      native.releaseJump(snap)
+    end
     releaseSteering()
     return true
   end
@@ -235,7 +280,7 @@ function Combo.step(snap)
     if height >= 2.5 and (current.sawImpulse or snap.now - current.at >= 0.15) then
       mace.reset(true)
       current.cycleAt, current.sawImpulse = snap.now, nil
-      current.jumpAt = nil
+      current.takeoff = nil
       enter(snap, "approach")
     elseif geometry.grounded(snap) and snap.now - current.at >= 0.65 then
       mace.reset(true)
@@ -369,7 +414,7 @@ Combo.__contract = {
     Utils = "utils",
   },
   requiresMethods = {
-    Native = { "snapshot", "blocked", "jump", "startGlide", "stopGlide", "realAim", "find", "equip", "use" },
+    Native = { "snapshot", "blocked", "jump", "startGlide", "releaseJump", "stopGlide", "realAim", "find", "equip", "use" },
     Mace = { "reset", "prepareLanding", "prepare", "strike" },
     Target = { "pin", "flight" },
     Geometry = { "maceKind", "allowed", "grounded", "flightClear", "point" },
