@@ -112,10 +112,6 @@ function Combat.prepare(snap)
     enter(continuing)
     return
   end
-  if mace.prepareLanding(snap) then
-    enter("mace")
-    return
-  end
   if shield.prepare(snap) then
     enter("shield")
     return
@@ -142,7 +138,7 @@ function Combat.prepare(snap)
     enter("manual")
     return
   end
-  -- A falling mace contact is more urgent than inventory maintenance.
+  -- A valid mace contact is more urgent than inventory maintenance.
   if not geometry.swordMode(snap) and mace.canUse(snap) and mace.prepare(snap) then
     enter("mace")
     -- Submit an already legal contact before simulation; PostSimulation catches new contacts.
@@ -227,7 +223,6 @@ Combat.__contract = {
       "busy",
       "state",
       "canUse",
-      "prepareLanding",
       "releaseAttack",
       "observe",
       "windStep",

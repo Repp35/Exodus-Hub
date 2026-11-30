@@ -552,41 +552,19 @@ function Native.breakShield(snap, value)
   end
   return submitAttack(snap, value, direction, "shield")
 end
-function Native.stopGlide(snap)
-  if Native.blocked(snap) then
+function Native.smash(snap, value, direction)
+  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or snap.now - lastAttack < 1 / 15 then
     return false
   end
-  if controller and type(controller.BeginTouch) == "function" and type(controller.EndTouch) == "function" then
-    dispatching, dispatchUntil = true, os.clock() + 0.5
-    local ok, began = pcall(controller.BeginTouch, "Jump")
-    if ok and began then
-      pcall(controller.EndTouch, "Jump")
-    end
-    dispatching = false
-  end
-  snap.humanoid.Jump = true
-  local folder = storage:FindFirstChild("VoxelCombat")
-  local glide = folder and folder:FindFirstChild("Glide")
-  if glide and glide:IsA("RemoteEvent") then
-    local ok, reason = pcall(glide.FireServer, glide, false)
-    if not ok then
-      utils.recordError("mcpvp.glide.stop", tostring(reason))
-      return false
-    end
-  end
-  return true
-end
-function Native.smash(snap, value, direction, lead)
-  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
+  if not geometry.hit(snap, value, snap.tool, direction) then
     return false
   end
-  if lead and lead > 0 then
-    direction = geometry.maceDirection(snap, value, snap.tool, math.min(lead, 1 / 15))
-    if not direction then
-      return false
-    end
-  elseif not geometry.hit(snap, value, snap.tool, direction) then
-    return false
+  -- VoxelCombatClient.performAttack does not gate a mace click on armor or flight.
+  -- VoxelAirMovement observes Humanoid.Jump and the Jumping state. Pulse that
+  -- native jump path only at legal contact; do not wait for glide replication.
+  if snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true then
+    snap.humanoid.Jump = true
+    snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
   end
   return submitAttack(snap, value, direction, "mace")
 end
@@ -776,7 +754,6 @@ Native.__contract = {
     "attackFeedback",
     "smash",
     "breakShield",
-    "stopGlide",
     "use",
     "useState",
     "beginUse",
@@ -797,7 +774,6 @@ Native.__contract = {
     Bridge = { "get" },
     Geometry = {
       "potionGrounded",
-      "maceReady",
       "maceDirection",
       "hit",
       "ready",

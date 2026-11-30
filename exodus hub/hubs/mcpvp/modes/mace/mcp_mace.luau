@@ -2,11 +2,10 @@
 --!optimize 2
 local Mace = {}
 local native, geometry, target, inventory, units, utils
-local action, owner, spent = nil, nil, false
+local action, owner = nil, nil
 local windTool, windCount, windCharacter, windSelection
 local cycle
 local windAction, visualAim, windVisual
-local landing
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
   cycle = deps.Cycle
@@ -29,19 +28,18 @@ local function finishWindAim()
   end
 end
 function Mace.reset(manual)
-  landing = nil
   finishWindAim()
   local snap = not manual and native.snapshot() or nil
   cycle.cancel(windAction, snap, "reset")
   windAction, visualAim = nil, nil
   clear(snap)
-  owner, spent = nil, false
+  owner = nil
   if not snap or not geometry.windCharge(snap.tool) then
     windTool, windCount, windCharacter, windSelection = nil, nil, nil, nil
   end
 end
-function Mace.busy() return action ~= nil or landing ~= nil end
-function Mace.state() return action and action.phase or landing and "glide" or "idle" end
+function Mace.busy() return action ~= nil end
+function Mace.state() return action and action.phase or "idle" end
 local function windMace(snap)
   local slots = inventory.slots() or {}
   for slot = 1, 9 do
@@ -74,87 +72,13 @@ local function weapon(snap)
 end
 function Mace.releaseAttack()
   action, visualAim, windVisual = nil, nil, nil
-  spent = false
   native.clearAim("mace")
 end
 function Mace.releaseAim()
   visualAim, windVisual = nil, nil
   native.clearAim("mace")
 end
-function Mace.canUse(snap)
-  return enabled()
-    and not inventory.manual()
-    and weapon(snap) ~= nil
-    and snap.character:GetAttribute("Gliding") ~= true
-    and snap.player:GetAttribute("LocalGliding") ~= true
-    and not geometry.grounded(snap)
-    and snap.root.AssemblyLinearVelocity.Y < 0
-    and not snap.humanoid.Sit
-    and not snap.humanoid.PlatformStand
-    and snap.character:GetAttribute("LocalInWater") ~= true
-    and snap.character:GetAttribute("InWater") ~= true
-    and snap.character:GetAttribute("InLava") ~= true
-end
-function Mace.prepareLanding(snap)
-  if
-    landing
-    and (
-      not enabled()
-      or landing.character ~= snap.character
-      or landing.selection ~= snap.selection
-      or snap.now >= landing.deadline
-      or geometry.grounded(snap)
-      or inventory.manual()
-    )
-  then
-    landing = nil
-  end
-  if landing then
-    if snap.character:GetAttribute("Gliding") == true or snap.player:GetAttribute("LocalGliding") == true then
-      return true
-    end
-    if not native.equip(snap, landing.tool) then
-      return true
-    end
-    native.keep(landing.tool)
-    if snap.root.AssemblyLinearVelocity.Y >= 0 then
-      return true
-    end
-    landing = nil
-    return false
-  end
-  if
-    not enabled()
-    or inventory.manual()
-    or native.blocked(snap)
-    or geometry.grounded(snap)
-    or snap.humanoid.Sit
-    or snap.humanoid.PlatformStand
-    or snap.character:GetAttribute("Gliding") ~= true and snap.player:GetAttribute("LocalGliding") ~= true
-  then
-    return false
-  end
-  local tool = snap.tool and geometry.stats(snap.tool).type == "mace" and snap.tool or windMace(snap) or native.find(snap, "mace", true)
-  if not tool then
-    return false
-  end
-  local ok, ping = pcall(snap.player.GetNetworkPing, snap.player)
-  local horizon = math.clamp(ok and type(ping) == "number" and ping * 2 + 0.1 or 0.2, 0.1, 0.35)
-  local chosen = target.mace(snap, tool, false, horizon)
-  if not chosen then
-    return false
-  end
-  local gap = chosen.root.Position - snap.root.Position
-  local closing = snap.root.AssemblyLinearVelocity - chosen.root.AssemblyLinearVelocity
-  if gap:Dot(closing) <= 0 and not geometry.maceDirection(snap, chosen, tool) then
-    return false
-  end
-  if not native.stopGlide(snap) then
-    return false
-  end
-  landing = { character = snap.character, selection = snap.selection, tool = tool, deadline = snap.now + 1.5 }
-  return true
-end
+function Mace.canUse(snap) return enabled() and not inventory.manual() and weapon(snap) ~= nil end
 function Mace.throwWind(snap)
   if windAction or action or inventory.manual() or native.blocked(snap) then
     return false
@@ -239,27 +163,16 @@ function Mace.observe(snap)
   end
   return false
 end
-local function falling(snap)
-  return snap.root.AssemblyLinearVelocity.Y < 0
-    and not snap.humanoid.Sit
-    and not snap.humanoid.PlatformStand
-    and snap.character:GetAttribute("LocalInWater") ~= true
-    and snap.character:GetAttribute("InWater") ~= true
-    and snap.character:GetAttribute("InLava") ~= true
-end
 local function opportunity(snap)
-  if not Mace.canUse(snap) or spent or native.blocked(snap) or not falling(snap) then
+  if not Mace.canUse(snap) or native.blocked(snap) then
     return nil
   end
   local tool = weapon(snap)
-  local value = target.mace(snap, tool, false)
+  local value = target.mace(snap, tool, true)
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
 function Mace.totemBlocked(snap)
-  if landing then
-    return true
-  end
   if not Mace.canUse(snap) then
     return false
   end
@@ -267,13 +180,10 @@ function Mace.totemBlocked(snap)
     if action.phase == "recover" then
       return false
     end
-    return falling(snap) and target.mace(snap, action.tool, false) ~= nil
+    return target.mace(snap, action.tool, true) ~= nil
   end
   if opportunity(snap) then
     return true
-  end
-  if not falling(snap) or not geometry.maceReady(snap) then
-    return false
   end
   local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
   return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true) ~= nil
@@ -290,7 +200,6 @@ function Mace.confirmHit(snap, blocked, value, operation)
     end
     action.confirmed = not blocked
     action.rejected = blocked == true
-    spent = action.confirmed
     return true
   end
   return false
@@ -298,16 +207,13 @@ end
 function Mace.prepare(snap)
   if owner ~= snap.character then
     clear(snap)
-    owner, spent = snap.character, false
-  end
-  if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y >= 0 then
-    spent = false
+    owner = snap.character
   end
   if action and snap.now - action.at >= 3 then
     clear(snap)
     return false
   end
-  if not Mace.canUse(snap) or not falling(snap) then
+  if not Mace.canUse(snap) then
     clear(snap)
     return false
   end
@@ -316,7 +222,7 @@ function Mace.prepare(snap)
     return false
   end
   if action and action.phase == "recover" then
-    if action.confirmed or not geometry.maceReady(snap) then
+    if action.confirmed then
       clear(snap)
       return false
     end
@@ -327,15 +233,11 @@ function Mace.prepare(snap)
     action.rejected = nil
     action.phase, action.swing = "fall", snap.character:GetAttribute("LocalAttackSwing")
   end
-  if spent then
-    clear(snap)
-    return false
-  end
   if native.blocked(snap) then
     return action ~= nil
   end
   if action then
-    local nextTarget = target.mace(snap, action.tool, false)
+    local nextTarget = target.mace(snap, action.tool, true)
     if not nextTarget then
       clear(snap)
       return false
@@ -359,9 +261,6 @@ function Mace.prepare(snap)
       swing = snap.character:GetAttribute("LocalAttackSwing"),
     }
   end
-  if snap.character:GetAttribute("Gliding") == true or snap.player:GetAttribute("LocalGliding") == true then
-    return true
-  end
   if snap.tool ~= action.tool then
     if not native.equip(snap, action.tool) then
       return true
@@ -372,7 +271,7 @@ function Mace.prepare(snap)
 end
 function Mace.strike(snap)
   -- Contact can become valid between PreSimulation and PostSimulation.
-  if not action and Mace.canUse(snap) and geometry.maceReady(snap) and not spent then
+  if not action and Mace.canUse(snap) then
     Mace.prepare(snap)
   end
   if
@@ -382,7 +281,6 @@ function Mace.strike(snap)
     or action.selection ~= snap.selection
     or not Mace.canUse(snap)
     or snap.tool ~= action.tool
-    or not geometry.maceReady(snap)
   then
     return
   end
@@ -390,23 +288,10 @@ function Mace.strike(snap)
   if geometry.blocking((chosen or action.chosen).character) and native.find(snap, "axe") then
     return
   end
-  local direction, lead
-  if chosen then
-    direction = geometry.maceDirection(snap, chosen, action.tool)
-  elseif action.chosen then
-    -- Native performAttack accepts a mace click before smash eligibility. Only
-    -- anticipate an approaching contact inside its 15 Hz submission window.
-    for _, seconds in ipairs({ 1 / 60, 1 / 30, 0.05, 1 / 15 }) do
-      direction = geometry.maceDirection(snap, action.chosen, action.tool, seconds)
-      if direction then
-        chosen, lead = action.chosen, seconds
-        break
-      end
-    end
-  end
+  local direction = chosen and geometry.maceDirection(snap, chosen, action.tool)
   local sent, operation
   if direction then
-    sent, operation = native.smash(snap, chosen, direction, lead)
+    sent, operation = native.smash(snap, chosen, direction)
   end
   if sent then
     action.operation = operation
@@ -417,7 +302,7 @@ function Mace.strike(snap)
   end
 end
 function Mace.focus(snap)
-  if not Mace.canUse(snap) or not geometry.maceReady(snap) or native.blocked(snap) or spent then
+  if not Mace.canUse(snap) or native.blocked(snap) then
     return nil
   end
   local chosen = target.mace(snap, weapon(snap), true)
@@ -500,7 +385,6 @@ Mace.__contract = {
     "busy",
     "state",
     "canUse",
-    "prepareLanding",
     "releaseAttack",
     "releaseAim",
     "observe",
@@ -529,7 +413,6 @@ Mace.__contract = {
     Cycle = { "create", "step", "cancel" },
     Native = {
       "snapshot",
-      "stopGlide",
       "restore",
       "manualItem",
       "keep",
@@ -543,7 +426,7 @@ Mace.__contract = {
       "renderAim",
       "clearAim",
     },
-    Geometry = { "maceKind", "stats", "melee", "windCharge", "grounded", "maceReady", "maceDirection", "point", "swordMode", "blocking" },
+    Geometry = { "maceKind", "stats", "melee", "windCharge", "maceDirection", "point", "swordMode", "blocking" },
     Target = { "mace" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },

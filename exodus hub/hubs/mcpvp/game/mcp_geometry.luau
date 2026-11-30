@@ -310,17 +310,6 @@ function Geometry.incoming(snap, target)
   local obstruction = world:Raycast(eye, aim.Unit * distance, params(snap, true))
   return not obstruction or obstruction.Distance >= distance - units.toWorld(1 / 320)
 end
-function Geometry.maceReady(snap)
-  return not Geometry.grounded(snap)
-    and snap.root.AssemblyLinearVelocity.Y < 0
-    and not snap.humanoid.Sit
-    and not snap.humanoid.PlatformStand
-    and snap.character:GetAttribute("LocalInWater") ~= true
-    and snap.character:GetAttribute("InWater") ~= true
-    and snap.character:GetAttribute("InLava") ~= true
-    and snap.character:GetAttribute("Gliding") ~= true
-    and snap.player:GetAttribute("LocalGliding") ~= true
-end
 function Geometry.aerialMace(snap, target)
   if Geometry.stats(target.character:FindFirstChildOfClass("Tool")).type ~= "mace" then
     return false
@@ -443,7 +432,6 @@ Geometry.__contract = {
     "direction",
     "incoming",
     "aerialMace",
-    "maceReady",
     "maceDirection",
     "aimed",
     "jumpRisk",
