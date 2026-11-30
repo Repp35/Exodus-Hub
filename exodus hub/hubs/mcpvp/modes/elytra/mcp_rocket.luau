@@ -2,9 +2,8 @@
 --!optimize 2
 -- Kit PVP 8.7: UP climb, led HEAD dive, native fall and up to two follow-ups.
 local Rocket = {}
-local native, geometry, inventory, world, bridge, utils, camera, scope
-local flight, item, held, air, originalAir, hooker, setter, airScript
-local nextScan = 0
+local native, geometry, inventory, world, utils, camera, scope
+local flight, item, held
 Rocket.__config = {
   schema = { MCFoguete = "boolean" },
   defaults = { MCFoguete = false },
@@ -37,94 +36,13 @@ local function holdAim(snap, direction)
   snap.player:SetAttribute("FrontCameraAimCFrame", held.frame)
 end
 local function glide(snap, enabled)
-  if not originalAir or not setter then
-    return false
-  end
-  local values = bridge.upvalues(originalAir)
-  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("VoxelCombat")
-  local remote = folder and folder:FindFirstChild("Glide")
-  -- v8.7's client layout is checked before any write; never guess a boolean upvalue.
-  if not values or type(values[37]) ~= "boolean" or type(values[38]) ~= "number" or values[39] ~= remote or not remote then
-    return false
-  end
-  if values[37] ~= enabled or (snap.player:GetAttribute("LocalGliding") == true) ~= enabled then
-    setter(originalAir, 37, enabled)
-    setter(originalAir, 38, snap.now)
-    snap.player:SetAttribute("LocalGliding", enabled or nil)
-    remote:FireServer(enabled)
-  end
-  return true
-end
-local function restoreAir()
-  if air and originalAir and hooker then
-    pcall(hooker, air, originalAir)
-  end
-  air, originalAir, hooker, setter, airScript = nil, nil, nil, nil, nil
-end
-local function ready(snap)
-  local scripts = snap.player:FindFirstChild("PlayerScripts")
-  if air and airScript and airScript.Parent == scripts then
+  if native.setGliding(snap, enabled) then
     return true
   end
-  if air then
-    restoreAir()
-  end
-  if snap.now < nextScan then
-    return false
-  end
-  nextScan = snap.now + 1
-  local env = type(getgenv) == "function" and getgenv() or _G
-  local connections = env.getconnections
-  local replace = env.hookfunction
-  local write = env.setupvalue or env.debug and env.debug.setupvalue
-  if type(connections) ~= "function" or type(replace) ~= "function" or type(write) ~= "function" then
-    return false
-  end
-  local ok, callbacks = pcall(connections, game:GetService("RunService").PreSimulation)
-  if not ok or type(callbacks) ~= "table" then
-    return false
-  end
-  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("VoxelCombat")
-  local remote = folder and folder:FindFirstChild("Glide")
-  for _, connection in pairs(callbacks) do
-    local readable, fn = pcall(function() return connection.Function end)
-    if not readable or type(fn) ~= "function" then
-      continue
-    end
-    local scoped, environment = pcall(getfenv, fn)
-    local script = scoped and environment and environment.script
-    if typeof(script) ~= "Instance" or script.Parent ~= scripts or script.Name ~= "VoxelAirMovement" then
-      continue
-    end
-    local values = bridge.upvalues(fn)
-    if not values or type(values[37]) ~= "boolean" or type(values[38]) ~= "number" or not remote or values[39] ~= remote then
-      continue
-    end
-    local previous
-    local activation = scope
-    local installed, result = pcall(replace, fn, function(...)
-      local current = flight
-      if activation.alive and current and current.direction and Rocket.enabled() and utils.isActive() then
-        local success, reason = pcall(function()
-          local currentSnap = native.snapshot()
-          if currentSnap and currentSnap.character == current.character then
-            if current.jumpUntil and currentSnap.now < current.jumpUntil and geometry.grounded(currentSnap) then
-              currentSnap.humanoid.Jump = true
-            end
-            holdAim(currentSnap, current.direction)
-          end
-        end)
-        if not success then
-          utils.recordError("mcpvp.rocket.flight", tostring(reason))
-        end
-      end
-      return previous(...)
-    end)
-    if installed and type(result) == "function" then
-      previous = result
-      air, originalAir, hooker, setter, airScript = fn, result, replace, write, script
-      return true
-    end
+  if enabled and flight and snap.now >= (flight.nextGlideJump or 0) then
+    -- The dump starts flight from a jump edge. Hookfunction is not required.
+    flight.nextGlideJump = snap.now + 0.22
+    native.jump(snap)
   end
   return false
 end
@@ -150,10 +68,9 @@ function Rocket.teardown()
     scope = nil
   end
   Rocket.reset()
-  restoreAir()
 end
 function Rocket.setup(deps)
-  native, geometry, inventory, world, bridge, utils, camera = deps.Native, deps.Geometry, deps.Inventory, deps.World, deps.Bridge, deps.Utils, deps.Camera
+  native, geometry, inventory, world, utils, camera = deps.Native, deps.Geometry, deps.Inventory, deps.World, deps.Utils, deps.Camera
   scope = deps.Lifetime.scope()
   scope.add(deps.Options.observe({ "MCFoguete" }, function()
     if not Rocket.enabled() then
@@ -282,9 +199,6 @@ function Rocket.prepare(snap)
     Rocket.reset()
     return true
   end
-  if not ready(snap) then
-    return true
-  end
   if not flight then
     flight = {
       character = snap.character,
@@ -399,7 +313,7 @@ function Rocket.prepare(snap)
   end
   if f.phase == "Dive" then
     if above <= 24 and above >= 8.6 and planar <= 10.5 then
-      if not glide(snap, false) then
+      if not native.stopGlide(snap) then
         return true
       end
       f.phase, f.phaseAt, f.swings = "Strike", snap.now, 0
@@ -489,18 +403,16 @@ Rocket.__contract = {
     Geometry = "mcpgeometry",
     Inventory = "mcpinventory",
     World = "mcpworld",
-    Bridge = "mcpbridge",
     Utils = "utils",
     Camera = "mcpcamera",
     Lifetime = "lifetime",
     Options = "options",
   },
   requiresMethods = {
-    Native = { "snapshot", "restore", "clearAim", "find", "equip", "use", "blocked", "jump", "smash" },
+    Native = { "snapshot", "restore", "clearAim", "find", "equip", "use", "blocked", "jump", "smash", "setGliding", "stopGlide" },
     Geometry = { "grounded", "point", "allowed", "blocking", "visible", "maceReady", "maceDirection", "stats" },
     Inventory = { "manual", "slots" },
     World = { "ray" },
-    Bridge = { "upvalues" },
     Utils = { "getConfigValue", "isActive", "recordError" },
     Camera = { "manual" },
     Lifetime = { "scope" },

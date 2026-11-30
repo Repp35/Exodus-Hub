@@ -93,6 +93,13 @@ function Geometry.allowed(character)
     and player:GetAttribute("DuelCombatActive") ~= false
 end
 function Geometry.eye(root, character) return boxes.Eye(root.Position, character:GetAttribute("Sneaking")) end
+function Geometry.gliding(snap)
+  local value = snap.player:GetAttribute("LocalGliding")
+  if type(value) == "boolean" then
+    return value
+  end
+  return snap.character:GetAttribute("Gliding") == true
+end
 function Geometry.grounded(snap)
   local value = snap.character:GetAttribute("VoxelGrounded")
   return value == true or value == nil and snap.humanoid.FloorMaterial ~= Enum.Material.Air
@@ -105,8 +112,7 @@ function Geometry.potionGrounded(snap)
     or snap.humanoid.Jump
     or snap.humanoid.Sit
     or snap.humanoid.PlatformStand
-    or snap.character:GetAttribute("Gliding") == true
-    or snap.player:GetAttribute("LocalGliding") == true
+    or Geometry.gliding(snap)
     or snap.character:GetAttribute("LocalInWater") == true
     or snap.character:GetAttribute("InWater") == true
     or snap.character:GetAttribute("InLava") == true
@@ -138,8 +144,7 @@ function Geometry.falling(snap)
     and not snap.humanoid.PlatformStand
     and snap.character:GetAttribute("LocalInWater") ~= true
     and snap.character:GetAttribute("InLava") ~= true
-    and snap.player:GetAttribute("LocalGliding") ~= true
-    and snap.character:GetAttribute("Gliding") ~= true
+    and not Geometry.gliding(snap)
 end
 local function params(snap, actors) return scene.ray(snap, actors and "melee" or "visibility") end
 function Geometry.visible(snap, point, character, origin)
@@ -318,8 +323,7 @@ function Geometry.maceReady(snap)
     and snap.character:GetAttribute("LocalInWater") ~= true
     and snap.character:GetAttribute("InWater") ~= true
     and snap.character:GetAttribute("InLava") ~= true
-    and snap.character:GetAttribute("Gliding") ~= true
-    and snap.player:GetAttribute("LocalGliding") ~= true
+    and not Geometry.gliding(snap)
 end
 function Geometry.aerialMace(snap, target)
   if Geometry.stats(target.character:FindFirstChildOfClass("Tool")).type ~= "mace" then
@@ -435,6 +439,7 @@ Geometry.__contract = {
     "allowed",
     "eye",
     "grounded",
+    "gliding",
     "potionGrounded",
     "falling",
     "visible",

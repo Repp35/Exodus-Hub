@@ -85,8 +85,7 @@ function Mace.canUse(snap)
   return enabled()
     and not inventory.manual()
     and weapon(snap) ~= nil
-    and snap.character:GetAttribute("Gliding") ~= true
-    and snap.player:GetAttribute("LocalGliding") ~= true
+    and not geometry.gliding(snap)
     and not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
     and not snap.humanoid.Sit
@@ -110,7 +109,11 @@ function Mace.prepareLanding(snap)
     landing = nil
   end
   if landing then
-    if snap.character:GetAttribute("Gliding") == true or snap.player:GetAttribute("LocalGliding") == true then
+    if geometry.gliding(snap) then
+      if snap.now >= landing.nextStop then
+        landing.nextStop = snap.now + 0.15
+        native.stopGlide(snap)
+      end
       return true
     end
     if not native.equip(snap, landing.tool) then
@@ -130,7 +133,7 @@ function Mace.prepareLanding(snap)
     or geometry.grounded(snap)
     or snap.humanoid.Sit
     or snap.humanoid.PlatformStand
-    or snap.character:GetAttribute("Gliding") ~= true and snap.player:GetAttribute("LocalGliding") ~= true
+    or not geometry.gliding(snap)
   then
     return false
   end
@@ -152,7 +155,13 @@ function Mace.prepareLanding(snap)
   if not native.stopGlide(snap) then
     return false
   end
-  landing = { character = snap.character, selection = snap.selection, tool = tool, deadline = snap.now + 1.5 }
+  landing = { character = snap.character, selection = snap.selection, tool = tool, deadline = snap.now + 1.5, nextStop = snap.now + 0.15 }
+  -- If the local client has already stopped, equip and evaluate the real fall now.
+  if not geometry.gliding(snap) and native.equip(snap, tool) then
+    native.keep(tool)
+    landing = nil
+    return false
+  end
   return true
 end
 function Mace.throwWind(snap)
@@ -359,7 +368,7 @@ function Mace.prepare(snap)
       swing = snap.character:GetAttribute("LocalAttackSwing"),
     }
   end
-  if snap.character:GetAttribute("Gliding") == true or snap.player:GetAttribute("LocalGliding") == true then
+  if geometry.gliding(snap) then
     return true
   end
   if snap.tool ~= action.tool then
@@ -543,7 +552,7 @@ Mace.__contract = {
       "renderAim",
       "clearAim",
     },
-    Geometry = { "maceKind", "stats", "melee", "windCharge", "grounded", "maceReady", "maceDirection", "point", "swordMode", "blocking" },
+    Geometry = { "maceKind", "stats", "melee", "windCharge", "grounded", "gliding", "maceReady", "maceDirection", "point", "swordMode", "blocking" },
     Target = { "mace" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },

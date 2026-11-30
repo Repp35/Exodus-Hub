@@ -552,9 +552,45 @@ function Native.breakShield(snap, value)
   end
   return submitAttack(snap, value, direction, "shield")
 end
+function Native.setGliding(snap, enabled)
+  local folder = storage:FindFirstChild("VoxelCombat")
+  local remote = folder and folder:FindFirstChild("Glide")
+  local fn = bridge.get("air")
+  local values = fn and bridge.upvalues(fn)
+  local valid = remote
+    and values
+    and values[36] == snap.player
+    and type(values[37]) == "boolean"
+    and type(values[38]) == "number"
+    and values[39] == remote
+    and type(values[45]) == "boolean"
+  if not valid then
+    -- Starting flight can use the real jump path without debug writes or hooks.
+    -- An unknown client layout must never be written by guessed indexes.
+    return enabled and snap.player:GetAttribute("LocalGliding") == true or false
+  end
+  local changed = values[37] ~= enabled or geometry.gliding(snap) ~= enabled
+  if not changed then
+    return true
+  end
+  if not enabled and not bridge.writeUpvalue(fn, 45, true) then
+    return false
+  end
+  if not bridge.writeUpvalue(fn, 38, snap.now) or not bridge.writeUpvalue(fn, 37, enabled) then
+    return false
+  end
+  -- The jump edge is consumed above before disabling: the same pulse cannot reopen wings.
+  -- An explicit local false also avoids waiting on the server's older Gliding=true.
+  snap.player:SetAttribute("LocalGliding", enabled)
+  remote:FireServer(enabled)
+  return true
+end
 function Native.stopGlide(snap)
   if Native.blocked(snap) then
     return false
+  end
+  if not geometry.gliding(snap) then
+    return true
   end
   if controller and type(controller.BeginTouch) == "function" and type(controller.EndTouch) == "function" then
     dispatching, dispatchUntil = true, os.clock() + 0.5
@@ -565,16 +601,7 @@ function Native.stopGlide(snap)
     dispatching = false
   end
   snap.humanoid.Jump = true
-  local folder = storage:FindFirstChild("VoxelCombat")
-  local glide = folder and folder:FindFirstChild("Glide")
-  if glide and glide:IsA("RemoteEvent") then
-    local ok, reason = pcall(glide.FireServer, glide, false)
-    if not ok then
-      utils.recordError("mcpvp.glide.stop", tostring(reason))
-      return false
-    end
-  end
-  return true
+  return Native.setGliding(snap, false)
 end
 function Native.smash(snap, value, direction, lead)
   if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or not geometry.maceReady(snap) then
@@ -777,6 +804,7 @@ Native.__contract = {
     "smash",
     "breakShield",
     "stopGlide",
+    "setGliding",
     "use",
     "useState",
     "beginUse",
@@ -794,9 +822,10 @@ Native.__contract = {
   requiresMethods = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
-    Bridge = { "get" },
+    Bridge = { "get", "upvalues", "writeUpvalue" },
     Geometry = {
       "potionGrounded",
+      "gliding",
       "maceReady",
       "maceDirection",
       "hit",

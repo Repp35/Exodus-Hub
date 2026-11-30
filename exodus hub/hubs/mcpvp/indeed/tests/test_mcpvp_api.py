@@ -161,6 +161,18 @@ for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
   assert(loaded.config.defaults()[lockKey] == false)
   assert(loaded.config.validatePatch({ [lockKey] = true }))
 end
+local foguete
+for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
+  if mini.key == "MCFoguete" then foguete = mini end
+end
+assert(foguete and foguete.visibleKey == nil and foguete.mobileOnly == false)
+for _, page in ipairs(loaded.hubapi.getUIConfig().pages) do
+  for _, section in ipairs(page.sections) do
+    for _, component in ipairs(section.components or {}) do
+      assert(component.key ~= "MCFoguete" and component.key ~= "MCFogueteBallVisible")
+    end
+  end
+end
 local nativeDependencies = loaded.permissions.resolve("mcpnative", loaded)
 assert(type(nativeDependencies.Geometry.point) == "function")
 for _, name in ipairs({ "mcpnative", "mcpmelee", "mcpmace", "mcpcombat", "mcptarget", "autopearl", "mcpinput" }) do
@@ -270,6 +282,97 @@ assert(cancelled.status == "cancelled" and not held and restored == before)
 """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'item_cycle_api.luau'
+            path.write_text(script)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_native_air_client_api_without_hooks(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        native = (ROOT / 'hubs/mcpvp/input/mcp_native.luau').read_text()
+        geometry = (ROOT / 'hubs/mcpvp/game/mcp_geometry.luau').read_text()
+        script = 'local bridgeSource = ' + json.dumps((ROOT / 'hubs/mcpvp/input/mcp_bridge.luau').read_text()) + '\n'
+        script += r"""
+local attributes, serverAttributes = {LocalGliding = true}, {Gliding = true}
+local sent, writes, jumps = {}, {}, 0
+local player = {}
+function player:GetAttribute(key) return attributes[key] end
+function player:SetAttribute(key, value) attributes[key] = value end
+local remote = {}
+function remote:FireServer(value)
+  sent[#sent + 1] = value
+end
+local folder = {FindFirstChild = function(_, name) assert(name == "Glide"); return remote end}
+local storage = {FindFirstChild = function(_, name) assert(name == "VoxelCombat"); return folder end}
+local scriptObject = {Name = "VoxelAirMovement"}
+local scripts = {FindFirstChild = function(_, name) return name == scriptObject.Name and scriptObject end}
+scriptObject.Parent = scripts
+function player:FindFirstChild(name) return name == "PlayerScripts" and scripts end
+local air = function() end
+local state = {[36] = player, [37] = true, [38] = 1, [39] = remote, [45] = false}
+local host = {get_signal_cons = function() return {{Function = air}} end, debug = {
+  getupvalue = function(fn, index)
+    assert(fn == air)
+    if index > 53 then error("out of bounds") end
+    return "upvalue" .. index, state[index]
+  end,
+  setupvalue = function(fn, index, value)
+    assert(fn == air)
+    writes[#writes + 1] = index
+    state[index] = value
+  end,
+  info = function(fn, mode) assert(fn == air and mode == "s"); return "Players.Local.PlayerScripts.VoxelAirMovement" end,
+}}
+local chunk = assert(loadstring(bridgeSource))
+setfenv(chunk, setmetatable({
+  game = {GetService = function(_, name)
+    if name == "ReplicatedStorage" then return storage end
+    assert(name == "RunService"); return {PreSimulation = {}}
+  end},
+  getgenv = function() return host end,
+  getfenv = function(fn) return fn and {} or host end,
+  typeof = function(value) return value == scriptObject and "Instance" or type(value) end,
+}, {__index = getfenv()}))
+local bridge = chunk()
+bridge.setup({Utils = {getLocalPlayer = function() return player end}})
+assert(bridge.get("air") == air) -- source path fallback, alternate connection API, no hookfunction
+assert(bridge.upvalues(air)[45] == false) -- name, false must retain the boolean
+assert(bridge.writeUpvalue(air, 45, true))
+assert(state[45] == true)
+state[45] = false
+writes = {}
+local Geometry = {}
+"""
+        script += geometry[geometry.index('function Geometry.gliding('):geometry.index('function Geometry.grounded(')]
+        script += r"""
+local geometry = Geometry
+local Native = {blocked = function() return false end}
+local dispatching, dispatchUntil
+local controller = {BeginTouch = function(action) assert(action == "Jump"); jumps += 1; return true end,
+  EndTouch = function(action) assert(action == "Jump") end}
+local human = {}
+local snap = {player = player, now = 2, humanoid = human, character = {
+  GetAttribute = function(_, key) return serverAttributes[key] end,
+}}
+"""
+        script += native[native.index('function Native.setGliding('):native.index('function Native.smash(')]
+        script += r"""
+assert(Native.stopGlide(snap))
+assert(jumps == 1 and human.Jump == true)
+assert(state[37] == false and state[38] == snap.now and state[45] == true)
+assert(writes[1] == 45 and sent[1] == false)
+assert(attributes.LocalGliding == false and serverAttributes.Gliding == true)
+assert(not geometry.gliding(snap)) -- native local acknowledgement overrides older replication
+assert(Native.setGliding(snap, true))
+assert(state[37] == true and attributes.LocalGliding == true and sent[2] == true)
+local count = #writes
+state[39] = {} -- incompatible layout must fail before touching any upvalue
+assert(not Native.setGliding(snap, false))
+assert(#writes == count and #sent == 2)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native_air_api.luau'
             path.write_text(script)
             result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
