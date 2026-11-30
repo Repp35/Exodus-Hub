@@ -2,6 +2,7 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
+  { title = "Foguete", label = "FOGUETE", key = "MCFoguete", prefix = "MCFogueteBall" },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
@@ -31,7 +32,7 @@ local miniBalls = {
   { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
 }
 for _, mini in ipairs(miniBalls) do
-  mini.mobileOnly = true
+  mini.mobileOnly = mini.key ~= "MCFoguete"
   mini.textSize = 14
   if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" then
     mini.offColor, mini.pulse = "accent", true
@@ -166,6 +167,17 @@ GameUI.definition.pages[#GameUI.definition.pages + 1] = {
   columns = 1,
   sections = {
     {
+      title = "Combo com elytra",
+      components = {
+        {
+          kind = "toggle",
+          title = "Foguete",
+          key = "MCFoguete",
+          description = "Sobe com foguete, mergulha no alvo e usa a mace na queda. Requer elytra, mace e foguetes na barra rápida.",
+        },
+      },
+    },
+    {
       title = "Ataque de queda",
       components = {
         {
@@ -183,7 +195,7 @@ local miniComponents = {
     kind = "toggle",
     title = "Configurar atalhos",
     key = "MCMiniSettings",
-    mobileOnly = true,
+    mobileOnly = false,
     description = "Escolha os botões flutuantes e ajuste sua aparência.",
   },
 }
@@ -201,14 +213,14 @@ for _, ball in ipairs(miniBalls) do
   GameUI.__config.defaults[ball.squareKey] = false
   GameUI.__config.schema[ball.prefix .. "X"] = "position"
   GameUI.__config.schema[ball.prefix .. "Y"] = "position"
-  GameUI.__config.defaults[visibleKey] = false
+  GameUI.__config.defaults[visibleKey] = ball.key == "MCFoguete"
   miniComponents[#miniComponents + 1] = {
     kind = "toggle",
     title = ball.title,
     key = visibleKey,
     parentKey = "MCMiniSettings",
     description = ball.description or (ball.action == "onStopPvP" and "Encerra o combate atual." or "Mostra o botão flutuante desta função."),
-    mobileOnly = true,
+    mobileOnly = ball.mobileOnly,
   }
   miniComponents[#miniComponents + 1] = {
     kind = "slider",
@@ -219,9 +231,10 @@ for _, ball in ipairs(miniBalls) do
     max = 2,
     increment = 0.05,
     valueName = "x",
-    mobileOnly = true,
+    mobileOnly = ball.mobileOnly,
   }
-  miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
+  miniComponents[#miniComponents + 1] =
+    { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = ball.mobileOnly }
   if ball.action == "onWindFeet" then
     miniComponents[#miniComponents + 1] = {
       kind = "toggle",

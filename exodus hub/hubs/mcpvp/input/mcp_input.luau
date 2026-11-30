@@ -1,9 +1,9 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope, mace
+local modules, scope, mace, rocket
 function Input.setup(deps)
-  mace = deps.Mace
+  mace, rocket = deps.Mace, deps.Rocket
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -37,7 +37,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if not modules.utils.isActive() then
       return true
     end
-    if mace.canUse(snap) then
+    if rocket.enabled() or mace.canUse(snap) then
       return false
     end -- one owner for native mobile auto-smash and hub strikes
     if not modules.mcpgeometry.swordMode(snap) then
@@ -180,9 +180,11 @@ Input.__contract = {
     Supplies = "mcpsupplies",
     Lifetime = "lifetime",
     Mace = "mcpmace",
+    Rocket = "mcprocket",
   },
   requiresMethods = {
     Mace = { "canUse" },
+    Rocket = { "enabled" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate" },
     Geometry = { "melee", "hit", "swordMode" },

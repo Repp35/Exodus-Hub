@@ -147,6 +147,9 @@ function Runtime.bind(loaded)
       loaded.mcpinventory.present()
       local snap = snapshot()
       if snap then
+        if loaded.mcprocket.renderAim(snap, dt) then
+          return
+        end
         survival.move(snap)
         if loaded.mcpcamera.manual() then
           native.clearAim()
@@ -210,6 +213,9 @@ function Runtime.command(kind)
     return false
   end
   local snap = modules.mcpnative.snapshot()
+  if modules.mcprocket.enabled() then
+    return false
+  end
   if kind == "pursue" and snap then
     return modules.autopearl.pursue(snap)
   end
@@ -256,6 +262,7 @@ function Runtime.createAPI(loaded)
       loaded.mcpapple.busy,
       loaded.mcpmace.busy,
       loaded.mcpmace.windBusy,
+      loaded.mcprocket.enabled,
       loaded.mcpinventory.pending,
       function()
         local snap = loaded.mcpnative.snapshot()
