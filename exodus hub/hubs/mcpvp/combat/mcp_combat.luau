@@ -3,7 +3,7 @@
 -- Observe first, continue the current transaction, then choose exactly one owner.
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace, geometry
-local shield, rocket
+local shield
 local phase, character, revision = "idle", nil, 0
 local function enter(nextPhase)
   if phase ~= nextPhase then
@@ -17,11 +17,10 @@ function Combat.setup(deps)
   native, melee, pearl, supplies, survival, target, apple, mace =
     deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
   geometry = deps.Geometry
-  shield, rocket = deps.Shield, deps.Rocket
+  shield = deps.Shield
   return true
 end
 function Combat.reset()
-  rocket.reset()
   shield.reset()
   mace.reset()
   apple.reset()
@@ -29,9 +28,6 @@ function Combat.reset()
   phase, character, revision = "idle", nil, revision + 1
 end
 local function occupied()
-  if rocket.enabled() then
-    return "rocket"
-  end
   if mace.windBusy() then
     return "wind"
   end
@@ -99,22 +95,6 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
-  if rocket.enabled() then
-    if phase ~= "rocket" then
-      shield.reset(true)
-      mace.reset(true)
-      apple.reset(true)
-      pearl.reset(true)
-      supplies.release()
-      survival.reset()
-      native.clearAim()
-    end
-    native.attackPending(snap)
-    enter("rocket")
-    rocket.prepare(snap)
-    rocket.strike(snap)
-    return
-  end
   if shield.busy() and shield.prepare(snap) then
     enter("shield")
     return
@@ -203,10 +183,6 @@ function Combat.strike(snap)
   if snap.character ~= character or native.blocked(snap) then
     return
   end
-  if phase == "rocket" then
-    rocket.strike(snap)
-    return
-  end
   if not geometry.swordMode(snap) and (phase == "mace" or mace.canUse(snap)) then
     if not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not mace.windBusy() then
       mace.strike(snap)
@@ -218,7 +194,6 @@ end
 function Combat.state()
   return {
     owner = phase,
-    rocket = rocket.state(),
     revision = revision,
     apple = apple.state(),
     mace = mace.state(),
@@ -243,10 +218,8 @@ Combat.__contract = {
     Mace = "mcpmace",
     Geometry = "mcpgeometry",
     Shield = "mcpshield",
-    Rocket = "mcprocket",
   },
   requiresMethods = {
-    Rocket = { "reset", "enabled", "prepare", "strike", "state" },
     Geometry = { "melee", "swordMode" },
     Shield = { "reset", "busy", "prepare", "state" },
     Mace = {
@@ -266,7 +239,7 @@ Combat.__contract = {
     },
     Apple = { "observe", "step", "busy", "state", "reset" },
     Target = { "state" },
-    Native = { "busy", "blocked", "snapshot", "manualItem", "attackPending", "clearAim" },
+    Native = { "busy", "blocked", "snapshot", "manualItem", "attackPending" },
     Melee = { "reset", "request", "prepare", "strike", "state", "inRange" },
     Pearl = { "busy", "observe", "prepare", "cancelPrepared", "state", "pursuing" },
     Supplies = { "busy", "step", "totemStep", "observe", "refillStep", "release", "state" },

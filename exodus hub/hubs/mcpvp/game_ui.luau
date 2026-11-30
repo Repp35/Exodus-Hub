@@ -2,7 +2,6 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
-  { title = "Foguete", label = "FOGUETE", key = "MCFoguete", prefix = "MCFogueteBall" },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
@@ -32,16 +31,13 @@ local miniBalls = {
   { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
 }
 for _, mini in ipairs(miniBalls) do
-  mini.mobileOnly = mini.key ~= "MCFoguete"
+  mini.mobileOnly = true
   mini.textSize = 14
   if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" then
     mini.offColor, mini.pulse = "accent", true
   end
   mini.id = mini.prefix
   mini.visibleKey = mini.prefix .. "Visible"
-  if mini.key == "MCFoguete" then
-    mini.visibleKey = nil
-  end
   mini.xKey, mini.yKey = mini.prefix .. "X", mini.prefix .. "Y"
   mini.scaleKey, mini.squareKey = mini.prefix .. "Scale", mini.prefix .. "Square"
 end
@@ -205,41 +201,38 @@ for _, ball in ipairs(miniBalls) do
   GameUI.__config.defaults[ball.squareKey] = false
   GameUI.__config.schema[ball.prefix .. "X"] = "position"
   GameUI.__config.schema[ball.prefix .. "Y"] = "position"
-  GameUI.__config.defaults[visibleKey] = ball.key == "MCFoguete"
-  if ball.key ~= "MCFoguete" then
+  GameUI.__config.defaults[visibleKey] = false
+  miniComponents[#miniComponents + 1] = {
+    kind = "toggle",
+    title = ball.title,
+    key = visibleKey,
+    parentKey = "MCMiniSettings",
+    description = ball.description or (ball.action == "onStopPvP" and "Encerra o combate atual." or "Mostra o botão flutuante desta função."),
+    mobileOnly = true,
+  }
+  miniComponents[#miniComponents + 1] = {
+    kind = "slider",
+    title = "Tamanho",
+    key = ball.scaleKey,
+    parentKey = visibleKey,
+    min = 0.5,
+    max = 2,
+    increment = 0.05,
+    valueName = "x",
+    mobileOnly = true,
+  }
+  miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
+  if ball.action == "onWindFeet" then
     miniComponents[#miniComponents + 1] = {
       kind = "toggle",
-      title = ball.title,
-      key = visibleKey,
-      parentKey = "MCMiniSettings",
-      description = ball.description or (ball.action == "onStopPvP" and "Encerra o combate atual." or "Mostra o botão flutuante desta função."),
-      mobileOnly = ball.mobileOnly,
-    }
-    miniComponents[#miniComponents + 1] = {
-      kind = "slider",
-      title = "Tamanho",
-      key = ball.scaleKey,
+      title = "Trocar para Wind Burst após vento",
+      key = "MCMaceWindSwap",
       parentKey = visibleKey,
-      min = 0.5,
-      max = 2,
-      increment = 0.05,
-      valueName = "x",
-      mobileOnly = ball.mobileOnly,
+      description = "Equipa a mace de Wind Burst após usar o vento.",
+      mobileOnly = true,
     }
-    miniComponents[#miniComponents + 1] =
-      { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = ball.mobileOnly }
-    if ball.action == "onWindFeet" then
-      miniComponents[#miniComponents + 1] = {
-        kind = "toggle",
-        title = "Trocar para Wind Burst após vento",
-        key = "MCMaceWindSwap",
-        parentKey = visibleKey,
-        description = "Equipa a mace de Wind Burst após usar o vento.",
-        mobileOnly = true,
-      }
-    end
-
   end
+
 end
 GameUI.definition.pages[#GameUI.definition.pages + 1] = {
   id = "mcpvp-mini",
