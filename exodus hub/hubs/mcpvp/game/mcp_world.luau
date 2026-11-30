@@ -33,16 +33,7 @@ function World.ray(snap, purpose)
       ignored[#ignored + 1] = character
     end
   end
-  if purpose == "rocket" then
-    -- Match VoxelAirMovement's updateActors filter: all Humanoid models,
-    -- including NPCs and arena bots, are excluded from movement clearance.
-    for _, actor in ipairs(world:GetDescendants()) do
-      if actor:IsA("Humanoid") and actor.Parent then
-        ignored[#ignored + 1] = actor.Parent
-      end
-    end
-  end
-  if purpose == "melee" or purpose == "projectile" or purpose == "rocket" then
+  if purpose == "melee" or purpose == "projectile" then
     local bots = world:FindFirstChild("ArenaPvPBots")
     if bots then
       ignored[#ignored + 1] = bots

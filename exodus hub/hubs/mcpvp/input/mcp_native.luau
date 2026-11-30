@@ -14,8 +14,6 @@ local dispatchUntil = 0
 local actions
 local jumpAction, sprintAction, resumeAction
 local holdingUse
-local flightAim, flightJumpHeld
-local directionOnly = false
 local pendingAttacks, visualHits = {}, {}
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
@@ -327,11 +325,9 @@ local function call(action, snap, direction)
   restoreAim, dispatching, dispatchUntil = restore, true, os.clock() + 0.5
   local marker = snap.character:GetAttribute("LocalAttackSwing")
   local ok, accepted = pcall(function()
+    aimFrame = aimFrameAt(snap.eye, direction)
     player:SetAttribute("FrontCameraAimDirection", direction)
-    if not directionOnly then
-      aimFrame = aimFrameAt(snap.eye, direction)
-      player:SetAttribute("FrontCameraAimCFrame", aimFrame)
-    end
+    player:SetAttribute("FrontCameraAimCFrame", aimFrame)
     -- Revalidate after all equip/aim work, immediately before the native click.
     if action == "Use" and not potionAllowed(snap, snap.tool) then
       return false
@@ -387,16 +383,6 @@ function Native.useState(snap, action, effect)
   if effect then
     local expiry = tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0
     if expiry > (action.effectBefore or 0) and expiry > workspace:GetServerTimeNow() then
-      evidence = true
-    end
-  elseif action.kind == "armor_swap" then
-    local chest = snap.character:GetAttribute("ArmorChest")
-    if action.wings and chest == "Elytra" or not action.wings and chest ~= nil and chest ~= "Elytra" and chest ~= 0 and chest ~= "" then
-      evidence = true
-    end
-  elseif action.kind == "rocket" then
-    local boost = snap.character:GetAttribute("RocketBoostSerial")
-    if boost ~= nil and boost ~= action.boostBefore then
       evidence = true
     end
   elseif consumed then
@@ -514,7 +500,7 @@ local function submitAttack(snap, value, direction, mode)
   pendingAttacks[#pendingAttacks + 1] = operation
   -- Preserve the native 15 Hz throttle even when dispatch has an ambiguous return.
   lastAttack = snap.now
-  if not directionOnly then Native.face(snap, value, mode) end
+  Native.face(snap, value, mode)
   local sent = call("Attack", snap, direction)
   return sent, operation
 end
@@ -561,98 +547,6 @@ function Native.use(snap, tool, direction)
   local sent = call("Use", snap, direction)
   lastUse[class] = snap.now -- throttle ambiguous attempts as well as locally accepted input
   return sent, true
-end
-function Native.flightJump(snap, pressed)
-  if not pressed then
-    if flightJumpHeld then
-      if controller and type(controller.EndTouch) == "function" then
-        pcall(controller.EndTouch, "Jump")
-      end
-      if flightJumpHeld.Parent then
-        flightJumpHeld.Jump = false
-      end
-      flightJumpHeld = nil
-    end
-    return true
-  end
-  if not snap or Native.blocked(snap) or snap.humanoid.Sit or snap.humanoid.PlatformStand then
-    return false
-  end
-  if flightJumpHeld == snap.humanoid then
-    return true
-  end
-  if controller and type(controller.BeginTouch) == "function" and type(controller.EndTouch) == "function" then
-    dispatching, dispatchUntil = true, os.clock() + 0.5
-    local ok, accepted = pcall(controller.BeginTouch, "Jump")
-    dispatching = false
-    if not ok or accepted == false then
-      return false
-    end
-  end
-  flightJumpHeld = snap.humanoid
-  snap.humanoid.Jump = true
-  snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-  return true
-end
-function Native.releaseSteer()
-  local previous = flightAim
-  flightAim = nil
-  if not previous then
-    return
-  end
-  if player:GetAttribute("FrontCameraAimDirection") == previous.direction then
-    player:SetAttribute("FrontCameraAimDirection", previous.originalDirection)
-  end
-  if previous.frame and player:GetAttribute("FrontCameraAimCFrame") == previous.frame then
-    player:SetAttribute("FrontCameraAimCFrame", previous.originalFrame)
-  end
-end
--- Use the same stop event as VoxelAirMovement; never manufacture LocalGliding or Gliding.
-function Native.requestGlideStop(snap)
-  if not snap or snap.player.Character ~= snap.character or Native.blocked(snap) then
-    return false
-  end
-  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("VoxelCombat")
-  local remote = folder and folder:FindFirstChild("Glide")
-  if not remote or not remote:IsA("RemoteEvent") then return false end
-  local ok = pcall(function() remote:FireServer(false) end)
-  return ok
-end
-function Native.flightDirectionOnly(value)
-  directionOnly = value == true
-end
-function Native.steer(snap, direction, render, dt)
-  if not direction or direction.Magnitude < 0.001 then
-    return false
-  end
-  if flightAim and flightAim.character ~= snap.character then
-    Native.releaseSteer()
-  end
-  flightAim = flightAim
-    or {
-      character = snap.character,
-      originalDirection = player:GetAttribute("FrontCameraAimDirection"),
-      originalFrame = player:GetAttribute("FrontCameraAimCFrame"),
-    }
-  direction = direction.Unit
-  flightAim.direction = direction
-  player:SetAttribute("FrontCameraAimDirection", direction)
-  if directionOnly then
-    return true
-  end
-  local frame = aimFrameAt(snap.eye, direction)
-  flightAim.frame = frame
-  player:SetAttribute("FrontCameraAimCFrame", frame)
-  if render then
-    local camera = snap.camera.CFrame
-    local desired = aimFrameAt(camera.Position, direction)
-    local angle = math.acos(math.clamp(camera.LookVector:Dot(direction), -1, 1))
-    local elapsed = math.clamp(dt or 1 / 60, 0, 0.05)
-    local alpha = math.min(1 - math.exp(-55 * elapsed), math.rad(2160) * elapsed / math.max(angle, 0.0001))
-    -- Only the visible rotation is eased. Network aim above remains exact.
-    snap.camera.CFrame = CFrame.new(camera.Position) * camera.Rotation:Lerp(desired.Rotation, alpha)
-  end
-  return true
 end
 function Native.jumpState(snap)
   if not jumpAction then
@@ -763,9 +657,6 @@ function Native.busy()
   return dispatching == true
 end
 function Native.reset()
-  Native.flightJump(nil, false)
-  Native.releaseSteer()
-  directionOnly = false
   Native.holdUse(nil, false)
   for _, operation in ipairs(pendingAttacks) do
     actions.cancel(operation, os.clock(), "reset")
@@ -823,11 +714,6 @@ Native.__contract = {
     "realAim",
     "jump",
     "jumpState",
-    "flightJump",
-    "steer",
-    "releaseSteer",
-    "flightDirectionOnly",
-    "requestGlideStop",
     "sprint",
     "gate",
     "isDispatching",

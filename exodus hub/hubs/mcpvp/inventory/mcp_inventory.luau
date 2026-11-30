@@ -4,7 +4,6 @@ local Inventory = {}
 local utils, bridge, cachedFn, values, lease, pending
 local retryAt, nextToggle = 0, 0
 local controller
-local armorRetry = 0
 local actions, scope
 local nextControllerScan = 0
 local dispatching = false
@@ -231,8 +230,6 @@ local function dispatch(snap, kind, tool, hand)
     hand = hand,
     count = tonumber(tool:GetAttribute("Count")) or 1,
     pop = snap.character:GetAttribute("TotemPoppedAt"),
-    chest = snap.character:GetAttribute("ArmorChest"),
-    elytra = tool.Name == "Elytra" or tool:GetAttribute("ClassItem") == "Elytra" or tool:GetAttribute("ArmorMaterial") == "Elytra",
   })
   actions.submit(operation, snap, 3)
   pending = operation
@@ -255,14 +252,6 @@ local function dispatch(snap, kind, tool, hand)
   return operation
 end
 local function evidence(operation, snap)
-  if operation.kind == "EquipArmor" then
-    local chest = snap.character:GetAttribute("ArmorChest")
-    if operation.elytra then
-      return chest == "Elytra"
-    end
-    local tier = tonumber(operation.tool:GetAttribute("ArmorTier"))
-    return chest ~= operation.chest and chest ~= nil and chest ~= "Elytra" and chest ~= 0 and chest ~= "" and (not tier or tonumber(chest) == tier)
-  end
   local consumed = not owned(operation.tool) or (tonumber(operation.tool:GetAttribute("Count")) or 0) < operation.count
   local popped = snap.character:GetAttribute("TotemPoppedAt")
   return consumed and (snap.character:GetAttribute("OffhandItem") == "totem" or popped ~= nil and popped ~= operation.pop)
@@ -319,95 +308,7 @@ function Inventory.step(snap)
   if operation.done and not operation.hand then
     pending = nil
     retryAt = result and 0 or snap.now + 1
-    armorRetry = result and 0 or snap.now + 1
   end
-end
-function Inventory.chestplate()
-  local best, rank = nil, -1
-  local materials = { "leather", "gold", "chain", "iron", "diamond", "netherite" }
-  local slots = Inventory.slots() or {}
-  for slot = 1, 36 do
-    local tool = slots[slot]
-    if
-      owned(tool)
-      and tool:GetAttribute("ArmorSlot") == "Chest"
-      and tool.Name ~= "Elytra"
-      and tool:GetAttribute("ClassItem") ~= "Elytra"
-      and tool:GetAttribute("ArmorMaterial") ~= "Elytra"
-    then
-      local score = 0
-      local name = string.lower(tostring(tool:GetAttribute("ArmorMaterial") or tool.Name))
-      for index, material in ipairs(materials) do
-        if string.find(name, material, 1, true) then
-          score = index
-        end
-      end
-      if score > rank then
-        best, rank = tool, score
-      end
-    end
-  end
-  return best
-end
-function Inventory.elytra()
-  for _, tool in pairs(Inventory.slots() or {}) do
-    if owned(tool) and (tool.Name == "Elytra" or tool:GetAttribute("ClassItem") == "Elytra" or tool:GetAttribute("ArmorMaterial") == "Elytra") then
-      return tool
-    end
-  end
-  return nil
-end
-function Inventory.equipElytra(snap)
-  Inventory.step(snap)
-  if snap.character:GetAttribute("ArmorChest") == "Elytra" then
-    return true
-  end
-  if pending then
-    if pending.expired then
-      return false
-    end
-    return nil
-  end
-  if Inventory.manual() or snap.now < armorRetry then
-    return false
-  end
-  local tool = Inventory.elytra()
-  if not tool then
-    return false
-  end
-  if dispatch(snap, "EquipArmor", tool, false) then
-    return nil
-  end
-  return false
-end
-function Inventory.cancelChest()
-  if pending and pending.kind == "EquipArmor" then
-    actions.cancel(pending, os.clock(), "cancelled")
-  end
-end
-function Inventory.equipChest(snap)
-  Inventory.step(snap)
-  local chest = snap.character:GetAttribute("ArmorChest")
-  if chest ~= nil and chest ~= 0 and chest ~= "" and chest ~= "Elytra" then
-    return true
-  end
-  if pending then
-    if pending.expired then
-      return false
-    end
-    return nil
-  end
-  if Inventory.manual() or snap.now < armorRetry then
-    return false
-  end
-  local tool = Inventory.chestplate()
-  if not tool then
-    return false
-  end
-  if dispatch(snap, "EquipArmor", tool, false) then
-    return nil
-  end
-  return false
 end
 function Inventory.totem(snap)
   Inventory.step(snap)
@@ -446,7 +347,7 @@ function Inventory.reset()
       pending = nil
     end
   end
-  retryAt, armorRetry = 0, 0
+  retryAt = 0
 end
 function Inventory.teardown()
   Inventory.reset()
@@ -485,11 +386,6 @@ Inventory.__contract = {
     "move",
     "step",
     "totem",
-    "chestplate",
-    "elytra",
-    "equipElytra",
-    "equipChest",
-    "cancelChest",
     "busy",
     "pending",
     "reset",

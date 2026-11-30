@@ -6,19 +6,14 @@ local action, owner, spent = nil, nil, false
 local windTool, windCount, windCharacter, windSelection
 local cycle
 local windAction, visualAim, windVisual
-local pinned
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
   cycle = deps.Cycle
   return true
 end
-local function enabled() return pinned ~= nil or utils.getConfigValue("MCAutoMace") == true end
-function Mace.pin(value) pinned = value end
+local function enabled() return utils.getConfigValue("MCAutoMace") == true end
 local function windSwapEnabled() return utils.getConfigValue("MCMaceWindSwap") == true end
 local function clear(snap)
-  if action and action.phase == "armor" then
-    inventory.cancelChest()
-  end
   if action and snap and action.character == snap.character then
     native.restore(snap, action.previous, true, action.selection)
   end
@@ -33,7 +28,6 @@ local function finishWindAim()
   end
 end
 function Mace.reset(manual)
-  pinned = nil
   finishWindAim()
   local snap = not manual and native.snapshot() or nil
   cycle.cancel(windAction, snap, "reset")
@@ -77,9 +71,6 @@ local function weapon(snap)
   return nil
 end
 function Mace.releaseAttack()
-  if action and action.phase == "armor" then
-    inventory.cancelChest()
-  end
   action, visualAim, windVisual = nil, nil, nil
   spent = false
   native.clearAim("mace")
@@ -195,7 +186,7 @@ local function opportunity(snap)
     return nil
   end
   local tool = weapon(snap)
-  local value = target.mace(snap, tool, false, pinned)
+  local value = target.mace(snap, tool, false)
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
@@ -207,7 +198,7 @@ function Mace.totemBlocked(snap)
     if action.phase == "recover" then
       return false
     end
-    return falling(snap) and target.mace(snap, action.tool, false, pinned) ~= nil
+    return falling(snap) and target.mace(snap, action.tool, false) ~= nil
   end
   if opportunity(snap) then
     return true
@@ -216,7 +207,7 @@ function Mace.totemBlocked(snap)
     return false
   end
   local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
-  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true, pinned) ~= nil
+  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true) ~= nil
 end
 function Mace.confirmHit(snap, blocked, value, operation)
   if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
@@ -273,7 +264,7 @@ function Mace.prepare(snap)
     return action ~= nil
   end
   if action then
-    local nextTarget = target.mace(snap, action.tool, false, pinned)
+    local nextTarget = target.mace(snap, action.tool, false)
     if not nextTarget then
       clear(snap)
       return false
@@ -323,7 +314,7 @@ function Mace.strike(snap)
   then
     return
   end
-  local chosen = target.mace(snap, action.tool, true, pinned)
+  local chosen = target.mace(snap, action.tool, true)
   if not chosen then
     return
   end
@@ -332,7 +323,7 @@ function Mace.strike(snap)
   if direction then
     sent, operation = native.smash(snap, chosen, direction)
   end
-  if sent or (pinned and operation) then
+  if sent then
     action.operation = operation
     action.chosen, action.phase, action.at = chosen, "recover", snap.now
     action.swing = snap.character:GetAttribute("LocalAttackSwing")
@@ -344,7 +335,7 @@ function Mace.focus(snap)
   if not Mace.canUse(snap) or not geometry.maceReady(snap) or native.blocked(snap) or spent then
     return nil
   end
-  local chosen = target.mace(snap, weapon(snap), true, pinned)
+  local chosen = target.mace(snap, weapon(snap), true)
   if not chosen then
     return nil
   end
@@ -420,7 +411,6 @@ end
 Mace.__contract = {
   provides = {
     "setup",
-    "pin",
     "reset",
     "busy",
     "state",
@@ -467,7 +457,7 @@ Mace.__contract = {
     },
     Geometry = { "maceKind", "stats", "melee", "windCharge", "grounded", "maceReady", "maceDirection", "point", "swordMode" },
     Target = { "mace" },
-    Inventory = { "manual", "slots", "chestplate", "equipChest", "cancelChest" },
+    Inventory = { "manual", "slots" },
     Units = { "toWorld" },
     Utils = { "getConfigValue" },
   },

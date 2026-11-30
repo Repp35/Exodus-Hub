@@ -34,9 +34,7 @@ function Runtime.bind(loaded)
   local function run(name, fn, ...)
     local ok, reason = pcall(fn, ...)
     if not ok then
-      if loaded.mcprocket.busy() then
-        pcall(function() loaded.mcprocket.interrupt(native.snapshot(), "runtime_" .. name) end)
-      elseif name == "pearl" then
+      if name == "pearl" then
         pearl.reset()
       elseif name == "melee" then
         melee.reset()
@@ -50,7 +48,7 @@ function Runtime.bind(loaded)
   end
   local function synchronize(snap)
     if owner ~= snap.character then
-      if not loaded.mcprocket.busy() then Runtime.reset() end
+      Runtime.reset()
       owner = snap.character
     end
   end
@@ -66,7 +64,7 @@ function Runtime.bind(loaded)
   end
   local function cancelItems()
     loaded.mcpapple.reset(true)
-    if not loaded.mcprocket.busy() then loaded.mcpmace.reset(true) end
+    loaded.mcpmace.reset(true)
     pearl.reset(true)
   end
   loaded.mcpinput.bind(snapshot, melee, pearl, supplies, survival, target, cancelItems)
@@ -101,7 +99,6 @@ function Runtime.bind(loaded)
           local operation = native.attackFeedback(current, rejected)
           if operation and operation.mode == "mace" then
             loaded.mcpmace.confirmHit(current, rejected, operation.target, operation)
-            loaded.mcprocket.feedback(current, rejected, operation.target, operation)
           elseif operation and operation.mode == "melee" then
             target.hit(os.clock(), rejected)
           elseif current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
@@ -120,13 +117,12 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if not snap then
         if owner then
-          if not loaded.mcprocket.busy() then Runtime.reset()
-          else native.flightJump(nil, false) end
+          Runtime.reset()
           owner = nil
         end
         return
       end
-      if not loaded.mcprocket.busy() and target.observe(snap) then
+      if target.observe(snap) then
         native.clearAim()
         loaded.mcpmelee.reset()
         pearl.cancelPrepared(snap)
@@ -140,10 +136,6 @@ function Runtime.bind(loaded)
       if not snap then
         return
       end
-      if loaded.mcprocket.busy() then
-        loaded.mcprocket.strike(snap)
-        return
-      end
       pearl.trackRange(snap)
       if survival.busy() or supplies.busy() or pearl.busy() or native.busy() then
         return
@@ -152,30 +144,12 @@ function Runtime.bind(loaded)
     end)
   end)
   local binding = "ExodusMCPAim_" .. tostring(scope)
-  local flightBinding = binding .. "_Flight"
-  scope.add(function()
-    service:UnbindFromRenderStep(binding)
-    service:UnbindFromRenderStep(flightBinding)
-  end)
-  service:BindToRenderStep(flightBinding, Enum.RenderPriority.Camera.Value + 3, function(dt)
-    if loaded.mcprocket.busy() then
-      run("rocketAim", function()
-        local snap = snapshot()
-        if snap then loaded.mcprocket.render(snap, dt, true) end
-      end)
-    end
-  end)
+  scope.add(function() service:UnbindFromRenderStep(binding) end)
   service:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 1, function(dt)
     run("aim", function()
       loaded.mcpinventory.present()
-      aim.suspend(loaded.mcprocket.busy())
       local snap = snapshot()
       if snap then
-        if loaded.mcprocket.busy() then
-          loaded.mcprocket.render(snap, dt)
-          loaded.mcprocket.strike(snap)
-          return
-        end
         survival.move(snap)
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
@@ -227,22 +201,6 @@ function Runtime.command(kind)
     return false
   end
   local snap = modules.mcpnative.snapshot()
-  if kind == "rocket" and modules.mcprocket.busy() then
-    return true
-  end
-  if kind == "rocket" and snap then
-    if modules.mcpsupplies.busy() or modules.mcpsurvival.busy() or modules.mcpapple.busy() or modules.autopearl.busy() or modules.mcpmace.windBusy() then
-      return false, "Aguarde o item atual terminar."
-    end
-    modules.autopearl.cancelPrepared(snap)
-    local started, reason = modules.mcprocket.start(snap)
-    modules.mcpaim.suspend(started)
-    if started then modules.mcpnative.clearAim() end
-    return started, reason
-  end
-  if modules.mcprocket.busy() then
-    return false, "Encerre o combo Foguete primeiro."
-  end
   if kind == "pursue" and snap then
     return modules.autopearl.pursue(snap)
   end
@@ -275,8 +233,6 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
-      onRocket = function() return Runtime.command("rocket") end,
-      isRocketActive = function() return loaded.mcprocket.busy() end,
       onWindFeet = function() return Runtime.command("wind") end,
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,
@@ -290,7 +246,6 @@ function Runtime.createAPI(loaded)
       loaded.mcpapple.busy,
       loaded.mcpmace.busy,
       loaded.mcpmace.windBusy,
-      loaded.mcprocket.busy,
       loaded.mcpinventory.pending,
       function()
         local snap = loaded.mcpnative.snapshot()
