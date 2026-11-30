@@ -93,6 +93,7 @@ function Geometry.allowed(character)
     and player:GetAttribute("DuelCombatActive") ~= false
 end
 function Geometry.eye(root, character) return boxes.Eye(root.Position, character:GetAttribute("Sneaking")) end
+function Geometry.gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
 function Geometry.grounded(snap)
   local value = snap.character:GetAttribute("VoxelGrounded")
   return value == true or value == nil and snap.humanoid.FloorMaterial ~= Enum.Material.Air
@@ -423,6 +424,7 @@ Geometry.__contract = {
     "windCharge",
     "allowed",
     "eye",
+    "gliding",
     "grounded",
     "potionGrounded",
     "falling",

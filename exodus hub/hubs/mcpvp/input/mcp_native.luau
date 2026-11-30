@@ -552,19 +552,34 @@ function Native.breakShield(snap, value)
   end
   return submitAttack(snap, value, direction, "shield")
 end
+function Native.stopGlide(snap)
+  if Native.blocked(snap) then
+    return false
+  end
+  if not geometry.gliding(snap) then
+    return true
+  end
+  local folder = storage:FindFirstChild("VoxelCombat")
+  local remote = folder and folder:FindFirstChild("Glide")
+  if not remote or not remote:IsA("RemoteEvent") then
+    return false
+  end
+  -- ControllerInput.bindActions feeds Humanoid.Jump; BeginTouch alone does not.
+  -- VoxelAirMovement uses Glide(false) for the native stop transition. Leave
+  -- LocalGliding untouched so only its movement loop can acknowledge the stop.
+  snap.humanoid.Jump = true
+  local ok, reason = pcall(remote.FireServer, remote, false)
+  if not ok then
+    utils.recordError("mcpvp.glide.stop", tostring(reason))
+  end
+  return ok
+end
 function Native.smash(snap, value, direction)
-  if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or snap.now - lastAttack < 1 / 15 then
+  if Native.blocked(snap) or geometry.gliding(snap) or geometry.stats(snap.tool).type ~= "mace" or snap.now - lastAttack < 1 / 15 then
     return false
   end
   if not geometry.hit(snap, value, snap.tool, direction) then
     return false
-  end
-  -- VoxelCombatClient.performAttack does not gate a mace click on armor or flight.
-  -- VoxelAirMovement observes Humanoid.Jump and the Jumping state. Pulse that
-  -- native jump path only at legal contact; do not wait for glide replication.
-  if snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true then
-    snap.humanoid.Jump = true
-    snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
   end
   return submitAttack(snap, value, direction, "mace")
 end
@@ -753,6 +768,7 @@ Native.__contract = {
     "renderAim",
     "attackFeedback",
     "smash",
+    "stopGlide",
     "breakShield",
     "use",
     "useState",
@@ -774,6 +790,7 @@ Native.__contract = {
     Bridge = { "get" },
     Geometry = {
       "potionGrounded",
+      "gliding",
       "maceDirection",
       "hit",
       "ready",

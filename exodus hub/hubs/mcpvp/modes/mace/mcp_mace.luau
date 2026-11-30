@@ -266,6 +266,13 @@ function Mace.prepare(snap)
       return true
     end
   end
+  if geometry.gliding(snap) then
+    action.phase = "glide"
+    if not action.glideStopAt and native.stopGlide(snap) then
+      action.glideStopAt = snap.now
+    end
+    return true
+  end
   action.phase = "fall"
   return true
 end
@@ -280,6 +287,7 @@ function Mace.strike(snap)
     or action.character ~= snap.character
     or action.selection ~= snap.selection
     or not Mace.canUse(snap)
+    or geometry.gliding(snap)
     or snap.tool ~= action.tool
   then
     return
@@ -413,6 +421,7 @@ Mace.__contract = {
     Cycle = { "create", "step", "cancel" },
     Native = {
       "snapshot",
+      "stopGlide",
       "restore",
       "manualItem",
       "keep",
@@ -426,7 +435,7 @@ Mace.__contract = {
       "renderAim",
       "clearAim",
     },
-    Geometry = { "maceKind", "stats", "melee", "windCharge", "maceDirection", "point", "swordMode", "blocking" },
+    Geometry = { "gliding", "maceKind", "stats", "melee", "windCharge", "maceDirection", "point", "swordMode", "blocking" },
     Target = { "mace" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },
