@@ -3,19 +3,13 @@
 local Target = {}
 local geometry, native, units, tuning, players, aim
 local owner, fight, health, attempted, recent
-local pinned
-local combatCeiling
 local serial, activity = 0, -math.huge
 local swings = {}
 function Target.setup(deps)
   geometry, native, units, tuning, players, aim = deps.Geometry, deps.Native, deps.Units, deps.Options.tuning, game:GetService("Players"), deps.Aim
-  local source = game:GetService("ReplicatedStorage"):FindFirstChild("SpawnBowRules")
-  local ok, rules = pcall(function() return source and require(source) end)
-  combatCeiling = ok and type(rules) == "table" and tonumber(rules.MinCombatY) or nil
   return true
 end
 function Target.reset()
-  pinned = nil
   owner, fight, health, attempted, recent, swings = nil, nil, nil, nil, nil, {}
   serial, activity = serial + 1, -math.huge
 end
@@ -190,55 +184,15 @@ local function select(snap, value)
   aim.reset()
   value.id, attempted, swings = serial, nil, {}
 end
-function Target.pin(value) pinned = value end
-local function flightCandidate(player, snap, range)
-  if
-    not player
-    or player:GetAttribute("InArena") ~= true
-    or player:GetAttribute("ArenaProtected") == true
-    or player:GetAttribute("DuelCombatActive") == false
-    or player:GetAttribute("Dead") == true
-  then
-    return nil
-  end
-  local value = candidate(player, snap, range)
-  if not value or value.character:GetAttribute("ArenaProtected") == true or value.character:GetAttribute("DuelCombatActive") == false then
-    return nil
-  end
-  -- Exclude grounded lobby occupants even during a stale InArena replication window.
-  if combatCeiling and value.root.Position.Y >= combatCeiling and value.character:GetAttribute("VoxelGrounded") == true then
-    return nil
-  end
-  return value
-end
-function Target.flight(snap, preferred)
-  local best
-  local retained = preferred and flightCandidate(preferred.player, snap, 48)
-  if retained and retained.character ~= preferred.character then
-    retained = nil
-  end
-  for _, player in ipairs(players:GetPlayers()) do
-    local value = flightCandidate(player, snap, 48)
-    if value and geometry.flightClear(snap, value.root.Position, value.character) then
-      if not best or value.distance < best.distance or value.distance == best.distance and value.player.UserId < best.player.UserId then
-        best = value
-      end
-    end
-  end
-  if best and best.distance <= 12 then
-    return retained and retained.distance <= 12 and retained or best
-  end
-  return retained or best
-end
 function Target.mace(snap, tool, immediateOnly, approachTime)
   local reach = geometry.stats(tool).reach or 3
   local lead = math.min(5, math.max(0, -units.toBlocks(snap.root.AssemblyLinearVelocity.Y)) * 0.25)
   approachTime = math.clamp(approachTime or 0, 0, 0.35)
   local travel = units.toBlocks(snap.root.AssemblyLinearVelocity.Magnitude) * approachTime
   local best, bestDistance, approach
-  for _, player in ipairs(pinned and { pinned.player } or players:GetPlayers()) do
+  for _, player in ipairs(players:GetPlayers()) do
     local value = candidate(player, snap, reach + lead + travel + 2)
-    if value and (not pinned or value.character == pinned.character) then
+    if value then
       local direction, _, distance = geometry.maceDirection(snap, value, tool)
       if direction and (not bestDistance or distance < bestDistance or distance == bestDistance and value.player.UserId < best.player.UserId) then
         best, bestDistance = value, distance
@@ -440,8 +394,6 @@ Target.__contract = {
     "reset",
     "manual",
     "mace",
-    "pin",
-    "flight",
     "engage",
     "observe",
     "current",
@@ -467,7 +419,7 @@ Target.__contract = {
   },
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
-    Geometry = { "flightClear", "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind", "swordMode" },
+    Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind", "swordMode" },
     Native = { "snapshot", "blocked" },
     Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },

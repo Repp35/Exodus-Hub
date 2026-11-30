@@ -143,7 +143,7 @@ assert(not Native.attackPending(snap))
         from runtime_api import smoke
         smoke(runtime, hub_id='mcpvp', assertions="""
 local controls = loaded.hubapi.getControls()
-for _, name in ipairs({ "onStopPvP", "onRocket", "rocketActive", "onWindFeet", "onThrowPearl", "onPursue" }) do
+for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue" }) do
   assert(type(controls[name]) == "function", name)
 end
 for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols" }) do
@@ -161,25 +161,6 @@ for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
   assert(loaded.config.defaults()[lockKey] == false)
   assert(loaded.config.validatePatch({ [lockKey] = true }))
 end
--- Exercise the real controls through permission-scoped dependencies, not only export presence.
-assert(not controls.rocketActive())
-assert(loaded.mcpcombo.__contract.requires.Mace == nil)
-assert(loaded.utils.getConfigValue("MCAutoMace") == false)
-assert(controls.onRocket())
-assert(loaded.utils.getConfigValue("MCAutoMace") == false)
-assert(controls.rocketActive())
-assert(controls.onRocket())
-assert(not controls.rocketActive())
-assert(loaded.utils.getConfigValue("MCAutoMace") == false)
-assert(controls.onRocket())
-assert(controls.rocketActive())
-controls.onStopPvP()
-assert(not controls.rocketActive())
-local comboSetting = loaded.config.describe("MCElytraCombo")
-assert(comboSetting.owner == "mcpcombo" and comboSetting.persistent == false)
-local wrongOwner = loaded.permissions.resolve("mcpmace", loaded).Utils
-local permitted, reason = pcall(function() wrongOwner.setConfig({ MCElytraCombo = true }) end)
-assert(not permitted and string.find(tostring(reason), "Permissão negada", 1, true))
 local nativeDependencies = loaded.permissions.resolve("mcpnative", loaded)
 assert(type(nativeDependencies.Geometry.point) == "function")
 for _, name in ipairs({ "mcpnative", "mcpmelee", "mcpmace", "mcpcombat", "mcptarget", "autopearl", "mcpinput" }) do
@@ -189,9 +170,6 @@ end
 
     def test_native_and_mace_consumed_apis_are_declared(self):
         bindings = {
-            'mcpcombo': {'native': 'Native', 'target': 'Target',
-                         'geometry': 'Geometry', 'units': 'Units', 'inventory': 'Inventory',
-                         'cycle': 'Cycle', 'utils': 'Utils', 'lifetime': 'Lifetime'},
             'mcpnative': {'geometry': 'Geometry', 'inventory': 'Inventory', 'bridge': 'Bridge',
                           'utils': 'Utils', 'actions': 'Actions'},
             'mcpmace': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',
