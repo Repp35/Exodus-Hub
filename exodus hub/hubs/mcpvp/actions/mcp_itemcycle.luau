@@ -76,7 +76,7 @@ function Cycle.step(action, snap, direction, allowed)
   if not inventory.close() or native.blocked(snap) then
     return false
   end
-  if not native.equip(snap, action.tool, action.inventoryWeapon) then
+  if not native.equip(snap, action.tool) then
     return false
   end
   -- Native.equip confirms the actual held Tool; no arbitrary one-frame delay.

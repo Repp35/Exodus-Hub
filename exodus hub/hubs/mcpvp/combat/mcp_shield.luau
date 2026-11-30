@@ -26,7 +26,7 @@ function Shield.setup(deps)
 end
 function Shield.busy() return cycle ~= nil end
 function Shield.state() return cycle and cycle.phase or "idle" end
-function Shield.prepare(snap, forced)
+function Shield.prepare(snap)
   if cycle then
     if
       cycle.character ~= snap.character
@@ -58,13 +58,13 @@ function Shield.prepare(snap, forced)
     if snap.now < retryAt or native.blocked(snap) or inventory.manual() then
       return false
     end
-    local chosen = forced
-    if not chosen and utils.getConfigValue("MCAutoMace") == true and mace.canUse(snap) then
+    local chosen
+    if utils.getConfigValue("MCAutoMace") == true and mace.canUse(snap) then
       local tool = geometry.stats(snap.tool).type == "mace" and snap.tool or native.find(snap, "mace", true)
       if tool then
         chosen = target.mace(snap, tool, false)
       end
-    elseif not chosen and geometry.swordMode(snap) and (utils.getConfigValue("MCAutoSword") == true or utils.getConfigValue("MCAutoCrit") == true) then
+    elseif geometry.swordMode(snap) and (utils.getConfigValue("MCAutoSword") == true or utils.getConfigValue("MCAutoCrit") == true) then
       chosen = target.near(snap)
     end
     local axe = chosen and geometry.blocking(chosen.character) and native.find(snap, "axe")

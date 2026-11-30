@@ -77,9 +77,7 @@ local function selected(snap, tool)
   return true
 end
 function Inventory.selection()
-  local consumed = pending
-    and (pending.hand or pending.kind == "EquipArmor")
-    and (not owned(pending.tool) or (tonumber(pending.tool:GetAttribute("Count")) or 0) < pending.count)
+  local consumed = pending and pending.hand and (not owned(pending.tool) or (tonumber(pending.tool:GetAttribute("Count")) or 0) < pending.count)
   return selectionSerial, selectionCharacter, selectionTool, consumed == true
 end
 function Inventory.select(snap, slot)
@@ -262,10 +260,6 @@ local function dispatch(snap, kind, tool, hand)
   })
   actions.submit(operation, snap, 3)
   pending = operation
-  if kind == "EquipArmor" then
-    selectionSerial += 1
-    selectionCharacter, selectionTool = snap.character, snap.tool
-  end
   scope.defer(function()
     if
       operation.status ~= "pending"
@@ -285,9 +279,6 @@ local function dispatch(snap, kind, tool, hand)
   return operation
 end
 local function evidence(operation, snap)
-  if operation.kind == "EquipArmor" then
-    return snap.character:GetAttribute("ArmorChest") == "Elytra"
-  end
   local consumed = not owned(operation.tool) or (tonumber(operation.tool:GetAttribute("Count")) or 0) < operation.count
   local popped = snap.character:GetAttribute("TotemPoppedAt")
   return consumed and (snap.character:GetAttribute("OffhandItem") == "totem" or popped ~= nil and popped ~= operation.pop)
@@ -345,24 +336,6 @@ function Inventory.step(snap)
     pending = nil
     retryAt = result and 0 or snap.now + 1
   end
-end
-function Inventory.equipElytra(snap)
-  Inventory.step(snap)
-  if snap.character:GetAttribute("ArmorChest") == "Elytra" then
-    return true
-  end
-  if pending or Inventory.manual() or snap.now < retryAt then
-    return nil
-  end
-  for _, container in ipairs({ snap.character, utils.getLocalPlayer():FindFirstChild("Backpack") }) do
-    for _, tool in ipairs(container:GetChildren()) do
-      if tool:IsA("Tool") and (tool.Name == "Elytra" or tool:GetAttribute("ClassItem") == "Elytra" or tool:GetAttribute("ArmorMaterial") == "Elytra") then
-        dispatch(snap, "EquipArmor", tool, false)
-        return nil
-      end
-    end
-  end
-  return false
 end
 function Inventory.totem(snap)
   Inventory.step(snap)
@@ -429,7 +402,6 @@ function Inventory.state()
 end
 Inventory.__contract = {
   provides = {
-    "equipElytra",
     "state",
     "setup",
     "manual",

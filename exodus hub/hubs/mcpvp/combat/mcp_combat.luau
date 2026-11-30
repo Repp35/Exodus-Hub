@@ -93,19 +93,8 @@ local function continueTransaction(snap)
   end
   return nil
 end
-function Combat.prepare(snap, forced)
+function Combat.prepare(snap)
   character = snap.character
-  if forced then
-    native.attackPending(snap)
-    if shield.prepare(snap, forced) then
-      enter("shield")
-      return
-    end
-    enter("mace")
-    mace.prepare(snap)
-    mace.strike(snap)
-    return
-  end
   if shield.busy() and shield.prepare(snap) then
     enter("shield")
     return

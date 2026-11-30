@@ -7,25 +7,12 @@ local windTool, windCount, windCharacter, windSelection
 local cycle
 local windAction, visualAim, windVisual
 local landing
-local comboTarget, comboTool
-function Mace.setComboTarget(value, tool)
-  comboTarget, comboTool = value, tool
-end
-local function choose(snap, tool, immediate, horizon)
-  if comboTarget then
-    if not immediate or geometry.maceDirection(snap, comboTarget, tool) then
-      return comboTarget
-    end
-    return nil
-  end
-  return target.mace(snap, tool, immediate, horizon)
-end
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
   cycle = deps.Cycle
   return true
 end
-local function enabled() return comboTarget ~= nil or utils.getConfigValue("MCAutoMace") == true end
+local function enabled() return utils.getConfigValue("MCAutoMace") == true end
 local function windSwapEnabled() return utils.getConfigValue("MCMaceWindSwap") == true end
 local function clear(snap)
   if action and snap and action.character == snap.character then
@@ -42,7 +29,6 @@ local function finishWindAim()
   end
 end
 function Mace.reset(manual)
-  comboTarget, comboTool = nil, nil
   landing = nil
   finishWindAim()
   local snap = not manual and native.snapshot() or nil
@@ -67,9 +53,6 @@ local function windMace(snap)
   return nil
 end
 local function weapon(snap)
-  if comboTool and comboTool.Parent then
-    return comboTool
-  end
   if geometry.swordMode(snap) then
     return nil
   end -- a held sword/axe always owns its mode
@@ -113,9 +96,6 @@ function Mace.canUse(snap)
     and snap.character:GetAttribute("InLava") ~= true
 end
 function Mace.prepareLanding(snap)
-  if comboTarget then
-    return false
-  end
   if
     landing
     and (
@@ -160,7 +140,7 @@ function Mace.prepareLanding(snap)
   end
   local ok, ping = pcall(snap.player.GetNetworkPing, snap.player)
   local horizon = math.clamp(ok and type(ping) == "number" and ping * 2 + 0.1 or 0.2, 0.1, 0.35)
-  local chosen = choose(snap, tool, false, horizon)
+  local chosen = target.mace(snap, tool, false, horizon)
   if not chosen then
     return false
   end
@@ -272,7 +252,7 @@ local function opportunity(snap)
     return nil
   end
   local tool = weapon(snap)
-  local value = choose(snap, tool, false)
+  local value = target.mace(snap, tool, false)
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
@@ -287,7 +267,7 @@ function Mace.totemBlocked(snap)
     if action.phase == "recover" then
       return false
     end
-    return falling(snap) and choose(snap, action.tool, false) ~= nil
+    return falling(snap) and target.mace(snap, action.tool, false) ~= nil
   end
   if opportunity(snap) then
     return true
@@ -296,7 +276,7 @@ function Mace.totemBlocked(snap)
     return false
   end
   local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
-  return snap.now - swing >= 0.2 and choose(snap, weapon(snap), true) ~= nil
+  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true) ~= nil
 end
 function Mace.confirmHit(snap, blocked, value, operation)
   if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
@@ -355,7 +335,7 @@ function Mace.prepare(snap)
     return action ~= nil
   end
   if action then
-    local nextTarget = choose(snap, action.tool, false)
+    local nextTarget = target.mace(snap, action.tool, false)
     if not nextTarget then
       clear(snap)
       return false
@@ -406,7 +386,7 @@ function Mace.strike(snap)
   then
     return
   end
-  local chosen = choose(snap, action.tool, true)
+  local chosen = target.mace(snap, action.tool, true)
   if geometry.blocking((chosen or action.chosen).character) and native.find(snap, "axe") then
     return
   end
@@ -440,7 +420,7 @@ function Mace.focus(snap)
   if not Mace.canUse(snap) or not geometry.maceReady(snap) or native.blocked(snap) or spent then
     return nil
   end
-  local chosen = choose(snap, weapon(snap), true)
+  local chosen = target.mace(snap, weapon(snap), true)
   if not chosen then
     return nil
   end
@@ -515,7 +495,6 @@ function Mace.renderAim(snap, dt)
 end
 Mace.__contract = {
   provides = {
-    "setComboTarget",
     "setup",
     "reset",
     "busy",

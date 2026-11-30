@@ -2,15 +2,6 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
-  {
-    title = "Foguete",
-    label = "FOGUETE",
-    action = "onRocketCombo",
-    read = "isRocketComboActive",
-    prefix = "MCRocketComboBall",
-    mobileOnly = false,
-    description = "Liga ou desliga o combo contínuo de elytra e Wind Burst.",
-  },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
@@ -40,7 +31,7 @@ local miniBalls = {
   { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
 }
 for _, mini in ipairs(miniBalls) do
-  mini.mobileOnly = mini.mobileOnly ~= false
+  mini.mobileOnly = true
   mini.textSize = 14
   if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" then
     mini.offColor, mini.pulse = "accent", true
@@ -192,7 +183,7 @@ local miniComponents = {
     kind = "toggle",
     title = "Configurar atalhos",
     key = "MCMiniSettings",
-    mobileOnly = false,
+    mobileOnly = true,
     description = "Escolha os botões flutuantes e ajuste sua aparência.",
   },
 }
@@ -217,7 +208,7 @@ for _, ball in ipairs(miniBalls) do
     key = visibleKey,
     parentKey = "MCMiniSettings",
     description = ball.description or (ball.action == "onStopPvP" and "Encerra o combate atual." or "Mostra o botão flutuante desta função."),
-    mobileOnly = ball.mobileOnly,
+    mobileOnly = true,
   }
   miniComponents[#miniComponents + 1] = {
     kind = "slider",
@@ -228,10 +219,9 @@ for _, ball in ipairs(miniBalls) do
     max = 2,
     increment = 0.05,
     valueName = "x",
-    mobileOnly = ball.mobileOnly,
+    mobileOnly = true,
   }
-  miniComponents[#miniComponents + 1] =
-    { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = ball.mobileOnly }
+  miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
   if ball.action == "onWindFeet" then
     miniComponents[#miniComponents + 1] = {
       kind = "toggle",
@@ -239,7 +229,7 @@ for _, ball in ipairs(miniBalls) do
       key = "MCMaceWindSwap",
       parentKey = visibleKey,
       description = "Equipa a mace de Wind Burst após usar o vento.",
-      mobileOnly = ball.mobileOnly,
+      mobileOnly = true,
     }
   end
 
