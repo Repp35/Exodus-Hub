@@ -3,9 +3,13 @@
 local Combo = {}
 local native, inventory, geometry, world, mace, cycle, utils, shield
 local session
+local requested, retryAt, focus = false, 0, nil
 local function gliding(snap) return snap.player:GetAttribute("LocalGliding") == true or snap.character:GetAttribute("Gliding") == true end
 local function enter(snap, phase)
   session.phase, session.phaseAt = phase, snap.now
+  if phase == "strike" then
+    session.strikeAt, session.lowY = snap.now, snap.root.Position.Y
+  end
 end
 local function findItem(snap, class)
   local backpack = snap.player:FindFirstChild("Backpack")
@@ -69,13 +73,14 @@ function Combo.setup(deps)
   shield = deps.Shield
   return true
 end
-function Combo.active() return session ~= nil end
+function Combo.active() return requested end
 function Combo.striking() return session ~= nil and session.phase == "strike" end
 function Combo.target() return session and session.chosen end
-function Combo.state() return session and session.phase or "idle" end
+function Combo.state() return session and session.phase or requested and "waiting" or "idle" end
 function Combo.reset(manual)
   local current = session
   session = nil
+  retryAt = os.clock() + 0.25
   mace.setComboTarget(nil, nil)
   if not current then
     return
@@ -89,14 +94,16 @@ function Combo.reset(manual)
     native.restore(snap, current.previous, true, current.selection)
   end
 end
-function Combo.teardown() Combo.reset() end
+function Combo.stop()
+  requested, focus = false, nil
+  Combo.reset()
+end
+function Combo.teardown() Combo.stop() end
 function Combo.start(snap)
-  if session then
-    Combo.reset()
+  requested = true
+  retryAt = 0
+  if not snap or native.blocked(snap) or inventory.manual() then
     return true
-  end
-  if native.blocked(snap) or inventory.manual() then
-    return false
   end
   local tool
   for _, value in pairs(inventory.slots() or {}) do
@@ -106,8 +113,8 @@ function Combo.start(snap)
     end
   end
   if not tool or not findItem(snap, "FireworkRocket") then
-    utils.recordError("mcpvp.combo", "O combo precisa de uma mace com Wind Burst na barra e foguetes no inventário")
-    return false
+    retryAt = snap.now + 0.5
+    return true
   end
   session = {
     character = snap.character,
@@ -119,7 +126,7 @@ function Combo.start(snap)
     phaseAt = snap.now,
     startedAt = snap.now,
     initial = true,
-    chosen = selectTarget(snap),
+    chosen = focus or selectTarget(snap),
     original = {
       FrontCameraAimDirection = snap.player:GetAttribute("FrontCameraAimDirection"),
       FrontCameraAimCFrame = snap.player:GetAttribute("FrontCameraAimCFrame"),
@@ -217,6 +224,15 @@ local function releaseWindow(snap, value)
   return false
 end
 function Combo.prepare(snap)
+  if not requested then
+    return false
+  end
+  if not session then
+    if snap.now < retryAt then
+      return false
+    end
+    Combo.start(snap)
+  end
   local current = session
   if not current then
     return false
@@ -232,9 +248,11 @@ function Combo.prepare(snap)
   end
   if current.chosen then
     if current.chosen.player.Character ~= current.chosen.character or not current.chosen.character.Parent or current.chosen.humanoid.Health <= 0 then
+      focus = nil
       Combo.reset()
       return false
     end
+    focus = current.chosen
     current.chosen.distance = (current.chosen.root.Position - snap.root.Position).Magnitude
   else
     current.chosen = selectTarget(snap)
@@ -333,14 +351,22 @@ function Combo.prepare(snap)
       Combo.reset()
       return false
     end
+    current.lowY = math.min(current.lowY or snap.root.Position.Y, snap.root.Position.Y)
     if geometry.grounded(snap) or snap.now - current.phaseAt > 2 then
-      Combo.reset()
+      enter(snap, "await_hit")
+      mace.setComboTarget(nil, nil)
+      mace.releaseAttack()
       return false
     end
     native.equip(snap, current.tool)
     mace.setComboTarget(chosen, current.tool)
     Combo.apply(snap)
     return true
+  elseif current.phase == "await_hit" then
+    if snap.now - current.phaseAt > 0.6 then
+      Combo.reset()
+    end
+    return false
   elseif current.phase == "impulse" then
     -- Wind Burst owns velocity. Do not jump, boost, or cancel its rising motion.
     local gained = snap.root.Position.Y - current.hitY
@@ -349,9 +375,9 @@ function Combo.prepare(snap)
     if rising then
       current.sawImpulse = true
     end
-    if current.sawImpulse and gained >= 3.2 and height >= 12.8 and current.direction.Y < 0 then
+    if current.sawImpulse and gained >= 1.6 and height >= 9.6 and current.direction.Y < 0 then
       enter(snap, "restart")
-    elseif snap.now - current.phaseAt > 1.6 or geometry.grounded(snap) and snap.now - current.phaseAt > 0.2 then
+    elseif snap.now - current.phaseAt > 2.5 then
       Combo.reset()
       return false
     end
@@ -369,20 +395,20 @@ function Combo.confirmHit(snap, blocked, value, operation)
     session.character ~= snap.character
     or operation.character ~= session.character
     or operation.selection ~= session.selection
-    or operation.at < session.startedAt
-    or session.phase ~= "strike"
+    or operation.at < (session.strikeAt or session.startedAt)
+    or session.phase ~= "strike" and session.phase ~= "await_hit"
     or value.character ~= session.chosen.character
   then
     return
   end
   session.initial = false
-  session.hitY, session.sawImpulse = snap.root.Position.Y, snap.root.AssemblyLinearVelocity.Y > 1
+  session.hitY, session.sawImpulse = math.min(session.lowY or snap.root.Position.Y, snap.root.Position.Y), snap.root.AssemblyLinearVelocity.Y > 1
   mace.setComboTarget(nil, nil)
   mace.releaseAttack()
   enter(snap, "impulse")
 end
 Combo.__contract = {
-  provides = { "setup", "teardown", "reset", "start", "active", "striking", "target", "state", "prepare", "apply", "render", "confirmHit" },
+  provides = { "setup", "teardown", "reset", "stop", "start", "active", "striking", "target", "state", "prepare", "apply", "render", "confirmHit" },
   requires = {
     Native = "mcpnative",
     Inventory = "mcpinventory",

@@ -9,7 +9,7 @@ local miniBalls = {
     read = "isRocketComboActive",
     prefix = "MCRocketComboBall",
     mobileOnly = false,
-    description = "Inicia ou encerra o combo de elytra e Wind Burst no mesmo oponente.",
+    description = "Liga ou desliga o combo contínuo de elytra e Wind Burst.",
   },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
@@ -210,7 +210,7 @@ for _, ball in ipairs(miniBalls) do
   GameUI.__config.defaults[ball.squareKey] = false
   GameUI.__config.schema[ball.prefix .. "X"] = "position"
   GameUI.__config.schema[ball.prefix .. "Y"] = "position"
-  GameUI.__config.defaults[visibleKey] = ball.action == "onRocketCombo"
+  GameUI.__config.defaults[visibleKey] = false
   miniComponents[#miniComponents + 1] = {
     kind = "toggle",
     title = ball.title,

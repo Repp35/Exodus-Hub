@@ -21,6 +21,7 @@ function Runtime.teardown()
   end
   if modules then
     Runtime.reset()
+    modules.mcpcombo.teardown()
     modules.mcpnative.teardown()
   end
   modules, owner = nil, nil
@@ -249,13 +250,13 @@ function Runtime.command(kind)
     return false
   end
   if kind == "rocket" and modules.mcpcombo.active() then
-    modules.mcpcombo.reset()
+    modules.mcpcombo.stop()
     return true
   end
   local snap = modules.mcpnative.snapshot()
-  if kind == "rocket" and snap then
+  if kind == "rocket" then
     Runtime.reset()
-    owner = snap.character
+    owner = snap and snap.character or nil
     return modules.mcpcombo.start(snap)
   end
   if modules.mcpcombo.active() then
