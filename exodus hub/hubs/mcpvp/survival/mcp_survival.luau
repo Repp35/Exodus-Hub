@@ -4,6 +4,7 @@ local Survival = {}
 local native, geometry, target, pearl, units, utils
 local owner, escape, routeJob, walking
 local scope, scene
+local controls
 local health
 local nextRoute, episode = 0, false
 local generation = 0
@@ -11,6 +12,7 @@ local FLAT = Vector3.new(1, 0, 1)
 function Survival.setup(deps)
   native, geometry, target, pearl, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Pearl, deps.Units, deps.Utils
   scope, scene = deps.Lifetime.scope(), deps.World
+  controls = deps.Controls
   return true
 end
 local function stopWalking(snap)
@@ -129,6 +131,10 @@ local function requestWalk(snap)
 end
 function Survival.move(snap)
   if not walking or not escape or walking.character ~= snap.character then
+    return
+  end
+  if controls.moving() then
+    walking = nil
     return
   end
   local point = walking.points[walking.index]
@@ -266,9 +272,11 @@ Survival.__contract = {
     Utils = "utils",
     Lifetime = "lifetime",
     World = "mcpworld",
+    Controls = "mcpcontrols",
   },
   requiresMethods = {
     World = { "ray" },
+    Controls = { "moving" },
     Lifetime = { "scope" },
     Native = { "snapshot", "find", "jump" },
     Geometry = { "grounded", "headroom", "jumpRisk" },
