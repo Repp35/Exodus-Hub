@@ -128,9 +128,7 @@ function Runtime.bind(loaded)
         loaded.mcpmelee.reset()
         pearl.cancelPrepared(snap)
       end
-      if loaded.mcpcombo.step(snap) then
-        return
-      end
+      loaded.mcpcombo.step(snap)
       run("combat", melee.prepare, snap)
     end)
   end)
@@ -138,10 +136,6 @@ function Runtime.bind(loaded)
     run("melee", function()
       local snap = snapshot()
       if not snap then
-        return
-      end
-      if loaded.mcpcombo.active() then
-        loaded.mcpcombo.strike(snap)
         return
       end
       pearl.trackRange(snap)
@@ -155,9 +149,6 @@ function Runtime.bind(loaded)
       loaded.mcpinventory.present()
       local snap = snapshot()
       if snap then
-        if loaded.mcpcombo.renderAim(snap, dt) then
-          return
-        end
         survival.move(snap)
         if loaded.mcpcamera.manual() then
           native.clearAim()
@@ -192,9 +183,15 @@ function Runtime.bind(loaded)
           if loaded.mcpmace.renderAim(snap, dt) then
             return
           end
+          if loaded.mcpcombo.renderAim(snap, dt) then
+            return
+          end
           if loaded.mcpmace.canUse(snap) or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
             return
           end
+        end
+        if loaded.mcpcombo.renderAim(snap, dt) then
+          return
         end
         target.observeView(snap)
         if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then
@@ -222,9 +219,6 @@ function Runtime.command(kind)
   end
   local snap = modules.mcpnative.snapshot()
   if kind == "rocket" then
-    if not modules.mcpcombo.active() then
-      Runtime.reset()
-    end
     return modules.mcpcombo.start()
   end
   if modules.mcpcombo.active() then

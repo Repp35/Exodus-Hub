@@ -163,7 +163,10 @@ for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
 end
 -- Exercise the real controls through permission-scoped dependencies, not only export presence.
 assert(not controls.rocketActive())
+assert(loaded.mcpcombo.__contract.requires.Mace == nil)
+assert(loaded.utils.getConfigValue("MCAutoMace") == false)
 assert(controls.onRocket())
+assert(loaded.utils.getConfigValue("MCAutoMace") == false)
 assert(controls.rocketActive())
 assert(controls.onRocket())
 assert(controls.rocketActive())
@@ -183,9 +186,9 @@ end
 
     def test_native_and_mace_consumed_apis_are_declared(self):
         bindings = {
-            'mcpcombo': {'native': 'Native', 'mace': 'Mace', 'target': 'Target',
+            'mcpcombo': {'native': 'Native', 'target': 'Target',
                          'geometry': 'Geometry', 'units': 'Units', 'inventory': 'Inventory',
-                         'cycle': 'Cycle', 'utils': 'Utils'},
+                         'cycle': 'Cycle', 'utils': 'Utils', 'lifetime': 'Lifetime'},
             'mcpnative': {'geometry': 'Geometry', 'inventory': 'Inventory', 'bridge': 'Bridge',
                           'utils': 'Utils', 'actions': 'Actions'},
             'mcpmace': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',

@@ -12,7 +12,7 @@ function Mace.setup(deps)
   cycle = deps.Cycle
   return true
 end
-local function enabled() return utils.getConfigValue("MCAutoMace") == true or utils.getConfigValue("MCElytraCombo") == true end
+local function enabled() return utils.getConfigValue("MCAutoMace") == true end
 local function windSwapEnabled() return utils.getConfigValue("MCMaceWindSwap") == true end
 local function clear(snap)
   if action and snap and action.character == snap.character then
