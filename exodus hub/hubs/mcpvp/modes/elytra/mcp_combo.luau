@@ -2,6 +2,11 @@
 --!optimize 2
 -- Flight orchestration only. Mace owns glide cancellation, contact and hit timing.
 local Combo = {}
+Combo.__config = {
+  schema = { MCElytraCombo = "boolean" },
+  defaults = { MCElytraCombo = false },
+  persistent = { MCElytraCombo = false },
+}
 local native, mace, target, geometry, units, inventory, cycle, utils
 local session, steering
 local FLAT = Vector3.new(1, 0, 1)
