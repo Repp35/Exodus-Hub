@@ -88,6 +88,8 @@ function Mace.canUse(snap)
   return enabled()
     and not inventory.manual()
     and weapon(snap) ~= nil
+    and snap.character:GetAttribute("Gliding") ~= true
+    and snap.player:GetAttribute("LocalGliding") ~= true
     and not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
     and not snap.humanoid.Sit
@@ -192,9 +194,6 @@ local function opportunity(snap)
   if not Mace.canUse(snap) or spent or native.blocked(snap) or not falling(snap) then
     return nil
   end
-  if snap.character:GetAttribute("ArmorChest") == "Elytra" and (not pinned and utils.getConfigValue("MCMaceChest") ~= true or not inventory.chestplate()) then
-    return nil
-  end
   local tool = weapon(snap)
   local value = target.mace(snap, tool, false, pinned)
   return value, tool
@@ -293,26 +292,9 @@ function Mace.prepare(snap)
       previous = snap.tool,
       selection = snap.selection,
       at = snap.now,
-      phase = "armor",
+      phase = "equip",
       swing = snap.character:GetAttribute("LocalAttackSwing"),
     }
-  end
-  if snap.character:GetAttribute("ArmorChest") == "Elytra" or action.phase == "armor" then
-    if snap.character:GetAttribute("ArmorChest") == "Elytra" and not pinned and utils.getConfigValue("MCMaceChest") ~= true then
-      clear(snap)
-      return false
-    end
-    if snap.character:GetAttribute("ArmorChest") == "Elytra" or action.armorRequested then
-      action.armorRequested = true
-      local ready = inventory.equipChest(snap)
-      if ready == false then
-        clear(snap)
-        return false
-      elseif ready == nil then
-        return true
-      end
-    end
-    action.phase = "equip"
   end
   if snap.character:GetAttribute("Gliding") == true or snap.player:GetAttribute("LocalGliding") == true then
     return true

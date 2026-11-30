@@ -302,7 +302,6 @@ function Geometry.maceReady(snap)
     and snap.character:GetAttribute("LocalInWater") ~= true
     and snap.character:GetAttribute("InWater") ~= true
     and snap.character:GetAttribute("InLava") ~= true
-    and snap.character:GetAttribute("ArmorChest") ~= "Elytra"
     and snap.character:GetAttribute("Gliding") ~= true
     and snap.player:GetAttribute("LocalGliding") ~= true
 end

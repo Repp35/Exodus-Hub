@@ -72,7 +72,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
           supplies.manualEdit(snapshot(), false)
           modules.mcpinventory.release()
           modules.mcpsupplies.release()
-          melee.reset()
+          if not rocket.busy() then melee.reset() end
           return
         end
       end

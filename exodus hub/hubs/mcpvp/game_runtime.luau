@@ -34,7 +34,9 @@ function Runtime.bind(loaded)
   local function run(name, fn, ...)
     local ok, reason = pcall(fn, ...)
     if not ok then
-      if name == "pearl" then
+      if loaded.mcprocket.busy() then
+        pcall(function() loaded.mcprocket.interrupt(native.snapshot(), "runtime_" .. name) end)
+      elseif name == "pearl" then
         pearl.reset()
       elseif name == "melee" then
         melee.reset()
@@ -48,7 +50,7 @@ function Runtime.bind(loaded)
   end
   local function synchronize(snap)
     if owner ~= snap.character then
-      Runtime.reset()
+      if not loaded.mcprocket.busy() then Runtime.reset() end
       owner = snap.character
     end
   end
@@ -64,8 +66,7 @@ function Runtime.bind(loaded)
   end
   local function cancelItems()
     loaded.mcpapple.reset(true)
-    loaded.mcprocket.reset(true)
-    loaded.mcpmace.reset(true)
+    if not loaded.mcprocket.busy() then loaded.mcpmace.reset(true) end
     pearl.reset(true)
   end
   loaded.mcpinput.bind(snapshot, melee, pearl, supplies, survival, target, cancelItems)
@@ -119,12 +120,13 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if not snap then
         if owner then
-          Runtime.reset()
+          if not loaded.mcprocket.busy() then Runtime.reset()
+          else native.flightJump(nil, false) end
           owner = nil
         end
         return
       end
-      if target.observe(snap) then
+      if not loaded.mcprocket.busy() and target.observe(snap) then
         native.clearAim()
         loaded.mcpmelee.reset()
         pearl.cancelPrepared(snap)
@@ -226,8 +228,7 @@ function Runtime.command(kind)
   end
   local snap = modules.mcpnative.snapshot()
   if kind == "rocket" and modules.mcprocket.busy() then
-    modules.mcprocket.reset(false, "restarted")
-    snap = modules.mcpnative.snapshot()
+    return true
   end
   if kind == "rocket" and snap then
     if modules.mcpsupplies.busy() or modules.mcpsurvival.busy() or modules.mcpapple.busy() or modules.autopearl.busy() or modules.mcpmace.windBusy() then

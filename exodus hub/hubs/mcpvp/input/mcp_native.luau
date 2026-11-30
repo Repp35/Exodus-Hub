@@ -607,6 +607,17 @@ function Native.releaseSteer()
     player:SetAttribute("FrontCameraAimCFrame", previous.originalFrame)
   end
 end
+-- Use the same stop event as VoxelAirMovement; never manufacture LocalGliding or Gliding.
+function Native.requestGlideStop(snap)
+  if not snap or snap.player.Character ~= snap.character or Native.blocked(snap) then
+    return false
+  end
+  local folder = game:GetService("ReplicatedStorage"):FindFirstChild("VoxelCombat")
+  local remote = folder and folder:FindFirstChild("Glide")
+  if not remote or not remote:IsA("RemoteEvent") then return false end
+  local ok = pcall(function() remote:FireServer(false) end)
+  return ok
+end
 function Native.flightDirectionOnly(value)
   directionOnly = value == true
 end
@@ -754,6 +765,7 @@ end
 function Native.reset()
   Native.flightJump(nil, false)
   Native.releaseSteer()
+  directionOnly = false
   Native.holdUse(nil, false)
   for _, operation in ipairs(pendingAttacks) do
     actions.cancel(operation, os.clock(), "reset")
@@ -815,6 +827,7 @@ Native.__contract = {
     "steer",
     "releaseSteer",
     "flightDirectionOnly",
+    "requestGlideStop",
     "sprint",
     "gate",
     "isDispatching",
