@@ -44,11 +44,12 @@ Options.tuning = {
   retaliationSeconds = 2.5,
   pursuitResumeSeconds = 3,
   pursuitScreenMargin = 0.15,
-  pearlTargetHeightBlocks = 2,
   pearlLandingRadiusBlocks = 1.25,
   pearlMaxFlight = 6,
-  pearlLobRangeBlocks = 32,
-  pearlLowPitchDegrees = 8,
+  pursuitMaxFlight = 12,
+  autoPearlMaxFlight = 1.5,
+  autoPearlDecisionSeconds = 0.2,
+  autoPearlChaseSeconds = 2.5,
 }
 function Options.setup() return true end
 function Options.migrateConfig(data)

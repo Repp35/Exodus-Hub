@@ -24,7 +24,7 @@ function Melee.request(snap, chosen)
   if not chosen or not critical(snap) or not snap.tool or not geometry.swordMode(snap) then
     return false
   end
-  if cycle and cycle.character == snap.character and cycle.tool == snap.tool then
+  if cycle and cycle.character == snap.character and cycle.tool == snap.tool and cycle.selection == snap.selection then
     if snap.now - cycle.at >= 2 then
       Melee.reset()
       return false
@@ -32,7 +32,15 @@ function Melee.request(snap, chosen)
     cycle.chosen, cycle.manual = chosen, true
     return true
   end
-  cycle = { chosen = chosen, character = snap.character, tool = snap.tool, manual = true, at = snap.now, phase = geometry.grounded(snap) and "ready" or "air" }
+  cycle = {
+    chosen = chosen,
+    character = snap.character,
+    selection = snap.selection,
+    tool = snap.tool,
+    manual = true,
+    at = snap.now,
+    phase = geometry.grounded(snap) and "ready" or "air",
+  }
   return true
 end
 local function chosen(snap)
@@ -53,6 +61,8 @@ local function chosen(snap)
     and (
       cycle.character ~= snap.character
       or not target.isCurrent(snap, cycle.chosen)
+      or cycle.tool ~= snap.tool
+      or cycle.selection ~= snap.selection
       or not critical(snap)
       or not cycle.manual and not enabled("MCAutoSword")
       or snap.now - cycle.at > 2
@@ -116,7 +126,7 @@ function Melee.prepare(snap)
   end
   if risk then
     if not cycle then
-      cycle = { chosen = value, character = snap.character, tool = tool, at = snap.now, phase = "ground" }
+      cycle = { chosen = value, character = snap.character, selection = snap.selection, tool = tool, at = snap.now, phase = "ground" }
     end
     return
   end
@@ -126,7 +136,14 @@ function Melee.prepare(snap)
     if native.charge(snap) + speed * (window or 0) < 1 then
       return
     end
-    cycle = { chosen = value, character = snap.character, tool = tool, at = snap.now, phase = geometry.grounded(snap) and "ready" or "air" }
+    cycle = {
+      chosen = value,
+      character = snap.character,
+      selection = snap.selection,
+      tool = tool,
+      at = snap.now,
+      phase = geometry.grounded(snap) and "ready" or "air",
+    }
   end
   if cycle.tool and cycle.tool ~= tool then
     Melee.reset()

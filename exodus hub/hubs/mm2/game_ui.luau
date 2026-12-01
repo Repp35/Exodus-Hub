@@ -241,6 +241,7 @@ GameUI.definition = {
   miniBalls = {
     {
       id = "MM2Shoot",
+      mobileOnly = true,
       title = "Shoot\nMurder",
       action = "onMM2Shoot",
       visibleKey = "ManualShootMurder",
@@ -255,6 +256,7 @@ GameUI.definition = {
     },
     {
       id = "MM2Knife",
+      mobileOnly = true,
       title = "Lançar\nFaca",
       action = "onMM2Throw",
       visibleKey = "ManualKnifeThrow",

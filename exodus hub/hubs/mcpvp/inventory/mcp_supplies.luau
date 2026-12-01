@@ -235,7 +235,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   if allowMaintenance ~= false and enabled("MCAutoRefill") and not refill(snap, slots) then
     return
   end
-  if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") and geometry.potionGrounded(snap) then
+  if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") then
     for _, effect in ipairs(effects) do
       if
         enabled(effect.key)
@@ -243,7 +243,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
         and (tonumber(snap.character:GetAttribute("Effect_" .. effect.effect)) or 0) <= workspace:GetServerTimeNow()
       then
         local tool = inventory.find(effect.class, 1, 9)
-        if tool and beginPotion(snap, slots, effect, tool) then
+        if tool and geometry.potionGrounded(snap) and beginPotion(snap, slots, effect, tool) then
           return
         end
       end

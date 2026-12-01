@@ -15,8 +15,10 @@ function Target.reset()
 end
 local function candidate(player, snap, range)
   local character = player and player.Character
-  local root = character and character:FindFirstChild("HumanoidRootPart")
-  local human = character and character:FindFirstChildOfClass("Humanoid")
+  snap.candidates = snap.candidates or {}
+  local cached = player and snap.candidates[player]
+  local root = cached and cached.character == character and cached.root or character and character:FindFirstChild("HumanoidRootPart")
+  local human = cached and cached.character == character and cached.humanoid or character and character:FindFirstChildOfClass("Humanoid")
   if
     not player
     or player == snap.player
@@ -33,7 +35,9 @@ local function candidate(player, snap, range)
   if distance > range then
     return nil
   end
-  return { player = player, character = character, root = root, humanoid = human, distance = distance }
+  local result = { player = player, character = character, root = root, humanoid = human, distance = distance }
+  snap.candidates[player] = result
+  return result
 end
 function Target.tracked(snap)
   if not fight then
@@ -76,6 +80,8 @@ end
 function Target.beginTransit(snap, value, untilAt)
   if Target.isCurrent(snap, value) and not fight.transit then
     fight.transit = { at = snap.now, untilAt = math.max(snap.now, untilAt) }
+    fight.chasing = true
+    fight.chaseUntil = fight.chaseUntil or snap.now + tuning.autoPearlChaseSeconds
   end
 end
 function Target.endTransit(snap, value)
@@ -90,6 +96,7 @@ local function observeTeleport(snap, value)
   if teleport ~= nil and teleport ~= fight.teleport then
     fight.chasing, fight.suspended, fight.lookAt = true, false, snap.now
     fight.pursuitAt, fight.manualChase = combatTime(snap.now), nil
+    fight.chaseUntil = fight.chaseUntil or snap.now + tuning.autoPearlChaseSeconds
     aim.reset()
   end
   fight.teleport = teleport
@@ -104,7 +111,16 @@ function Target.observeView(snap)
   if looking then
     fight.lookAt = snap.now
   end
-  -- A living nearby opponent remains engaged even when a swing misses or feedback is late.
+  if fight.chasing then
+    local tool = native.weapon(snap, value) or snap.tool
+    if geometry.swordMode(snap) and geometry.direction(snap, value, tool) then
+      fight.chasing, fight.chaseUntil = false, nil
+    elseif snap.now >= (fight.chaseUntil or 0) then
+      Target.abandon(snap, value)
+      return
+    end
+  end
+  -- A nearby opponent stays engaged after a miss; a pearl chase still has a hard deadline.
   if value.distance <= tuning.focusRangeBlocks then
     if fight.suspended then
       fight.suspended = false
@@ -119,9 +135,6 @@ function Target.observeView(snap)
   local idle = combatTime(snap.now) - math.max(fight.lastAttackAt, fight.pursuitAt or -math.huge)
   if idle > tuning.attackIdleSeconds or not fight.chasing and snap.now - fight.lookAt > tuning.lookAwaySeconds then
     Target.abandon(snap, value)
-    return
-  end
-  if fight.chasing then
     return
   end
   if fight.suspended then
@@ -348,10 +361,12 @@ function Target.pursuing(snap, value)
   if Target.isCurrent(snap, value) then
     recent = { player = value.player, character = value.character, at = snap.now }
     fight.pursuitAt = combatTime(snap.now)
+    fight.chasing = true
+    fight.chaseUntil = fight.chaseUntil or snap.now + tuning.autoPearlChaseSeconds
   end
 end
 function Target.recent(snap)
-  if owner ~= snap.character or not recent or snap.now - recent.at > 10 then
+  if owner ~= snap.character or not recent then
     return nil
   end
   local value = candidate(recent.player, snap, math.huge)
@@ -368,6 +383,7 @@ function Target.pursue(snap, value)
   fight.manualChase = fight.manualChase or not fight.chasing
   fight.chasing, fight.suspended = true, false
   fight.pursuitAt = combatTime(snap.now)
+  fight.chaseUntil = snap.now + tuning.autoPearlChaseSeconds
   aim.reset()
   return Target.current(snap)
 end
@@ -420,7 +436,7 @@ Target.__contract = {
   requires = { Geometry = "mcpgeometry", Native = "mcpnative", Units = "mcpunits", Options = "mcpoptions", Aim = "mcpaim" },
   requiresMethods = {
     Geometry = { "stats", "direction", "maceDirection", "allowed", "hit", "incoming", "visible", "melee", "maceKind", "swordMode" },
-    Native = { "snapshot", "blocked" },
+    Native = { "snapshot", "blocked", "weapon" },
     Units = { "distance", "toBlocks" },
     Aim = { "reset", "pause", "looking", "yielding", "returning" },
   },

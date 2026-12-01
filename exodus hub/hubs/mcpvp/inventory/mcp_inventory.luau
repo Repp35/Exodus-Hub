@@ -7,6 +7,7 @@ local controller
 local actions, scope
 local nextControllerScan = 0
 local dispatching = false
+local cachedHud, cachedPanel
 local nextSlotsScan = 0
 local selectionSerial, selectionCharacter, selectionTool = 0, nil, nil
 function Inventory.setup(deps)
@@ -113,7 +114,13 @@ end
 local function visible()
   local gui = utils.getLocalPlayer():FindFirstChildOfClass("PlayerGui")
   local hud = gui and gui:FindFirstChild("VoxelPackHUD")
-  local panel = hud and hud:FindFirstChild("Inventory", true)
+  if hud ~= cachedHud or cachedPanel and (not hud or not cachedPanel:IsDescendantOf(hud)) then
+    cachedHud, cachedPanel = hud, nil
+  end
+  if hud and not cachedPanel then
+    cachedPanel = hud:FindFirstChild("Inventory", true)
+  end
+  local panel = cachedPanel
   if not panel or not panel:IsA("GuiObject") or panel.AbsoluteSize.X <= 0 or panel.AbsoluteSize.Y <= 0 then
     return false
   end
@@ -384,7 +391,7 @@ function Inventory.teardown()
     scope.destroy()
     scope = nil
   end
-  pending, cachedFn, values, controller = nil, nil, nil, nil
+  pending, cachedFn, values, controller, cachedHud, cachedPanel = nil, nil, nil, nil, nil, nil
   selectionSerial, selectionCharacter, selectionTool, dispatching = 0, nil, nil, false
   nextSlotsScan = 0
 end

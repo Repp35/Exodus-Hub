@@ -156,7 +156,7 @@ function Runtime.bind(loaded)
           return
         end
         if loaded.mcpshield.busy() then
-          native.renderAim(snap, dt, "shield")
+          loaded.mcpshield.renderAim(snap, dt)
           aim.observe(snap)
           return
         end
@@ -216,6 +216,7 @@ function Runtime.command(kind)
   if
     not snap
     or modules.mcpnative.blocked(snap)
+    or modules.mcpshield.busy()
     or modules.mcpsupplies.busy()
     or modules.mcpsurvival.busy()
     or modules.mcpapple.busy()
@@ -227,9 +228,6 @@ function Runtime.command(kind)
   end
   if kind == "wind" then
     return modules.mcpmace.throwWind(snap)
-  end
-  if kind == "pursue" then
-    return modules.autopearl.pursue(snap)
   end
   if kind == "pearl" then
     return modules.autopearl.throw(snap)

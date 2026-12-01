@@ -204,11 +204,27 @@ local function assist(snap)
   end
   local best, score, bestKey
   for human in pairs(humanoids) do
-    local aim, _, visible = direction(snap, human.Parent, tuning.assistRangeBlocks)
-    local rank = aim and look:Dot(aim)
-    local key = human.Parent and human.Parent:GetFullName() or ""
-    if visible and rank >= math.cos(math.rad(20)) and (not score or rank > score or rank == score and key < bestKey) then
-      held, best, score, bestKey = human.Parent, aim, rank, key
+    local model = human.Parent
+    local root = model and model:FindFirstChild("HumanoidRootPart")
+    if not root then
+      continue
+    end
+    local point = geometry.point(model, root)
+    local delta = point - snap.camera.CFrame.Position
+    local rank = delta.Magnitude > 0.001 and look:Dot(delta.Unit) or -1
+    if rank < math.cos(math.rad(20)) or score and rank < score then
+      continue
+    end
+    local _, visible = snap.camera:WorldToViewportPoint(point)
+    if not visible then
+      continue
+    end
+    local aim, _, onScreen = direction(snap, model, tuning.assistRangeBlocks, point)
+    if aim and onScreen then
+      local key = model:GetFullName()
+      if not score or rank > score or rank == score and key < bestKey then
+        held, best, score, bestKey = model, aim, rank, key
+      end
     end
   end
   return best

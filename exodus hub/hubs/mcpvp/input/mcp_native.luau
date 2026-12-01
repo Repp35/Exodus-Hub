@@ -136,7 +136,7 @@ function Native.find(snap, kind, hotbarOnly)
   end
   return nil
 end
-function Native.equip(snap, tool, inventoryWeapon)
+function Native.equip(snap, tool)
   if inventory.manual() then
     return false
   end
@@ -161,17 +161,6 @@ function Native.equip(snap, tool, inventoryWeapon)
         end
         return selected
       end
-    end
-    if not inventoryWeapon or geometry.stats(tool).type ~= "axe" then
-      expected = nil
-      return false
-    end
-  end
-  if inventoryWeapon and geometry.stats(tool).type == "axe" then
-    local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
-    snap.tool = snap.character:FindFirstChildOfClass("Tool")
-    if ok and snap.tool == tool then
-      return true
     end
   end
   expected = nil
@@ -237,15 +226,6 @@ function Native.weapon(snap, target)
     return nil
   end
   tool = tool or (geometry.melee(snap.tool) and snap.tool) or Native.find(snap, "sword", true)
-  if target and geometry.blocking(target.character) then
-    local slots = inventory.slots()
-    for slot = 1, 9 do
-      local axe = slots and slots[slot]
-      if selectable(snap, axe) and geometry.stats(axe).type == "axe" then
-        return axe
-      end
-    end
-  end
   return tool
 end
 function Native.holdUse(snap, begin)

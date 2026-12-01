@@ -319,6 +319,9 @@ function Geometry.aerialMace(snap, target)
   return target.character:GetAttribute("VoxelGrounded") ~= true and (not floor or units.toBlocks(target.root.Position.Y - snap.root.Position.Y) > 2.5)
 end
 local function clearance(snap)
+  if snap.clearance and snap.clearance.position == snap.root.Position then
+    return snap.clearance.room
+  end
   local ray, room = params(snap, true), 1.3
   local body = collision and collision.Body(snap.root.Position)
   local topY = body and body.max.Y or snap.root.Position.Y + units.toWorld(0.55)
@@ -330,6 +333,7 @@ local function clearance(snap)
       room = math.min(room, math.max(0, units.toBlocks(hit.Distance) - 1 / 320))
     end
   end
+  snap.clearance = { position = snap.root.Position, room = room }
   return room
 end
 function Geometry.headroom(snap) return clearance(snap) >= 1.3 - 1 / 320 end

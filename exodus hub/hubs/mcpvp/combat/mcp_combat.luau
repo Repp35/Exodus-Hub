@@ -28,6 +28,9 @@ function Combat.reset()
   phase, character, revision = "idle", nil, revision + 1
 end
 local function occupied()
+  if shield.busy() then
+    return "shield"
+  end
   if mace.windBusy() then
     return "wind"
   end
@@ -95,11 +98,7 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
-  if shield.busy() and shield.prepare(snap) then
-    enter("shield")
-    return
-  end
-  if geometry.swordMode(snap) then
+  if geometry.swordMode(snap) and not shield.busy() then
     mace.releaseAttack()
   end
   -- Observers run even while another action owns input. Nothing advances twice per frame.
@@ -107,6 +106,10 @@ function Combat.prepare(snap)
   apple.observe(snap)
   pearl.observe(snap)
   native.attackPending(snap) -- service acknowledgements without stalling another feature
+  if shield.busy() and shield.prepare(snap) then
+    enter("shield")
+    return
+  end
   local continuing = continueTransaction(snap)
   if continuing then
     enter(continuing)

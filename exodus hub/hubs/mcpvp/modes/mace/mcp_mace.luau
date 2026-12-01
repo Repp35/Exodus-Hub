@@ -317,7 +317,7 @@ function Mace.strike(snap)
     return
   end
   local chosen = target.mace(snap, action.tool, true)
-  if geometry.blocking((chosen or action.chosen).character) and native.find(snap, "axe") then
+  if geometry.blocking((chosen or action.chosen).character) and native.find(snap, "axe", true) then
     return
   end
   local direction = chosen and geometry.maceDirection(snap, chosen, action.tool)
