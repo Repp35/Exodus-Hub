@@ -4,11 +4,11 @@ local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
 local windTool, windCount, windCharacter, windSelection
-local cycle
+local cycle, spear
 local windAction, visualAim, windVisual
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
-  cycle = deps.Cycle
+  cycle, spear = deps.Cycle, deps.Spear
   return true
 end
 local function enabled() return utils.getConfigValue("MCAutoMace") == true end
@@ -51,9 +51,12 @@ local function windMace(snap)
   return nil
 end
 local function weapon(snap)
-  if geometry.swordMode(snap) or geometry.stats(snap.tool).type == "spear" then
+  if geometry.swordMode(snap) then
     return nil
   end -- held melee weapons retain their own input mode
+  if geometry.stats(snap.tool).type == "spear" then
+    return spear.mace(snap)
+  end
   if snap.tool and geometry.stats(snap.tool).type == "mace" then
     return snap.tool
   end
@@ -284,11 +287,6 @@ function Mace.prepare(snap)
       swing = snap.character:GetAttribute("LocalAttackSwing"),
     }
   end
-  if snap.tool ~= action.tool then
-    if not native.equip(snap, action.tool) then
-      return true
-    end
-  end
   if geometry.gliding(snap) then
     action.phase = "glide"
     if not action.glideStopAt and native.stopGlide(snap) then
@@ -312,7 +310,6 @@ function Mace.strike(snap)
     or not Mace.canUse(snap)
     or spent
     or geometry.gliding(snap)
-    or snap.tool ~= action.tool
   then
     return
   end
@@ -322,6 +319,12 @@ function Mace.strike(snap)
   end
   local direction = chosen and geometry.maceDirection(snap, chosen, action.tool)
   local sent, operation
+  -- Revalidate contact after the glide stops, then swap immediately before the click.
+  if direction and native.equip(snap, action.tool) and snap.tool == action.tool then
+    direction = geometry.maceDirection(snap, chosen, action.tool)
+  else
+    return
+  end
   if direction then
     sent, operation = native.smash(snap, chosen, direction)
   end
@@ -444,9 +447,11 @@ Mace.__contract = {
     Units = "mcpunits",
     Utils = "utils",
     Cycle = "mcpitemcycle",
+    Spear = "mcpspear",
   },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
+    Spear = { "mace" },
     Native = {
       "snapshot",
       "stopGlide",

@@ -37,7 +37,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if not modules.utils.isActive() then
       return true
     end
-    if mace.canUse(snap) then
+    if mace.inRange(snap) then
       return false
     end -- one owner for native mobile auto-smash and hub strikes
     if not modules.mcpgeometry.swordMode(snap) then
@@ -182,7 +182,7 @@ Input.__contract = {
     Mace = "mcpmace",
   },
   requiresMethods = {
-    Mace = { "canUse" },
+    Mace = { "inRange" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate" },
     Geometry = { "melee", "hit", "swordMode" },

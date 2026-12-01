@@ -69,23 +69,29 @@ function Pearl.trackRange(snap)
   end
   local reachable = geometry.direction(snap, value, native.weapon(snap, value) or snap.tool) ~= nil
   local same = rangeState and rangeState.id == value.id and rangeState.character == value.character
-  local escaped = not reachable and (not same or rangeState.reachable)
-  rangeState = { id = value.id, character = value.character, reachable = reachable }
+  if not same then
+    rangeState = { id = value.id, character = value.character }
+  end
   if reachable then
+    rangeState.attempted = false
     queued = nil
     return
   end
-  if not escaped or not utils.getConfigValue("MCAutoPearl") then
+  if rangeState.attempted or not utils.getConfigValue("MCAutoPearl") then
     return
   end
-  -- Decide once at the range transition; a failed opportunity never waits for better conditions.
-  if not geometry.swordMode(snap) or native.manualItem(snap) or snap.now < retryAt or not eligible(snap) or not aim.looking(snap, value, 0) then
-    abandon(snap, value)
+  -- A transient cooldown or view change must not discard the engaged opponent.
+  if native.manualItem(snap) or snap.now < retryAt or not eligible(snap) or not aim.looking(snap, value, 0) then
+    queued = nil
     return
   end
+  if queued and snap.now <= queued.deadline or snap.now < (rangeState.planAt or 0) then
+    return
+  end
+  rangeState.planAt = snap.now + 0.05
   local route = plan(snap, value, false)
   if not route then
-    abandon(snap, value)
+    queued = nil
     return
   end
   queued = { value = value, route = route, at = snap.now, deadline = snap.now + tuning.autoPearlDecisionSeconds }
@@ -252,7 +258,6 @@ plan = function(snap, value, pursuing)
       and route.direction.Y <= 0
       and (route.direction * speed + inherited).Y <= 0
       and route.duration <= tuning.autoPearlMaxFlight
-      and aim.canTurn(snap, route.direction, 0)
       and geometry.pearlSafe(snap, units.toWorld(route.landing))
       and route
     or nil
@@ -263,12 +268,14 @@ eligible = function(snap)
     and (tonumber(snap.player:GetAttribute("ItemCooldown_Pearl")) or 0) <= workspace:GetServerTimeNow()
 end
 local function reject(snap, reason)
-  local chosen = shot and shot.chosen
   local automatic = shot and shot.automatic
   restore(snap)
   discard(snap, reason)
   if automatic then
-    abandon(snap, chosen)
+    if rangeState then
+      rangeState.attempted = false
+    end
+    retryAt = snap.now + 0.1
   end
 end
 local function advance(snap)
@@ -391,15 +398,13 @@ function Pearl.prepare(snap)
     return
   end
   if snap.now > opportunity.deadline or not eligible(snap) or not utils.getConfigValue("MCAutoPearl") or not aim.looking(snap, value, 0) then
-    abandon(snap, value)
     return
   end
   if Pearl.launch(snap, opportunity.route) then
     shot.chosen, shot.automatic = value, true
-    shot.planAt, shot.equipDeadline = opportunity.at, opportunity.deadline
+    rangeState.attempted = true
+    shot.planAt = opportunity.at
     advance(snap)
-  else
-    abandon(snap, value)
   end
 end
 function Pearl.pursuing() return pursuit ~= nil end
@@ -472,7 +477,7 @@ Pearl.__contract = {
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Ballistics = { "solve", "intercept", "direct" },
     Utils = { "getConfigValue", "recordError" },
-    Aim = { "looking", "canTurn" },
+    Aim = { "looking" },
     Prediction = { "sample", "actor" },
   },
   requiresData = { Options = { "tuning" } },

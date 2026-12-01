@@ -2,7 +2,7 @@
 --!optimize 2
 local Spear = {}
 local native, geometry, target, inventory, actions, utils
-local action
+local action, followup
 Spear.__config = {
   schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text" },
   defaults = { MCSpearReturnMace = true, MCSpearMaceKind = "Anterior" },
@@ -58,9 +58,13 @@ local function restore(snap)
   local current = action
   current.phase, current.restoreAt = "restore", current.restoreAt or snap.now
   current.returnTool = current.returnTool or returnTool(snap, current)
-  if native.restore(snap, current.returnTool, true, current.selection) then
-    if current.submitted and current.returnTool then
-      native.keep(current.returnTool)
+  -- Keep the spear charged during travel. Auto Mace owns the contact-time swap.
+  local deferred = current.submitted and current.returnTool and geometry.stats(current.returnTool).type == "mace"
+  local held = deferred and current.tool or current.returnTool
+  if native.restore(snap, held, true, current.selection) then
+    followup = deferred and current or nil
+    if current.submitted and held then
+      native.keep(held)
     end
     action = nil
     return false
@@ -73,6 +77,7 @@ local function restore(snap)
   return true
 end
 function Spear.reset(manual)
+  followup = nil
   if not action then
     return
   end
@@ -87,6 +92,16 @@ function Spear.teardown() Spear.reset() end
 function Spear.busy() return action ~= nil end
 function Spear.active() return action ~= nil and action.phase ~= "queued" end
 function Spear.state() return action and action.phase or "idle" end
+function Spear.mace(snap)
+  if geometry.stats(snap.tool).type ~= "spear" or not utils.getConfigValue("MCSpearReturnMace") then
+    return nil
+  end
+  if followup and (followup.character ~= snap.character or followup.selection ~= snap.selection or followup.tool ~= snap.tool) then
+    followup = nil
+  end
+  local tool = returnTool(snap, followup or { submitted = true, tool = snap.tool })
+  return tool and tool.Parent and geometry.stats(tool).type == "mace" and tool or nil
+end
 function Spear.request(snap)
   local tool, aim = spear(snap), direction(snap)
   if action or not tool or not aim or native.blocked(snap) or inventory.manual() then
@@ -150,7 +165,7 @@ function Spear.step(snap)
   return true
 end
 Spear.__contract = {
-  provides = { "setup", "teardown", "reset", "busy", "active", "state", "request", "feedback", "step" },
+  provides = { "setup", "teardown", "reset", "busy", "active", "state", "mace", "request", "feedback", "step" },
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "restore", "keep", "realAim", "blocked", "equip", "charge", "lunge" },
