@@ -25,6 +25,7 @@ def main():
         if not (ROOT / 'hubs' / args.hub / 'hub.json').is_file():
             parser.error('Unknown game folder')
         paths.append(ROOT / 'hubs' / args.hub / 'indeed/tests')
+    failed = []
     for path in paths:
         if not path.is_dir():
             print(f'No tests defined: {path}')
@@ -32,7 +33,10 @@ def main():
         print(f'Testing {path.relative_to(ROOT)}', flush=True)
         result = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', str(path), '-p', 'test_*.py'])
         if result.returncode:
-            return result.returncode
+            failed.append(str(path.relative_to(ROOT)))
+    if failed:
+        print('Failed suites: ' + ', '.join(failed), file=sys.stderr, flush=True)
+        return 1
     return 0
 
 if __name__ == '__main__': raise SystemExit(main())

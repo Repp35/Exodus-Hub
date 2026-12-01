@@ -17,12 +17,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        id: checkout
         with:
           persist-credentials: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install Luau 0.748
+        id: luau
         shell: bash
         run: |
           set -euo pipefail
@@ -43,21 +45,31 @@ jobs:
           python3 'exodus hub/indeed/formatter.py' --in-place 'exodus hub/core/catalog.luau' 'exodus hub/hubs/catalog.luau'
           python3 'exodus hub/indeed/tools/build_hub_catalog.py' --check
       - name: Test runtime, APIs and permissions
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.luau.outcome == 'success' }}
         run: python3 'exodus hub/indeed/tools/run_tests.py' --hub all --require-tools
       - name: Verify shared notification surface
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 'exodus hub/indeed/tools/build_notification_surface.py' --check
       - name: Verify icons
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 'exodus hub/indeed/tools/build_ui_icons.py' --check
       - name: Check formatting
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 'exodus hub/indeed/formatter.py' --check 'exodus hub'
       - name: Check Python syntax
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: python3 -m compileall -q 'exodus hub/indeed' 'exodus hub/hubs'
       - name: Save validated generated files on main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -euo pipefail
           if git diff --quiet -- 'exodus hub'; then
+            exit 0
+          fi
+          git fetch --no-tags origin main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+            echo 'A newer main revision is already available; skipping generated-file commit.'
             exit 0
           fi
           git config user.name 'github-actions[bot]'

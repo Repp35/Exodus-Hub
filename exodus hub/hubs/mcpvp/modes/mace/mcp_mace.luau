@@ -326,6 +326,10 @@ function Mace.strike(snap)
     sent, operation = native.smash(snap, chosen, direction)
   end
   if sent then
+    local engaged = target.engage(snap, chosen, "mace")
+    if engaged then
+      chosen = engaged
+    end
     action.operation = operation
     action.chosen, action.phase, action.at = chosen, "recover", snap.now
     action.swing = snap.character:GetAttribute("LocalAttackSwing")
@@ -460,7 +464,7 @@ Mace.__contract = {
       "clearAim",
     },
     Geometry = { "grounded", "gliding", "maceKind", "stats", "melee", "windCharge", "maceDirection", "point", "swordMode", "blocking" },
-    Target = { "mace" },
+    Target = { "mace", "engage" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },
     Utils = { "getConfigValue" },

@@ -48,7 +48,7 @@ function Target.tracked(snap)
     fight, attempted, swings = nil, nil, {}
     return nil
   end
-  value.id = fight.id
+  value.id, value.mode = fight.id, fight.mode
   return value
 end
 function Target.current(snap)
@@ -226,7 +226,7 @@ function Target.mace(snap, tool, immediateOnly, approachTime)
   end
   return best or approach
 end
-function Target.engage(snap, value)
+function Target.engage(snap, value, mode)
   if owner ~= snap.character then
     Target.reset()
     owner = snap.character
@@ -241,10 +241,17 @@ function Target.engage(snap, value)
   else
     valid.id = current.id
   end
+  fight.mode, fight.initiated = mode or "melee", true
+  fight.lastAttackAt = combatTime(snap.now)
+  fight.at, activity = snap.now, snap.now
+  attempted = { at = snap.now, id = fight.id }
+  recent = { player = valid.player, character = valid.character, at = snap.now }
+  valid.mode = fight.mode
   return valid
 end
 function Target.manual(snap, direction)
-  if not geometry.swordMode(snap) then
+  local mace = geometry.stats(snap.tool).type == "mace"
+  if not mace and not geometry.swordMode(snap) then
     return nil
   end
   if owner ~= snap.character then
@@ -267,17 +274,7 @@ function Target.manual(snap, direction)
   if not chosen then
     return nil
   end
-  local current = Target.current(snap)
-  if not current or current.character ~= chosen.character then
-    select(snap, chosen)
-  else
-    chosen.id = current.id
-  end
-  recent = { player = chosen.player, character = chosen.character, at = snap.now }
-  fight.initiated = true
-  fight.lastAttackAt = combatTime(snap.now)
-  fight.at, attempted = snap.now, { at = snap.now, id = fight.id }
-  return chosen
+  return Target.engage(snap, chosen, mace and "mace" or "melee")
 end
 function Target.noteSwing(source)
   if typeof(source) ~= "Instance" then
@@ -347,6 +344,7 @@ function Target.hit(now, blocked)
 end
 function Target.attacked(snap, value)
   if Target.isCurrent(snap, value) then
+    fight.mode = geometry.stats(snap.tool).type == "mace" and "mace" or "melee"
     -- Submission is not damage. Only Feedback/HitConfirm refreshes successful combat.
     attempted = { at = snap.now, id = fight.id }
   end

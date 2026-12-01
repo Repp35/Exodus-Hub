@@ -63,8 +63,8 @@ function Pearl.trackRange(snap)
   if shot or pursuit then
     return
   end
-  if not geometry.swordMode(snap) then
-    queued = nil
+  if value.mode == "mace" or not geometry.swordMode(snap) then
+    queued, rangeState = nil, nil
     return
   end
   local reachable = geometry.direction(snap, value, native.weapon(snap, value) or snap.tool) ~= nil
