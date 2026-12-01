@@ -143,14 +143,17 @@ assert(not Native.attackPending(snap))
         from runtime_api import smoke
         smoke(runtime, hub_id='mcpvp', assertions="""
 local controls = loaded.hubapi.getControls()
-for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue" }) do
+for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue", "onSpearLunge" }) do
   assert(type(controls[name]) == "function", name)
 end
-for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols" }) do
+for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols", "mcpspear" }) do
   assert(type(loaded[name].setup) == "function", name)
 end
 assert(loaded.config.defaults().MCAutoSword == true)
 assert(loaded.config.defaults().MCAutoApple == false)
+assert(loaded.config.defaults().MCSpearReturnMace == true)
+assert(loaded.config.validatePatch({ MCSpearReturnMace = false, MCSpearMaceKind = "Breach" }))
+assert(type(loaded.permissions.resolve("mcpspear", loaded).Native.lunge) == "function")
 assert(loaded.config.describe("MCFreeControls") == nil)
 assert(controls.onRecoverControls == nil)
 assert(type(loaded.permissions.resolve("mcpsurvival", loaded).Controls.moving) == "function")
@@ -174,6 +177,8 @@ end
                           'utils': 'Utils', 'actions': 'Actions'},
             'mcpmace': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',
                         'inventory': 'Inventory', 'units': 'Units', 'utils': 'Utils', 'cycle': 'Cycle'},
+            'mcpspear': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',
+                         'inventory': 'Inventory', 'actions': 'Actions', 'utils': 'Utils'},
         }
         for name, aliases in bindings.items():
             module = self.contracts[name]

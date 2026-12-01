@@ -62,6 +62,7 @@ function Runtime.bind(loaded)
     return snap
   end
   local function cancelItems()
+    loaded.mcpspear.reset(true)
     loaded.mcpshield.reset(true)
     loaded.mcpapple.reset(true)
     loaded.mcpmace.reset(true)
@@ -92,7 +93,8 @@ function Runtime.bind(loaded)
     end
     run("remotes", function()
       bindRemote("VoxelCombat", "Swing", target.noteSwing)
-      bindRemote("VoxelCombat", "Feedback", function(kind, blocked)
+      bindRemote("VoxelCombat", "Feedback", function(kind, blocked, feedbackCharacter)
+        loaded.mcpspear.feedback(kind, blocked, feedbackCharacter)
         if kind == "HitConfirm" or kind == "Immune" then
           local current = native.snapshot()
           local rejected = kind == "Immune" or blocked == true
@@ -160,6 +162,10 @@ function Runtime.bind(loaded)
           aim.observe(snap)
           return
         end
+        if loaded.mcpspear.active() then
+          aim.observe(snap)
+          return
+        end
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
           loaded.mcpmace.releaseAttack()
@@ -169,7 +175,8 @@ function Runtime.bind(loaded)
         else
           native.clearAim("melee")
           if
-            not supplies.busy()
+            not loaded.mcpspear.busy()
+            and not supplies.busy()
             and not pearl.busy()
             and not loaded.mcpapple.busy()
             and not survival.busy()
@@ -216,15 +223,19 @@ function Runtime.command(kind)
   if
     not snap
     or modules.mcpnative.blocked(snap)
+    or modules.mcpspear.busy()
     or modules.mcpshield.busy()
     or modules.mcpsupplies.busy()
     or modules.mcpsurvival.busy()
     or modules.mcpapple.busy()
     or modules.mcpmace.busy()
-    or modules.mcpmace.windBusy()
+    or kind ~= "spear" and modules.mcpmace.windBusy()
     or modules.autopearl.busy()
   then
     return false
+  end
+  if kind == "spear" then
+    return modules.mcpspear.request(snap)
   end
   if kind == "wind" then
     return modules.mcpmace.throwWind(snap)
@@ -240,12 +251,14 @@ function Runtime.createAPI(loaded)
     resetState = Runtime.reset,
     controls = {
       onStopPvP = Runtime.reset,
+      onSpearLunge = function() return Runtime.command("spear") end,
       onWindFeet = function() return Runtime.command("wind") end,
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,
     },
     getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history() } end,
     updateBlockers = {
+      loaded.mcpspear.busy,
       loaded.mcpshield.busy,
       loaded.autopearl.pending,
       loaded.mcpsupplies.busy,

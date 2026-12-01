@@ -13,6 +13,14 @@ local miniBalls = {
   { title = "Pérola automática", label = "PÉROLA", key = "MCAutoPearl", prefix = "MCPearlBall" },
   { title = "Totem automático", label = "TOTEM", key = "MCAutoTotem", prefix = "MCTotemBall" },
   { title = "Reposição automática", label = "REPOR", key = "MCAutoRefill", prefix = "MCRefillBall" },
+  {
+    title = "Impulso de lança",
+    label = "LANÇA",
+    action = "onSpearLunge",
+    prefix = "MCSpearBall",
+    defaultVisible = true,
+    description = "Uma estocada horizontal com Lunge em direção ao oponente atual; sem oponente, segue sua mira.",
+  },
   { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
   {
     title = "Lançar pérola",
@@ -33,7 +41,7 @@ local miniBalls = {
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly = true
   mini.textSize = 14
-  if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" then
+  if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" or mini.action == "onSpearLunge" then
     mini.offColor, mini.pulse = "accent", true
   end
   mini.id = mini.prefix
@@ -201,7 +209,7 @@ for _, ball in ipairs(miniBalls) do
   GameUI.__config.defaults[ball.squareKey] = false
   GameUI.__config.schema[ball.prefix .. "X"] = "position"
   GameUI.__config.schema[ball.prefix .. "Y"] = "position"
-  GameUI.__config.defaults[visibleKey] = false
+  GameUI.__config.defaults[visibleKey] = ball.defaultVisible == true
   miniComponents[#miniComponents + 1] = {
     kind = "toggle",
     title = ball.title,
@@ -222,6 +230,27 @@ for _, ball in ipairs(miniBalls) do
     mobileOnly = true,
   }
   miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
+  if ball.action == "onSpearLunge" then
+    miniComponents[#miniComponents + 1] = {
+      kind = "toggle",
+      title = "Voltar para mace após impulso",
+      key = "MCSpearReturnMace",
+      parentKey = visibleKey,
+      mobileOnly = true,
+    }
+    miniComponents[#miniComponents + 1] = {
+      kind = "dropdown",
+      title = "Mace após impulso",
+      key = "MCSpearMaceKind",
+      parentKey = "MCSpearReturnMace",
+      mobileOnly = true,
+      options = {
+        { value = "Anterior", label = "Anterior ou disponível" },
+        { value = "Wind Burst", label = "Wind Burst" },
+        { value = "Breach", label = "Breach" },
+      },
+    }
+  end
   if ball.action == "onWindFeet" then
     miniComponents[#miniComponents + 1] = {
       kind = "toggle",

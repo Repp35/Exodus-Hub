@@ -51,9 +51,9 @@ local function windMace(snap)
   return nil
 end
 local function weapon(snap)
-  if geometry.swordMode(snap) then
+  if geometry.swordMode(snap) or geometry.stats(snap.tool).type == "spear" then
     return nil
-  end -- a held sword/axe always owns its mode
+  end -- held melee weapons retain their own input mode
   if snap.tool and geometry.stats(snap.tool).type == "mace" then
     return snap.tool
   end

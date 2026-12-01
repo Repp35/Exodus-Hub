@@ -3,7 +3,7 @@
 -- Observe first, continue the current transaction, then choose exactly one owner.
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace, geometry
-local shield
+local shield, spear
 local phase, character, revision = "idle", nil, 0
 local function enter(nextPhase)
   if phase ~= nextPhase then
@@ -17,10 +17,11 @@ function Combat.setup(deps)
   native, melee, pearl, supplies, survival, target, apple, mace =
     deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
   geometry = deps.Geometry
-  shield = deps.Shield
+  shield, spear = deps.Shield, deps.Spear
   return true
 end
 function Combat.reset()
+  spear.reset()
   shield.reset()
   mace.reset()
   apple.reset()
@@ -28,6 +29,9 @@ function Combat.reset()
   phase, character, revision = "idle", nil, revision + 1
 end
 local function occupied()
+  if spear.busy() then
+    return "spear"
+  end
   if shield.busy() then
     return "shield"
   end
@@ -64,7 +68,13 @@ function Combat.serviceTotem(snap)
   return supplies.totemStep(
     snap,
     function()
-      return not apple.busy() and not survival.busy() and not pearl.busy() and not native.busy() and not mace.windBusy() and not mace.totemBlocked(snap)
+      return not spear.busy()
+        and not apple.busy()
+        and not survival.busy()
+        and not pearl.busy()
+        and not native.busy()
+        and not mace.windBusy()
+        and not mace.totemBlocked(snap)
     end
   )
 end
@@ -93,6 +103,9 @@ local function continueTransaction(snap)
     if supplies.busy() then
       return "supplies"
     end
+  end
+  if spear.busy() and spear.step(snap) then
+    return "spear"
   end
   return nil
 end
@@ -183,7 +196,7 @@ function Combat.strike(snap)
     return
   end
   if not geometry.swordMode(snap) and (phase == "mace" or mace.canUse(snap)) then
-    if not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not mace.windBusy() then
+    if not spear.busy() and not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not mace.windBusy() then
       mace.strike(snap)
     end
   elseif phase == "melee" and not occupied() then
@@ -202,6 +215,7 @@ function Combat.state()
     supplies = supplies.state(),
     survival = survival.state(),
     shield = shield.state(),
+    spear = spear.state(),
   }
 end
 Combat.__contract = {
@@ -217,10 +231,12 @@ Combat.__contract = {
     Mace = "mcpmace",
     Geometry = "mcpgeometry",
     Shield = "mcpshield",
+    Spear = "mcpspear",
   },
   requiresMethods = {
     Geometry = { "melee", "swordMode" },
     Shield = { "reset", "busy", "prepare", "state" },
+    Spear = { "reset", "busy", "step", "state" },
     Mace = {
       "reset",
       "busy",

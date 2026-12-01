@@ -532,6 +532,23 @@ function Native.breakShield(snap, value)
   end
   return submitAttack(snap, value, direction, "shield")
 end
+function Native.lunge(snap, direction)
+  if
+    Native.blocked(snap)
+    or geometry.stats(snap.tool).type ~= "spear"
+    or (tonumber(snap.tool:GetAttribute("Lunge")) or 0) <= 0
+    or snap.player:GetAttribute("SpearCharging") ~= nil
+    or snap.character:GetAttribute("SpearCharging") ~= nil
+    or Native.charge(snap) < 1
+    or snap.now - lastAttack < 1 / 15
+    or typeof(direction) ~= "Vector3"
+    or direction.Y ~= 0
+  then
+    return false, false
+  end
+  lastAttack = snap.now
+  return call("Attack", snap, direction), true
+end
 function Native.stopGlide(snap)
   if Native.blocked(snap) then
     return false
@@ -750,6 +767,7 @@ Native.__contract = {
     "smash",
     "stopGlide",
     "breakShield",
+    "lunge",
     "use",
     "useState",
     "beginUse",
