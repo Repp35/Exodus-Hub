@@ -6,10 +6,10 @@ Section.definition = {
   column = 1,
   title = "Movimento",
   components = {
-    { kind = "toggle", title = "Pulo automático", key = "AutoJump", shortcutKey = "JumpKeybind" },
+    { kind = "toggle", title = "Auto Jump", key = "AutoJump", shortcutKey = "JumpKeybind" },
     {
       kind = "toggle",
-      title = "Velocidade",
+      title = "Speed",
       description = "Usa a velocidade definida abaixo.",
       key = "UniversalSpeedEnabled",
       desktopExpanded = true,
@@ -17,7 +17,7 @@ Section.definition = {
     },
     {
       kind = "scroll",
-      title = "Velocidade",
+      title = "Speed",
       description = "Define a velocidade.",
       key = "UniversalSpeed",
       parentKey = "UniversalSpeedEnabled",
@@ -28,14 +28,14 @@ Section.definition = {
     },
     {
       kind = "toggle",
-      title = "Força do pulo",
+      title = "Jump Power",
       key = "UniversalJumpPowerEnabled",
       shortcutKey = "JumpPowerKeybind",
       description = "Altera a força do pulo.",
     },
     {
       kind = "scroll",
-      title = "Força do pulo",
+      title = "Jump Power",
       key = "UniversalJumpPower",
       parentKey = "UniversalJumpPowerEnabled",
       min = 0,
@@ -44,15 +44,15 @@ Section.definition = {
     },
     {
       kind = "toggle",
-      title = "Pulo infinito",
+      title = "Infinite Jump",
       description = "Pula no ar.",
       key = "UniversalInfiniteJump",
       shortcutKey = "InfiniteJumpKeybind",
     },
-    { kind = "toggle", title = "Voar", description = "Permite voar.", key = "UniversalFly", shortcutKey = "FlyKeybind" },
+    { kind = "toggle", title = "Fly", description = "Permite voar.", key = "UniversalFly", shortcutKey = "FlyKeybind" },
     {
       kind = "scroll",
-      title = "Velocidade de voo",
+      title = "Fly Speed",
       description = "1x = 50 studs/s.",
       key = "UniversalFlySpeed",
       parentKey = "UniversalFly",
@@ -63,14 +63,14 @@ Section.definition = {
     },
     {
       kind = "toggle",
-      title = "Gravidade",
+      title = "Gravity",
       description = "Usa a gravidade definida abaixo.",
       key = "UniversalGravityEnabled",
       shortcutKey = "GravityKeybind",
     },
     {
       kind = "scroll",
-      title = "Gravidade",
+      title = "Gravity",
       description = "Define a gravidade.",
       key = "UniversalGravity",
       parentKey = "UniversalGravityEnabled",
@@ -81,7 +81,7 @@ Section.definition = {
     },
     {
       kind = "toggle",
-      title = "Atravessar paredes",
+      title = "Noclip",
       description = "Atravessa objetos.",
       key = "UniversalNoclip",
       shortcutKey = "NoclipKeybind",
@@ -96,5 +96,5 @@ for _, component in ipairs(Section.definition.components) do
   end
 end
 function Section.setup() return true end
-Section.__contract = { section = 10, provides = { "setup" }, data = { "definition" }, requires = {} }
+Section.__contract = { section = 20, provides = { "setup" }, data = { "definition" }, requires = {} }
 return Section

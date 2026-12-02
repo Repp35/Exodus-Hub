@@ -3,20 +3,20 @@
 -- @modules sectioncamera
 local Section = {}
 Section.definition = {
-  column = 2,
+  column = 1,
   title = "Câmera",
   components = {
-    { kind = "number", title = "Sensibilidade da câmera", key = "CameraSensitivity", min = 0 },
+    { kind = "number", title = "Camera Sensitivity", key = "CameraSensitivity", min = 0 },
     {
       kind = "toggle",
-      title = "Zoom livre",
+      title = "Infinite Zoom",
       description = "Libera o zoom da câmera.",
       key = "UniversalInfiniteZoom",
     },
     { kind = "toggle", title = "FOV", key = "UniversalFOVEnabled" },
     {
       kind = "scroll",
-      title = "Campo de visão",
+      title = "Field of View",
       key = "UniversalFOV",
       parentKey = "UniversalFOVEnabled",
       min = 1,
@@ -26,7 +26,7 @@ Section.definition = {
     },
     {
       kind = "toggle",
-      title = "Câmera sem obstáculos",
+      title = "Invisicam",
       description = "Torna transparentes os obstáculos entre a câmera e o personagem.",
       key = "UniversalInvisicam",
       shortcutKey = "InvisicamKeybind",
@@ -41,5 +41,5 @@ for _, component in ipairs(Section.definition.components) do
   end
 end
 function Section.setup() return true end
-Section.__contract = { section = 20, provides = { "setup" }, data = { "definition" }, requires = {} }
+Section.__contract = { section = 30, provides = { "setup" }, data = { "definition" }, requires = {} }
 return Section

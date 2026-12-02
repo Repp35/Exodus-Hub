@@ -140,100 +140,44 @@ GameUI.definition = {
   },
   combatUI = true,
   abilityKeys = { AutoDark = "dark", DarkBallVisible = "dark", AutoFierce = "fierce", AutoClashUpDash = "dash", UpDashBallVisible = "dash" },
-  pageOrder = { "main", "automatic", "utilities" },
+  pageOrder = { "main", "settings", "utilities", "automatic", "assists" },
   pages = {
     {
       id = "main",
-      title = "Combate",
+      title = "Main",
       columns = 2,
       sections = {
         {
-          title = "Auto Parry",
+          title = "Combat",
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "AutoParry", shortcutKey = "ParryKeybind" },
-            {
-              kind = "slider",
-              title = "Janela de defesa",
-              key = "AutoParryWindowFactor",
-              parentKey = "AutoParry",
-              min = 0.1,
-              max = 1,
-              increment = 0.05,
-              valueName = "x",
-            },
-            { kind = "toggle", title = "Religar ao morrer", key = "ParryOnDeath", parentKey = "AutoParry" },
-            { kind = "toggle", title = "Mostrar CPS do Auto Parry", key = "APMaxCpsVisible", parentKey = "AutoParry" },
-            { kind = "toggle", title = "Mini UI do Auto Parry", key = "ParryBallVisible", parentKey = "AutoParry", mobileOnly = true },
-          },
-        },
-        {
-          title = "Defesa manual",
-          column = 1,
-          components = {
-            { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry", description = "Substitui o botão nativo de block e mantém o layout do jogo." },
-            { kind = "toggle", title = "Desativação dinâmica", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
-            {
-              kind = "segmented",
-              title = "Modo de ativação",
-              key = "DynamicParryMode",
-              parentKey = "DynamicParry",
-              options = { { value = "Toggle", label = "Alternar" }, { value = "Hold", label = "Segurar" } },
-            },
-            { kind = "keybind", title = "Tecla de defesa", key = "DynamicParryKey", parentKey = "DynamicParry", desktopOnly = true },
-          },
-        },
-        {
-          title = "Auto Spam",
-          column = 2,
-          components = {
             { kind = "toggle", title = "Auto Spam", key = "AutoSpam", shortcutKey = "ClashKeybind" },
-            { kind = "toggle", title = "Mini UI do Auto Spam", key = "ClashBallVisible", parentKey = "AutoSpam", mobileOnly = true },
             {
               kind = "toggle",
-              title = "Mostrar distância no clash",
-              key = "ClashDistanceVisible",
-              parentKey = "AutoSpam",
-              shortcutKey = "DistanceInfoKeybind",
+              title = "Mini Parry UI",
+              description = "Mostra o botão de parry.",
+              key = "ParryBallVisible",
+              parentKey = "AutoParry",
+              mobileOnly = true,
             },
             {
               kind = "toggle",
-              title = "Mostrar tempo de chegada da bola",
-              key = "ClashTravelTimeVisible",
+              title = "Mini Clash UI",
+              description = "Mostra o botão de spam.",
+              key = "ClashBallVisible",
               parentKey = "AutoSpam",
-              shortcutKey = "TravelInfoKeybind",
-            },
-            {
-              kind = "toggle",
-              title = "Mostrar diagnóstico do Auto Spam",
-              key = "ClashGateInfoVisible",
-              parentKey = "AutoSpam",
-              shortcutKey = "GateInfoKeybind",
+              mobileOnly = true,
             },
           },
         },
         {
-          title = "Spam manual",
-          column = 2,
-          components = {
-            { kind = "toggle", title = "Mostrar Mini UI de spam", key = "MiniSpamVisible", mobileOnly = true },
-            { kind = "toggle", title = "Spam manual", action = "manualSpam", shortcutKey = "SpamKeybind", desktopOnly = true },
-            { kind = "toggle", title = "Mostrar automaticamente no x1", key = "ManualSpamUIOnDuel", parentKey = "MiniSpamVisible", mobileOnly = true },
-            {
-              kind = "segmented",
-              title = "Modo do spam manual",
-              key = "ManualSpamMode",
-              options = { { value = "Toggle", label = "Alternar" }, { value = "Hold", label = "Segurar" } },
-            },
-          },
-        },
-        {
-          title = "Ritmo e entrada",
+          title = "Spam",
           column = 2,
           components = {
             {
               kind = "rate_selector",
-              title = "Velocidade do spam",
+              title = "Spam Rate",
               key = "SpamRateMode",
               options = {
                 { value = "CPS", label = "CPS", valueKey = "CPS" },
@@ -244,63 +188,148 @@ GameUI.definition = {
             },
             {
               kind = "dropdown",
-              title = "Método de defesa",
+              title = "Click Method",
               key = "ClickMethod",
               options = {
-                { value = "Deflect", label = "Padrão" },
-                { value = "Direct", label = "Remote direto" },
-                { value = "Input", label = "Entrada de tecla" },
+                { value = "Deflect", label = "Standard" },
+                { value = "Direct", label = "Direct remote" },
+                { value = "Input", label = "Key input" },
               },
             },
+          },
+        },
+        {
+          title = "Manual Spam",
+          column = 2,
+          components = {
+            { kind = "toggle", title = "Mini UI de spam manual", key = "MiniSpamVisible", mobileOnly = true },
+            { kind = "toggle", title = "Manual Spam", action = "manualSpam", shortcutKey = "SpamKeybind", desktopOnly = true },
+            {
+              kind = "segmented",
+              title = "Spam activation",
+              key = "ManualSpamMode",
+              options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
+            },
+          },
+        },
+        {
+          title = "Dynamic Parry",
+          column = 2,
+          components = {
+            { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry", description = "Substitui o botão nativo de block e mantém o layout do jogo." },
+            { kind = "toggle", title = "Dynamic Deactivation", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
+            {
+              kind = "segmented",
+              title = "Activation Mode",
+              key = "DynamicParryMode",
+              parentKey = "DynamicParry",
+              options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
+            },
+            { kind = "keybind", title = "PC / Controller Button", key = "DynamicParryKey", parentKey = "DynamicParry", desktopOnly = true },
+          },
+        },
+        {
+          title = "Shortcuts",
+          column = 2,
+          desktopOnly = true,
+          components = {
+            { kind = "button", title = "Stop Functions", action = "panic", shortcutPriority = 0, shortcutKey = "Keybind" },
           },
         },
       },
     },
     {
-      id = "automatic",
-      title = "Habilidades",
-      columns = 2,
+      id = "settings",
+      title = "Informações de combate",
+      columns = 1,
       sections = {
         {
-          title = "Dark Seal",
+          title = "Indicadores",
           column = 1,
           components = {
-            { kind = "toggle", title = "Auto Dark", key = "AutoDark", shortcutKey = "DarkKeybind" },
-            { kind = "toggle", title = "Mini UI do Auto Dark", key = "DarkBallVisible", parentKey = "AutoDark", mobileOnly = true },
-          },
-        },
-        {
-          title = "Fierce Deflect",
-          column = 2,
-          components = { { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" } },
-        },
-        {
-          title = "Dash para cima",
-          column = 1,
-          components = {
-            { kind = "toggle", title = "Auto Dash no clash", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
-            { kind = "toggle", title = "Mini UI de Dash", key = "UpDashBallVisible", mobileOnly = true },
-            { kind = "button", title = "Usar Dash", action = "upDash", shortcutKey = "UpDashKeybind", desktopOnly = true },
+            { kind = "toggle", title = "Distância no clash", key = "ClashDistanceVisible", shortcutKey = "DistanceInfoKeybind" },
+            { kind = "toggle", title = "Tempo de chegada da bola", key = "ClashTravelTimeVisible", shortcutKey = "TravelInfoKeybind" },
+            { kind = "toggle", title = "Diagnóstico do Auto Spam", key = "ClashGateInfoVisible", shortcutKey = "GateInfoKeybind" },
+            { kind = "toggle", title = "CPS do Auto Parry", key = "APMaxCpsVisible" },
           },
         },
       },
     },
     {
       id = "utilities",
-      title = "Utilidades",
+      title = "Utilities",
       columns = 1,
       sections = {
         {
-          title = "Abrir caixas automaticamente",
+          title = "Utilities",
           components = {
-            { kind = "toggle", title = "Caixas de espadas", action = "spinSword", shortcutKey = "SwordKeybind" },
-            { kind = "toggle", title = "Caixas de emotes", action = "spinEmote", shortcutKey = "EmoteKeybind" },
-            { kind = "toggle", title = "Caixas de explosões", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
+            { kind = "toggle", title = "Sword", action = "spinSword", shortcutKey = "SwordKeybind" },
+            { kind = "toggle", title = "Emote", action = "spinEmote", shortcutKey = "EmoteKeybind" },
+            { kind = "toggle", title = "Explosion", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
+          },
+        },
+      },
+    },
+    {
+      id = "automatic",
+      title = "Automatic",
+      columns = 2,
+      sections = {
+        {
+          title = "Automatic Abilities",
+          column = 1,
+          components = {
+            { kind = "toggle", title = "Auto Dark", key = "AutoDark", shortcutKey = "DarkKeybind" },
+            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
+            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
           },
         },
         {
-          title = "Controle rápido",
-          components = { { kind = "button", title = "Parar funções", action = "panic", shortcutPriority = 0, shortcutKey = "Keybind" } },
+          title = "Quick Controls",
+          column = 2,
+          components = {
+            { kind = "button", title = "Up Dash", action = "upDash", shortcutKey = "UpDashKeybind", desktopOnly = true },
+            {
+              kind = "toggle",
+              title = "Mini Dark UI",
+              description = "Mostra o botão de Auto Dark.",
+              key = "DarkBallVisible",
+              mobileOnly = true,
+            },
+            {
+              kind = "toggle",
+              title = "Mini Up Dash",
+              description = "Mostra o botão de Up Dash.",
+              key = "UpDashBallVisible",
+              mobileOnly = true,
+            },
+          },
+        },
+      },
+    },
+    {
+      id = "assists",
+      title = "Assistências",
+      columns = 1,
+
+      sections = {
+        {
+          title = "Phantom Ball",
+          components = {
+            {
+              kind = "toggle",
+              title = "Mostrar GUI de spam no x1",
+              description = "Mostra a mini UI no x1. Não ativa o spam.",
+              key = "ManualSpamUIOnDuel",
+              mobileOnly = true,
+            },
+            {
+              kind = "toggle",
+              title = "Religar AP ao morrer",
+              description = "Religa o Auto Parry ao morrer.",
+              key = "ParryOnDeath",
+            },
+          },
         },
       },
     },
