@@ -69,6 +69,7 @@ function UIConfig.getPages(definition)
       description = "Impede arrastar esta Mini UI. O botão continua funcionando.",
       key = miniLocks[key],
       parentKey = parentKey,
+      parentAction = source.parentAction,
       mobileOnly = source.mobileOnly,
       desktopOnly = source.desktopOnly,
       requiresCapability = source.requiresCapability,
@@ -82,7 +83,7 @@ function UIConfig.getPages(definition)
       for _, component in ipairs(section.components or {}) do
         components[#components + 1] = component
         local lockKey = miniLocks[component.key]
-        if lockKey and component.parentKey and not emitted[component.key] then
+        if lockKey and (component.parentKey or component.parentAction) and not emitted[component.key] then
           components[#components + 1] = lockControl(component.key, component.parentKey, component)
         end
         for _, key in ipairs(parentOrder) do

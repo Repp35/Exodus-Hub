@@ -11,6 +11,12 @@ local CONFIG = { COLUMNS = { [1] = true, [2] = true } }
 -- setup
 function Pages.setup() return true end
 
+local function actionKey(action) return "action:" .. action end
+local function parentKey(definition) return definition.parentKey or definition.parentAction and actionKey(definition.parentAction) end
+local function isExpanded(owner, read)
+  return owner.definition.childrenExpanded == true or owner.definition.key ~= nil and read and read(owner.definition.key) == true or false
+end
+
 -- validation
 function Pages.validate(definitions, components)
   assert(type(definitions) == "table" and #definitions > 0, "UI pages must be a non-empty ordered list")
@@ -32,8 +38,18 @@ function Pages.validate(definitions, components)
           assert(not keys[definition.key], "Duplicate UI key in " .. page.id .. ": " .. definition.key)
           keys[definition.key] = true
         end
-        if definition.parentKey then
-          parents[definition.key or definition] = definition.parentKey
+        if definition.action then
+          local key = actionKey(definition.action)
+          assert(not keys[key], "Duplicate UI action in " .. page.id .. ": " .. definition.action)
+          keys[key] = true
+        end
+        local parent = parentKey(definition)
+        if parent then
+          assert(not (definition.parentKey and definition.parentAction), "UI component requires one parent")
+          parents[definition.key or definition.action and actionKey(definition.action) or definition] = parent
+          if definition.key and definition.action then
+            parents[actionKey(definition.action)] = parent
+          end
         end
       end
     end
@@ -176,7 +192,7 @@ function Pages.create(kit, parent, definitions, context)
               end
             end
             handle.Root.LayoutOrder = 0
-            local entry = { Root = row, handle = handle, definition = source, parentKey = source.parentKey }
+            local entry = { Root = row, handle = handle, definition = source, parentKey = parentKey(source) }
             sections[sectionRoot][#sections[sectionRoot] + 1] = entry
             rows[#rows + 1] = entry
             page.rows[#page.rows + 1] = entry
@@ -188,7 +204,10 @@ function Pages.create(kit, parent, definitions, context)
               keyed[source.key] = entry
               bindings[source.key] = handle
             end
-            if source.parentKey then
+            if source.action then
+              keyed[actionKey(source.action)] = entry
+            end
+            if entry.parentKey then
               pending[#pending + 1] = entry
             end
             if ok and context.onComponent then
@@ -337,7 +356,7 @@ function Pages.create(kit, parent, definitions, context)
     for _, entry in ipairs(rows) do
       if entry.Root.Parent == owner.childContent and entry.Root.Visible then
         local rowHeight = entry.handle.Root.Visible and entry.handle.Root.Size.Y.Offset or 0
-        local nested = entry.children and context.read(entry.definition.key) == true and disclosureHeight(entry) or 0
+        local nested = entry.children and isExpanded(entry, context.read) and disclosureHeight(entry) or 0
         if nested > 0 then
           if rowHeight > 0 then
             rowHeight += T.CARD_GAP - bleed
@@ -356,7 +375,7 @@ function Pages.create(kit, parent, definitions, context)
     return height
   end
   refreshDisclosure = function(key, owner, immediate)
-    local expanded = context.read and context.read(key) == true or false
+    local expanded = isExpanded(owner, context.read)
     local height = expanded and disclosureHeight(owner) or 0
     local padding = owner.Root:FindFirstChildOfClass("UIPadding")
     padding.PaddingBottom = UDim.new(0, expanded and 0 or bleed)
