@@ -9,7 +9,7 @@ Section.definition = {
     {
       kind = "toggle",
       title = "Dumper",
-      description = "Configure as opções e inicie a captura do cliente.",
+      description = "Configure as opções e inicie a captura dos scripts.",
       key = "DumperSettingsExpanded",
     },
     {
@@ -22,7 +22,7 @@ Section.definition = {
     {
       kind = "click",
       title = "Iniciar dump",
-      description = "Salva bytecode bruto, modelos e propriedades do cliente.",
+      description = "Salva bytecode bruto e os códigos decompilados quando a opção estiver ligada.",
       action = "dumper",
       parentKey = "DumperSettingsExpanded",
     },

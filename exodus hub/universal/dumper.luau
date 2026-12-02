@@ -3,7 +3,7 @@
 -- @modules dumper
 
 local Dumper = {}
-local Snapshot, Options
+local Options
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0 }
 local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 16, DECOMPILE_WORKERS = 4, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
@@ -463,7 +463,6 @@ local function run(token)
         if written then
           decompiled += 1
           entry.source = { status = "saved", file = relative, method = "decompile(instance)" }
-          item.source = entry.source
         else
           problem = "Cannot save source: " .. tostring(reason)
         end
@@ -484,20 +483,7 @@ local function run(token)
   local http = game:GetService("HttpService")
   requiredSave(base .. "/scripts.json", http:JSONEncode(manifest))
   requiredSave(base .. "/errors.txt", #errors > 0 and table.concat(errors, "\n") .. "\n" or "No extraction or write errors.\n")
-  emit(callbacks, "onStatus", "Saving client models and properties...")
-  local snapshotStartedAt = os.clock()
-  local snapshot = Snapshot.capture({
-    catalog = catalog,
-    ids = ids,
-    folder = base,
-    save = save,
-    lookup = lookup,
-    checkpoint = function() checkpoint(token) end,
-    onProgress = function(count, total)
-      token.status.instances = count
-      emit(callbacks, "onStatus", ("Saving client objects... %d/%d"):format(count, total))
-    end,
-  })
+  emit(callbacks, "onStatus", "Saving script inventory...")
   local tree, remotes = {}, {}
   for _, item in ipairs(catalog) do
     local detail = ("[%s] %s | id=%d | parent=%s | discovered=%s"):format(item.class, line(item.path), item.id, tostring(ids[item.parent]), item.origin)
@@ -527,7 +513,6 @@ local function run(token)
     remotes = #remotes,
     elapsedSeconds = os.clock() - token.status.startedAt,
     scriptCaptureSeconds = scriptCaptureSeconds,
-    snapshotSeconds = os.clock() - snapshotStartedAt,
     decompileLocal = token.decompileLocal,
     decompiled = decompiled,
     decompileFailed = decompileFailed,
@@ -536,14 +521,13 @@ local function run(token)
     sourceAttempts = sourceAttempts,
     retries = 0,
     discoveryErrors = discoveryErrors,
-    snapshot = snapshot,
-    scope = "Finite snapshot of game client instances; Roblox internal roots excluded. Property values read during export.",
+    scope = "Game client scripts and instance/remote inventory; Roblox internals excluded. No models or geometry exported.",
   }
   requiredSave(base .. "/summary.json", http:JSONEncode(result))
   requiredSave(
     base .. "/summary.txt",
     table.concat({
-      "SrcDump - raw client snapshot",
+      "SrcDump - client scripts",
       "folder=" .. base,
       "total_found=" .. #candidates,
       "bytecode_saved=" .. saved,
@@ -556,10 +540,7 @@ local function run(token)
       "instances=" .. #catalog,
       "remotes=" .. #remotes,
       "elapsed_seconds=" .. result.elapsedSeconds,
-      "property_read_errors=" .. snapshot.propertyReadErrors,
-      "unsupported_values=" .. snapshot.unsupportedValues,
       "all_discovered_scripts_saved=" .. tostring(saved == #candidates),
-      "xml_omissions=" .. snapshot.xmlOmissions,
       "note=Only data returned by client APIs is captured; bytecode files are unchanged binary API results.",
       "",
     }, "\n")
@@ -569,7 +550,7 @@ end
 
 function Dumper.setup(deps)
   Dumper.stop()
-  Snapshot, Options = deps.Snapshot, deps.Options
+  Options = deps.Options
   return true
 end
 function Dumper.start(callbacks)
@@ -637,8 +618,8 @@ Dumper.__config = {
 }
 Dumper.__contract = {
   access = { default = "tooling.execute" },
-  requires = { Snapshot = "dumpersnapshot", Options = "options" },
-  requiresMethods = { Snapshot = { "capture" }, Options = { "get" } },
+  requires = { Options = "options" },
+  requiresMethods = { Options = { "get" } },
   provides = { "setup", "start", "stop", "isRunning", "getStatus", "teardown" },
 }
 return Dumper
