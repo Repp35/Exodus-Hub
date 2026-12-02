@@ -108,7 +108,7 @@ return {
       {
         name = "dynamicparry",
         path = "hubs/phantom-ball/combat/dynamic_parry.luau",
-        hash = "846cac21774f2189f540d7d37d15b3329590c0351c06101d412f4430744f839f",
+        hash = "312e54d49c0755a4555ffb4342ff632c59ab60d27c08ed100bb077f23d3677fc",
       },
       { name = "spam", path = "hubs/phantom-ball/combat/spam.luau", hash = "2891b61dfce4965a6a5c7865b05bd6608dd060cae1a5a16827e1b9a583de2bb7" },
       { name = "combatloop", path = "hubs/phantom-ball/combat_loop.luau", hash = "5628bc647b74f0b70cbb6d078e1f4bc186bda5a7e3f03a81d0406634dbd9ec88" },
@@ -125,9 +125,9 @@ return {
       {
         name = "nativevisuals",
         path = "hubs/phantom-ball/game/native_visuals.luau",
-        hash = "98eab64a2782d5cd6859b752f29a3a74722df24478d9de3e7804537c9e62f74e",
+        hash = "e136151dac4ca22398f8af5395f08836fd26e372c50fafe8c9a7845f49313089",
       },
-      { name = "performance", path = "hubs/phantom-ball/game/performance.luau", hash = "355d87f734fb43b9297cb3970d66bdc1937185b2794e541fcaf879b0060a2869" },
+      { name = "performance", path = "hubs/phantom-ball/game/performance.luau", hash = "2612d7c5d078f360575093ed0b37cbb44db8ef131422a61708c916bd52faf0d3" },
       {
         name = "playerregistry",
         path = "hubs/phantom-ball/game/player_registry.luau",
@@ -139,7 +139,7 @@ return {
       { name = "targeting", path = "hubs/phantom-ball/game/targeting.luau", hash = "2901a56c8ff24f7531df12a307fbcf3e9088b7b072faf3a6d7c3eadd7016b14d" },
       { name = "telemetry", path = "hubs/phantom-ball/game/telemetry.luau", hash = "d07c2ff8a0066a749198b673ede601f9e9031554cca402222526bae54779f4d0" },
       { name = "gameruntime", path = "hubs/phantom-ball/game_runtime.luau", hash = "a397b074f6e1f5196b5c71fb255eaeded9be3de6338626104365e62879c161bd" },
-      { name = "gameui", path = "hubs/phantom-ball/game_ui.luau", hash = "78fe7860484a74ff7ccf55403979694e675a21a8a2b7e04af028c6efac72cd66" },
+      { name = "gameui", path = "hubs/phantom-ball/game_ui.luau", hash = "9cc5c0a0782fecdceacbc58f4563fde5a09ad80503f4db9bf762fcc5e780b8dc" },
       {
         name = "clashstats",
         path = "hubs/phantom-ball/prediction/clash_stats.luau",
