@@ -144,6 +144,10 @@ local function attach(ability)
   local view = nativeAbility.create(ability, {
     name = "ExodusDynamicParry",
     animations = gameInfo.getNativeButtonAnimations(),
+    read = utils.getConfigValue,
+    observe = utils.observeConfig,
+    scaleKey = "DynamicMiniScale",
+    squareKey = "DynamicMiniSquare",
     onPress = function(input)
       if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
         press(input)

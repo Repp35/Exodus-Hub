@@ -156,7 +156,7 @@ assert(loaded.config.validatePatch({ MiniUIScale = 1.5 }))
 assert(not loaded.config.validatePatch({ MiniUIScale = 0 }))
 local saved = { MiniUIScale = 1.5, AntiLagFloorCull = true }
 assert(loaded.hubapi.migrateConfig(saved))
-assert(saved.MiniUIScale == nil and saved.AntiLagFloorCull == nil)
+assert(saved.MiniUIScale == 1.5 and saved.AntiLagFloorCull == nil)
 assert(type(loaded.options.observe("AntiLagEnabled", function() end).Disconnect) == "function")
 assert(not pcall(loaded.options.get, "unknown"))
 loaded.config.reset()

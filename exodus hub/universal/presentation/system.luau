@@ -6,7 +6,7 @@ Section.definition = {
   column = 1,
   title = "Sistema",
   components = {
-    { kind = "toggle", title = "Evitar desconexão por inatividade", key = "AntiAFK", shortcutKey = "AntiAFKKeybind" },
+    { kind = "toggle", title = "Anti AFK", key = "AntiAFK", shortcutKey = "AntiAFKKeybind" },
   },
 }
 Section.__config = { schema = {}, defaults = {} }

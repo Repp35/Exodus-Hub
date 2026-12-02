@@ -3,10 +3,10 @@
 -- @modules sectionvisual
 local Section = {}
 Section.definition = {
-  column = 2,
+  column = 1,
   title = "Visual",
   components = {
-    { kind = "toggle", title = "Iluminação clara", key = "UniversalFullbright" },
+    { kind = "toggle", title = "Fullbright", key = "UniversalFullbright" },
     { kind = "toggle", title = "Remover neblina", key = "UniversalNoFog" },
   },
 }
@@ -18,5 +18,5 @@ for _, component in ipairs(Section.definition.components) do
   end
 end
 function Section.setup() return true end
-Section.__contract = { section = 30, provides = { "setup" }, data = { "definition" }, requires = {} }
+Section.__contract = { section = 40, provides = { "setup" }, data = { "definition" }, requires = {} }
 return Section

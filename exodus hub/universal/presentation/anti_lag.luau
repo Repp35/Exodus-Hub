@@ -3,7 +3,7 @@
 -- @modules sectionantilag
 local Section = {}
 Section.definition = {
-  column = 2,
+  column = 1,
   title = "Anti Lag",
   components = {
     {
@@ -29,5 +29,5 @@ for _, component in ipairs(Section.definition.components) do
   end
 end
 function Section.setup() return true end
-Section.__contract = { section = 40, provides = { "setup" }, data = { "definition" }, requires = {} }
+Section.__contract = { section = 10, provides = { "setup" }, data = { "definition" }, requires = {} }
 return Section

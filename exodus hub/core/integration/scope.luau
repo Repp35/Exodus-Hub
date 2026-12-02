@@ -177,6 +177,13 @@ function GameScope.create(loaded, profile, bindings)
               end,
             }
           end
+        elseif source == "uinativeability" and method == "create" then
+          result[method] = function(ability, options)
+            options = table.clone(options or {})
+            options.miniScale = bindings and bindings.miniScale or options.miniScale
+            options.miniLocked = bindings and bindings.miniLocked or options.miniLocked
+            return callback(ability, options)
+          end
         elseif source == "ui" and method == "createMini" then
           result[method] = function(definition)
             for _, field in ipairs({
@@ -307,16 +314,7 @@ function GameScope.create(loaded, profile, bindings)
     local result = copy(definition)
     for field in pairs(result) do
       assert(
-        ({
-          pages = true,
-          pageOrder = true,
-          miniBalls = true,
-          additions = true,
-          createActions = true,
-          input = true,
-          abilityKeys = true,
-          combatUI = true,
-        })[field],
+        ({ pages = true, pageOrder = true, miniBalls = true, additions = true, createActions = true, input = true, abilityKeys = true, combatUI = true })[field],
         "Unknown game UI field: " .. tostring(field)
       )
     end

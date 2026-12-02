@@ -5,55 +5,51 @@ local UIPage = {}
 UIPage.definition = {
   id = "config",
   title = "Configurações",
-  columns = 2,
+  columns = 1,
   utility = true,
   sections = {
     {
-      title = "Inicialização",
-      column = 1,
+      title = "Inicialização e atualizações",
       components = {
-        { kind = "toggle", title = "Executar ao entrar", key = "AutoExecuteOnJoin", description = "Depende do executor." },
+        { kind = "toggle", title = "Auto Execute", key = "AutoExecuteOnJoin", description = "Executa ao entrar. Depende do executor." },
         {
           kind = "toggle",
-          title = "Em todos os jogos",
+          title = "Todos os jogos",
           key = "AutoExecuteAllGames",
           parentKey = "AutoExecuteOnJoin",
-          description = "Desativado: executa apenas neste jogo.",
+          description = "Desativado: apenas este jogo.",
         },
-      },
-    },
-    {
-      title = "Atualizações",
-      column = 1,
-      components = {
         { kind = "toggle", title = "Atualizar automaticamente", key = "AutoExecute" },
       },
     },
     {
-      title = "Servidor",
-      column = 1,
-      components = {
-        { kind = "button", title = "Entrar novamente", action = "rejoin" },
-        { kind = "button", title = "Trocar de servidor", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
-      },
-    },
-    {
-      title = "Personagem",
-      column = 1,
-      components = {
-        { kind = "button", title = "Resetar personagem", action = "resetCharacter" },
-      },
-    },
-    {
       title = "Interface",
-      column = 2,
       components = {
         { kind = "toggle", title = "Modo PC", key = "ForcePCUI", description = "Usa os controles de desktop.", desktopExpanded = true },
+        { kind = "toggle", title = "Mini UI", key = "MiniUISettings", description = "Configura os botões flutuantes de todos os jogos." },
+        {
+          kind = "toggle",
+          title = "Travar posição",
+          key = "MiniUILocked",
+          parentKey = "MiniUISettings",
+          description = "Impede mover as Mini UIs e mantém seus botões funcionando.",
+        },
+        {
+          kind = "slider",
+          title = "Tamanho geral das Mini UIs",
+          parentKey = "MiniUISettings",
+          key = "MiniUIScale",
+          min = 0.5,
+          max = 2,
+          increment = 0.05,
+          valueName = "x",
+          description = "Aumenta ou diminui todas, mantendo o tamanho individual de cada uma. 1x mantém os tamanhos configurados.",
+          mobileOnly = true,
+        },
       },
     },
     {
       title = "Notificações",
-      column = 2,
       components = {
         { kind = "toggle", title = "Notificações em balão", key = "DesktopNotifications", desktopOnly = true },
         { kind = "toggle", title = "Avisos de atalhos", key = "DesktopShortcutNotifications", parentKey = "DesktopNotifications", desktopOnly = true },
@@ -62,12 +58,14 @@ UIPage.definition = {
       },
     },
     {
-      title = "Preferências",
-      column = 2,
+      title = "Personagem e servidor",
       components = {
-        { kind = "button", title = "Restaurar configurações", action = "resetSettings" },
+        { kind = "button", title = "Resetar personagem", action = "resetCharacter" },
+        { kind = "button", title = "Rejoin", action = "rejoin" },
+        { kind = "button", title = "Server Hop", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
       },
     },
+    { title = "Preferências", components = { { kind = "button", title = "Reset settings", action = "resetSettings" } } },
   },
 }
 function UIPage.setup() return true end

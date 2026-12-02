@@ -51,90 +51,76 @@ function UIConfig.getPages(definition)
   for _, addition in ipairs(definition.additions or {}) do
     assert(addition.page == "indeed" and addition.sectionTitle, "Only named universal extensions are supported")
     local page = assert(byId[addition.page], "Unknown extension page")
-    local separate = {}
-    for _, component in ipairs(copy(addition.components or {})) do
-      local owner
-      if component.parentKey then
-        for _, section in ipairs(page.sections) do
-          for _, candidate in ipairs(section.components or {}) do
-            if candidate.key == component.parentKey then
-              owner = section
-              break
-            end
-          end
-          if owner then
-            break
-          end
-        end
-      end
-      if owner then
-        owner.components[#owner.components + 1] = component
-      else
-        separate[#separate + 1] = component
-      end
-    end
-    if #separate > 0 then
-      page.sections[#page.sections + 1] = { title = addition.sectionTitle, column = 1, components = separate }
+    page.sections[#page.sections + 1] = { title = addition.sectionTitle, column = 1, components = copy(addition.components or {}) }
+  end
+  local parents, parentOrder, captions, emitted = {}, {}, {}, {}
+  for _, mini in ipairs(definition.miniBalls or {}) do
+    if mini.scaleKey and mini.visibleKey then
+      parents[mini.scaleKey] = mini.visibleKey
+      parentOrder[#parentOrder + 1] = mini.scaleKey
+      captions[mini.scaleKey] = mini.title or mini.label or mini.id
     end
   end
-  -- Each Mini UI owns the same three appearance controls, beside its visibility switch.
-  local minis, appearanceKeys = {}, {}
-  for _, mini in ipairs(definition.miniBalls or {}) do
-    if not mini.panel and mini.visibleKey and mini.scaleKey and mini.squareKey then
-      minis[mini.visibleKey] = mini
-      appearanceKeys[mini.scaleKey], appearanceKeys[mini.squareKey] = true, true
-      if miniLocks[mini.scaleKey] then
-        appearanceKeys[miniLocks[mini.scaleKey]] = true
-      end
-    end
+  local function lockControl(key, parentKey, source, title)
+    emitted[key] = true
+    return {
+      kind = "toggle",
+      title = title or "Travar posição",
+      description = "Impede arrastar esta Mini UI. O botão continua funcionando.",
+      key = miniLocks[key],
+      parentKey = parentKey,
+      mobileOnly = source.mobileOnly,
+      desktopOnly = source.desktopOnly,
+      requiresCapability = source.requiresCapability,
+      abilityOnly = source.abilityOnly,
+      visibleWhen = source.visibleWhen,
+    }
   end
   for _, page in ipairs(result) do
     for _, section in ipairs(page.sections or {}) do
       local components = {}
       for _, component in ipairs(section.components or {}) do
-        if not appearanceKeys[component.key] then
-          components[#components + 1] = component
-          local mini = minis[component.key]
-          if mini then
-            local function child(kind, title, key)
-              return {
-                kind = kind,
-                title = title,
-                key = key,
-                parentKey = component.key,
-                mobileOnly = mini.mobileOnly ~= false,
-                desktopOnly = component.desktopOnly,
-                abilityOnly = component.abilityOnly,
-                requiresCapability = component.requiresCapability,
-              }
-            end
-            local lock = miniLocks[mini.scaleKey]
-            if lock then
-              components[#components + 1] = child("toggle", "Fixar posição", lock)
-            end
-            components[#components + 1] = child("toggle", "Formato quadrado", mini.squareKey)
-            local size = child("slider", "Tamanho", mini.scaleKey)
-            size.min, size.max, size.increment, size.valueName = 0.5, 2, 0.05, "x"
-            components[#components + 1] = size
+        components[#components + 1] = component
+        local lockKey = miniLocks[component.key]
+        if lockKey and component.parentKey and not emitted[component.key] then
+          components[#components + 1] = lockControl(component.key, component.parentKey, component)
+        end
+        for _, key in ipairs(parentOrder) do
+          local parentKey = parents[key]
+          if component.key == parentKey and miniLocks[key] and not emitted[key] then
+            components[#components + 1] = lockControl(key, parentKey, component)
           end
         end
       end
       section.components = components
     end
   end
+  -- Native replacements and Mini UIs without a visibility row still expose
+  -- their individual lock through the shared settings group.
+  local remaining = {}
+  for key in pairs(miniLocks) do
+    if not emitted[key] then
+      remaining[#remaining + 1] = key
+    end
+  end
+  table.sort(remaining)
+  for _, page in ipairs(result) do
+    for _, section in ipairs(page.sections or {}) do
+      for _, component in ipairs(table.clone(section.components or {})) do
+        if component.key == "MiniUISettings" then
+          for _, key in ipairs(remaining) do
+            local caption = captions[key] or key:gsub("Scale$", "")
+            section.components[#section.components + 1] = lockControl(key, component.key, {}, "Travar " .. caption)
+          end
+        end
+      end
+    end
+  end
   return result
 end
 function UIConfig.migrateConfig(data)
   local changed = false
-  for _, key in ipairs({
-    "MiniUISquare",
-    "MiniUIRoundDefaultRestored",
-    "AntiLagFloorCull",
-    "AntiLagRemoveSwordSounds",
-    "MiniUISettings",
-    "MiniUILocked",
-    "MiniUIScale",
-  }) do
+  for _, key in ipairs({ "MiniUISquare", "MiniUIRoundDefaultRestored", "AntiLagFloorCull", "AntiLagRemoveSwordSounds" }) do
     if data[key] ~= nil then
       data[key], changed = nil, true
     end
@@ -150,6 +136,7 @@ UIConfig.__config = {
     CornerNotifications = "boolean",
     ForcePCUI = "boolean",
     MiniUIScale = "miniScale",
+    MiniUISettings = "boolean",
     MiniUILocked = "boolean",
     CameraSensitivity = "rate",
     BtnX = "position",
@@ -164,6 +151,7 @@ UIConfig.__config = {
     CornerNotifications = true,
     ForcePCUI = false,
     MiniUIScale = 1,
+    MiniUISettings = false,
     MiniUILocked = false,
     CameraSensitivity = 1,
   },
