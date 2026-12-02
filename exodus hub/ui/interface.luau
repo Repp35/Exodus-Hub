@@ -185,6 +185,10 @@ function ExodusUI.createMini(definition)
   return active.floating.add(definition)
 end
 
+function ExodusUI.isInputCaptured()
+  return active ~= nil and active.scope.alive and (active.state.keyCapture == true or active.state.panelOpen == true or active.kit.suspended == true)
+end
+
 function ExodusUI.setup(deps)
   for alias in pairs(ExodusUI.__contract.requires) do
     assert(type(deps[alias]) == "table", "Missing UI dependency: " .. alias)
@@ -476,6 +480,7 @@ ExodusUI.__contract = {
     "teardown",
     "create",
     "createMini",
+    "isInputCaptured",
     "addPage",
     "notify",
     "notifyCorner",
