@@ -3,54 +3,151 @@
 -- @modules uinativeability
 
 local Ability = {}
-local UIKit
-function Ability.setup(deps)
-  UIKit = deps.UIKit
-  return true
-end
+function Ability.setup() return true end
 function Ability.create(ability, options)
   options = options or {}
   local interface = ability and ability.Interface
   local original = interface and interface.MobileUIAbilityFrame
-  if not original or not original.Parent then
+  local sourceButton = interface and interface.MobileUIAbilityButton
+  local sourceImage = interface and interface.MobileUIAbilityImage
+  if
+    not original
+    or not original.Parent
+    or not sourceButton
+    or not sourceImage
+    or not sourceButton:IsA("ImageButton")
+    or not sourceButton:IsDescendantOf(original)
+    or not sourceImage:IsDescendantOf(original)
+  then
     return nil
   end
-  local kit = UIKit.create({
-    parent = original.Parent,
-    read = options.read,
-    observe = options.observe,
-    miniScale = options.miniScale,
-    miniLocked = options.miniLocked,
-  })
-  local view = kit.Components.mini(original.Parent, {
-    scaleKey = options.scaleKey,
-    squareKey = options.squareKey,
-    lockKey = options.lockKey,
-    locked = options.locked,
-    name = options.name,
-    onText = "ON",
-    offText = "OFF",
-    onTextSize = 18,
-    offTextSize = 16,
-    visible = false,
-    size = 64,
-    position = original.Position,
-    onPress = options.onPress,
-  })
-  view.Root.AnchorPoint = original.AnchorPoint
+  local clone = original:Clone()
+  clone.Name = options.name or original.Name
+  for _, item in ipairs(clone:GetDescendants()) do
+    if item:IsA("LuaSourceContainer") then
+      item:Destroy()
+    end
+  end
+  local function counterpart(item)
+    if item == original then
+      return clone
+    end
+    local path, node = {}, item
+    while node and node ~= original do
+      table.insert(path, 1, node.Name)
+      node = node.Parent
+    end
+    if node ~= original then
+      return nil
+    end
+    local target = clone
+    for _, name in ipairs(path) do
+      target = target and target:FindFirstChild(name)
+    end
+    return target
+  end
+  local button, image = counterpart(sourceButton), counterpart(sourceImage)
+  if not button or not image then
+    clone:Destroy()
+    return nil
+  end
+  local references, replacements = {}, {}
+  for key, value in pairs(interface) do
+    if typeof(value) == "Instance" and (value == original or value:IsDescendantOf(original)) then
+      local target = counterpart(value)
+      if target then
+        references[key], replacements[key], interface[key] = value, target, target
+      end
+    end
+  end
+  image.Image, image.Visible = "", false
+  for _, item in ipairs(clone:GetDescendants()) do
+    if item:IsA("TextLabel") or item:IsA("TextButton") then
+      item.Text = ""
+    end
+  end
+  local state = button:FindFirstChild("Label")
+  if not state or not state:IsA("TextLabel") then
+    state = Instance.new("TextLabel")
+    state.Font = Enum.Font.GothamBold
+    state.Parent = button
+  end
+  state.Name = "DynamicState"
+  state.BackgroundTransparency = 1
+  state.AnchorPoint = Vector2.new(0.5, 0.5)
+  state.Position = UDim2.fromScale(0.5, 0.5)
+  state.Size = UDim2.fromScale(0.8, 0.5)
+  state.TextScaled = true
+  state.TextColor3 = Color3.new(1, 1, 1)
+  state.Text = "OFF"
+  state.ZIndex, state.Visible = button.ZIndex + 5, true
+  local animations, connections = options.animations, {}
+  local function animate(method)
+    if animations then
+      pcall(animations[method], animations, button)
+    end
+  end
+  local function connect(signal, callback) connections[#connections + 1] = signal:Connect(callback) end
   local wasVisible = original.Visible
+  clone.Visible = false
+  clone.Parent = original.Parent
   original.Visible = false
-  local handle = { original = original, clone = view.Root }
+  animate("Bind")
+  for _, property in ipairs({ "Size", "Position", "AnchorPoint", "Rotation", "LayoutOrder" }) do
+    connect(original:GetPropertyChangedSignal(property), function()
+      if clone.Parent then
+        clone[property] = original[property]
+      end
+    end)
+  end
+  for _, property in ipairs({ "Size", "Position", "AnchorPoint", "Rotation" }) do
+    connect(sourceButton:GetPropertyChangedSignal(property), function()
+      if clone.Parent then
+        animate("Unbind")
+        button[property] = sourceButton[property]
+        animate("Bind")
+      end
+    end)
+  end
+  if options.onPress then
+    connect(button.InputBegan, options.onPress)
+  end
+  local handle = { original = original, clone = clone }
+  local destroyed = false
   function handle.setState(active, mobile)
+    if destroyed then
+      return
+    end
     original.Visible = false
-    view.setValue(active)
-    view.setVisible(mobile)
+    clone.Visible = mobile
+    state.Text = active and "ON" or "OFF"
+    state.TextColor3 = Color3.new(1, 1, 1)
+    image.Image, image.Visible = "", false
+    local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
+    button.ImageColor3 = button.ImageColor3:Lerp(color, 0.65)
+    if button.BackgroundTransparency < 1 then
+      button.BackgroundColor3 = button.BackgroundColor3:Lerp(color, 0.65)
+    end
   end
   function handle.destroy()
-    kit.destroy()
+    if destroyed then
+      return
+    end
+    destroyed = true
+    for _, connection in ipairs(connections) do
+      connection:Disconnect()
+    end
+    table.clear(connections)
+    animate("Unbind")
+    for key, value in pairs(references) do
+      if interface[key] == replacements[key] then
+        interface[key] = value
+      end
+    end
     if original.Parent then
       original.Visible = wasVisible
     end
+    clone:Destroy()
   end
   return handle
 end
@@ -63,7 +160,6 @@ end
 Ability.__contract = {
   access = { methods = { create = "ui.use", reveal = "ui.use" } },
   provides = { "setup", "create", "reveal" },
-  requires = { UIKit = "uikit" },
-  requiresMethods = { UIKit = { "create" } },
+  requires = {},
 }
 return Ability
