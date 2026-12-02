@@ -3,10 +3,10 @@
 -- @modules dumper
 
 local Dumper = {}
-local Snapshot
+local Snapshot, Options
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0 }
-local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 16, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
+local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 16, DECOMPILE_WORKERS = 4, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 local REMOTE_CLASSES = { RemoteEvent = true, RemoteFunction = true, UnreliableRemoteEvent = true, BindableEvent = true, BindableFunction = true }
 
@@ -388,16 +388,17 @@ local function run(token)
       emit(callbacks, "onProgress", processed, #candidates, item.path)
     end
   end
-  local function extractRange(first, last)
+  local function extractRange(first, last, process, workers)
+    process = process or extract
     local nextIndex, pending, failure = first, 0, nil
-    for _ = 1, math.min(CONFIG.WORKERS, last - first + 1) do
+    for _ = 1, math.min(workers or CONFIG.WORKERS, last - first + 1) do
       pending += 1
       local worker = task.defer(function()
         local success, reason = xpcall(function()
           while nextIndex <= last and not token.cancelled do
             local index = nextIndex
             nextIndex += 1
-            extract(index)
+            process(index)
           end
         end, function(reason) return tostring(reason) end)
         if not success then
@@ -423,6 +424,63 @@ local function run(token)
   local scriptCaptureSeconds = os.clock() - scriptsStartedAt
   local capturedAt = os.time()
   emit(callbacks, "onProgress", processed, #candidates)
+  local decompiled, decompileFailed, sourceAttempts, decompileSeconds = 0, 0, 0, 0
+  if token.decompileLocal then
+    emit(callbacks, "onStatus", "Decompiling with executor...")
+    local startedAt = os.clock()
+    extractRange(1, initial, function(index)
+      local item, entry = candidates[index], manifest[index]
+      sourceAttempts += 1
+      local ok, source = timedCall(token, token.decompiler, item.instance)
+      checkpoint(token)
+      local problem
+      if not ok then
+        problem = tostring(source)
+      elseif type(source) ~= "string" or not source:match("%S") then
+        problem = "Executor returned empty or invalid source"
+      else
+        local prefix = source:lower():gsub("^%s*%-%-%[%[", ""):gsub("^%s*%-%-+%s*", ""):gsub("^%s+", "")
+        for _, message in ipairs({
+          "failed to",
+          "decompilation failed",
+          "decompiler error",
+          "decompiler timed out",
+          "script has no bytecode",
+          "no bytecode available",
+          "server scripts are impossible",
+        }) do
+          if prefix:sub(1, #message) == message then
+            problem = line(source)
+            break
+          end
+        end
+      end
+      if not problem then
+        local folder = folderFor(item)
+        local name = ("%s__%s_%06d.lua"):format(filename(item.name), item.class, item.id)
+        local relative = "scripts/" .. (folder == "" and name or folder .. "/" .. name)
+        local written, reason = save(base .. "/" .. relative, source)
+        if written then
+          decompiled += 1
+          entry.source = { status = "saved", file = relative, method = "decompile(instance)" }
+          item.source = entry.source
+        else
+          problem = "Cannot save source: " .. tostring(reason)
+        end
+      end
+      if problem then
+        decompileFailed += 1
+        entry.source = { status = "error", error = problem, method = "decompile(instance)" }
+        errors[#errors + 1] = "[DECOMPILE_ERROR] " .. line(item.path) .. " | " .. line(problem)
+      end
+      token.status.decompiled, token.status.decompileFailed = decompiled, decompileFailed
+      local completed = decompiled + decompileFailed
+      if completed == 1 or completed % CONFIG.PROGRESS_EVERY == 0 or completed == initial then
+        emit(callbacks, "onStatus", ("Decompiling with executor... %d/%d"):format(completed, initial))
+      end
+    end, CONFIG.DECOMPILE_WORKERS)
+    decompileSeconds = os.clock() - startedAt
+  end
   local http = game:GetService("HttpService")
   requiredSave(base .. "/scripts.json", http:JSONEncode(manifest))
   requiredSave(base .. "/errors.txt", #errors > 0 and table.concat(errors, "\n") .. "\n" or "No extraction or write errors.\n")
@@ -470,8 +528,12 @@ local function run(token)
     elapsedSeconds = os.clock() - token.status.startedAt,
     scriptCaptureSeconds = scriptCaptureSeconds,
     snapshotSeconds = os.clock() - snapshotStartedAt,
+    decompileLocal = token.decompileLocal,
+    decompiled = decompiled,
+    decompileFailed = decompileFailed,
+    decompileSeconds = decompileSeconds,
     extraction = "raw_bytecode",
-    sourceAttempts = 0,
+    sourceAttempts = sourceAttempts,
     retries = 0,
     discoveryErrors = discoveryErrors,
     snapshot = snapshot,
@@ -487,7 +549,9 @@ local function run(token)
       "bytecode_saved=" .. saved,
       "failed=" .. failed,
       "no_bytecode_returned=" .. unavailable,
-      "decompilation=false",
+      "decompilation=" .. tostring(token.decompileLocal),
+      "decompiled_and_saved=" .. decompiled,
+      "decompile_failed=" .. decompileFailed,
       "retry_rounds=0",
       "instances=" .. #catalog,
       "remotes=" .. #remotes,
@@ -505,21 +569,39 @@ end
 
 function Dumper.setup(deps)
   Dumper.stop()
-  Snapshot = deps.Snapshot
+  Snapshot, Options = deps.Snapshot, deps.Options
   return true
 end
 function Dumper.start(callbacks)
   if activeToken then
     return false, "A dump is already running"
   end
+  local decompileLocal = Options.get("DumperDecompileLocal") == true
+  local decompiler = decompileLocal and environment()("decompile") or nil
+  if decompileLocal and not decompiler then
+    return false, "Decompilador indisponível no executor. Desative a opção para salvar apenas o bytecode."
+  end
   local token = {
     cancelled = false,
+    decompileLocal = decompileLocal,
+    decompiler = decompiler,
     callbacks = type(callbacks) == "table" and callbacks or {},
     connections = {},
     workers = {},
     nextYield = os.clock() + CONFIG.FRAME_BUDGET,
   }
-  status = { running = true, startedAt = os.clock(), total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0 }
+  status = {
+    running = true,
+    startedAt = os.clock(),
+    total = 0,
+    processed = 0,
+    saved = 0,
+    failed = 0,
+    bytecode = 0,
+    unavailable = 0,
+    decompiled = 0,
+    decompileFailed = 0,
+  }
   token.status, activeToken = status, token
   task.spawn(function()
     local ok, result = xpcall(function() return run(token) end, function(reason) return debug.traceback(tostring(reason), 2) end)
@@ -549,10 +631,14 @@ end
 function Dumper.isRunning() return activeToken ~= nil end
 function Dumper.getStatus() return table.clone(status) end
 function Dumper.teardown() return Dumper.stop() end
+Dumper.__config = {
+  schema = { DumperDecompileLocal = "boolean" },
+  defaults = { DumperDecompileLocal = false },
+}
 Dumper.__contract = {
   access = { default = "tooling.execute" },
-  requires = { Snapshot = "dumpersnapshot" },
-  requiresMethods = { Snapshot = { "capture" } },
+  requires = { Snapshot = "dumpersnapshot", Options = "options" },
+  requiresMethods = { Snapshot = { "capture" }, Options = { "get" } },
   provides = { "setup", "start", "stop", "isRunning", "getStatus", "teardown" },
 }
 return Dumper

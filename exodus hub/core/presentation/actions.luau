@@ -84,11 +84,11 @@ function Actions.create(context)
       onStatus = function(message) persistent(tostring(message), "info") end,
       onProgress = function(processed, total) persistent(("Dumping... %d/%d"):format(processed, total), "info") end,
       onComplete = function(result)
-        persistent(
-          ("Dump completed: %d bytecodes, %d errors, %d without bytecode."):format(result.saved, result.failed, result.unavailable or 0),
-          (result.failed > 0 or (result.unavailable or 0) > 0) and "warning" or "success",
-          5
-        )
+        local message = ("Dump completed: %d bytecodes, %d errors, %d without bytecode."):format(result.saved, result.failed, result.unavailable or 0)
+        if result.decompileLocal then
+          message ..= (" %d sources, %d decompilation errors."):format(result.decompiled or 0, result.decompileFailed or 0)
+        end
+        persistent(message, (result.failed > 0 or (result.unavailable or 0) > 0 or (result.decompileFailed or 0) > 0) and "warning" or "success", 5)
       end,
       onCanceled = function() persistent("Dumping canceled.", "warning", 1.5) end,
       onError = function(message)
@@ -98,7 +98,7 @@ function Actions.create(context)
     })
     if not accepted then
       warn("[Exodus Dumper] " .. tostring(reason))
-      persistent("Dumper is already running.", "warning", 2)
+      persistent(tostring(reason or "Dumper indisponível."), "warning", 5)
     end
   end
   local gameActions = GameInfo.createActions(context)

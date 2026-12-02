@@ -7,14 +7,32 @@ Section.definition = {
   title = "Ferramentas",
   components = {
     {
-      kind = "click",
+      kind = "toggle",
       title = "Dumper",
-      description = "Salva bytecode bruto, modelos e propriedades do cliente. Depende do executor.",
+      description = "Configure as opções e inicie a captura do cliente.",
+      key = "DumperSettingsExpanded",
+    },
+    {
+      kind = "toggle",
+      title = "Decompilar pelo executor",
+      description = "Salva também o código legível usando o decompilador disponível no executor.",
+      key = "DumperDecompileLocal",
+      parentKey = "DumperSettingsExpanded",
+    },
+    {
+      kind = "click",
+      title = "Iniciar dump",
+      description = "Salva bytecode bruto, modelos e propriedades do cliente.",
       action = "dumper",
+      parentKey = "DumperSettingsExpanded",
     },
   },
 }
-Section.__config = { schema = {}, defaults = {} }
+Section.__config = {
+  schema = { DumperSettingsExpanded = "boolean" },
+  defaults = { DumperSettingsExpanded = false },
+  persistent = { DumperSettingsExpanded = false },
+}
 for _, component in ipairs(Section.definition.components) do
   if component.shortcutKey then
     Section.__config.schema[component.shortcutKey] = "keyCode"

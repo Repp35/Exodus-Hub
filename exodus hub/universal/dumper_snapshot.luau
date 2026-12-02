@@ -392,6 +392,7 @@ function Snapshot.capture(context)
       tags = {},
       bytecode = item.bytecode,
       bytecodeStatus = item.bytecodeStatus,
+      source = item.source,
     }
     local xmlProperties = {}
     for _, property in ipairs(properties(item.class)) do
@@ -439,6 +440,18 @@ function Snapshot.capture(context)
     else
       stats.propertyReadErrors += 1
       issue(item, "tags", "read_error", tags)
+    end
+    if item.source then
+      local ok, source = false, nil
+      if readfileAPI then
+        ok, source = pcall(readfileAPI, context.folder .. "/" .. item.source.file)
+      end
+      if ok and type(source) == "string" and validText(source) then
+        xmlProperties[#xmlProperties + 1] = element("ProtectedString", "Source", xml(source))
+      else
+        stats.xmlOmissions += 1
+        issue(item, "Source", "xml_omission", "Decompiled source retained in " .. item.source.file .. "; could not embed it into XML")
+      end
     end
     graph.push(http:JSONEncode(record) .. "\n")
     stats.instances += 1
