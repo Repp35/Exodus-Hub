@@ -529,22 +529,6 @@ for _, mini in ipairs(GameUI.definition.miniBalls) do
   GameUI.__config.defaults[mini.squareKey] = false
 end
 
-local miniComponents = {}
-for _, mini in ipairs(GameUI.definition.miniBalls) do
-  miniComponents[#miniComponents + 1] = {
-    kind = "slider",
-    title = (mini.label or mini.id) .. " · tamanho",
-    key = mini.scaleKey,
-    min = 0.5,
-    max = 2,
-    increment = 0.05,
-    valueName = "x",
-    mobileOnly = true,
-  }
-  miniComponents[#miniComponents + 1] = { kind = "toggle", title = (mini.label or mini.id) .. " · formato quadrado", key = mini.squareKey, mobileOnly = true }
-end
-GameUI.definition.pages[#GameUI.definition.pages + 1] =
-  { id = "phantom-mini", title = "Mini UI", columns = 1, sections = { { title = "Tamanho e formato por botão", components = miniComponents } } }
 function GameUI.setup() return true end
 GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
 
