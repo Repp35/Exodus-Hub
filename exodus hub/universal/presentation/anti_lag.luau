@@ -10,7 +10,14 @@ Section.definition = {
       kind = "toggle",
       title = "Anti lag",
       key = "AntiLagEnabled",
-      description = "Renderização a 300 studs, materiais simples, sem texturas, luzes ou sombras.",
+      description = "Renderização a 300 studs, materiais simples, sem luzes ou sombras.",
+    },
+    {
+      kind = "toggle",
+      title = "Remover texturas",
+      key = "AntiLagRemoveTextures",
+      parentKey = "AntiLagEnabled",
+      description = "Opcional. Desligue para restaurar as texturas mantendo o anti lag ativo.",
     },
   },
 }

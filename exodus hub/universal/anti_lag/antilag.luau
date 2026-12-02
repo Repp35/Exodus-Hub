@@ -6,15 +6,14 @@ local utils, properties, spatial, lifetime, scheduler
 local session, observer
 local working, revision = false, 0
 local CONFIG = {
-  schema = { AntiLagEnabled = "boolean" },
-  defaults = { AntiLagEnabled = false },
+  schema = { AntiLagEnabled = "boolean", AntiLagRemoveTextures = "boolean" },
+  defaults = { AntiLagEnabled = false, AntiLagRemoveTextures = false },
   legacy = {
     "AntiLagDistanceCull",
     "AntiLagRenderDistance",
     "AntiLagKeepNear",
     "AntiLagSimplifyFar",
     "AntiLagRemoveEffects",
-    "AntiLagRemoveTextures",
     "AntiLagFlatMaterials",
     "AntiLagLowestGraphics",
   },
@@ -33,7 +32,7 @@ local function profile()
     Particles = true,
     TrailsAndBeams = true,
     LegacyEffects = true,
-    RemoveTextures = true,
+    RemoveTextures = setting("AntiLagRemoveTextures"),
     FlatMaterials = true,
     LowestGraphics = true,
     PostEffects = true,

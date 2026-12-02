@@ -453,8 +453,19 @@ local function createOptimizer(services, initialConfig)
     pending[tail], queued[object] = object, true
     scheduleWorker()
   end
+  local function restoreSurfaces()
+    for object, owner in pairs(detachedSurfaces) do
+      if not shared.release(owner, object, "Parent") then
+        restoreFailures += 1
+      end
+    end
+    table.clear(detachedSurfaces)
+  end
   restartScan = function()
     generation += 1
+    if not options.RemoveTextures then
+      restoreSurfaces()
+    end
     scan = { { items = table.clone(roots), index = 1 } }
     if services.GameSettings then
       enqueue(services.GameSettings)
@@ -551,12 +562,7 @@ local function createOptimizer(services, initialConfig)
       restartScan()
     else
       pending, queued, scan, dirty, head, tail = {}, {}, {}, {}, 1, 0
-      for object, owner in pairs(detachedSurfaces) do
-        if not shared.release(owner, object, "Parent") then
-          restoreFailures += 1
-        end
-      end
-      table.clear(detachedSurfaces)
+      restoreSurfaces()
       scheduleWorker()
     end
   end
