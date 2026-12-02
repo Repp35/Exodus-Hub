@@ -139,7 +139,7 @@ return {
       { name = "targeting", path = "hubs/phantom-ball/game/targeting.luau", hash = "2901a56c8ff24f7531df12a307fbcf3e9088b7b072faf3a6d7c3eadd7016b14d" },
       { name = "telemetry", path = "hubs/phantom-ball/game/telemetry.luau", hash = "d07c2ff8a0066a749198b673ede601f9e9031554cca402222526bae54779f4d0" },
       { name = "gameruntime", path = "hubs/phantom-ball/game_runtime.luau", hash = "a397b074f6e1f5196b5c71fb255eaeded9be3de6338626104365e62879c161bd" },
-      { name = "gameui", path = "hubs/phantom-ball/game_ui.luau", hash = "bc045c49d7a0e9385416da5c29b9fed6b9518a9bd52bc339f5d19a6b052ac0ef" },
+      { name = "gameui", path = "hubs/phantom-ball/game_ui.luau", hash = "12e525efc8b36cacaaf99b3f73c21554a6053ee82e10af9734ba93bc4646a9c3" },
       {
         name = "clashstats",
         path = "hubs/phantom-ball/prediction/clash_stats.luau",

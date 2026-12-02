@@ -144,59 +144,73 @@ GameUI.definition = {
   },
   combatUI = true,
   abilityKeys = { AutoDark = "dark", DarkBallVisible = "dark", AutoFierce = "fierce", AutoClashUpDash = "dash", UpDashBallVisible = "dash" },
-  pageOrder = { "main", "settings", "utilities", "automatic", "assists" },
+  pageOrder = { "main", "automatic", "settings", "utilities" },
   pages = {
     {
       id = "main",
-      title = "Main",
+      title = "Combate",
       columns = 2,
       sections = {
         {
-          title = "Combat",
+          title = "Auto Parry",
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "AutoParry", shortcutKey = "ParryKeybind" },
-            { kind = "toggle", title = "Auto Spam", key = "AutoSpam", shortcutKey = "ClashKeybind" },
+            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
             {
               kind = "toggle",
-              title = "Mini Parry UI",
-              description = "Mostra o botão de parry.",
-              key = "ParryBallVisible",
-              mobileOnly = true,
+              title = "Religar AP ao morrer",
+              description = "Religa o Auto Parry ao morrer.",
+              key = "ParryOnDeath",
+              parentKey = "AutoParry",
             },
             {
               kind = "toggle",
-              title = "Mini Clash UI",
-              description = "Mostra o botão de spam.",
-              key = "ClashBallVisible",
+              title = "Mini UI do Parry",
+              description = "Mostra o botão de parry.",
+              key = "ParryBallVisible",
               mobileOnly = true,
+              parentKey = "AutoParry",
             },
           },
         },
         {
-          title = "Spam",
+          title = "Dynamic Parry",
+          column = 1,
+          components = {
+            { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry" },
+            {
+              kind = "segmented",
+              title = "Modo de ativação",
+              key = "DynamicParryMode",
+              options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
+              parentKey = "DynamicParry",
+            },
+            { kind = "toggle", title = "Desativação automática", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
+            { kind = "keybind", title = "Tecla / botão do controle", key = "DynamicParryKey", desktopOnly = true, parentKey = "DynamicParry" },
+          },
+        },
+        {
+          title = "Controle rápido",
+          column = 1,
+          desktopOnly = true,
+          components = {
+            { kind = "button", title = "Parar funções", action = "panic", shortcutPriority = 0, shortcutKey = "Keybind" },
+          },
+        },
+        {
+          title = "Auto Spam",
           column = 2,
           components = {
+            { kind = "toggle", title = "Auto Spam", key = "AutoSpam", shortcutKey = "ClashKeybind" },
+            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
             {
-              kind = "rate_selector",
-              title = "Spam Rate",
-              key = "SpamRateMode",
-              options = {
-                { value = "CPS", label = "CPS", valueKey = "CPS" },
-                { value = "CPF", label = "CPF", valueKey = "CPF" },
-                { value = "MS", label = "MS", valueKey = "MS" },
-                { value = "Auto", label = "Auto", readOnly = true },
-              },
-            },
-            {
-              kind = "dropdown",
-              title = "Click Method",
-              key = "ClickMethod",
-              options = {
-                { value = "Deflect", label = "Standard" },
-                { value = "Direct", label = "Direct remote" },
-                { value = "Input", label = "Key input" },
-              },
+              kind = "toggle",
+              title = "Mini UI do Auto Spam",
+              description = "Mostra o botão de spam.",
+              key = "ClashBallVisible",
+              mobileOnly = true,
+              parentKey = "AutoSpam",
             },
           },
         },
@@ -222,7 +236,6 @@ GameUI.definition = {
               increment = 0.05,
               valueName = "x",
             },
-
             {
               kind = "slider",
               title = "Manual Spam Width",
@@ -245,103 +258,81 @@ GameUI.definition = {
               increment = 0.05,
               valueName = "x",
             },
-          },
-        },
-        {
-          title = "Dynamic Parry",
-          column = 2,
-          components = {
-            { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry" },
-            { kind = "toggle", title = "Dynamic Deactivation", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
             {
-              kind = "segmented",
-              title = "Activation Mode",
-              key = "DynamicParryMode",
-              options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
+              kind = "toggle",
+              title = "Mostrar GUI de spam no x1",
+              description = "Mostra o painel de spam no x1. Não ativa o spam.",
+              key = "ManualSpamUIOnDuel",
+              mobileOnly = true,
             },
-            { kind = "keybind", title = "PC / Controller Button", key = "DynamicParryKey", desktopOnly = true },
           },
         },
         {
-          title = "Shortcuts",
+          title = "Configurações do spam",
           column = 2,
-          desktopOnly = true,
           components = {
-            { kind = "button", title = "Stop Functions", action = "panic", shortcutPriority = 0, shortcutKey = "Keybind" },
-          },
-        },
-      },
-    },
-    {
-      id = "settings",
-      title = "Settings",
-      columns = 1,
-      sections = {
-        {
-          title = "Clash Indicators",
-          column = 1,
-          components = {
-            { kind = "toggle", title = "Clash Distance", key = "ClashDistanceVisible", shortcutKey = "DistanceInfoKeybind" },
-            { kind = "toggle", title = "Ball travel time", key = "ClashTravelTimeVisible", shortcutKey = "TravelInfoKeybind" },
-            { kind = "toggle", title = "AutoSpam Gates", key = "ClashGateInfoVisible", shortcutKey = "GateInfoKeybind" },
-            { kind = "toggle", title = "AP Max CPS", key = "APMaxCpsVisible" },
-          },
-        },
-      },
-    },
-    {
-      id = "utilities",
-      title = "Utilities",
-      columns = 1,
-      sections = {
-        {
-          title = "Utilities",
-          components = {
-            { kind = "toggle", title = "Sword", action = "spinSword", shortcutKey = "SwordKeybind" },
-            { kind = "toggle", title = "Emote", action = "spinEmote", shortcutKey = "EmoteKeybind" },
-            { kind = "toggle", title = "Explosion", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
+            {
+              kind = "rate_selector",
+              title = "Spam Rate",
+              key = "SpamRateMode",
+              options = {
+                { value = "CPS", label = "CPS", valueKey = "CPS" },
+                { value = "CPF", label = "CPF", valueKey = "CPF" },
+                { value = "MS", label = "MS", valueKey = "MS" },
+                { value = "Auto", label = "Auto", readOnly = true },
+              },
+            },
+            {
+              kind = "dropdown",
+              title = "Click Method",
+              key = "ClickMethod",
+              options = {
+                { value = "Deflect", label = "Standard" },
+                { value = "Direct", label = "Direct remote" },
+                { value = "Input", label = "Key input" },
+              },
+            },
           },
         },
       },
     },
     {
       id = "automatic",
-      title = "Automatic",
+      title = "Habilidades",
       columns = 2,
       sections = {
         {
-          title = "Automatic Abilities",
+          title = "Auto Dark",
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Dark", key = "AutoDark", shortcutKey = "DarkKeybind" },
-            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
-            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
+            {
+              kind = "toggle",
+              title = "Mini UI do Auto Dark",
+              description = "Mostra o botão de Auto Dark.",
+              key = "DarkBallVisible",
+              mobileOnly = true,
+              parentKey = "AutoDark",
+            },
           },
         },
         {
-          title = "Quick Controls",
+          title = "Ações de movimento",
           column = 2,
           components = {
             { kind = "button", title = "Up Dash", action = "upDash", shortcutKey = "UpDashKeybind", desktopOnly = true },
             {
               kind = "toggle",
-              title = "Mini Dark UI",
-              description = "Mostra o botão de Auto Dark.",
-              key = "DarkBallVisible",
-              mobileOnly = true,
-            },
-            {
-              kind = "toggle",
-              title = "Mini Auto Jump",
-              description = "Mostra o botão de Auto Jump.",
-              key = "JumpBallVisible",
-              mobileOnly = true,
-            },
-            {
-              kind = "toggle",
-              title = "Mini Up Dash",
+              title = "Mini UI do Up Dash",
               description = "Mostra o botão de Up Dash.",
               key = "UpDashBallVisible",
+              mobileOnly = true,
+            },
+            {
+              kind = "toggle",
+              title = "Mini UI do Auto Jump",
+              description = "Mostra o botão de Auto Jump.",
+              key = "JumpBallVisible",
               mobileOnly = true,
             },
           },
@@ -349,27 +340,36 @@ GameUI.definition = {
       },
     },
     {
-      id = "assists",
-      title = "Assistências",
+      id = "settings",
+      title = "Informações",
       columns = 1,
-
       sections = {
         {
-          title = "Phantom Ball",
+          title = "Spam e clash",
+          column = 1,
           components = {
-            {
-              kind = "toggle",
-              title = "Mostrar GUI de spam no x1",
-              description = "Mostra a mini UI no x1. Não ativa o spam.",
-              key = "ManualSpamUIOnDuel",
-              mobileOnly = true,
-            },
-            {
-              kind = "toggle",
-              title = "Religar AP ao morrer",
-              description = "Religa o Auto Parry ao morrer.",
-              key = "ParryOnDeath",
-            },
+            { kind = "toggle", title = "Clash Distance", key = "ClashDistanceVisible", shortcutKey = "DistanceInfoKeybind" },
+            { kind = "toggle", title = "Ball travel time", key = "ClashTravelTimeVisible", shortcutKey = "TravelInfoKeybind" },
+            { kind = "toggle", title = "AutoSpam Gates", key = "ClashGateInfoVisible", shortcutKey = "GateInfoKeybind" },
+          },
+        },
+        { title = "Parry", column = 1, components = {
+          { kind = "toggle", title = "AP Max CPS", key = "APMaxCpsVisible" },
+        } },
+      },
+    },
+    {
+      id = "utilities",
+      title = "Roletas",
+      columns = 1,
+      sections = {
+        {
+          title = "Roletas automáticas",
+          column = 1,
+          components = {
+            { kind = "toggle", title = "Espadas", action = "spinSword", shortcutKey = "SwordKeybind" },
+            { kind = "toggle", title = "Emotes", action = "spinEmote", shortcutKey = "EmoteKeybind" },
+            { kind = "toggle", title = "Explosões", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
           },
         },
       },
@@ -527,6 +527,38 @@ for _, mini in ipairs(GameUI.definition.miniBalls) do
   GameUI.__config.schema[mini.squareKey] = "boolean"
   GameUI.__config.defaults[mini.scaleKey] = GameUI.__config.defaults[mini.scaleKey] or 1
   GameUI.__config.defaults[mini.squareKey] = false
+end
+
+for _, mini in ipairs(GameUI.definition.miniBalls) do
+  if not mini.panel then
+    for _, page in ipairs(GameUI.definition.pages) do
+      for _, section in ipairs(page.sections) do
+        for index, component in ipairs(section.components) do
+          if component.key == mini.visibleKey then
+            table.insert(section.components, index + 1, {
+              kind = "slider",
+              title = "Tamanho da Mini UI",
+              key = mini.scaleKey,
+              parentKey = mini.visibleKey,
+              min = 0.5,
+              max = 2,
+              increment = 0.05,
+              valueName = "x",
+              mobileOnly = true,
+            })
+            table.insert(section.components, index + 2, {
+              kind = "toggle",
+              title = "Formato quadrado",
+              key = mini.squareKey,
+              parentKey = mini.visibleKey,
+              mobileOnly = true,
+            })
+            break
+          end
+        end
+      end
+    end
+  end
 end
 
 function GameUI.setup() return true end
