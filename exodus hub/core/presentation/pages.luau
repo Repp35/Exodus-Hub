@@ -51,7 +51,31 @@ function UIConfig.getPages(definition)
   for _, addition in ipairs(definition.additions or {}) do
     assert(addition.page == "indeed" and addition.sectionTitle, "Only named universal extensions are supported")
     local page = assert(byId[addition.page], "Unknown extension page")
-    page.sections[#page.sections + 1] = { title = addition.sectionTitle, column = 1, components = copy(addition.components or {}) }
+    local separate = {}
+    for _, component in ipairs(copy(addition.components or {})) do
+      local owner
+      if component.parentKey then
+        for _, section in ipairs(page.sections) do
+          for _, candidate in ipairs(section.components or {}) do
+            if candidate.key == component.parentKey then
+              owner = section
+              break
+            end
+          end
+          if owner then
+            break
+          end
+        end
+      end
+      if owner then
+        owner.components[#owner.components + 1] = component
+      else
+        separate[#separate + 1] = component
+      end
+    end
+    if #separate > 0 then
+      page.sections[#page.sections + 1] = { title = addition.sectionTitle, column = 1, components = separate }
+    end
   end
   -- Each Mini UI owns the same three appearance controls, beside its visibility switch.
   local minis, appearanceKeys = {}, {}

@@ -5,32 +5,55 @@ local UIPage = {}
 UIPage.definition = {
   id = "config",
   title = "Configurações",
-  columns = 1,
+  columns = 2,
   utility = true,
   sections = {
     {
-      title = "Inicialização e atualizações",
+      title = "Inicialização",
+      column = 1,
       components = {
-        { kind = "toggle", title = "Auto Execute", key = "AutoExecuteOnJoin", description = "Executa ao entrar. Depende do executor." },
+        { kind = "toggle", title = "Executar ao entrar", key = "AutoExecuteOnJoin", description = "Depende do executor." },
         {
           kind = "toggle",
-          title = "Todos os jogos",
+          title = "Em todos os jogos",
           key = "AutoExecuteAllGames",
           parentKey = "AutoExecuteOnJoin",
-          description = "Desativado: apenas este jogo.",
+          description = "Desativado: executa apenas neste jogo.",
         },
+      },
+    },
+    {
+      title = "Atualizações",
+      column = 1,
+      components = {
         { kind = "toggle", title = "Atualizar automaticamente", key = "AutoExecute" },
       },
     },
     {
+      title = "Servidor",
+      column = 1,
+      components = {
+        { kind = "button", title = "Entrar novamente", action = "rejoin" },
+        { kind = "button", title = "Trocar de servidor", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
+      },
+    },
+    {
+      title = "Personagem",
+      column = 1,
+      components = {
+        { kind = "button", title = "Resetar personagem", action = "resetCharacter" },
+      },
+    },
+    {
       title = "Interface",
+      column = 2,
       components = {
         { kind = "toggle", title = "Modo PC", key = "ForcePCUI", description = "Usa os controles de desktop.", desktopExpanded = true },
-
       },
     },
     {
       title = "Notificações",
+      column = 2,
       components = {
         { kind = "toggle", title = "Notificações em balão", key = "DesktopNotifications", desktopOnly = true },
         { kind = "toggle", title = "Avisos de atalhos", key = "DesktopShortcutNotifications", parentKey = "DesktopNotifications", desktopOnly = true },
@@ -39,14 +62,12 @@ UIPage.definition = {
       },
     },
     {
-      title = "Personagem e servidor",
+      title = "Preferências",
+      column = 2,
       components = {
-        { kind = "button", title = "Resetar personagem", action = "resetCharacter" },
-        { kind = "button", title = "Rejoin", action = "rejoin" },
-        { kind = "button", title = "Server Hop", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
+        { kind = "button", title = "Restaurar configurações", action = "resetSettings" },
       },
     },
-    { title = "Preferências", components = { { kind = "button", title = "Reset settings", action = "resetSettings" } } },
   },
 }
 function UIPage.setup() return true end
