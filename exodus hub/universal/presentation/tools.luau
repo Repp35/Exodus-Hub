@@ -4,32 +4,32 @@
 local Section = {}
 Section.definition = {
   column = 1,
-  title = "Utilidades",
+  title = "Ferramentas",
   components = {
     {
       kind = "toggle",
-      title = "Manter sessão ativa",
-      description = "Mantém a sessão ativa quando você fica parado (Anti AFK).",
+      title = "Anti AFK",
+      description = "Evita desconexão por inatividade.",
       key = "AntiAFK",
       shortcutKey = "AntiAFKKeybind",
     },
     {
       kind = "toggle",
-      title = "Exportar scripts (Dumper)",
-      description = "Abra as opções para configurar e iniciar a exportação.",
+      title = "Dumper",
+      description = "Configura e inicia a captura dos scripts.",
       key = "DumperSettingsExpanded",
     },
     {
       kind = "toggle",
       title = "Decompilar pelo executor",
-      description = "Salva também o código legível usando o decompilador disponível no executor.",
+      description = "Inclui o código decompilado pelo executor.",
       key = "DumperDecompileLocal",
       parentKey = "DumperSettingsExpanded",
     },
     {
       kind = "click",
-      title = "Iniciar exportação",
-      description = "Salva bytecode bruto e os códigos decompilados quando a opção estiver ligada.",
+      title = "Iniciar dump",
+      description = "Salva bytecode e, se ativado, código decompilado.",
       action = "dumper",
       parentKey = "DumperSettingsExpanded",
     },

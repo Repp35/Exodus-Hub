@@ -454,7 +454,7 @@ function UIKit.create(options)
     definition = table.clone(definition)
     definition.title = Localization.translate(definition.title)
     definition.text = Localization.translate(definition.text)
-    definition.description = Localization.translate(definition.description)
+    definition.description = Localization.translate(definition.description, true)
     local root = handle.Root
     local hasDescription = definition.description and definition.description ~= ""
     local caption = text(root, definition.title or definition.text, {

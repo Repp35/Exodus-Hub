@@ -19,7 +19,7 @@ local miniBalls = {
     action = "onSpearLunge",
     prefix = "MCSpearBall",
     defaultVisible = true,
-    description = "Uma estocada horizontal com Lunge em direção ao oponente atual; sem oponente, segue sua mira.",
+    description = "Usa Lunge na direção do oponente ou da mira.",
   },
   { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
   {
@@ -34,7 +34,7 @@ local miniBalls = {
     label = "PERSEGUIR",
     action = "onPursue",
     prefix = "MCPursuitBall",
-    description = "Lança uma única pérola por toque na posição do último oponente.",
+    description = "Lança uma pérola na posição do último oponente.",
   },
   { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
 }
@@ -55,7 +55,7 @@ GameUI.definition = {
   pages = {
     {
       id = "mcpvp",
-      title = "Combate",
+      title = "MCPvP",
       columns = 2,
       sections = {
         {
@@ -84,7 +84,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Mace automática",
               key = "MCAutoMace",
-              description = "Interrompe o planeio na aproximação e golpeia na queda, mantendo a elytra equipada.",
+              description = "Golpeia na queda e mantém a elytra equipada.",
             },
           },
         },
@@ -136,7 +136,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Maçã automática",
               key = "MCAutoApple",
-              description = "Antecipa a maçã pelo dano e ritmo dos golpes recebidos.",
+              description = "Usa maçã conforme o dano e os golpes recebidos.",
             },
             {
               kind = "toggle",
@@ -306,15 +306,15 @@ for _, page in ipairs(GameUI.definition.pages) do
         if control.key and control.key == ball.key or control.action and control.action == ball.action then
           components[#components + 1] = {
             kind = "toggle",
-            title = "Mostrar botão na tela",
+            title = ball.key and "Mostrar botão na tela" or ball.title,
             key = ball.visibleKey,
             parentKey = ball.key,
             mobileOnly = true,
-            description = "Botão de toque desta função.",
+            description = "Mostra o botão flutuante desta função.",
           }
           components[#components + 1] = {
             kind = "slider",
-            title = "Tamanho do botão",
+            title = "Tamanho",
             key = ball.scaleKey,
             parentKey = ball.visibleKey,
             mobileOnly = true,
@@ -333,6 +333,8 @@ end
 function GameUI.setup() return true end
 GameUI.translations = {
   ["en-US"] = {
+    ["Tamanho"] = "Size",
+    ["Mostra o botão flutuante desta função."] = "Show the floating button for this feature.",
     ["MAÇÃ"] = "APPLE",
     ["TRAVA"] = "LOCK",
     ["MIRA"] = "AIM",
@@ -375,7 +377,7 @@ GameUI.translations = {
     ["Lança uma Carga de Vento no pé por toque."] = "Use the touch button to throw a Wind Charge at your feet.",
     ["Lança uma Carga de Vento no pé."] = "Throw a Wind Charge at your feet.",
     ["Lança uma pérola na direção da mira."] = "Throw a pearl toward your aim.",
-    ["Lança uma pérola na posição do último oponente."] = "Throw a pearl at the last opponent's position.",
+    ["Lança uma pérola na posição do último oponente."] = "Throw a pearl at the last opponent.",
     ["Lança uma única pérola por toque na posição do último oponente."] = "Use the touch button to throw one pearl at the last opponent's position.",
     ["Lançar pérola"] = "Throw pearl",
     ["Mace após impulso"] = "Mace after lunge",
@@ -406,7 +408,12 @@ GameUI.translations = {
     ["Velocidade"] = "Speed",
     ["Vento no pé"] = "Wind at feet",
     ["Voltar para mace após impulso"] = "Return to mace after lunge",
+    ["Golpeia na queda e mantém a elytra equipada."] = "Strike while falling and keep the elytra equipped.",
+    ["Usa maçã conforme o dano e os golpes recebidos."] = "Time apples using damage and incoming hits.",
   },
+}
+GameUI.translations["pt-BR"] = {
+  ["MCPvP"] = "Combate",
 }
 GameUI.__contract = { provides = { "setup" }, data = { "definition", "translations" }, requires = {} }
 return GameUI

@@ -4,20 +4,20 @@
 local Section = {}
 Section.definition = {
   column = 1,
-  title = "Desempenho",
+  title = "Anti Lag",
   components = {
     {
       kind = "toggle",
-      title = "Anti Lag",
+      title = "Anti lag",
       key = "AntiLagEnabled",
-      description = "Simplifica o cenário, remove luzes e sombras e limita a renderização a 300 studs.",
+      description = "Renderiza até 300 studs, sem luzes e sombras.",
     },
     {
       kind = "toggle",
-      title = "Remover texturas também",
+      title = "Remover texturas",
       key = "AntiLagRemoveTextures",
       parentKey = "AntiLagEnabled",
-      description = "Opcional. Desligue para manter as texturas com o Anti Lag ativo.",
+      description = "Remove texturas mantendo o Anti Lag ativo.",
     },
   },
 }

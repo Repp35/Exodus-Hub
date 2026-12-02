@@ -54,6 +54,20 @@ function UIConfig.getPages(definition)
     page.sections[#page.sections + 1] = { title = addition.sectionTitle, column = 1, components = copy(addition.components or {}) }
   end
   local parents, parentOrder, captions, emitted = {}, {}, {}, {}
+  local explicitLocks = {}
+  for scaleKey, lockKey in pairs(miniLocks) do
+    explicitLocks[lockKey] = scaleKey
+  end
+  for _, page in ipairs(result) do
+    for _, section in ipairs(page.sections or {}) do
+      for _, component in ipairs(section.components or {}) do
+        local scaleKey = explicitLocks[component.key]
+        if scaleKey then
+          emitted[scaleKey] = true
+        end
+      end
+    end
+  end
   for _, mini in ipairs(definition.miniBalls or {}) do
     if mini.scaleKey and mini.visibleKey then
       parents[mini.scaleKey] = mini.visibleKey
@@ -66,7 +80,7 @@ function UIConfig.getPages(definition)
     return {
       kind = "toggle",
       title = title or "Travar posição",
-      description = "Impede arrastar esta Mini UI. O botão continua funcionando.",
+      description = "Fixa a posição sem desativar o botão.",
       key = miniLocks[key],
       parentKey = parentKey,
       parentAction = not parentKey and source.parentAction or nil,
@@ -79,16 +93,32 @@ function UIConfig.getPages(definition)
   end
   for _, page in ipairs(result) do
     for _, section in ipairs(page.sections or {}) do
+      local anchors, scaleControls = {}, {}
+      for index, component in ipairs(section.components or {}) do
+        scaleControls[component.key or component] = true
+        if miniLocks[component.key] and not emitted[component.key] and (component.parentKey or component.parentAction) then
+          local last = index
+          for nextIndex = index + 1, #section.components do
+            local sibling = section.components[nextIndex]
+            if sibling.parentKey == component.parentKey and sibling.parentAction == component.parentAction then
+              last = nextIndex
+            end
+          end
+          anchors[last] = anchors[last] or {}
+          anchors[last][#anchors[last] + 1] = component
+        end
+      end
       local components = {}
-      for _, component in ipairs(section.components or {}) do
+      for index, component in ipairs(section.components or {}) do
         components[#components + 1] = component
-        local lockKey = miniLocks[component.key]
-        if lockKey and (component.parentKey or component.parentAction) and not emitted[component.key] then
-          components[#components + 1] = lockControl(component.key, component.parentKey, component)
+        for _, source in ipairs(anchors[index] or {}) do
+          if not emitted[source.key] then
+            components[#components + 1] = lockControl(source.key, source.parentKey, source)
+          end
         end
         for _, key in ipairs(parentOrder) do
           local parentKey = parents[key]
-          if component.key == parentKey and miniLocks[key] and not emitted[key] then
+          if component.key == parentKey and miniLocks[key] and not emitted[key] and not scaleControls[key] then
             components[#components + 1] = lockControl(key, parentKey, component)
           end
         end

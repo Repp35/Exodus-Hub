@@ -14,7 +14,13 @@ function Pages.setup() return true end
 local function actionKey(action) return "action:" .. action end
 local function parentKey(definition) return definition.parentKey or definition.parentAction and actionKey(definition.parentAction) end
 local function isExpanded(owner, read)
-  return owner.definition.childrenExpanded == true or owner.definition.key ~= nil and read and read(owner.definition.key) == true or false
+  if owner.definition.childrenExpanded == true then
+    return true
+  end
+  if owner.definition.action and owner.handle.getValue then
+    return owner.handle.getValue() == true
+  end
+  return owner.definition.key ~= nil and read and read(owner.definition.key) == true or false
 end
 
 -- validation
@@ -197,6 +203,15 @@ function Pages.create(kit, parent, definitions, context)
             end
             handle.Root.LayoutOrder = 0
             local entry = { Root = row, handle = handle, definition = source, parentKey = parentKey(source) }
+            if source.action and handle.getValue and handle.setValue then
+              local setValue = handle.setValue
+              handle.setValue = function(value)
+                setValue(value)
+                if entry.children and refreshDisclosure then
+                  refreshDisclosure(actionKey(source.action), entry)
+                end
+              end
+            end
             sections[sectionRoot][#sections[sectionRoot] + 1] = entry
             rows[#rows + 1] = entry
             page.rows[#page.rows + 1] = entry

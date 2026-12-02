@@ -4,18 +4,18 @@
 local Section = {}
 Section.definition = {
   column = 1,
-  title = "Pulos e gravidade",
+  title = "Jump & Gravity",
   components = {
     {
       kind = "toggle",
-      title = "Força do pulo",
-      description = "Ajusta o impulso do pulo (Jump Power).",
+      title = "Jump Power",
+      description = "Define a força do pulo.",
       key = "UniversalJumpPowerEnabled",
       shortcutKey = "JumpPowerKeybind",
     },
     {
       kind = "scroll",
-      title = "Impulso do pulo",
+      title = "Jump Power",
       key = "UniversalJumpPower",
       parentKey = "UniversalJumpPowerEnabled",
       min = 0,
@@ -24,28 +24,28 @@ Section.definition = {
     },
     {
       kind = "toggle",
-      title = "Pular no ar",
-      description = "Permite pular novamente sem tocar o chão (Infinite Jump).",
+      title = "Infinite Jump",
+      description = "Permite pular no ar.",
       key = "UniversalInfiniteJump",
       shortcutKey = "InfiniteJumpKeybind",
     },
     {
       kind = "toggle",
-      title = "Pular automaticamente",
-      description = "Repete o pulo sempre que o personagem toca o chão (Auto Jump).",
+      title = "Auto Jump",
+      description = "Pula novamente ao tocar o chão.",
       key = "AutoJump",
       shortcutKey = "JumpKeybind",
     },
     {
       kind = "toggle",
-      title = "Gravidade",
+      title = "Gravity",
       description = "Valores menores deixam a queda mais lenta.",
       key = "UniversalGravityEnabled",
       shortcutKey = "GravityKeybind",
     },
     {
       kind = "scroll",
-      title = "Intensidade da gravidade",
+      title = "Gravity",
       key = "UniversalGravity",
       parentKey = "UniversalGravityEnabled",
       min = 0,

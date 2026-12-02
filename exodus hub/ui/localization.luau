@@ -42,11 +42,12 @@ function Locale.configure(preference, catalogs)
   return locale
 end
 function Locale.getLocale() return locale end
-function Locale.translate(value)
+function Locale.translate(value, description)
   if type(value) ~= "string" then
     return value
   end
-  return (dictionaries[locale] or {})[value] or value
+  local language = locale == "mixed" and description and "pt-BR" or locale
+  return (dictionaries[language] or {})[value] or value
 end
 function Locale.localize(value)
   local seen = {}
@@ -60,7 +61,7 @@ function Locale.localize(value)
     local result = {}
     seen[item] = result
     for key, child in pairs(item) do
-      result[key] = fields[key] and type(child) == "string" and Locale.translate(child) or copy(child)
+      result[key] = fields[key] and type(child) == "string" and Locale.translate(child, key == "description") or copy(child)
     end
     return result
   end

@@ -51,6 +51,10 @@ assert(changes==2)
 connection:Disconnect()
 language.configure("en-US",catalogs)
 assert(changes==2)
+language.configure("mixed",{{["pt-BR"]={Fly="Voar",["Fly through the air."]="Permite voar."}}})
+local mixed=language.localize({title="Fly",description="Fly through the air.",key="Fly"})
+assert(mixed.title=="Fly" and mixed.description=="Permite voar." and mixed.key=="Fly")
+assert(language.translate("Fly")=="Fly")
 ''')
 
     def test_every_game_menu_on_touch_keyboard_and_controller(self):
@@ -105,6 +109,42 @@ for _,language in ipairs({"mixed","pt-BR","en-US"}) do
    assert(ok, mode .. ": force=" .. tostring(force) .. ": " .. tostring(reason))
   end
  end
+end
+loaded.uilocalization.configure("mixed",catalogs)
+local names={UniversalSpeedEnabled="Speed",UniversalFly="Fly",UniversalJumpPowerEnabled="Jump Power",CameraSensitivity="Camera Sensitivity"}
+for _,page in ipairs(declarations) do
+ for _,section in ipairs(page.sections) do
+  local positions={}
+  for index,control in ipairs(section.components) do
+   if control.key then positions[control.key]=index end
+   if names[control.key] then assert(control.title==names[control.key],"Original mixed title changed") end
+   if control.action=="manualSpam" then assert(not control.childrenExpanded) end
+  end
+  for _,mini in ipairs(loaded.hubapi.getUIConfig().miniBalls or {}) do
+   if mini.scaleKey and positions[mini.scaleKey] and positions[mini.scaleKey.."Locked"] then
+    local lock=positions[mini.scaleKey.."Locked"]
+    assert(lock>positions[mini.scaleKey],"Lock precedes size")
+    if mini.squareKey and positions[mini.squareKey] then assert(lock>positions[mini.squareKey],"Lock precedes shape") end
+    if mini.heightKey then assert(lock>positions[mini.heightKey],"Lock splits dimension controls") end
+   end
+  end
+ end
+end
+if loaded.gameui and loaded.gameui.definition.createActions then
+ local mode,active,visible,writes="Hold",false,false,0
+ local actions=loaded.gameui.definition.createActions({desktop=true,
+  utils={getConfigValue=function(key) return key=="ManualSpamMode" and mode or visible end},
+  controls={isManualSpamActive=function() return active end},hub={},
+  setPrimaryActive=function(value) active=value;writes+=1 end,
+  showPrimary=function(value) visible=value end,
+ })
+ assert(not actions.states.manualSpam())
+ actions.callbacks.manualSpam(true)
+ assert(actions.states.manualSpam() and not active and writes==0,"Hold settings triggered gameplay")
+ actions.callbacks.manualSpam(false)
+ assert(not actions.states.manualSpam() and writes==0)
+ mode="Toggle";actions.callbacks.manualSpam(true)
+ assert(actions.states.manualSpam() and active and writes==1)
 end
 local game=loaded.hubapi.getUIConfig()
 for _,mini in ipairs(game.miniBalls or {}) do

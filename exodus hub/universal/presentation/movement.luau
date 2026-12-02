@@ -4,19 +4,19 @@
 local Section = {}
 Section.definition = {
   column = 1,
-  title = "Locomoção",
+  title = "Movimento",
   components = {
     {
       kind = "toggle",
-      title = "Velocidade",
-      description = "Altera a velocidade ao andar (Speed).",
+      title = "Speed",
+      description = "Define a velocidade ao andar.",
       key = "UniversalSpeedEnabled",
       desktopExpanded = true,
       shortcutKey = "SpeedKeybind",
     },
     {
       kind = "scroll",
-      title = "Velocidade ao andar",
+      title = "Speed",
       key = "UniversalSpeed",
       parentKey = "UniversalSpeedEnabled",
       min = 0,
@@ -24,10 +24,10 @@ Section.definition = {
       increment = 1,
       valueName = "studs/s",
     },
-    { kind = "toggle", title = "Voar", description = "Movimente-se pelo ar (Fly).", key = "UniversalFly", shortcutKey = "FlyKeybind" },
+    { kind = "toggle", title = "Fly", description = "Permite voar.", key = "UniversalFly", shortcutKey = "FlyKeybind" },
     {
       kind = "scroll",
-      title = "Velocidade do voo",
+      title = "Fly Speed",
       description = "1x equivale a 50 studs por segundo.",
       key = "UniversalFlySpeed",
       parentKey = "UniversalFly",
@@ -38,8 +38,8 @@ Section.definition = {
     },
     {
       kind = "toggle",
-      title = "Atravessar objetos",
-      description = "Permite passar por paredes e outras partes sólidas (Noclip).",
+      title = "Noclip",
+      description = "Atravessa paredes e objetos.",
       key = "UniversalNoclip",
       shortcutKey = "NoclipKeybind",
     },

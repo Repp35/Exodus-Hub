@@ -28,7 +28,7 @@ return {
       { name = "mcpunits", path = "hubs/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },
       { name = "mcpworld", path = "hubs/mcpvp/game/mcp_world.luau", hash = "67d867e9db68e21aeb50d1143533246968951a0f7f4005e8184e01c483528d75" },
       { name = "gameruntime", path = "hubs/mcpvp/game_runtime.luau", hash = "a444fe52d7a507de844c1aff13b49e6aa40f04d5a8e45453dcb20735ea870390" },
-      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "22539303d35c945be672c38d0892a3d18b7782c89c96d02dad7e84c334b54877" },
+      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "ddce2324f8bd1691ad838cebced75fa1818f0c3f1fcf0d7c5f4a0f81a23412f4" },
       { name = "mcpbridge", path = "hubs/mcpvp/input/mcp_bridge.luau", hash = "a83d525fb62c19ed5c4f0bed9c63b75b4775c407c2686aaba9c40c827c1581a6" },
       { name = "mcpcamera", path = "hubs/mcpvp/input/mcp_camera.luau", hash = "71585a92d9a459903cd681d260f92f5cdb6ab739f447b524a6d9f6916d657c71" },
       { name = "mcpcontrols", path = "hubs/mcpvp/input/mcp_controls.luau", hash = "cde7c32d4f9a055096ccfb001ffc0b3801ceacfc901e8ae0fa0d4ff91373562b" },
@@ -76,7 +76,7 @@ return {
     notification = "Exodus Hub · Murder Mystery 2 / MMV carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/mm2/game_runtime.luau", hash = "0315628cb2be39942df91985e94a3260ed24c984446f39717f2de26a7f1fa469" },
-      { name = "gameui", path = "hubs/mm2/game_ui.luau", hash = "57e61d38b2cb6d427f07b923b267bd7013e07fa9ef1cfd87735a6f87e7499180" },
+      { name = "gameui", path = "hubs/mm2/game_ui.luau", hash = "629a47cd81939de4480e22895f942e3e4081a1def2392e2ce919b6ef8adb214b" },
       { name = "mm2alerts", path = "hubs/mm2/mm2alerts.luau", hash = "74b5902769cfe8cdd7f62fa705c999841e5b96ab065e166d56cda25302ed4e64" },
       { name = "mm2coin", path = "hubs/mm2/mm2coin.luau", hash = "e5e15da18dd9dd6c6cac7410307f545e19ae032e92576cf0527a4df1a0f3b59e" },
       { name = "mm2combat", path = "hubs/mm2/mm2combat.luau", hash = "ae17e5c69eb8c7dc57e3e0060f15b77ab4fc266cd7dadbe8e35c4bbf12c9069d" },
@@ -139,7 +139,7 @@ return {
       { name = "targeting", path = "hubs/phantom-ball/game/targeting.luau", hash = "2901a56c8ff24f7531df12a307fbcf3e9088b7b072faf3a6d7c3eadd7016b14d" },
       { name = "telemetry", path = "hubs/phantom-ball/game/telemetry.luau", hash = "d07c2ff8a0066a749198b673ede601f9e9031554cca402222526bae54779f4d0" },
       { name = "gameruntime", path = "hubs/phantom-ball/game_runtime.luau", hash = "a397b074f6e1f5196b5c71fb255eaeded9be3de6338626104365e62879c161bd" },
-      { name = "gameui", path = "hubs/phantom-ball/game_ui.luau", hash = "e5775f7850b0cf9ee5c39d5936f405474609b6a58314d4954c3c4484a807556e" },
+      { name = "gameui", path = "hubs/phantom-ball/game_ui.luau", hash = "773449e8a78957ee3c598089826b9a9563bf9d540e387cdcfd6c4ea99b0122c0" },
       {
         name = "clashstats",
         path = "hubs/phantom-ball/prediction/clash_stats.luau",
@@ -163,7 +163,7 @@ return {
     notification = "Exodus Hub · Prison Life carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/prison-life/game_runtime.luau", hash = "9344a3f8285f06edccdfd5353520d27cab1fc7e00bcc0c5092a9f95f246f6fb5" },
-      { name = "gameui", path = "hubs/prison-life/game_ui.luau", hash = "1da5241c3248af02851b96ad27c111c0be8f4d5dd74b670063423189bd414b68" },
+      { name = "gameui", path = "hubs/prison-life/game_ui.luau", hash = "135889ab069749b14ab86ac620941f5ccd42f91e3d4a3a107f7dc1c4404e4c70" },
       { name = "localclock", path = "hubs/prison-life/local_clock.luau", hash = "6c7509b4531fb53c0d85cc14359ba9d95710b70bae6b954037432fd4f2785d13" },
     },
   },
