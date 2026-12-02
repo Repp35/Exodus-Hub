@@ -83,6 +83,19 @@ access.exodus = { mode = "allowlist", userIds = { 123 } }
 assert(registry.resolve(profiles, 99, 0, other, access) == nil)
 access.games.universal = { mode = "disabled" }
 assert(registry.resolve(profiles, 99, 0, owner, access) == nil)
+
+assert(registry.validateAccess({ version=1, games={ mm2={mode="allowlist",userIds={123}} } }))
+assert(not registry.validateAccess({ games={ mm2={mode="publci"} } }))
+assert(not registry.validateAccess({ games={ mm2={mode="allowlist",userIds={"123"}} } }))
+assert(not registry.validateAccess({ games={ mm2={mode="public",blockedUsernames={42}} } }))
+local restricted = { version=1, games={ mm2={mode="allowlist",userIds={123}} } }
+local denied = assert(registry.resolve({mm2},107863754821263,0,other,restricted))
+assert(denied.id=="universal" and denied.accessReason=="game_denied" and denied.requestedHubId=="mm2")
+assert(#registry.manifest(shared,denied)==#shared)
+assert(registry.resolve({mm2},107863754821263,0,owner,restricted).id=="mm2")
+restricted.games.mm2.blockedUserIds={123}
+assert(registry.resolve({mm2},107863754821263,0,owner,restricted).id=="universal")
+assert(registry.resolve({mm2},107863754821263,0,owner,{games={mm2={mode="publci"}}})==nil)
 local profile = { id = "universal", permissions = false }
 local common = { { name = "permissions", path = "core/security/permissions.luau" }, { name = "state", path = "core/session.luau" } }
 assert(#registry.manifest(common, profile) == 2)

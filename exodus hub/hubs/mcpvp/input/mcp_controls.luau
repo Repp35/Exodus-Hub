@@ -8,7 +8,7 @@ local owner, lastSpeed, lastErrorAt = nil, nil, -math.huge
 local movementScripts = { VoxelAirMovement = true, VoxelLavaMovement = true }
 
 local function enabled() return utils and utils.isActive() end
-local function typing() return input:GetFocusedTextBox() ~= nil or gui.MenuIsOpen end
+local function typing() return input:GetFocusedTextBox() ~= nil or gui.MenuIsOpen or gui.SelectedObject ~= nil end
 local function live()
   local character = player and player.Character
   local human = character and character:FindFirstChildOfClass("Humanoid")
@@ -98,7 +98,7 @@ local function ensureInputs()
       movement:Enable(true)
     end
   end
-  if gui.TouchControlsEnabled == false then
+  if input.TouchEnabled and gui.TouchControlsEnabled == false then
     gui.TouchControlsEnabled = true
   end
   local contexts = player:FindFirstChild("InputContexts") or playerSource and playerSource:FindFirstChild("InputContexts")

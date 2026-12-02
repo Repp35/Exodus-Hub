@@ -67,6 +67,7 @@ function Components.install(context)
       end
       if popup.close == close then
         popup.close = nil
+        popup.root = nil
       end
       openScope, menu, menuMotion, menuScale = nil, nil, nil, nil
       selecting, closing, optionViews = false, false, {}
@@ -93,6 +94,7 @@ function Components.install(context)
       else
         if popup.close == close then
           popup.close = nil
+          popup.root = nil
         end
         finishClose(owner)
       end
@@ -108,7 +110,7 @@ function Components.install(context)
       local label = tostring(value or definition.placeholder or "Select")
       for _, choice in ipairs(choices) do
         if choiceValue(choice) == value then
-          label = choiceLabel(choice)
+          label = choiceLabel(choice, not definition.choiceSource)
           break
         end
       end
@@ -138,6 +140,7 @@ function Components.install(context)
       }, options.parent.Parent)
       openScope.add(Runtime.mountLayer(portal, options.parent.Parent, Theme.SCREEN_LAYERS.popup))
       menu = inst("CanvasGroup", { BackgroundColor3 = C.card, GroupTransparency = 1, ZIndex = 1 }, portal)
+      popup.root = menu
       kit.corner(menu)
       kit.stroke(menu)
       menuScale = inst("UIScale", { Scale = 0.96 }, menu)
@@ -240,7 +243,7 @@ function Components.install(context)
       local activeItem, resetActive
       for index, choice in ipairs(choices) do
         local selected = choiceValue(choice) == value
-        local item = button(list, choiceLabel(choice), {
+        local item = button(list, choiceLabel(choice, not definition.choiceSource), {
           LayoutOrder = index,
           BackgroundColor3 = C.card,
           BackgroundTransparency = 1,

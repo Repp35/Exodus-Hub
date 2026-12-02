@@ -3,7 +3,7 @@
 -- @modules information
 
 local Information = {}
-local utils, profile, location, scope
+local utils, profile, location, scope, localization
 local values, errors = {}, {}
 local function text(value)
   if value == nil then
@@ -24,6 +24,7 @@ end
 function Information.setup(deps)
   Information.teardown()
   utils, profile, location = deps.Utils, deps.GameContext.getProfile(), deps.Location
+  localization = deps.Localization
   scope = deps.Lifetime.scope()
   local owner, player = scope, utils.getLocalPlayer()
   values, errors = { username = player.Name, hubVersion = utils.version(), gameVersion = profile.version }, {}
@@ -154,7 +155,7 @@ function Information.snapshot()
     local lines = {}
     for _, field in ipairs(fields) do
       if text(field[2]) then
-        lines[#lines + 1] = "<b>" .. escape(field[1]) .. ":</b> " .. escape(field[2])
+        lines[#lines + 1] = "<b>" .. escape(localization.translate(field[1])) .. ":</b> " .. escape(field[2])
       end
     end
     for _, failure in ipairs(failures or {}) do
@@ -171,7 +172,13 @@ function Information.snapshot()
     { { "Usuário", values.username }, { "Executor", values.executor }, { "FPS", values.fps }, { "Ping", values.ping } },
     { "executor", "ping" }
   )
-  section("game", { { "Nome", values.game }, { "Criador", values.creator }, { "Grupo", values.group } }, { "game", "creator" })
+  section("game", {
+    { "Nome", values.game },
+    { "Criador", values.creator },
+    { "Grupo", values.group },
+    { "Integração", profile.title },
+    { "Acesso", profile.accessReason == "game_denied" and "Universal: integração não liberada para esta conta" or "Disponível" },
+  }, { "game", "creator" })
   local players = utils.getPlayers()
   section("server", {
     { "País", server.country and (server.country .. (server.estimated and " (estimativa)" or "")) or "Consultando…" },
@@ -192,8 +199,9 @@ end
 Information.__contract = {
   access = { methods = { snapshot = "internal.read" } },
   provides = { "setup", "teardown", "snapshot" },
-  requires = { Utils = "utils", GameContext = "gamecontext", Lifetime = "lifetime", Location = "serverlocation" },
+  requires = { Localization = "uilocalization", Utils = "utils", GameContext = "gamecontext", Lifetime = "lifetime", Location = "serverlocation" },
   requiresMethods = {
+    Localization = { "translate" },
     Utils = { "getLocalPlayer", "getRunService", "getPlayers", "version", "author" },
     GameContext = { "getProfile" },
     Lifetime = { "scope" },

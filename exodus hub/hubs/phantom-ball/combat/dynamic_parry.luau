@@ -10,6 +10,7 @@ local cooldownInfo
 local remote
 local connections = {}
 local nativeAbility
+local inputMode
 local binding
 local session
 local held
@@ -156,7 +157,7 @@ local function attach(ability)
   local oldKey = ability.OnKeyDown
   local function hook(self, input, processed)
     local service = game:GetService("UserInputService")
-    local desktop = service.KeyboardEnabled or service.MouseEnabled or not service.TouchEnabled or utils.getConfigValue("ForcePCUI") == true
+    local desktop = inputMode.get() ~= "touch" or utils.getConfigValue("ForcePCUI") == true
     if enabled() and desktop and matches(input) then
       return
     end
@@ -198,11 +199,11 @@ function Dynamic.setup(deps)
   inputState = deps.InputState
   Dynamic.teardown()
   utils, gameInfo, cooldownInfo, remote = deps.Utils, deps.GameInfo, deps.Cooldown, deps.Remote
-  nativeAbility = deps.NativeAbility
+  nativeAbility, inputMode = deps.NativeAbility, deps.InputMode
   local input = game:GetService("UserInputService")
   connect(connections, input.InputBegan, function(event, processed)
-    local desktop = input.KeyboardEnabled or input.MouseEnabled or not input.TouchEnabled or utils.getConfigValue("ForcePCUI") == true
-    if desktop and not processed and not input:GetFocusedTextBox() and matches(event) then
+    local desktop = inputMode.get() ~= "touch" or utils.getConfigValue("ForcePCUI") == true
+    if desktop and not processed and not inputMode.isBlocked() and matches(event) then
       press(event)
     end
   end)
@@ -221,6 +222,11 @@ function Dynamic.setup(deps)
   connect(connections, player:GetAttributeChangedSignal("MobileLayoutEditing"), updateEditing)
   updateEditing()
   connect(connections, input.InputEnded, release)
+  connect(connections, input.GamepadDisconnected, function()
+    held = nil
+    epoch += 1
+    stop()
+  end)
   connect(connections, input.WindowFocusReleased, function()
     held = nil
     epoch += 1
@@ -271,7 +277,7 @@ function Dynamic.setup(deps)
       Dynamic.canSend()
     end
     if binding then
-      local mobile = input.TouchEnabled and not input.KeyboardEnabled and not input.GamepadEnabled and utils.getConfigValue("ForcePCUI") ~= true
+      local mobile = inputMode.get() == "touch" and utils.getConfigValue("ForcePCUI") ~= true
       binding.view.setState(active or held ~= nil or os.clock() < pulseUntil, mobile)
     end
   end)
@@ -294,6 +300,7 @@ end
 Dynamic.__contract = {
   access = { methods = { canSend = "combat.runtime" } },
   requires = {
+    InputMode = "uiinputmode",
     InputState = "inputstate",
     Utils = "utils",
     GameInfo = "gameinfo",
@@ -302,6 +309,7 @@ Dynamic.__contract = {
     NativeAbility = "uinativeability",
   },
   requiresMethods = {
+    InputMode = { "get", "isBlocked" },
     InputState = { "isDynamicSpamActive", "setDynamicSpamActive" },
     Utils = { "getConfigValue", "isActive", "getLocalPlayer", "getPlayers", "getRunService", "observeConfig" },
     GameInfo = { "getDeflectAbility", "getAveragePing", "getNativeButtonAnimations", "getSnapshotAt", "getBallSpeedLimits", "getPlayerMotion" },

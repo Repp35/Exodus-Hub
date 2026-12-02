@@ -51,15 +51,15 @@ for _, mini in ipairs(miniBalls) do
 end
 GameUI.definition = {
   miniBalls = miniBalls,
-  pageOrder = { "mcpvp", "mcpvp-mace", "mcpvp-mini" },
+  pageOrder = { "mcpvp", "mcpvp-survival", "mcpvp-mobility" },
   pages = {
     {
       id = "mcpvp",
-      title = "MCPvP",
+      title = "Combate",
       columns = 2,
       sections = {
         {
-          title = "Espada",
+          title = "Espada e críticos",
           column = 1,
           components = {
             {
@@ -74,14 +74,24 @@ GameUI.definition = {
               key = "MCAutoCrit",
               description = "Tenta críticos nos ataques automáticos e manuais.",
             },
-
+          },
+        },
+        {
+          title = "Mace",
+          column = 1,
+          components = {
+            {
+              kind = "toggle",
+              title = "Mace automática",
+              key = "MCAutoMace",
+              description = "Interrompe o planeio na aproximação e golpeia na queda, mantendo a elytra equipada.",
+            },
           },
         },
         {
           title = "Mira",
           column = 2,
           components = {
-
             {
               kind = "toggle",
               title = "Trava de mira",
@@ -97,38 +107,30 @@ GameUI.definition = {
           },
         },
         {
-          title = "Inventário",
-          column = 1,
-          components = {
-            {
-              kind = "toggle",
-              title = "Totem automático",
-              key = "MCAutoTotem",
-              description = "Mantém um totem na segunda mão.",
-            },
-            {
-              kind = "toggle",
-              title = "Reposição automática",
-              key = "MCAutoRefill",
-              description = "Repõe itens na mesma posição da barra rápida.",
-            },
-          },
-        },
-        {
-          title = "Mobilidade",
-          column = 1,
-          components = {
-            {
-              kind = "toggle",
-              title = "Pérola automática",
-              key = "MCAutoPearl",
-              description = "Lança direto no alvo próximo e dentro da tela.",
-            },
-          },
-        },
-        {
-          title = "Sobrevivência",
+          title = "Controle do combate",
           column = 2,
+          components = {
+            {
+              kind = "keybind",
+              title = "Encerrar PvP",
+              action = "onStopPvP",
+              key = "onStopPvPKeybind",
+              shortcutKey = "onStopPvPKeybind",
+              desktopOnly = true,
+              childrenExpanded = true,
+            },
+          },
+        },
+      },
+    },
+    {
+      id = "mcpvp-survival",
+      title = "Sobrevivência",
+      columns = 2,
+      sections = {
+        {
+          title = "Recuperação e efeitos",
+          column = 1,
           components = {
             {
               kind = "toggle",
@@ -156,6 +158,30 @@ GameUI.definition = {
               parentKey = "MCAutoPotion",
               description = "Joga uma poção de velocidade no seu pé.",
             },
+          },
+        },
+        {
+          title = "Inventário",
+          column = 2,
+          components = {
+            {
+              kind = "toggle",
+              title = "Totem automático",
+              key = "MCAutoTotem",
+              description = "Mantém um totem na segunda mão.",
+            },
+            {
+              kind = "toggle",
+              title = "Reposição automática",
+              key = "MCAutoRefill",
+              description = "Repõe itens na mesma posição da barra rápida.",
+            },
+          },
+        },
+        {
+          title = "Fuga",
+          column = 2,
+          components = {
             {
               kind = "toggle",
               title = "Fuga automática",
@@ -166,109 +192,221 @@ GameUI.definition = {
         },
       },
     },
-  },
-}
-GameUI.definition.pages[#GameUI.definition.pages + 1] = {
-  id = "mcpvp-mace",
-  title = "Mace",
-  columns = 1,
-  sections = {
     {
-      title = "Ataque de queda",
-      components = {
+      id = "mcpvp-mobility",
+      title = "Mobilidade",
+      columns = 2,
+      sections = {
         {
-          kind = "toggle",
-          title = "Mace automática",
-          key = "MCAutoMace",
-          description = "Interrompe o planeio na aproximação e golpeia na queda, mantendo a elytra equipada.",
+          title = "Pérolas",
+          column = 1,
+          components = {
+            {
+              kind = "toggle",
+              title = "Pérola automática",
+              key = "MCAutoPearl",
+              description = "Lança direto no alvo próximo e dentro da tela.",
+            },
+            {
+              kind = "keybind",
+              title = "Lançar pérola",
+              action = "onThrowPearl",
+              key = "onThrowPearlKeybind",
+              shortcutKey = "onThrowPearlKeybind",
+              desktopOnly = true,
+              childrenExpanded = true,
+              description = "Lança na direção da mira.",
+            },
+            {
+              kind = "keybind",
+              title = "Perseguir oponente",
+              action = "onPursue",
+              key = "onPursueKeybind",
+              shortcutKey = "onPursueKeybind",
+              desktopOnly = true,
+              childrenExpanded = true,
+              description = "Lança uma pérola na posição do último oponente.",
+            },
+          },
+        },
+        {
+          title = "Lança e vento",
+          column = 2,
+          components = {
+            {
+              kind = "keybind",
+              title = "Impulso de lança",
+              action = "onSpearLunge",
+              key = "onSpearLungeKeybind",
+              shortcutKey = "onSpearLungeKeybind",
+              desktopOnly = true,
+              childrenExpanded = true,
+              description = "Usa Lunge na direção do oponente ou da mira.",
+            },
+            { kind = "toggle", title = "Voltar para mace após impulso", key = "MCSpearReturnMace" },
+            {
+              kind = "dropdown",
+              title = "Mace após impulso",
+              key = "MCSpearMaceKind",
+              parentKey = "MCSpearReturnMace",
+              options = {
+                { value = "Anterior", label = "Anterior ou disponível" },
+                { value = "Wind Burst", label = "Wind Burst" },
+                {
+                  value = "Breach",
+                  label = "Breach",
+                },
+              },
+            },
+            {
+              kind = "keybind",
+              title = "Vento no pé",
+              action = "onWindFeet",
+              key = "onWindFeetKeybind",
+              shortcutKey = "onWindFeetKeybind",
+              desktopOnly = true,
+              childrenExpanded = true,
+              description = "Lança uma Carga de Vento no pé.",
+            },
+            { kind = "toggle", title = "Trocar para Wind Burst após vento", key = "MCMaceWindSwap" },
+          },
         },
       },
     },
   },
 }
-local miniComponents = {
-  {
-    kind = "toggle",
-    title = "Configurar atalhos",
-    key = "MCMiniSettings",
-    mobileOnly = true,
-    description = "Escolha os botões flutuantes e ajuste sua aparência.",
-  },
-}
 GameUI.__config = {
-  schema = { MCMiniSettings = "boolean" },
-  legacy = { "MCAdvancedSettings", "MCAppleBallVisible", "MCAppleBallScale", "MCAppleBallSquare", "MCAppleBallX", "MCAppleBallY" },
-  defaults = { MCMiniSettings = false },
+  schema = {},
+  defaults = {},
+  legacy = { "MCMiniSettings", "MCAdvancedSettings", "MCAppleBallVisible", "MCAppleBallScale", "MCAppleBallSquare", "MCAppleBallX", "MCAppleBallY" },
 }
 for _, ball in ipairs(miniBalls) do
-  local visibleKey = ball.prefix .. "Visible"
-  GameUI.__config.schema[visibleKey] = "boolean"
+  for _, key in ipairs({ ball.visibleKey, ball.squareKey }) do
+    GameUI.__config.schema[key] = "boolean"
+  end
   GameUI.__config.schema[ball.scaleKey] = "miniScale"
-  GameUI.__config.schema[ball.squareKey] = "boolean"
-  GameUI.__config.defaults[ball.scaleKey] = 1
-  GameUI.__config.defaults[ball.squareKey] = false
-  GameUI.__config.schema[ball.prefix .. "X"] = "position"
-  GameUI.__config.schema[ball.prefix .. "Y"] = "position"
-  GameUI.__config.defaults[visibleKey] = ball.defaultVisible == true
-  miniComponents[#miniComponents + 1] = {
-    kind = "toggle",
-    title = ball.title,
-    key = visibleKey,
-    parentKey = "MCMiniSettings",
-    description = ball.description or (ball.action == "onStopPvP" and "Encerra o combate atual." or "Mostra o botão flutuante desta função."),
-    mobileOnly = true,
-  }
-  miniComponents[#miniComponents + 1] = {
-    kind = "slider",
-    title = "Tamanho",
-    key = ball.scaleKey,
-    parentKey = visibleKey,
-    min = 0.5,
-    max = 2,
-    increment = 0.05,
-    valueName = "x",
-    mobileOnly = true,
-  }
-  miniComponents[#miniComponents + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = visibleKey, mobileOnly = true }
-  if ball.action == "onSpearLunge" then
-    miniComponents[#miniComponents + 1] = {
-      kind = "toggle",
-      title = "Voltar para mace após impulso",
-      key = "MCSpearReturnMace",
-      parentKey = visibleKey,
-      mobileOnly = true,
-    }
-    miniComponents[#miniComponents + 1] = {
-      kind = "dropdown",
-      title = "Mace após impulso",
-      key = "MCSpearMaceKind",
-      parentKey = "MCSpearReturnMace",
-      mobileOnly = true,
-      options = {
-        { value = "Anterior", label = "Anterior ou disponível" },
-        { value = "Wind Burst", label = "Wind Burst" },
-        { value = "Breach", label = "Breach" },
-      },
-    }
-  end
-  if ball.action == "onWindFeet" then
-    miniComponents[#miniComponents + 1] = {
-      kind = "toggle",
-      title = "Trocar para Wind Burst após vento",
-      key = "MCMaceWindSwap",
-      parentKey = visibleKey,
-      description = "Equipa a mace de Wind Burst após usar o vento.",
-      mobileOnly = true,
-    }
-  end
-
+  GameUI.__config.schema[ball.xKey], GameUI.__config.schema[ball.yKey] = "position", "position"
+  GameUI.__config.defaults[ball.visibleKey] = ball.defaultVisible == true
+  GameUI.__config.defaults[ball.scaleKey], GameUI.__config.defaults[ball.squareKey] = 1, false
 end
-GameUI.definition.pages[#GameUI.definition.pages + 1] = {
-  id = "mcpvp-mini",
-  title = "Atalhos na tela",
-  columns = 1,
-  sections = { { components = miniComponents } },
-}
+for _, page in ipairs(GameUI.definition.pages) do
+  for _, section in ipairs(page.sections) do
+    local components = {}
+    for _, control in ipairs(section.components) do
+      components[#components + 1] = control
+      if not control.parentKey and not control.parentAction and (control.kind == "toggle" or control.kind == "keybind") then
+        local key = control.shortcutKey or (control.key or control.action) .. "Keybind"
+        control.shortcutKey = key
+        GameUI.__config.schema[key], GameUI.__config.defaults[key] = "keyCode", Enum.KeyCode.Unknown
+        if control.action == "onStopPvP" then
+          control.shortcutPriority = 0
+        end
+      end
+      for _, ball in ipairs(miniBalls) do
+        if control.key and control.key == ball.key or control.action and control.action == ball.action then
+          components[#components + 1] = {
+            kind = "toggle",
+            title = "Mostrar botão na tela",
+            key = ball.visibleKey,
+            parentKey = ball.key,
+            mobileOnly = true,
+            description = "Botão de toque desta função.",
+          }
+          components[#components + 1] = {
+            kind = "slider",
+            title = "Tamanho do botão",
+            key = ball.scaleKey,
+            parentKey = ball.visibleKey,
+            mobileOnly = true,
+            min = 0.5,
+            max = 2,
+            increment = 0.05,
+            valueName = "x",
+          }
+          components[#components + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = ball.visibleKey, mobileOnly = true }
+        end
+      end
+    end
+    section.components = components
+  end
+end
 function GameUI.setup() return true end
-GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
+GameUI.translations = {
+  ["en-US"] = {
+    ["MAÇÃ"] = "APPLE",
+    ["TRAVA"] = "LOCK",
+    ["MIRA"] = "AIM",
+    ["ATAQUE"] = "ATTACK",
+    ["CRÍTICO"] = "CRIT",
+    ["POÇÕES"] = "POTIONS",
+    ["FUGA"] = "ESCAPE",
+    ["PÉROLA"] = "PEARL",
+    ["REPOR"] = "REFILL",
+    ["LANÇA"] = "SPEAR",
+    ["VENTO"] = "WIND",
+    ["LANÇAR\nPÉROLA"] = "THROW\nPEARL",
+    ["PERSEGUIR"] = "PURSUE",
+    ["ENCERRAR\nPVP"] = "STOP\nPVP",
+
+    ["Ajuda a recuperar a mira no oponente próximo."] = "Help recover aim on the nearby opponent.",
+    ["Antecipa a maçã pelo dano e ritmo dos golpes recebidos."] = "Time apples using damage and the pace of incoming hits.",
+    ["Anterior ou disponível"] = "Previous or available",
+    ["Assistência de mira"] = "Aim assist",
+    ["Ataque automático"] = "Auto attack",
+    ["Botão de toque desta função."] = "Touch button for this feature.",
+    ["Combate"] = "Combat",
+    ["Continua o PvP que você iniciar, usando sua arma."] = "Continue the PvP you start using your weapon.",
+    ["Controle do combate"] = "Combat controls",
+    ["Crítico automático"] = "Auto critical",
+    ["Encerrar PvP"] = "Stop PvP",
+    ["Espada e críticos"] = "Sword and criticals",
+    ["Formato quadrado"] = "Square shape",
+    ["Força"] = "Strength",
+    ["Fuga"] = "Escape",
+    ["Fuga automática"] = "Auto escape",
+    ["Impulso de lança"] = "Spear lunge",
+    ["Interrompe o planeio na aproximação e golpeia na queda, mantendo a elytra equipada."] = "Stop gliding on approach and strike while falling, keeping the elytra equipped.",
+    ["Inventário"] = "Inventory",
+    ["Joga uma poção de força no seu pé."] = "Throw a strength potion at your feet.",
+    ["Joga uma poção de velocidade no seu pé."] = "Throw a speed potion at your feet.",
+    ["Lança direto no alvo próximo e dentro da tela."] = "Throw directly at a nearby on-screen target.",
+    ["Lança e vento"] = "Spear and wind",
+    ["Lança na direção da mira."] = "Throw toward your aim.",
+    ["Lança uma Carga de Vento no pé por toque."] = "Use the touch button to throw a Wind Charge at your feet.",
+    ["Lança uma Carga de Vento no pé."] = "Throw a Wind Charge at your feet.",
+    ["Lança uma pérola na direção da mira."] = "Throw a pearl toward your aim.",
+    ["Lança uma pérola na posição do último oponente."] = "Throw a pearl at the last opponent's position.",
+    ["Lança uma única pérola por toque na posição do último oponente."] = "Use the touch button to throw one pearl at the last opponent's position.",
+    ["Lançar pérola"] = "Throw pearl",
+    ["Mace após impulso"] = "Mace after lunge",
+    ["Mace automática"] = "Auto mace",
+    ["Mantém a mira no oponente próximo do PvP."] = "Keep aim on the nearby PvP opponent.",
+    ["Mantém um totem na segunda mão."] = "Keep a totem in the off hand.",
+    ["Maçã automática"] = "Auto apple",
+    ["Mira"] = "Aim",
+    ["Mobilidade"] = "Mobility",
+    ["Mostrar botão na tela"] = "Show touch button",
+    ["Perseguir oponente"] = "Pursue opponent",
+    ["Poções automáticas"] = "Auto potions",
+    ["Pérola automática"] = "Auto pearl",
+    ["Pérolas"] = "Pearls",
+    ["Reaplica as poções escolhidas quando o efeito acaba."] = "Reapply selected potions when their effects expire.",
+    ["Recuperação e efeitos"] = "Recovery and effects",
+    ["Reposição automática"] = "Auto refill",
+    ["Repõe itens na mesma posição da barra rápida."] = "Refill items in the same hotbar slot.",
+    ["Sobrevivência"] = "Survival",
+    ["Tamanho do botão"] = "Button size",
+    ["Tenta críticos nos ataques automáticos e manuais."] = "Attempt criticals on automatic and manual attacks.",
+    ["Totem automático"] = "Auto totem",
+    ["Trava de mira"] = "Aim lock",
+    ["Trocar para Wind Burst após vento"] = "Switch to Wind Burst after wind",
+    ["Uma estocada horizontal com Lunge em direção ao oponente atual; sem oponente, segue sua mira."] = "Lunge horizontally at the current opponent, or toward your aim if no opponent exists.",
+    ["Usa Lunge na direção do oponente ou da mira."] = "Lunge toward the opponent or your aim.",
+    ["Usa pérola ou caminhada para escapar com pouca vida."] = "Use a pearl or walking to escape at low health.",
+    ["Velocidade"] = "Speed",
+    ["Vento no pé"] = "Wind at feet",
+    ["Voltar para mace após impulso"] = "Return to mace after lunge",
+  },
+}
+GameUI.__contract = { provides = { "setup" }, data = { "definition", "translations" }, requires = {} }
 return GameUI

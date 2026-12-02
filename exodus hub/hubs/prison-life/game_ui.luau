@@ -62,9 +62,26 @@ function GameUI.setup(deps)
   clock = deps.Clock
   return true
 end
+GameUI.translations = {
+  ["en-US"] = {
+    ["Aceita 8, 08:30 ou 8h. 24, 24h e 24:00 equivalem a 00:00."] = "Accepts 8, 08:30 or 8h. 24, 24h and 24:00 mean 00:00.",
+    ["Com horário fixo desligado, 1x segue o ritmo normal do jogo."] = "With fixed time off, 1x follows the game's normal pace.",
+    ["Controlar horário local"] = "Control local time",
+    ["Desligado: o tempo avança a partir do horário escolhido."] = "Off: time progresses from the chosen hour.",
+    ["Horário"] = "Time",
+    ["Horário (24h)"] = "Time (24h)",
+    ["Horário do dia"] = "Time of day",
+    ["Horário fixo"] = "Fixed time",
+    ["Muda o céu e o relógio do jogo só para você. Desligue para seguir o horário do servidor."] = "Change the sky and clock only for you. Turn off to follow server time.",
+    ["Reiniciar no horário escolhido"] = "Restart at selected time",
+    ["Sempre de dia"] = "Always daytime",
+    ["Sempre de noite"] = "Always nighttime",
+    ["Velocidade do ciclo"] = "Cycle speed",
+  },
+}
 GameUI.__contract = {
   provides = { "setup" },
-  data = { "definition" },
+  data = { "definition", "translations" },
   requires = { Clock = "localclock" },
   requiresMethods = { Clock = { "parseTime", "formatTime" } },
 }

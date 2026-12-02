@@ -38,6 +38,8 @@ function Components.install(context)
     title(handle, definition, 76, height)
     local input = inst("TextBox", {
       Name = "Input",
+      Selectable = true,
+      Active = true,
       Size = UDim2.fromOffset(CONFIG.INPUT_WIDTH, 30),
       Position = UDim2.new(1, -76, 0.5, -15),
       BackgroundColor3 = C.inputBg,
@@ -150,7 +152,10 @@ function Components.install(context)
     end, function() return handle.enabled and not kit.suspended end)
     drags[cancelDrag] = true
     handle.scope.add(function() drags[cancelDrag] = nil end)
-    handle.scope.connect(hit.InputBegan, function(input)
+    handle.scope.connect(UIS.InputBegan, function(input)
+      if kit.suspended or not handle.enabled or UIS:GetFocusedTextBox() or game:GetService("GuiService").SelectedObject ~= hit then
+        return
+      end
       if input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.DPadLeft then
         change(value - step)
       end

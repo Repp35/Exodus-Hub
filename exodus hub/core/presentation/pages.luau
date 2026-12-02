@@ -69,7 +69,7 @@ function UIConfig.getPages(definition)
       description = "Impede arrastar esta Mini UI. O botão continua funcionando.",
       key = miniLocks[key],
       parentKey = parentKey,
-      parentAction = source.parentAction,
+      parentAction = not parentKey and source.parentAction or nil,
       mobileOnly = source.mobileOnly,
       desktopOnly = source.desktopOnly,
       requiresCapability = source.requiresCapability,
@@ -111,7 +111,7 @@ function UIConfig.getPages(definition)
         if component.key == "MiniUISettings" then
           for _, key in ipairs(remaining) do
             local caption = captions[key] or key:gsub("Scale$", "")
-            section.components[#section.components + 1] = lockControl(key, component.key, {}, "Travar " .. caption)
+            section.components[#section.components + 1] = lockControl(key, component.key, component, "Travar " .. caption)
           end
         end
       end
@@ -131,6 +131,7 @@ end
 UIConfig.pages = pages
 UIConfig.__config = {
   schema = {
+    InterfaceLanguage = "text",
     MobileNotifications = "boolean",
     DesktopNotifications = "boolean",
     DesktopShortcutNotifications = "boolean",
@@ -146,6 +147,7 @@ UIConfig.__config = {
     PanelY = "position",
   },
   defaults = {
+    InterfaceLanguage = "mixed",
     MobileNotifications = true,
     DesktopNotifications = true,
     DesktopShortcutNotifications = true,
@@ -156,7 +158,7 @@ UIConfig.__config = {
     MiniUILocked = false,
     CameraSensitivity = 1,
   },
-  constraints = { CameraSensitivity = { min = 0, max = 10 } },
+  constraints = { InterfaceLanguage = { choices = { "mixed", "auto", "pt-BR", "en-US" } }, CameraSensitivity = { min = 0, max = 10 } },
 }
 UIConfig.__contract =
   { access = { methods = { configure = "infrastructure.write" } }, provides = { "configure", "getPages", "migrateConfig" }, data = { "pages" }, requires = {} }

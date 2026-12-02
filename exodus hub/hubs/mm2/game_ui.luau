@@ -31,7 +31,7 @@ GameUI.definition = {
     },
     {
       id = "mm2-combat",
-      title = "Combat",
+      title = "Combate",
       columns = 2,
       sections = {
         {
@@ -41,7 +41,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Shoot Murder manual",
               key = "ManualShootMurder",
-              description = "Use a Mini UI no celular ou a tecla configurada no PC.",
+              description = "Ative e use o botão de toque ou configure um atalho de teclado/controle.",
             },
             { kind = "toggle", title = "Botão de Shoot invisível", key = "ManualShootMurderInvisible", mobileOnly = true, parentKey = "ManualShootMurder" },
             {
@@ -68,7 +68,7 @@ GameUI.definition = {
             },
             {
               kind = "keybind",
-              title = "Tecla para Shoot Murder",
+              title = "Atalho para Shoot Murder",
               key = "ShootKeybind",
               shortcutKey = "ShootKeybind",
               action = "mm2Shoot",
@@ -76,6 +76,7 @@ GameUI.definition = {
               desktopOnly = true,
               silentShortcut = true,
             },
+
             { kind = "toggle", title = "Auto Shoot Murder", key = "AutoShootMurder" },
             {
               kind = "slider",
@@ -87,7 +88,7 @@ GameUI.definition = {
               increment = 5,
               valueName = "%",
             },
-            { kind = "toggle", title = "Legit", key = "LegitSheriff", description = "Aguarda o assassino sacar a faca." },
+            { kind = "toggle", title = "Aguardar o assassino sacar a faca", key = "LegitSheriff", description = "Aguarda o assassino sacar a faca." },
           },
         },
         {
@@ -110,7 +111,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Manual Lançar Faca",
               key = "ManualKnifeThrow",
-              description = "Use a Mini UI no celular ou a tecla configurada no PC. Prioriza o xerife visível.",
+              description = "Ative e use o botão de toque ou configure um atalho de teclado/controle. Prioriza o xerife visível.",
             },
             { kind = "toggle", title = "Botão de faca invisível", key = "ManualKnifeInvisible", mobileOnly = true, parentKey = "ManualKnifeThrow" },
             { kind = "toggle", title = "Botão de faca quadrado", key = "KnifeMiniSquare", mobileOnly = true, parentKey = "ManualKnifeThrow" },
@@ -127,7 +128,7 @@ GameUI.definition = {
             },
             {
               kind = "keybind",
-              title = "Tecla para lançar faca",
+              title = "Atalho para lançar faca",
               key = "KnifeThrowKeybind",
               shortcutKey = "KnifeThrowKeybind",
               action = "mm2Throw",
@@ -135,6 +136,7 @@ GameUI.definition = {
               desktopOnly = true,
               silentShortcut = true,
             },
+
             { kind = "toggle", title = "Auto Lançar Faca", key = "AutoKnifeThrow" },
             {
               kind = "dropdown",
@@ -163,7 +165,7 @@ GameUI.definition = {
         {
           title = "Coleta de arma",
           components = {
-            { kind = "toggle", title = "Auto Pick Gun", key = "AutoGunPickup" },
+            { kind = "toggle", title = "Coletar arma automaticamente", key = "AutoGunPickup" },
             {
               kind = "toggle",
               title = "Evitar o Murderer ao pegar a arma",
@@ -177,7 +179,7 @@ GameUI.definition = {
     },
     {
       id = "mm2-map",
-      title = "Map",
+      title = "Mapa",
       columns = 2,
       sections = {
         {
@@ -187,9 +189,9 @@ GameUI.definition = {
             { kind = "button", title = "Teleport para o lobby", action = "mm2Lobby" },
             { kind = "button", title = "Teleport para o Murderer", action = "mm2Murderer" },
             { kind = "button", title = "Teleport para a arma", action = "mm2Gun" },
-            { kind = "toggle", title = "Auto Teleport para a arma", key = "AutoTeleportToGun" },
+            { kind = "toggle", title = "Teleportar automaticamente até a arma", key = "AutoTeleportToGun" },
             { kind = "button", title = "Teleport para quem está com a arma", action = "mm2GunHolder" },
-            { kind = "dropdown", title = "Player", key = "MapTargetPlayer", choiceSource = "mm2Players", options = { "None" } },
+            { kind = "dropdown", title = "Jogador", key = "MapTargetPlayer", choiceSource = "mm2Players", options = { "None" } },
             { kind = "button", title = "Teleport para o player", action = "mm2Player" },
             { kind = "button", title = "Andar até o player", action = "mm2Walk" },
           },
@@ -203,7 +205,7 @@ GameUI.definition = {
     },
     {
       id = "mm2-visuals",
-      title = "Visuals",
+      title = "Visualização",
       columns = 1,
       sections = {
         {
@@ -363,7 +365,12 @@ GameUI.__config = {
 for _, page in ipairs(GameUI.definition.pages) do
   for _, section in ipairs(page.sections) do
     for _, component in ipairs(section.components) do
-      if not component.mobileOnly and (component.kind == "toggle" or component.kind == "checkbox" or component.kind == "button") then
+      if
+        not component.mobileOnly
+        and component.action ~= "onMM2Shoot"
+        and component.action ~= "onMM2Throw"
+        and (component.kind == "toggle" or component.kind == "checkbox" or component.kind == "button")
+      then
         component.shortcutKey = component.shortcutKey or ("MM2" .. (component.key or component.action) .. "Keybind")
       end
       if component.shortcutKey then
@@ -381,5 +388,70 @@ for _, page in ipairs(GameUI.definition.pages) do
   end
 end
 function GameUI.setup() return true end
-GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
+GameUI.translations = {
+  ["en-US"] = {
+    ["Aguarda o assassino sacar a faca."] = "Wait for the Murderer to draw their knife.",
+    ["Aguardar o assassino sacar a faca"] = "Wait for the Murderer to draw the knife",
+    ["Alvo do Auto Attack"] = "Auto Attack target",
+    ["Alvo do lançamento"] = "Throw target",
+    ["Andar até o player"] = "Walk to player",
+    ["Arma no chão"] = "Dropped gun",
+    ["Atalho para Shoot Murder"] = "Shoot Murder shortcut",
+    ["Atalho para lançar faca"] = "Knife throw shortcut",
+    ["Ative e use o botão de toque ou configure um atalho de teclado/controle."] = "Enable and use the touch button or configure a keyboard/controller shortcut.",
+    ["Ative e use o botão de toque ou configure um atalho de teclado/controle. Prioriza o xerife visível."] = "Enable and use the touch button or a keyboard/controller shortcut. Prioritizes the visible sheriff.",
+    ["Aumente para mirar em alvos mais afastados do centro da tela. Sheriff ou Herói visível tem prioridade mesmo fora dessa área."] = "Increase to target farther from screen center. A visible Sheriff or Hero is prioritized even outside this area.",
+    ["Auto Lançar Faca"] = "Auto knife throw",
+    ["Avisar minha função e quem é o Murderer"] = "Notify my role and the Murderer",
+    ["Avisar quando a arma cair"] = "Notify when the gun drops",
+    ["Avisos"] = "Alerts",
+    ["Avisos da partida"] = "Round alerts",
+    ["Botão de Shoot invisível"] = "Invisible Shoot button",
+    ["Botão de Shoot quadrado"] = "Square Shoot button",
+    ["Botão de faca invisível"] = "Invisible knife button",
+    ["Botão de faca quadrado"] = "Square knife button",
+    ["Coleta de arma"] = "Gun collection",
+    ["Coleta de moedas"] = "Coin collection",
+    ["Coletar arma automaticamente"] = "Auto collect gun",
+    ["Combate"] = "Combat",
+    ["Combate com faca"] = "Knife combat",
+    ["Doces / Moedas"] = "Candy / Coins",
+    ["ESP de jogadores e objetos"] = "Player and object ESP",
+    ["Evita coletar a arma sob ameaça do assassino."] = "Avoid collecting the gun while threatened by the Murderer.",
+    ["Evitar moedas perto do Murderer"] = "Avoid coins near the Murderer",
+    ["Evitar o Murderer ao pegar a arma"] = "Avoid the Murderer when collecting the gun",
+    ["Inocentes"] = "Innocents",
+    ["Jogador"] = "Player",
+    ["Lançar\nFaca"] = "Throw\nKnife",
+    ["Mais próximo"] = "Nearest",
+    ["Manual Lançar Faca"] = "Manual knife throw",
+    ["Mapa"] = "Map",
+    ["Mapa preferido para votar"] = "Preferred map vote",
+    ["Mostrar distância"] = "Show distance",
+    ["Mostrar função ou tipo de objeto"] = "Show role or object type",
+    ["Mostrar meu personagem"] = "Show my character",
+    ["Precisão do Auto Shoot"] = "Auto Shoot accuracy",
+    ["Precisão do Shoot manual"] = "Manual Shoot accuracy",
+    ["Reset com a bolsa cheia (inocente)"] = "Reset when bag is full (innocent)",
+    ["Seleção compartilhada entre o lançamento manual e automático."] = "Target selection is shared by manual and automatic throws.",
+    ["Sheriff + Herói"] = "Sheriff + Hero",
+    ["Sheriff / Herói"] = "Sheriff / Hero",
+    ["Tamanho do botão de Shoot"] = "Shoot button size",
+    ["Tamanho do botão de faca"] = "Knife button size",
+    ["Teleport para a arma"] = "Teleport to gun",
+    ["Teleport para o Murderer"] = "Teleport to Murderer",
+    ["Teleport para o lobby"] = "Teleport to lobby",
+    ["Teleport para o mapa"] = "Teleport to map",
+    ["Teleport para o player"] = "Teleport to player",
+    ["Teleport para quem está com a arma"] = "Teleport to gun holder",
+    ["Teleportar automaticamente até a arma"] = "Auto teleport to gun",
+    ["Teleporte e jogadores"] = "Teleport and players",
+    ["Todos"] = "All",
+    ["Velocidade do Auto Farm"] = "Auto Farm speed",
+    ["Visualização"] = "Visuals",
+    ["Votação de mapas"] = "Map voting",
+    ["Área de mira da faca"] = "Knife aim cone",
+  },
+}
+GameUI.__contract = { provides = { "setup" }, data = { "definition", "translations" }, requires = {} }
 return GameUI

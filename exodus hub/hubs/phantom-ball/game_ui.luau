@@ -195,7 +195,15 @@ GameUI.definition = {
           column = 1,
           desktopOnly = true,
           components = {
-            { kind = "button", title = "Parar funções", action = "panic", shortcutPriority = 0, shortcutKey = "Keybind" },
+            {
+              kind = "keybind",
+              title = "Parar funções",
+              action = "panic",
+              key = "Keybind",
+              shortcutPriority = 0,
+              shortcutKey = "Keybind",
+              desktopOnly = true,
+            },
           },
         },
         {
@@ -325,7 +333,7 @@ GameUI.definition = {
           title = "Ações de movimento",
           column = 2,
           components = {
-            { kind = "button", title = "Up Dash", action = "upDash", shortcutKey = "UpDashKeybind", desktopOnly = true },
+            { kind = "keybind", title = "Up Dash", action = "upDash", key = "UpDashKeybind", shortcutKey = "UpDashKeybind", desktopOnly = true },
             {
               kind = "toggle",
               title = "Mini UI do Up Dash",
@@ -567,6 +575,42 @@ for _, mini in ipairs(GameUI.definition.miniBalls) do
 end
 
 function GameUI.setup() return true end
-GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
+GameUI.translations = {
+  ["en-US"] = {
+    ["Ações de movimento"] = "Movement actions",
+    ["Combate"] = "Combat",
+    ["Configurações do spam"] = "Spam settings",
+    ["Controle rápido"] = "Quick controls",
+    ["Desativação automática"] = "Automatic deactivation",
+    ["Espadas"] = "Swords",
+    ["Explosões"] = "Explosions",
+    ["Formato quadrado"] = "Square shape",
+    ["Habilidades"] = "Abilities",
+    ["Informações"] = "Information",
+    ["Mini UI do Auto Dark"] = "Auto Dark Mini UI",
+    ["Mini UI do Auto Jump"] = "Auto Jump Mini UI",
+    ["Mini UI do Auto Spam"] = "Auto Spam Mini UI",
+    ["Mini UI do Parry"] = "Parry Mini UI",
+    ["Mini UI do Up Dash"] = "Up Dash Mini UI",
+    ["Modo de ativação"] = "Activation mode",
+    ["Mostra o botão de Auto Dark."] = "Show the Auto Dark button.",
+    ["Mostra o botão de Auto Jump."] = "Show the Auto Jump button.",
+    ["Mostra o botão de Up Dash."] = "Show the Up Dash button.",
+    ["Mostra o botão de parry."] = "Show the parry button.",
+    ["Mostra o botão de spam."] = "Show the spam button.",
+    ["Mostra o painel de spam no x1. Não ativa o spam."] = "Show the spam panel in duels. Does not start spam.",
+    ["Mostrar GUI de spam no x1"] = "Show spam panel in duels",
+    ["Parar funções"] = "Stop functions",
+    ["Religa o Auto Parry ao morrer."] = "Re-enable Auto Parry on death.",
+    ["Religar AP ao morrer"] = "Re-enable AP on death",
+    ["Remover som da espada"] = "Remove sword sound",
+    ["Roletas"] = "Crates",
+    ["Roletas automáticas"] = "Auto crates",
+    ["Spam e clash"] = "Spam and clash",
+    ["Tamanho da Mini UI"] = "Mini UI size",
+    ["Tecla / botão do controle"] = "Keyboard / controller button",
+  },
+}
+GameUI.__contract = { provides = { "setup" }, data = { "definition", "translations" }, requires = {} }
 
 return GameUI

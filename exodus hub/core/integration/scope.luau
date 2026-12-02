@@ -3,6 +3,7 @@
 -- @modules gamescope
 local GameScope = {}
 local sharedServices = {
+  uiinputmode = { get = true, isBlocked = true },
   utils = {
     getLocalPlayer = true,
     getPlayers = true,

@@ -91,6 +91,28 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   utils.setConfigModule(loaded.config)
   utils.setConfig(loaded.config.defaults({ player = utils.getLocalPlayer(), profile = boundary.profile }))
   utils.loadConfig()
+  local catalogs = {}
+  for _, name in ipairs(order) do
+    if loaded[name].translations then
+      catalogs[#catalogs + 1] = loaded[name].translations
+    end
+  end
+  local function configureLanguage() loaded.uilocalization.configure(utils.getConfigValue("InterfaceLanguage"), catalogs) end
+  configureLanguage()
+  utils.trackGlobal(utils.observeConfig(function(changes)
+    if changes.InterfaceLanguage ~= nil then
+      configureLanguage()
+    end
+  end))
+  local localizationService = game:GetService("LocalizationService")
+  local signalOk, languageSignal = pcall(function() return localizationService:GetPropertyChangedSignal("RobloxLocaleId") end)
+  if signalOk and languageSignal then
+    utils.trackGlobal(languageSignal:Connect(function()
+      if utils.getConfigValue("InterfaceLanguage") == "auto" then
+        configureLanguage()
+      end
+    end))
+  end
   utils.setModuleURLs(urls)
   local binds = {}
   for _, name in ipairs(order) do

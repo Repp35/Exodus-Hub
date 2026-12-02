@@ -25,12 +25,30 @@ UIPage.definition = {
     {
       title = "Interface",
       components = {
-        { kind = "toggle", title = "Modo PC", key = "ForcePCUI", description = "Usa os controles de desktop.", desktopExpanded = true },
-        { kind = "toggle", title = "Mini UI", key = "MiniUISettings", description = "Configura os botões flutuantes de todos os jogos." },
+        {
+          kind = "dropdown",
+          title = "Idioma",
+          key = "InterfaceLanguage",
+          options = {
+            { value = "mixed", label = "Misto (PT + EN)" },
+            { value = "auto", label = "Automático" },
+            { value = "pt-BR", label = "Português (Brasil)" },
+            { value = "en-US", label = "English" },
+          },
+        },
+        {
+          kind = "toggle",
+          title = "Layout de teclado / controle",
+          key = "ForcePCUI",
+          description = "Oculta os botões de toque. Conecte um teclado ou controle para usar os atalhos.",
+          touchOnly = true,
+        },
+        { kind = "toggle", title = "Mini UI", key = "MiniUISettings", mobileOnly = true, description = "Configura os botões flutuantes de todos os jogos." },
         {
           kind = "toggle",
           title = "Travar posição",
           key = "MiniUILocked",
+          mobileOnly = true,
           parentKey = "MiniUISettings",
           description = "Impede mover as Mini UIs e mantém seus botões funcionando.",
         },

@@ -67,7 +67,16 @@ function game:GetService(name)
   return services[name]
 end
 local input = game:GetService("UserInputService")
-for _, name in ipairs({ "InputBegan", "InputEnded", "InputChanged", "WindowFocusReleased", "LastInputTypeChanged", "JumpRequest" }) do
+for _, name in ipairs({
+  "InputBegan",
+  "InputEnded",
+  "InputChanged",
+  "WindowFocusReleased",
+  "LastInputTypeChanged",
+  "GamepadConnected",
+  "GamepadDisconnected",
+  "JumpRequest",
+}) do
   input[name] = signal()
 end
 function input:GetFocusedTextBox() return nil end

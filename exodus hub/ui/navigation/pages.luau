@@ -104,6 +104,9 @@ function Pages.create(kit, parent, definitions, context)
     if definition.requiresCapability and not (context.capabilities and context.capabilities[definition.requiresCapability]) then
       return false
     end
+    if definition.touchOnly and not context.touchEnabled then
+      return false
+    end
     return not (context.desktop and definition.mobileOnly) and not (not context.desktop and definition.desktopOnly)
   end
   for _, definition in ipairs(definitions) do
@@ -117,14 +120,15 @@ function Pages.create(kit, parent, definitions, context)
       ClipsDescendants = true,
       ZIndex = 6,
     }, parent)
-    local page = { Root = root, definition = definition, columns = {}, rows = {} }
+    local columnCount = context.compactColumns and 1 or definition.columns
+    local page = { Root = root, definition = definition, columns = {}, rows = {}, columnCount = columnCount }
     registry[definition.id] = page
     if not definition.utility then
       normal[#normal + 1] = definition.id
     end
-    local pageWidth = definition.columns == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
-    local columnWidth = (pageWidth - T.GAP * (definition.columns - 1)) / definition.columns
-    for column = 1, definition.columns do
+    local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
+    local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
+    for column = 1, columnCount do
       local scroll = inst("ScrollingFrame", {
         Name = "Column" .. column,
         Size = UDim2.fromOffset(columnWidth, height),
@@ -150,7 +154,7 @@ function Pages.create(kit, parent, definitions, context)
     local keyed, pending = {}, {}
     for sectionIndex, section in ipairs(definition.sections) do
       if included(section) then
-        local sectionRoot = stack(page.columns[section.column or 1], "Section" .. sectionIndex)
+        local sectionRoot = stack(page.columns[context.compactColumns and 1 or section.column or 1], "Section" .. sectionIndex)
         sections[sectionRoot] = {}
         sectionRoot.LayoutOrder = sectionIndex
         if section.title then
@@ -462,10 +466,10 @@ function Pages.create(kit, parent, definitions, context)
           occupied[column] = true
         end
       end
-      local columnWidth = page.definition.columns == 1 and math.min(width, T.SINGLE_COLUMN_W) or (width - T.GAP) / 2
+      local columnWidth = page.columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or (width - T.GAP) / 2
       for index, column in ipairs(page.columns) do
         column.Visible = occupied[column] == true
-        column.Position = UDim2.fromOffset(page.definition.columns == 1 and (width - columnWidth) / 2 or (index - 1) * (columnWidth + T.GAP), 0)
+        column.Position = UDim2.fromOffset(page.columnCount == 1 and (width - columnWidth) / 2 or (index - 1) * (columnWidth + T.GAP), 0)
       end
       for key, owner in pairs(page.keyed) do
         if owner.children then

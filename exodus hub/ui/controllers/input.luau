@@ -15,6 +15,7 @@ function Controller.create(context)
   local Utils = context.deps.State
   local UIState = context.state
   local UIS = context.services.UIS
+  local gui = game:GetService("GuiService")
   local inputDefinition = context.inputDefinition or {}
   local primary = inputDefinition.primary
   local function writePrimary(value)
@@ -40,15 +41,27 @@ function Controller.create(context)
   local function bindInput(actions)
     trackConn(UIS.InputBegan:Connect(function(input, gameProcessed)
       local gamepad = input.UserInputType.Name:match("^Gamepad") ~= nil
-      if (input.KeyCode == Enum.KeyCode.ButtonSelect or input.KeyCode == Enum.KeyCode.Menu) and not UIState.keyCapture and not UIS:GetFocusedTextBox() then
+      if
+        (input.KeyCode == Enum.KeyCode.ButtonSelect or input.KeyCode == Enum.KeyCode.Menu)
+        and not UIState.keyCapture
+        and not UIS:GetFocusedTextBox()
+        and not gui.MenuIsOpen
+      then
         context.window.toggle()
         return
       end
       if UIState.panelOpen and gamepad and not UIState.keyCapture then
+        if input.KeyCode == Enum.KeyCode.ButtonB and not UIS:GetFocusedTextBox() and not context.kit.isCapturing(input) then
+          if not context.kit.back() then
+            context.window.toggle()
+          end
+        end
         return
       end
       if
         gameProcessed
+        or gui.MenuIsOpen
+        or gamepad and gui.SelectedObject ~= nil
         or UIState.keyCapture
         or context.kit.isCapturing(input)
         or UIS:GetFocusedTextBox()
@@ -87,27 +100,29 @@ function Controller.create(context)
         writePrimary(false)
       end
     end))
-    trackConn(UIS.WindowFocusReleased:Connect(function()
+    local function releaseHeld()
       if UIState.manualHoldInput then
         UIState.manualHoldInput = nil
         writePrimary(false)
       end
-    end))
+    end
+    trackConn(UIS.WindowFocusReleased:Connect(releaseHeld))
+    trackConn(UIS.GamepadDisconnected:Connect(releaseHeld))
   end
-  local gui = game:GetService("GuiService")
   local previousSelection = gui.SelectedObject
   local function visible(object)
     if not object or not object.Parent then
       return false
     end
+    local root = context.kit.getFocusRoot() or context.refs.screenGui
     local parent = object
-    while parent and parent ~= context.refs.screenGui do
+    while parent and parent ~= root do
       if parent:IsA("GuiObject") and not parent.Visible then
         return false
       end
       parent = parent.Parent
     end
-    return parent == context.refs.screenGui
+    return parent == root
   end
   local savedNavigation = {}
   for _, property in ipairs({ "GuiNavigationEnabled", "AutoSelectGuiEnabled" }) do
@@ -126,14 +141,15 @@ function Controller.create(context)
       pcall(function() gui[property] = value and true or previous end)
     end
   end
-  local controllerNavigation = UIS:GetLastInputType().Name:match("^Gamepad") ~= nil
+  local controllerNavigation = UIState.inputMode == "gamepad"
   local function focusFirst()
-    local panel = context.refs.configPanel
+    local focusRoot = context.kit.getFocusRoot()
+    local panel = focusRoot and focusRoot ~= context.refs.screenGui and focusRoot or context.refs.configPanel
     if not panel then
       return
     end
     for _, item in ipairs(panel:GetDescendants()) do
-      if item:IsA("GuiButton") and item.Selectable and item.Active and visible(item) then
+      if (item:IsA("GuiButton") or item:IsA("TextBox")) and item.Selectable and item.Active and visible(item) then
         gui.SelectedObject = item
         return
       end
@@ -142,10 +158,15 @@ function Controller.create(context)
   trackConn(UIS.LastInputTypeChanged:Connect(function(kind) controllerNavigation = kind.Name:match("^Gamepad") ~= nil end))
   trackConn(context.services.RunService.Heartbeat:Connect(function()
     local selected = gui.SelectedObject
-    local navigating = UIState.panelOpen and not UIState.closing and context.refs.screenGui.Enabled and controllerNavigation
+    local navigating = UIState.panelOpen
+      and not UIState.closing
+      and context.refs.screenGui.Enabled
+      and controllerNavigation
+      and not gui.MenuIsOpen
+      and not UIS:GetFocusedTextBox()
     setNavigation(navigating)
     if navigating then
-      if not visible(selected) then
+      if not visible(selected) or not selected.Selectable or not selected.Active then
         focusFirst()
       end
     elseif selected and selected:IsDescendantOf(context.refs.screenGui) then

@@ -11,6 +11,8 @@ export type HubProfile = {
   developers: { string }?,
   author: string?,
   notification: string?,
+  requestedHubId: string?,
+  accessReason: string?,
   placeIds: { number }?,
   universeIds: { number }?,
   fingerprint: { all: { any }, any: { any } }?,
@@ -25,7 +27,7 @@ export type AccessRule = {
   blockedUserIds: { number }?,
   blockedUsernames: { string }?,
 }
-export type AccessPolicy = { exodus: AccessRule?, games: { [string]: AccessRule }? }
+export type AccessPolicy = { version: number?, exodus: AccessRule?, games: { [string]: AccessRule }? }
 local function matches(ids: { number }?, names: { string }?, identity: Identity): boolean
   if identity.userId and table.find(ids or {}, identity.userId) then
     return true
@@ -45,7 +47,7 @@ local function allowed(rule: AccessRule?, identity: Identity): boolean
   if matches(rule.blockedUserIds, rule.blockedUsernames, identity) then
     return false
   end
-  if rule.mode == "public" then
+  if rule.mode == nil or rule.mode == "public" then
     return true
   end
   return rule.mode == "allowlist" and matches(rule.userIds, rule.usernames, identity)
@@ -85,6 +87,75 @@ local function matchesFingerprint(profile: HubProfile, getService: (string) -> a
 end
 
 local Registry = {}
+function Registry.validateAccess(policy: any): (boolean, string?)
+  if policy == nil then
+    return true, nil
+  end
+  if type(policy) ~= "table" or policy.version ~= nil and policy.version ~= 1 then
+    return false, "Política de acesso inválida"
+  end
+  local function validRule(rule: any): boolean
+    if rule == nil then
+      return true
+    end
+    if type(rule) ~= "table" then
+      return false
+    end
+    if rule.mode ~= nil and rule.mode ~= "public" and rule.mode ~= "allowlist" and rule.mode ~= "disabled" then
+      return false
+    end
+    for field in pairs(rule) do
+      if field ~= "mode" and field ~= "userIds" and field ~= "usernames" and field ~= "blockedUserIds" and field ~= "blockedUsernames" then
+        return false
+      end
+    end
+    for _, field in ipairs({ "userIds", "usernames", "blockedUserIds", "blockedUsernames" }) do
+      local values = rule[field]
+      if values ~= nil then
+        if type(values) ~= "table" then
+          return false
+        end
+        local count = 0
+        for index, value in pairs(values) do
+          if type(index) ~= "number" or index % 1 ~= 0 or index < 1 then
+            return false
+          end
+          count += 1
+          if field == "userIds" or field == "blockedUserIds" then
+            if type(value) ~= "number" or value <= 0 or value % 1 ~= 0 or value == math.huge then
+              return false
+            end
+          elseif type(value) ~= "string" or not value:match("%S") then
+            return false
+          end
+        end
+        if count ~= #values then
+          return false
+        end
+      end
+    end
+    return true
+  end
+  for field in pairs(policy) do
+    if field ~= "version" and field ~= "exodus" and field ~= "games" then
+      return false, "Campo de acesso desconhecido"
+    end
+  end
+  if not validRule(policy.exodus) then
+    return false, "Regra do Exodus inválida"
+  end
+  if policy.games ~= nil then
+    if type(policy.games) ~= "table" then
+      return false, "Regras dos jogos inválidas"
+    end
+    for id, rule in pairs(policy.games) do
+      if type(id) ~= "string" or not id:match("^[%w%-]+$") or not validRule(rule) then
+        return false, "Regra de jogo inválida"
+      end
+    end
+  end
+  return true, nil
+end
 function Registry.select(profiles: { HubProfile }, placeId: number, universeId: number?, getService: ((string) -> any)?): HubProfile
   for _, profile in ipairs(profiles) do
     if table.find(profile.placeIds or {}, placeId) then
@@ -116,18 +187,27 @@ function Registry.resolve(
   access: AccessPolicy?,
   getService: ((string) -> any)?
 ): (HubProfile?, string?)
+  local valid, policyError = Registry.validateAccess(access)
+  if not valid then
+    return nil, policyError
+  end
   local policy: AccessPolicy = access or { exodus = nil, games = nil }
   if not allowed(policy.exodus, identity) then
     return nil, "Conta sem acesso ao Exodus Hub"
   end
   local games = policy.games or {}
   local profile = Registry.select(profiles, placeId, universeId, getService)
+  local requestedId = profile.id
+  local reason = profile.id == "universal" and "universal" or "game_allowed"
   if not allowed(games[profile.id], identity) then
     profile = Registry.select({}, placeId, universeId)
+    reason = "game_denied"
+    profile.notification = "Integração não liberada para esta conta. Universal carregado."
   end
   if not allowed(games[profile.id], identity) then
     return nil, "Conta sem acesso ao Universal"
   end
+  profile.requestedHubId, profile.accessReason = requestedId, reason
   return profile, nil
 end
 function Registry.manifest(common: { ModuleEntry }, profile: HubProfile): { ModuleEntry }

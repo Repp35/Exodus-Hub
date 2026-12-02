@@ -8,6 +8,8 @@ local Theme
 local Runtime
 local Icons
 local Appearance
+local InputMode
+local Localization
 local Installers = {}
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -18,6 +20,7 @@ local RunService = game:GetService("RunService")
 function UIKit.configure(installers) Installers = table.clone(installers) end
 function UIKit.setup(deps)
   Theme, Runtime, Icons, Appearance = deps.Theme.tokens, deps.Runtime, deps.Icons, deps.Appearance
+  InputMode, Localization = deps.InputMode, deps.Localization
   return true
 end
 
@@ -27,7 +30,10 @@ local function finite(value)
   return number and number == number and number > -math.huge and number < math.huge and number or nil
 end
 local function choiceValue(choice) return type(choice) == "table" and choice.value or choice end
-local function choiceLabel(choice) return tostring(type(choice) == "table" and (choice.label or choice.value) or choice) end
+local function choiceLabel(choice, localize)
+  local value = type(choice) == "table" and (choice.label or choice.value) or choice
+  return tostring(localize ~= false and Localization and Localization.translate(value) or value)
+end
 local function keyName(value)
   if value == Enum.KeyCode.Unknown then
     return "—"
@@ -36,7 +42,25 @@ local function keyName(value)
     MouseButton1 = "M1",
     MouseButton2 = "M2",
     MouseButton3 = "M3",
-    LeftControl = "LCtrl",
+    ButtonA = "A",
+    ButtonB = "B",
+    ButtonX = "X",
+    ButtonY = "Y",
+    ButtonL1 = "L1",
+    ButtonR1 = "R1",
+    ButtonL2 = "L2",
+    ButtonR2 = "R2",
+    ButtonL3 = "L3",
+    ButtonR3 = "R3",
+    DPadUp = "↑",
+    DPadDown = "↓",
+    DPadLeft = "←",
+    DPadRight = "→",
+    PageUp = "PgUp",
+    PageDown = "PgDn",
+    Insert = "Ins",
+    Delete = "Del",
+    LeftControl = "Ctrl",
     RightControl = "RCtrl",
     LeftShift = "LShift",
     RightShift = "RShift",
@@ -50,7 +74,11 @@ end
 function UIKit.create(options)
   options = options or {}
   local scope = Runtime.scope()
-  local desktop = UIS.KeyboardEnabled or UIS.MouseEnabled or not UIS.TouchEnabled
+  local inputMode = options.inputMode or InputMode.get()
+  local desktop = inputMode ~= "touch"
+  if type(options.desktop) == "boolean" then
+    desktop = options.desktop
+  end
   if options.read and options.read("ForcePCUI") == true then
     desktop = true
   end
@@ -60,8 +88,19 @@ function UIKit.create(options)
   local feedback = {}
   local controlOwners = setmetatable({}, { __mode = "k" })
   local popup, capture, capturedInput = {}, nil, nil
+  local modalScope, modalClose, modalRoot
   local kit = { icon = Icons.create, Theme = Theme, Components = components, scope = scope, motion = motion, suspended = false }
   function kit.isDesktop() return desktop end
+  function kit.getInputMode() return inputMode end
+  function kit.getFocusRoot()
+    if modalRoot and modalRoot.Parent then
+      return modalRoot
+    end
+    if popup.root and popup.root.Parent then
+      return popup.root
+    end
+    return options.parent
+  end
   local motions = { [motion] = true }
   function kit.createMotion(lifetime)
     local owned = Runtime.motion(lifetime, options.reducedMotion)
@@ -182,6 +221,21 @@ function UIKit.create(options)
       end
     end
   end
+  function kit.back()
+    if capture then
+      kit.cancelCapture()
+      return true
+    end
+    if modalClose then
+      modalClose(false)
+      return true
+    end
+    if popup.close then
+      popup.close()
+      return true
+    end
+    return false
+  end
   function kit.dismiss()
     for _, reset in pairs(feedback) do
       reset()
@@ -209,6 +263,9 @@ function UIKit.create(options)
     kit.refresh()
   end
   function kit.destroy()
+    if modalClose then
+      modalClose(false)
+    end
     kit.dismiss()
     scope.destroy()
   end
@@ -250,9 +307,12 @@ function UIKit.create(options)
     end
     local binding
     if input.UserInputType == Enum.UserInputType.Keyboard or input.UserInputType.Name:match("^Gamepad") then
-      if input.KeyCode == Enum.KeyCode.Escape then
+      if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB then
         capturedInput = input
         kit.cancelCapture()
+        return
+      end
+      if input.KeyCode == Enum.KeyCode.ButtonStart or input.KeyCode == Enum.KeyCode.ButtonSelect or input.KeyCode == Enum.KeyCode.Menu then
         return
       end
       if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
@@ -391,6 +451,10 @@ function UIKit.create(options)
     return handle
   end
   local function title(handle, definition, rightSpace, height)
+    definition = table.clone(definition)
+    definition.title = Localization.translate(definition.title)
+    definition.text = Localization.translate(definition.text)
+    definition.description = Localization.translate(definition.description)
     local root = handle.Root
     local hasDescription = definition.description and definition.description ~= ""
     local caption = text(root, definition.title or definition.text, {
@@ -416,7 +480,7 @@ function UIKit.create(options)
   end
   local function button(parent, label, properties)
     local props = {
-      Text = tostring(label),
+      Text = tostring(Localization.translate(label)),
       TextColor3 = C.text,
       TextSize = TEXT.control,
       Font = FONT.strong,
@@ -435,7 +499,6 @@ function UIKit.create(options)
     end
     return root
   end
-  local modalScope, modalClose
   function kit.openModal(definition)
     definition = definition or {}
     if modalClose then
@@ -482,6 +545,12 @@ function UIKit.create(options)
       BackgroundTransparency = 0.02,
       ZIndex = 3,
     }, portal)
+    modalRoot = panel
+    scope.add(function()
+      if modalRoot == panel then
+        modalRoot = nil
+      end
+    end)
     kit.corner(panel, Theme.RADIUS.panel)
     kit.stroke(panel)
     local _titleLabel = text(panel, definition.title or "Modal", {
@@ -625,6 +694,12 @@ function UIKit.create(options)
       BackgroundTransparency = 0.02,
       ZIndex = 3,
     }, portal)
+    modalRoot = panel
+    scope.add(function()
+      if modalRoot == panel then
+        modalRoot = nil
+      end
+    end)
     kit.corner(panel, Theme.RADIUS.panel)
     kit.stroke(panel)
     local _titleLabel = text(
@@ -863,12 +938,28 @@ function UIKit.create(options)
     local cap = button(handle.Root, keyName(read(key)), {
       Name = "Shortcut_" .. key,
       Position = topAligned and UDim2.new(1, xOffset or -126, 0, 10) or UDim2.new(1, xOffset or -126, 0.5, -13),
-      Size = UDim2.fromOffset(50, 26),
+      Size = UDim2.fromOffset(40, 26),
       BackgroundColor3 = C.btnDark,
       TextSize = 11,
       ZIndex = 12,
     })
+    local clear = button(handle.Root, "×", {
+      Name = "ClearShortcut_" .. key,
+      Position = topAligned and UDim2.new(1, (xOffset or -126) + 42, 0, 13) or UDim2.new(1, (xOffset or -126) + 42, 0.5, -10),
+      Size = UDim2.fromOffset(18, 20),
+      BackgroundTransparency = 1,
+      TextSize = 14,
+    })
     local function paint(value) cap.Text = keyName(value) end
+    handle.scope.connect(clear.Activated, function()
+      if not handle.enabled or kit.suspended then
+        return
+      end
+      kit.cancelCapture()
+      if not options.write or options.write(key, Enum.KeyCode.Unknown) ~= false then
+        paint(Enum.KeyCode.Unknown)
+      end
+    end)
     bind(handle, key, paint)
     handle.scope.connect(cap.Activated, function()
       if not handle.enabled or kit.suspended then
@@ -876,6 +967,9 @@ function UIKit.create(options)
       end
       kit.cancelCapture()
       cap.Text = "..."
+      if inputMode == "gamepad" and options.notify then
+        options.notify("Pressione um botão do controle. B cancela a captura.", false, { category = "system" })
+      end
       capture = {
         restore = function()
           if cap.Parent then
@@ -964,6 +1058,8 @@ UIKit.__contract = {
   access = { methods = { configure = "infrastructure.write" } },
   provides = { "configure", "setup", "create" },
   requires = {
+    Localization = "uilocalization",
+    InputMode = "uiinputmode",
     Theme = "uitheme",
     Appearance = "uiappearance",
     Runtime = "uiruntime",
@@ -971,6 +1067,8 @@ UIKit.__contract = {
   },
   requiresData = { Theme = { "tokens" } },
   requiresMethods = {
+    Localization = { "translate" },
+    InputMode = { "get" },
     Appearance = { "borderColor", "interactionColor", "borderGradient" },
     Runtime = { "scope", "motion", "isVisible", "bindDrag", "mountLayer" },
     Icons = { "create" },

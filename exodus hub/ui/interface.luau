@@ -26,7 +26,7 @@ local function mount(options, preview)
     active.destroy()
     active = nil
   end
-  local context = deps.Context.create(deps, preview and preview.deviceDesktop)
+  local context = deps.Context.create(deps)
   context.options, context.handle = options, options.handle
   for name in pairs(context.kit.Components) do
     Components[name] = function(parent, options)
@@ -36,7 +36,9 @@ local function mount(options, preview)
   end
   context.brand = { name = options.name or "Exodus", author = options.author or "", version = options.version }
   active = context
-  local hubUI = options.definition
+  local hubUI = table.clone(options.definition)
+  hubUI.pages = deps.Localization.localize(hubUI.pages)
+  hubUI.miniBalls = deps.Localization.localize(hubUI.miniBalls)
   context.hasConditions = options.conditionsEnabled ~= false
   context.inputDefinition = hubUI.input or {}
   context.abilityKeys = hubUI.abilityKeys or {}
@@ -89,6 +91,9 @@ local function mount(options, preview)
   context.pages = deps.UIPages.create(context.kit, context.refs.configPanel, hubUI.pages, {
     desktop = context.state.desktop,
     capabilities = options.capabilities or {},
+    touchEnabled = context.services.UIS.TouchEnabled == true,
+    inputMode = context.state.inputMode,
+    compactColumns = context.viewport().X < 600,
     read = deps.State.getConfigValue,
     resolve = context.actions.resolve,
     onComponent = context.actions.attach,
@@ -124,6 +129,33 @@ local function mount(options, preview)
       rebuild()
     end
   end))
+  local compactColumns = context.viewport().X < 600
+  context.onViewportChanged = function(size)
+    if context.scope.alive and (size.X < 600) ~= compactColumns then
+      rebuild()
+    end
+  end
+  local function updateInputMode()
+    if not context.scope.alive or deps.InputMode.get() == context.state.inputMode then
+      return
+    end
+    if context.state.keyCapture then
+      return
+    end
+    local previous = context.state.inputMode
+    context.state.inputMode = deps.InputMode.get()
+    if (previous == "touch") ~= (context.state.inputMode == "touch") then
+      rebuild()
+    end
+  end
+  for _, property in ipairs({ "PreferredInput", "KeyboardEnabled", "MouseEnabled", "TouchEnabled", "GamepadEnabled" }) do
+    local ok, signal = pcall(function() return context.services.UIS:GetPropertyChangedSignal(property) end)
+    if ok and signal then
+      context.scope.connect(signal, updateInputMode)
+    end
+  end
+  context.scope.connect(context.services.UIS.LastInputTypeChanged, updateInputMode)
+  context.scope.add(deps.Localization.observe(function() rebuild() end))
   if not context.window.present(not preview and deps.BeforePresent or nil) then
     return false, "UI initialization canceled"
   end
@@ -391,6 +423,8 @@ end
 ExodusUI.__contract = {
   access = { default = "ui.use", methods = { setup = "lifecycle.write", create = "ui.use", createMini = "ui.use", addPage = "ui.use" } },
   requires = {
+    Localization = "uilocalization",
+    InputMode = "uiinputmode",
     Markers = "uiworldmarkers",
     UIKit = "uikit",
     UIPages = "uipages",
@@ -413,6 +447,8 @@ ExodusUI.__contract = {
     NotificationPolicy = "uinotifications",
   },
   requiresMethods = {
+    Localization = { "localize", "observe", "translate" },
+    InputMode = { "get" },
     Markers = { "label", "billboard", "highlight", "destroy" },
     UIKit = { "create" },
     UIPages = { "create" },

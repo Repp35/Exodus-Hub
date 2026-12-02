@@ -2,11 +2,15 @@
 --!strict
 --!optimize 2
 
+local function public() return { mode = "public", userIds = {}, usernames = {}, blockedUserIds = {}, blockedUsernames = {} } end
 return {
-  exodus = { mode = "public", userIds = {}, usernames = {}, blockedUserIds = {}, blockedUsernames = {} },
+  version = 1,
+  exodus = public(),
   games = {
-    universal = { mode = "public" },
-    ["phantom-ball"] = { mode = "public" },
-    mcpvp = { mode = "allowlist", userIds = {}, usernames = { "renannnhh" } },
+    universal = public(),
+    ["phantom-ball"] = public(),
+    mm2 = public(),
+    ["prison-life"] = public(),
+    mcpvp = { mode = "allowlist", userIds = {}, usernames = { "renannnhh" }, blockedUserIds = {}, blockedUsernames = {} },
   },
 }

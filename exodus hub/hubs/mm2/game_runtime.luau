@@ -174,13 +174,13 @@ function Runtime.bind(loaded)
     for key, value in pairs(changes) do
       apply(key, value)
       if value == true and key == "ManualShootMurder" then
-        notify("Shoot Murder manual", "Ativado: use a tecla ou a Mini UI. O envio é tentado sem checar seu cargo.", {
+        notify("Shoot Murder manual", "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.", {
           id = "mm2.manual-shoot-role",
           duration = 5,
           color = Color3.fromRGB(70, 155, 255),
         })
       elseif value == true and key == "ManualKnifeThrow" then
-        notify("Lançamento manual", "Ativado: use a tecla ou a Mini UI. O envio é tentado sem checar seu cargo.", {
+        notify("Lançamento manual", "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.", {
           id = "mm2.manual-knife-role",
           duration = 5,
           color = Color3.fromRGB(255, 65, 65),

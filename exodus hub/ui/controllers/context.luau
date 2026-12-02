@@ -41,8 +41,9 @@ function Context.create(deps, deviceDesktop)
   context.scope = deps.Runtime.scope()
   context.motion = deps.Runtime.motion(context.scope)
   if type(deviceDesktop) ~= "boolean" then
-    deviceDesktop = UIS.KeyboardEnabled or UIS.MouseEnabled or not UIS.TouchEnabled
+    deviceDesktop = deps.InputMode.get() ~= "touch"
   end
+  UIState.inputMode = deps.InputMode.get()
   UIState.deviceDesktop = deviceDesktop
   UIState.desktop = Utils.getConfigValue("ForcePCUI") == true or deviceDesktop
   local function trackConn(connection) return context.scope.add(connection) end
@@ -239,7 +240,7 @@ function Context.create(deps, deviceDesktop)
       Position = UDim2.new(0, x, 0, y),
       BackgroundColor3 = bg or C.btnBlue,
       BackgroundTransparency = 0.1,
-      Text = text,
+      Text = deps.Localization.translate(text),
       TextColor3 = C.text,
       TextSize = 13,
       Font = Enum.Font.GothamBold,
@@ -277,6 +278,8 @@ function Context.create(deps, deviceDesktop)
   context.scope.add(deps.Runtime.mountLayer(context.refs.screenGui, playerGui, CONFIG.SCREEN_LAYERS.window))
   context.kit = deps.UIKit.create({
     parent = context.refs.screenGui,
+    desktop = UIState.desktop,
+    inputMode = UIState.inputMode,
     read = Utils.getConfigValue,
     write = setConfigValue,
     observe = Utils.observeConfig,
@@ -290,6 +293,9 @@ function Context.create(deps, deviceDesktop)
   context.refs.responsiveScale = inst("UIScale", { Scale = 1, Parent = context.refs.screenGui })
   local function updateResponsiveScale()
     local size = viewport()
+    if context.onViewportChanged then
+      context.onViewportChanged(size)
+    end
     context.refs.responsiveScale.Scale = math.min(1, math.max(0.1, math.min((size.X - 20) / PW, (size.Y - 20) / PH)))
     local scale = context.refs.responsiveScale.Scale
     local names = { "configPanel", "floatingButton" }
