@@ -177,13 +177,6 @@ function GameScope.create(loaded, profile, bindings)
               end,
             }
           end
-        elseif source == "uinativeability" and method == "create" then
-          result[method] = function(ability, options)
-            options = table.clone(options or {})
-            options.miniScale = bindings and bindings.miniScale or options.miniScale
-            options.miniLocked = bindings and bindings.miniLocked or options.miniLocked
-            return callback(ability, options)
-          end
         elseif source == "ui" and method == "createMini" then
           result[method] = function(definition)
             for _, field in ipairs({
@@ -318,7 +311,6 @@ function GameScope.create(loaded, profile, bindings)
           pages = true,
           pageOrder = true,
           miniBalls = true,
-          miniSettings = true,
           additions = true,
           createActions = true,
           input = true,

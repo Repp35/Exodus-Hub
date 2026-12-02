@@ -140,9 +140,6 @@ GameUI.definition = {
   },
   combatUI = true,
   abilityKeys = { AutoDark = "dark", DarkBallVisible = "dark", AutoFierce = "fierce", AutoClashUpDash = "dash", UpDashBallVisible = "dash" },
-  miniSettings = {
-    { visibleKey = "DynamicParry", scaleKey = "DynamicMiniScale", squareKey = "DynamicMiniSquare", mobileOnly = true },
-  },
   pageOrder = { "main", "automatic", "utilities" },
   pages = {
     {
@@ -174,7 +171,7 @@ GameUI.definition = {
           title = "Defesa manual",
           column = 1,
           components = {
-            { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry", description = "Controle manual da defesa pelo botão do jogo." },
+            { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry", description = "Substitui o botão nativo de block e mantém o layout do jogo." },
             { kind = "toggle", title = "Desativação dinâmica", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
             {
               kind = "segmented",
@@ -339,6 +336,9 @@ GameUI.__config = {
     ManualSpamMode = { choices = { "Toggle", "Hold" } },
   },
   legacy = {
+    "DynamicMiniScale",
+    "DynamicMiniSquare",
+    "DynamicMiniScaleLocked",
     "MiniSpamWidth",
     "MiniSpamHeight",
     "MiniSpamInvisible",
@@ -379,8 +379,6 @@ GameUI.__config = {
     MS = "rate",
     SpamRateMode = "text",
     DynamicParry = "boolean",
-    DynamicMiniScale = "miniScale",
-    DynamicMiniSquare = "boolean",
     DynamicParryMode = "text",
     DynamicParryKey = "keyCode",
     DynamicParryDeactivation = "boolean",
@@ -432,8 +430,6 @@ GameUI.__config = {
     MS = 10,
     SpamRateMode = "CPF",
     DynamicParry = false,
-    DynamicMiniScale = 1,
-    DynamicMiniSquare = false,
     DynamicParryMode = "Toggle",
     DynamicParryKey = Enum.KeyCode.F,
     DynamicParryDeactivation = true,
