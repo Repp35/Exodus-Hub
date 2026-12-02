@@ -85,8 +85,8 @@ function Actions.create(context)
       onProgress = function(processed, total) persistent(("Dumping... %d/%d"):format(processed, total), "info") end,
       onComplete = function(result)
         persistent(
-          ("Dump completed: %d saved, %d failed (%d recovered)."):format(result.saved, result.failed, result.recovered or 0),
-          result.failed > 0 and "warning" or "success",
+          ("Dump completed: %d bytecodes, %d errors, %d without bytecode."):format(result.saved, result.failed, result.unavailable or 0),
+          (result.failed > 0 or (result.unavailable or 0) > 0) and "warning" or "success",
           5
         )
       end,

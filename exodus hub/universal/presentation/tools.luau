@@ -9,7 +9,7 @@ Section.definition = {
     {
       kind = "click",
       title = "Dumper",
-      description = "Salva scripts acessíveis. Depende do executor.",
+      description = "Salva bytecode bruto, modelos e propriedades do cliente. Depende do executor.",
       action = "dumper",
     },
   },
