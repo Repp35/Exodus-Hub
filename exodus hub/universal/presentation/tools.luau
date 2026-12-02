@@ -4,12 +4,19 @@
 local Section = {}
 Section.definition = {
   column = 1,
-  title = "Ferramentas",
+  title = "Utilidades",
   components = {
     {
       kind = "toggle",
-      title = "Dumper",
-      description = "Configure as opções e inicie a captura dos scripts.",
+      title = "Manter sessão ativa",
+      description = "Mantém a sessão ativa quando você fica parado (Anti AFK).",
+      key = "AntiAFK",
+      shortcutKey = "AntiAFKKeybind",
+    },
+    {
+      kind = "toggle",
+      title = "Exportar scripts (Dumper)",
+      description = "Abra as opções para configurar e iniciar a exportação.",
       key = "DumperSettingsExpanded",
     },
     {
@@ -21,7 +28,7 @@ Section.definition = {
     },
     {
       kind = "click",
-      title = "Iniciar dump",
+      title = "Iniciar exportação",
       description = "Salva bytecode bruto e os códigos decompilados quando a opção estiver ligada.",
       action = "dumper",
       parentKey = "DumperSettingsExpanded",

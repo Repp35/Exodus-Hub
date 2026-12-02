@@ -4,10 +4,20 @@
 local Section = {}
 Section.definition = {
   column = 1,
-  title = "Visual",
+  title = "Visibilidade",
   components = {
-    { kind = "toggle", title = "Fullbright", key = "UniversalFullbright" },
-    { kind = "toggle", title = "Remover neblina", key = "UniversalNoFog" },
+    {
+      kind = "toggle",
+      title = "Iluminar cenário",
+      description = "Clareia áreas escuras (Fullbright).",
+      key = "UniversalFullbright",
+    },
+    {
+      kind = "toggle",
+      title = "Remover neblina",
+      description = "Remove a neblina para enxergar mais longe.",
+      key = "UniversalNoFog",
+    },
   },
 }
 Section.__config = { schema = {}, defaults = {} }

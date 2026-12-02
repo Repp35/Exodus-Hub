@@ -4,20 +4,20 @@
 local Section = {}
 Section.definition = {
   column = 1,
-  title = "Anti Lag",
+  title = "Desempenho",
   components = {
     {
       kind = "toggle",
-      title = "Anti lag",
+      title = "Anti Lag",
       key = "AntiLagEnabled",
-      description = "Renderização a 300 studs, materiais simples, sem luzes ou sombras.",
+      description = "Simplifica o cenário, remove luzes e sombras e limita a renderização a 300 studs.",
     },
     {
       kind = "toggle",
-      title = "Remover texturas",
+      title = "Remover texturas também",
       key = "AntiLagRemoveTextures",
       parentKey = "AntiLagEnabled",
-      description = "Opcional. Desligue para restaurar as texturas mantendo o anti lag ativo.",
+      description = "Opcional. Desligue para manter as texturas com o Anti Lag ativo.",
     },
   },
 }
@@ -29,5 +29,5 @@ for _, component in ipairs(Section.definition.components) do
   end
 end
 function Section.setup() return true end
-Section.__contract = { section = 10, provides = { "setup" }, data = { "definition" }, requires = {} }
+Section.__contract = { section = 50, provides = { "setup" }, data = { "definition" }, requires = {} }
 return Section
