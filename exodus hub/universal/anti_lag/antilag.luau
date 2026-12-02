@@ -6,29 +6,18 @@ local utils, properties, spatial, lifetime, scheduler
 local session, observer
 local working, revision = false, 0
 local CONFIG = {
-  schema = {
-    AntiLagEnabled = "boolean",
-    AntiLagDistanceCull = "boolean",
-    AntiLagRenderDistance = "rate",
-    AntiLagKeepNear = "rate",
-    AntiLagSimplifyFar = "boolean",
-    AntiLagRemoveEffects = "boolean",
-    AntiLagRemoveTextures = "boolean",
-    AntiLagFlatMaterials = "boolean",
-    AntiLagLowestGraphics = "boolean",
+  schema = { AntiLagEnabled = "boolean" },
+  defaults = { AntiLagEnabled = false },
+  legacy = {
+    "AntiLagDistanceCull",
+    "AntiLagRenderDistance",
+    "AntiLagKeepNear",
+    "AntiLagSimplifyFar",
+    "AntiLagRemoveEffects",
+    "AntiLagRemoveTextures",
+    "AntiLagFlatMaterials",
+    "AntiLagLowestGraphics",
   },
-  defaults = {
-    AntiLagEnabled = false,
-    AntiLagDistanceCull = true,
-    AntiLagRenderDistance = 1200,
-    AntiLagKeepNear = 128,
-    AntiLagSimplifyFar = true,
-    AntiLagRemoveEffects = true,
-    AntiLagRemoveTextures = false,
-    AntiLagFlatMaterials = false,
-    AntiLagLowestGraphics = true,
-  },
-  constraints = { AntiLagRenderDistance = { min = 300, max = 6000 }, AntiLagKeepNear = { min = 64, max = 512 } },
 }
 local function setting(key)
   local value = utils and utils.getConfigValue(key)
@@ -37,16 +26,16 @@ end
 local function profile()
   return {
     StartEnabled = false,
-    CullEnabled = setting("AntiLagDistanceCull"),
-    CullDistance = math.max(setting("AntiLagRenderDistance"), setting("AntiLagKeepNear") * 2),
-    CullKeepNear = setting("AntiLagKeepNear"),
-    SimplifyFar = setting("AntiLagSimplifyFar"),
-    Particles = setting("AntiLagRemoveEffects"),
-    TrailsAndBeams = setting("AntiLagRemoveEffects"),
-    LegacyEffects = setting("AntiLagRemoveEffects"),
-    RemoveTextures = setting("AntiLagRemoveTextures"),
-    FlatMaterials = setting("AntiLagFlatMaterials"),
-    LowestGraphics = setting("AntiLagLowestGraphics"),
+    CullEnabled = true,
+    CullDistance = 300,
+    CullKeepNear = 64,
+    SimplifyFar = true,
+    Particles = true,
+    TrailsAndBeams = true,
+    LegacyEffects = true,
+    RemoveTextures = true,
+    FlatMaterials = true,
+    LowestGraphics = true,
     PostEffects = true,
     Lights = true,
     Shadows = true,
@@ -61,9 +50,9 @@ local function profile()
     MaintainEffects = true,
     RestoreLatest = false,
     FlatSkyTexture = "",
-    BudgetMs = 0.4,
-    MaxItemsPerFrame = 32,
-    ReapplyInterval = 0.5,
+    BudgetMs = 2,
+    MaxItemsPerFrame = 512,
+    ReapplyInterval = 0.1,
   }
 end
 local function stop()

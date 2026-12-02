@@ -18,6 +18,7 @@ local function createOptimizer(services, initialConfig)
   local controller = {}
   local enabled, alive, destroying = false, true, false
   local journal, records = {}, {}
+  local detachedSurfaces = {}
   local connections = {}
   local pending, queued, head, tail = {}, {}, 1, 0
   local scan = {}
@@ -249,11 +250,26 @@ local function createOptimizer(services, initialConfig)
       if options.RestoreLatest then
         saved.original = current
       end
+      if (entry.object == Lighting and property == "GlobalShadows") or entry.object:IsA("Light") then
+        process(entry.object)
+        return
+      end
       dirty[entry.object] = true
       delayDirty()
     end)
   end
-  process = function(object)
+  process = function(object, shadowsOnly)
+    if object:IsA("SurfaceAppearance") and options.RemoveTextures and enabled then
+      if inScope(object) or detachedSurfaces[object] then
+        local owner = detachedSurfaces[object] or {}
+        detachedSurfaces[object] = owner
+        local ok = shared.apply(owner, object, "Parent", nil, 100)
+        if not ok then
+          runtimeFailures += 1
+        end
+      end
+      return
+    end
     local special = object == services.GameSettings
     if not enabled or (not special and not inScope(object)) then
       if journal[object] then
@@ -261,12 +277,17 @@ local function createOptimizer(services, initialConfig)
       end
       return
     end
-    local target, watch = desiredFor(object)
-    if services.ExtraPolicy then
+    local target, watch
+    if shadowsOnly then
+      target, watch = { CastShadow = false }, false
+    else
+      target, watch = desiredFor(object)
+    end
+    if services.ExtraPolicy and not shadowsOnly then
       target, watch = services.ExtraPolicy(object, target, watch, options)
     end
     local entry = journal[object]
-    if entry then
+    if entry and not shadowsOnly then
       for property, saved in pairs(entry.properties) do
         if target[property] == nil then
           entry.properties[property] = nil
@@ -320,7 +341,9 @@ local function createOptimizer(services, initialConfig)
       if next(entry.properties) == nil then
         removeEntry(entry)
       else
-        updateWatcher(entry, watch)
+        if not shadowsOnly then
+          updateWatcher(entry, watch)
+        end
       end
     end
   end
@@ -346,9 +369,11 @@ local function createOptimizer(services, initialConfig)
         continue
       end
       frame.index += 1
-      local ok, children = pcall(function() return object:GetChildren() end)
-      if ok and #children > 0 then
-        scan[#scan + 1] = { items = children, index = 1 }
+      if not frame.flat then
+        local ok, children = pcall(function() return object:GetChildren() end)
+        if ok and #children > 0 then
+          scan[#scan + 1] = { items = children, index = 1 }
+        end
       end
       return object
     end
@@ -442,11 +467,40 @@ local function createOptimizer(services, initialConfig)
       if services.GameSettings then
         process(services.GameSettings)
       end
+      local all = {}
+      for _, root in ipairs(roots) do
+        local ok, items = pcall(function() return root:GetDescendants() end)
+        if ok then
+          for _, object in ipairs(items) do
+            all[#all + 1] = object
+            if object:IsA("Light") or object:IsA("PostEffect") then
+              process(object)
+            end
+          end
+        end
+      end
+      if options.Shadows then
+        for _, object in ipairs(all) do
+          if object:IsA("BasePart") then
+            process(object, true)
+          end
+        end
+      end
+      scan = { { items = all, index = 1, flat = true } }
     end
     scheduleWorker()
   end
   for _, root in ipairs(roots) do
-    connections[#connections + 1] = root.DescendantAdded:Connect(enqueue)
+    connections[#connections + 1] = root.DescendantAdded:Connect(function(object)
+      if enabled then
+        if object:IsA("Light") or object:IsA("PostEffect") or object:IsA("SurfaceAppearance") then
+          process(object)
+        elseif object:IsA("BasePart") and options.Shadows then
+          process(object, true)
+        end
+      end
+      enqueue(object)
+    end)
     connections[#connections + 1] = root.DescendantRemoving:Connect(function(object)
       if journal[object] then
         enqueue(object)
@@ -497,6 +551,12 @@ local function createOptimizer(services, initialConfig)
       restartScan()
     else
       pending, queued, scan, dirty, head, tail = {}, {}, {}, {}, 1, 0
+      for object, owner in pairs(detachedSurfaces) do
+        if not shared.release(owner, object, "Parent") then
+          restoreFailures += 1
+        end
+      end
+      table.clear(detachedSurfaces)
       scheduleWorker()
     end
   end

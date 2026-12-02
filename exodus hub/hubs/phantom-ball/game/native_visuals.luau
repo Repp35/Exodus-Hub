@@ -31,10 +31,7 @@ local function createGameAdapter(services, getOption)
       end
     elseif object:IsA("Sound") then
       local kind = object:GetAttribute("SFXKind")
-      if
-        getOption("GameSwordSounds") == false and (kind == "SwordSounds" or kind == "KillSounds")
-        or object.Name == "PB_LobbyTheme_Christmas" and getOption("GameMuteMusic")
-      then
+      if getOption("GameSwordSounds") == false and kind == "SwordSounds" or object.Name == "PB_LobbyTheme_Christmas" and getOption("GameMuteMusic") then
         return 0
       end
     end
@@ -248,7 +245,7 @@ local function createGameAdapter(services, getOption)
     end
     reconcileAttribute(player, "Setting_WeaponVFX", false, noVFX)
     reconcileAttribute(player, "Setting_ExplosionVFX", false, noVFX)
-    reconcileAttribute(player, "Setting_KillSounds", false, quiet or active and getOption("GameSwordSounds") == false)
+    reconcileAttribute(player, "Setting_KillSounds", false, quiet)
     reconcileAttribute(player, "Setting_SwordSounds", false, active and getOption("GameSwordSounds") == false)
     for _, method in ipairs({ "Spawn", "SpawnAtCFrame", "SpawnSwordEffect", "Emit", "Toggle" }) do
       ensurePatch("VFX", method, function() return enabledOption("GameNoVFX") end, "DroppedVFX")
@@ -258,7 +255,7 @@ local function createGameAdapter(services, getOption)
     ensurePatch("WindowAnim", "ReducedMotion", function() return enabledOption("GameReducedUI") end, nil, function() return true end)
     ensurePatch("SFX", "SpawnSwordSFX", function(_, _, action)
       if getOption("GameSwordSounds") == false then
-        return true
+        return action ~= "Death"
       end
       if not enabledOption("GameCosmeticAudio") then
         return false

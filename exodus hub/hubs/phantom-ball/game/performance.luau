@@ -20,13 +20,13 @@ function Performance.setup(deps)
   local function refreshOptions()
     values = {
       GameGenerators = true,
-      GameNoVFX = options.isEnabled("AntiLagRemoveEffects"),
-      GameReducedUI = options.isEnabled("AntiLagRemoveEffects"),
+      GameNoVFX = true,
+      GameReducedUI = true,
       GameSwordSounds = not options.isEnabled("PhantomRemoveSwordSounds"),
-      GameCosmeticAudio = options.isEnabled("PhantomMuteCosmetics"),
+      GameCosmeticAudio = false,
       GameKeepCombatAudio = true,
-      GameMuteMusic = options.isEnabled("PhantomMuteMusic"),
-      GameReducedHeadLook = options.isEnabled("PhantomReduceHeadLook"),
+      GameMuteMusic = false,
+      GameReducedHeadLook = true,
       RestoreLatest = false,
     }
   end
@@ -64,18 +64,14 @@ function Performance.setup(deps)
       adapter:Refresh()
     end
   end
-  root.add(
-    options.observe(
-      { "AntiLagEnabled", "AntiLagRemoveEffects", "PhantomRemoveSwordSounds", "PhantomMuteMusic", "PhantomMuteCosmetics", "PhantomReduceHeadLook" },
-      sync
-    )
-  )
+  root.add(options.observe({ "AntiLagEnabled", "PhantomRemoveSwordSounds" }, sync))
   sync()
   return true
 end
 Performance.__config = {
-  schema = { PhantomMuteMusic = "boolean", PhantomMuteCosmetics = "boolean", PhantomReduceHeadLook = "boolean" },
-  defaults = { PhantomMuteMusic = true, PhantomMuteCosmetics = true, PhantomReduceHeadLook = true },
+  schema = {},
+  defaults = {},
+  legacy = { "PhantomMuteMusic", "PhantomMuteCosmetics", "PhantomReduceHeadLook" },
 }
 Performance.__contract = {
   provides = { "setup", "teardown" },

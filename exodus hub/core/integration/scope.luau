@@ -314,7 +314,17 @@ function GameScope.create(loaded, profile, bindings)
     local result = copy(definition)
     for field in pairs(result) do
       assert(
-        ({ pages = true, pageOrder = true, miniBalls = true, additions = true, createActions = true, input = true, abilityKeys = true, combatUI = true })[field],
+        ({
+          pages = true,
+          pageOrder = true,
+          miniBalls = true,
+          miniSettings = true,
+          additions = true,
+          createActions = true,
+          input = true,
+          abilityKeys = true,
+          combatUI = true,
+        })[field],
         "Unknown game UI field: " .. tostring(field)
       )
     end

@@ -5,13 +5,14 @@ local UIPage = {}
 UIPage.definition = {
   id = "config",
   title = "Configurações",
-  columns = 1,
+  columns = 2,
   utility = true,
   sections = {
     {
       title = "Inicialização e atualizações",
+      column = 1,
       components = {
-        { kind = "toggle", title = "Auto Execute", key = "AutoExecuteOnJoin", description = "Executa ao entrar. Depende do executor." },
+        { kind = "toggle", title = "Executar ao entrar", key = "AutoExecuteOnJoin", description = "Executa ao entrar. Depende do executor." },
         {
           kind = "toggle",
           title = "Todos os jogos",
@@ -24,32 +25,15 @@ UIPage.definition = {
     },
     {
       title = "Interface",
+      column = 2,
       components = {
         { kind = "toggle", title = "Modo PC", key = "ForcePCUI", description = "Usa os controles de desktop.", desktopExpanded = true },
-        { kind = "toggle", title = "Mini UI", key = "MiniUISettings", description = "Configura os botões flutuantes de todos os jogos." },
-        {
-          kind = "toggle",
-          title = "Travar posição",
-          key = "MiniUILocked",
-          parentKey = "MiniUISettings",
-          description = "Impede mover as Mini UIs e mantém seus botões funcionando.",
-        },
-        {
-          kind = "slider",
-          title = "Tamanho geral das Mini UIs",
-          parentKey = "MiniUISettings",
-          key = "MiniUIScale",
-          min = 0.5,
-          max = 2,
-          increment = 0.05,
-          valueName = "x",
-          description = "Aumenta ou diminui todas, mantendo o tamanho individual de cada uma. 1x mantém os tamanhos configurados.",
-          mobileOnly = true,
-        },
+
       },
     },
     {
       title = "Notificações",
+      column = 2,
       components = {
         { kind = "toggle", title = "Notificações em balão", key = "DesktopNotifications", desktopOnly = true },
         { kind = "toggle", title = "Avisos de atalhos", key = "DesktopShortcutNotifications", parentKey = "DesktopNotifications", desktopOnly = true },
@@ -59,13 +43,14 @@ UIPage.definition = {
     },
     {
       title = "Personagem e servidor",
+      column = 1,
       components = {
         { kind = "button", title = "Resetar personagem", action = "resetCharacter" },
-        { kind = "button", title = "Rejoin", action = "rejoin" },
-        { kind = "button", title = "Server Hop", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
+        { kind = "button", title = "Entrar novamente", action = "rejoin" },
+        { kind = "button", title = "Trocar de servidor", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
       },
     },
-    { title = "Preferências", components = { { kind = "button", title = "Reset settings", action = "resetSettings" } } },
+    { title = "Preferências", column = 2, components = { { kind = "button", title = "Restaurar configurações", action = "resetSettings" } } },
   },
 }
 function UIPage.setup() return true end
