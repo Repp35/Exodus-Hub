@@ -80,7 +80,7 @@ function UIConfig.getPages(definition)
   -- Each Mini UI owns the same three appearance controls, beside its visibility switch.
   local minis, appearanceKeys = {}, {}
   for _, mini in ipairs(definition.miniBalls or {}) do
-    if mini.visibleKey and mini.scaleKey and mini.squareKey then
+    if not mini.panel and mini.visibleKey and mini.scaleKey and mini.squareKey then
       minis[mini.visibleKey] = mini
       appearanceKeys[mini.scaleKey], appearanceKeys[mini.squareKey] = true, true
       if miniLocks[mini.scaleKey] then
