@@ -6,8 +6,8 @@ local utils, properties, spatial, lifetime, scheduler
 local session, observer
 local working, revision = false, 0
 local CONFIG = {
-  schema = { AntiLagEnabled = "boolean", AntiLagRemoveTextures = "boolean" },
-  defaults = { AntiLagEnabled = false, AntiLagRemoveTextures = false },
+  schema = { AntiLagEnabled = "boolean" },
+  defaults = { AntiLagEnabled = false },
   legacy = {
     "AntiLagDistanceCull",
     "AntiLagRenderDistance",
@@ -16,6 +16,7 @@ local CONFIG = {
     "AntiLagRemoveEffects",
     "AntiLagFlatMaterials",
     "AntiLagLowestGraphics",
+    "AntiLagRemoveTextures",
   },
 }
 local function setting(key)
@@ -32,7 +33,6 @@ local function profile()
     Particles = true,
     TrailsAndBeams = true,
     LegacyEffects = true,
-    RemoveTextures = setting("AntiLagRemoveTextures"),
     FlatMaterials = true,
     LowestGraphics = true,
     PostEffects = true,
@@ -48,7 +48,6 @@ local function profile()
     TerrainDecoration = true,
     MaintainEffects = true,
     RestoreLatest = false,
-    FlatSkyTexture = "",
     BudgetMs = 2,
     MaxItemsPerFrame = 512,
     ReapplyInterval = 0.1,

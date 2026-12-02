@@ -18,7 +18,6 @@ local function createOptimizer(services, initialConfig)
   local controller = {}
   local enabled, alive, destroying = false, true, false
   local journal, records = {}, {}
-  local detachedSurfaces = {}
   local connections = {}
   local pending, queued, head, tail = {}, {}, 1, 0
   local scan = {}
@@ -34,7 +33,6 @@ local function createOptimizer(services, initialConfig)
   local oneSequence = NumberSequence.new(1)
   local zeroLifetime = NumberRange.new(0)
   local white, black = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
-  local skyProperties = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
   local function read(object, property)
     return pcall(function() return object[property] end)
   end
@@ -143,31 +141,9 @@ local function createOptimizer(services, initialConfig)
     elseif object:IsA("Sky") then
       if options.FlatSky then
         target.CelestialBodiesShown, target.StarCount = false, 0
-        if options.RemoveTextures then
-          for _, property in ipairs(skyProperties) do
-            target[property] = options.FlatSkyTexture
-          end
-        end
-      end
-    elseif object:IsA("Decal") or object:IsA("Texture") then
-      if options.RemoveTextures then
-        target.Transparency = 1
-      end
-    elseif object:IsA("SpecialMesh") then
-      if options.RemoveTextures then
-        target.TextureId = ""
-      end
-    elseif object:IsA("SurfaceAppearance") then
-      if options.RemoveTextures then
-        target.ColorMap, target.NormalMap, target.MetalnessMap, target.RoughnessMap = "", "", "", ""
       end
     elseif object:IsA("BasePart") then
       watch = false
-      if object:IsA("MeshPart") then
-        if options.RemoveTextures then
-          target.TextureID = ""
-        end
-      end
       if options.Shadows then
         target.CastShadow = false
       end
@@ -259,17 +235,6 @@ local function createOptimizer(services, initialConfig)
     end)
   end
   process = function(object, shadowsOnly)
-    if object:IsA("SurfaceAppearance") and options.RemoveTextures and enabled then
-      if inScope(object) or detachedSurfaces[object] then
-        local owner = detachedSurfaces[object] or {}
-        detachedSurfaces[object] = owner
-        local ok = shared.apply(owner, object, "Parent", nil, 100)
-        if not ok then
-          runtimeFailures += 1
-        end
-      end
-      return
-    end
     local special = object == services.GameSettings
     if not enabled or (not special and not inScope(object)) then
       if journal[object] then
@@ -453,19 +418,8 @@ local function createOptimizer(services, initialConfig)
     pending[tail], queued[object] = object, true
     scheduleWorker()
   end
-  local function restoreSurfaces()
-    for object, owner in pairs(detachedSurfaces) do
-      if not shared.release(owner, object, "Parent") then
-        restoreFailures += 1
-      end
-    end
-    table.clear(detachedSurfaces)
-  end
   restartScan = function()
     generation += 1
-    if not options.RemoveTextures then
-      restoreSurfaces()
-    end
     scan = { { items = table.clone(roots), index = 1 } }
     if services.GameSettings then
       enqueue(services.GameSettings)
@@ -504,7 +458,7 @@ local function createOptimizer(services, initialConfig)
   for _, root in ipairs(roots) do
     connections[#connections + 1] = root.DescendantAdded:Connect(function(object)
       if enabled then
-        if object:IsA("Light") or object:IsA("PostEffect") or object:IsA("SurfaceAppearance") then
+        if object:IsA("Light") or object:IsA("PostEffect") then
           process(object)
         elseif object:IsA("BasePart") and options.Shadows then
           process(object, true)
@@ -562,7 +516,6 @@ local function createOptimizer(services, initialConfig)
       restartScan()
     else
       pending, queued, scan, dirty, head, tail = {}, {}, {}, {}, 1, 0
-      restoreSurfaces()
       scheduleWorker()
     end
   end

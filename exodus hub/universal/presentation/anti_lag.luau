@@ -12,13 +12,6 @@ Section.definition = {
       key = "AntiLagEnabled",
       description = "Renderiza até 300 studs, sem luzes e sombras.",
     },
-    {
-      kind = "toggle",
-      title = "Remover texturas",
-      key = "AntiLagRemoveTextures",
-      parentKey = "AntiLagEnabled",
-      description = "Remove texturas mantendo o Anti Lag ativo.",
-    },
   },
 }
 Section.__config = { schema = {}, defaults = {} }
