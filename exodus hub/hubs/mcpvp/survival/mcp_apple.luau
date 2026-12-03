@@ -3,7 +3,8 @@
 local Apple = {}
 local native, inventory, geometry, target, utils
 local previous, model, action
-local retryAt = 0
+local reservation
+local inputLock = "ExodusMCPApple"
 local cycle
 function Apple.setup(deps)
   native, inventory, geometry, target, utils = deps.Native, deps.Inventory, deps.Geometry, deps.Target, deps.Utils
@@ -71,45 +72,90 @@ function Apple.forecast(snap)
     totem = snap.character:GetAttribute("OffhandItem") == "totem",
   }
 end
+local function unlock()
+  if reservation then
+    native.unlockItem(reservation)
+    reservation = nil
+  end
+end
 local function release(snap)
+  unlock()
+  game:GetService("ContextActionService"):UnbindAction(inputLock)
   cycle.cancel(action, snap, "reset")
   action = nil
 end
 function Apple.reset(manual)
-  if manual then
-    release(nil)
-  else
-    release(native.snapshot())
-  end
-  previous, model, retryAt = nil, nil, 0
+  release(not manual and native.snapshot() or nil)
+  previous, model = nil, nil
 end
+function Apple.teardown() Apple.reset() end
 function Apple.busy() return action ~= nil end
 function Apple.state() return action and action.phase or "idle" end
-function Apple.step(snap, available)
+function Apple.request(snap, previousTool)
   if action then
-    if cycle.step(action, snap, nil, utils.getConfigValue("MCAutoApple") == true) then
-      retryAt = snap.now + (action.confirmed and 0.5 or 1)
-      action = nil
+    if action.character ~= snap.character then
+      Apple.reset(true)
       return false
     end
+    cycle.cancel(action, nil, "manual_cancel")
+    action.cancelled, action.phase, action.restoreAt = true, "restore", snap.now
+    unlock()
+    Apple.step(snap)
     return true
   end
-  if not available or utils.getConfigValue("MCAutoApple") ~= true or snap.now < retryAt or native.blocked(snap) then
+  local tool = find()
+  if not tool then
     return false
   end
-  local estimate = Apple.forecast(snap)
-  if not estimate or estimate.time > estimate.duration + estimate.interval + 0.15 or estimate.time <= estimate.duration and not estimate.totem then
+  action = cycle.create(snap, "apple", tool, { hold = true, exclusive = true })
+  action.previous = previousTool
+  reservation = native.lockItem(snap, tool)
+  game:GetService("ContextActionService"):BindActionAtPriority(inputLock, function()
+    return Enum.ContextActionResult.Sink
+  end, false, Enum.ContextActionPriority.High.Value + 100,
+    Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four,
+    Enum.KeyCode.Five, Enum.KeyCode.Six, Enum.KeyCode.Seven, Enum.KeyCode.Eight, Enum.KeyCode.Nine,
+    Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1,
+    Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2, Enum.UserInputType.MouseWheel)
+  Apple.step(snap)
+  return true
+end
+function Apple.step(snap)
+  if not action then
     return false
   end
-  action = cycle.create(snap, "apple", estimate.tool, { hold = true })
-  return Apple.step(snap, true)
+  if action.character ~= snap.character then
+    Apple.reset(true)
+    return false
+  end
+  -- A manual slot choice cannot cancel this explicit, exclusive item action.
+  action.selection = snap.selection
+  if action.phase == "restore" then
+    unlock()
+  end
+  local done = cycle.step(action, snap, nil, true)
+  if done then
+    local finished = action
+    action = nil
+    if not finished.confirmed and not finished.cancelled and finished.tool.Parent
+      and (tonumber(finished.tool:GetAttribute("Count")) or 1) > 0 then
+      action = cycle.create(snap, "apple", finished.tool, { hold = true, exclusive = true })
+      action.previous = finished.previous
+      reservation = reservation or native.lockItem(snap, finished.tool)
+      return true
+    end
+    unlock()
+    game:GetService("ContextActionService"):UnbindAction(inputLock)
+    return false
+  end
+  return true
 end
 Apple.__contract = {
-  provides = { "setup", "observe", "forecast", "step", "busy", "state", "reset" },
+  provides = { "setup", "observe", "forecast", "step", "busy", "state", "reset", "request", "teardown" },
   requires = { Native = "mcpnative", Inventory = "mcpinventory", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils", Cycle = "mcpitemcycle" },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
-    Native = { "snapshot", "holdUse", "restore", "equip", "blocked", "appleDuration", "useState" },
+    Native = { "snapshot", "holdUse", "restore", "equip", "blocked", "appleDuration", "useState", "lockItem", "unlockItem" },
     Inventory = { "slots" },
     Geometry = { "stats", "melee", "incoming" },
     Target = { "current", "threat" },

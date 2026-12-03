@@ -2,6 +2,8 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
+  { title = "Comer maçã", label = "MAÇÃ", action = "onEatApple", prefix = "MCEatAppleBall", defaultVisible = true,
+    description = "Come uma maçã e volta ao item anterior. Toque novamente para cancelar." },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
   { title = "Assistência de mira", label = "MIRA", key = "MCAimAssist", prefix = "MCAimAssistBall" },
@@ -131,6 +133,16 @@ GameUI.definition = {
           title = "Recuperação e efeitos",
           column = 1,
           components = {
+            {
+              title = "Comer maçã",
+              action = "onEatApple",
+              key = "onEatAppleKeybind",
+              shortcutKey = "onEatAppleKeybind",
+              desktopOnly = true,
+              childrenExpanded = true,
+              description = "Come uma maçã e volta ao item anterior. Toque novamente para cancelar.",
+              kind = "keybind",
+            },
             {
               kind = "toggle",
               title = "Poções automáticas",
@@ -378,6 +390,8 @@ GameUI.translations = {
     ["Mantém a mira no oponente próximo do PvP."] = "Keep aim on the nearby PvP opponent.",
     ["Mantém um totem na segunda mão."] = "Keep a totem in the off hand.",
     ["Maçã automática"] = "Auto apple",
+    ["Comer maçã"] = "Eat apple",
+    ["Come uma maçã e volta ao item anterior. Toque novamente para cancelar."] = "Eat one apple and return to the previous item. Tap again to cancel.",
     ["Mira"] = "Aim",
     ["Mobilidade"] = "Mobility",
     ["Mostrar botão na tela"] = "Show touch button",

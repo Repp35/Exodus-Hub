@@ -1,9 +1,9 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope, mace
+local modules, scope, mace, apple
 function Input.setup(deps)
-  mace = deps.Mace
+  mace, apple = deps.Mace, deps.Apple
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -34,6 +34,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
   local nextInputScan = 0
   local input = game:GetService("UserInputService")
   local function gate(snap, direction)
+    if apple.busy() then
+      return false
+    end
     if not modules.utils.isActive() then
       return true
     end
@@ -60,6 +63,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
   local warned = false
   local function onInput(event, processed)
     run("input", function()
+      if apple.busy() then
+        return
+      end
       if not native.isDispatching() and not input:GetFocusedTextBox() then
         local inventoryInput = controller and controller.Matches(event, "Inventory") or not controller and event.KeyCode == Enum.KeyCode.E
         local dropInput = controller and controller.Matches(event, "Drop") or not controller and event.KeyCode == Enum.KeyCode.Q
@@ -111,6 +117,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       type(value) ~= "table"
       or not value.InputBegan
       or type(value.BeginTouch) ~= "function"
+      or type(value.EndTouch) ~= "function"
       or type(value.Matches) ~= "function"
       or type(value.IsHeld) ~= "function"
     then
@@ -127,6 +134,10 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       local current, lifetime = controller, inputScope
       local original = current.BeginTouch
       local function begin(action)
+        if apple.busy() and not native.isDispatching() and not modules.mcpinventory.isDispatching()
+          and (action == "Use" or action == "Attack" or action == "Drop" or action == "Inventory") then
+          return false
+        end
         if lifetime.alive and not native.isDispatching() and not modules.mcpinventory.isDispatching() then
           if action == "Drop" or action == "Inventory" then
             cancelItems()
@@ -143,8 +154,18 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
         end
         return original(action)
       end
-      current.BeginTouch = begin
+      local originalEnd = current.EndTouch
+      local function finish(action)
+        if action == "Use" and apple.busy() and not native.isDispatching() then
+          return
+        end
+        return originalEnd(action)
+      end
+      current.BeginTouch, current.EndTouch = begin, finish
       lifetime.add(function()
+        if current.EndTouch == finish then
+          current.EndTouch = originalEnd
+        end
         if current.BeginTouch == begin then
           current.BeginTouch = original
         end
@@ -180,9 +201,11 @@ Input.__contract = {
     Supplies = "mcpsupplies",
     Lifetime = "lifetime",
     Mace = "mcpmace",
+    Apple = "mcpapple",
   },
   requiresMethods = {
     Mace = { "inRange" },
+    Apple = { "busy" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate" },
     Geometry = { "melee", "hit", "swordMode" },

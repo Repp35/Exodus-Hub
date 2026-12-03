@@ -13,7 +13,7 @@ local nextLibraryScan = 0
 local dispatchUntil = 0
 local actions
 local jumpAction, sprintAction, resumeAction
-local holdingUse
+local holdingUse, itemLock
 local pendingAttacks, visualHits = {}, {}
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
@@ -53,6 +53,11 @@ function Native.snapshot(now)
     return nil
   end
   local tool = character:FindFirstChildOfClass("Tool")
+  if itemLock and itemLock.character == character and itemLock.tool.Parent
+    and (tonumber(itemLock.tool:GetAttribute("Count")) or 1) > 0 and tool ~= itemLock.tool then
+    Native.equip({ character = character, humanoid = human }, itemLock.tool)
+    tool = character:FindFirstChildOfClass("Tool")
+  end
   now = now or os.clock()
   local automaticSerial, automaticCharacter, automaticTool, automaticEmpty = inventory.selection()
   if observed ~= character then
@@ -136,7 +141,20 @@ function Native.find(snap, kind, hotbarOnly)
   end
   return nil
 end
+function Native.lockItem(snap, tool)
+  local token = { character = snap.character, tool = tool }
+  itemLock = token
+  return token
+end
+function Native.unlockItem(token)
+  if itemLock == token then
+    itemLock = nil
+  end
+end
 function Native.equip(snap, tool)
+  if itemLock and itemLock.character == snap.character and itemLock.tool ~= tool then
+    return false
+  end
   if inventory.manual() then
     return false
   end
@@ -231,7 +249,10 @@ end
 function Native.holdUse(snap, begin)
   if not begin then
     if holdingUse then
+      local wasDispatching = dispatching
+      dispatching = true
       pcall(holdingUse.controller.EndTouch, "Use")
+      dispatching = wasDispatching
     end
     holdingUse = nil
     return true
@@ -713,6 +734,7 @@ function Native.busy()
   return dispatching == true
 end
 function Native.reset()
+  itemLock = nil
   Native.holdUse(nil, false)
   for _, operation in ipairs(pendingAttacks) do
     actions.cancel(operation, os.clock(), "reset")
@@ -751,6 +773,8 @@ Native.__contract = {
     "blocked",
     "find",
     "equip",
+    "lockItem",
+    "unlockItem",
     "charge",
     "holdUse",
     "appleDuration",

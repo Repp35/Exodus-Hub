@@ -113,6 +113,11 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
+  if apple.busy() then
+    apple.step(snap)
+    enter("apple")
+    return
+  end
   if geometry.swordMode(snap) and not shield.busy() then
     mace.releaseAttack()
   end

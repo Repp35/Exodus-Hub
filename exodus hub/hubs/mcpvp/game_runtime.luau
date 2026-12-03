@@ -62,6 +62,9 @@ function Runtime.bind(loaded)
     return snap
   end
   local function cancelItems()
+    if loaded.mcpapple.busy() then
+      return
+    end
     loaded.mcpspear.reset(true)
     loaded.mcpshield.reset(true)
     loaded.mcpapple.reset(true)
@@ -138,6 +141,9 @@ function Runtime.bind(loaded)
       if not snap then
         return
       end
+      if loaded.mcpapple.busy() then
+        return
+      end
       pearl.trackRange(snap)
       melee.strike(snap)
     end)
@@ -149,6 +155,10 @@ function Runtime.bind(loaded)
       loaded.mcpinventory.present()
       local snap = snapshot()
       if snap then
+        if loaded.mcpapple.busy() then
+          aim.observe(snap)
+          return
+        end
         survival.move(snap)
         if loaded.mcpcamera.manual() then
           native.clearAim()
@@ -203,6 +213,25 @@ function Runtime.command(kind)
     return false
   end
   local snap = modules.mcpnative.snapshot()
+  if kind == "apple" and snap then
+    if modules.mcpapple.busy() then
+      return modules.mcpapple.request(snap)
+    end
+    local previous = snap.tool
+    modules.mcpspear.reset(true)
+    modules.mcpshield.reset(true)
+    modules.mcpmace.reset(true)
+    modules.autopearl.reset(true)
+    modules.mcpsupplies.release()
+    modules.mcpinventory.reset()
+    modules.mcpsurvival.reset()
+    modules.mcpmelee.reset()
+    modules.mcpnative.clearAim()
+    return modules.mcpapple.request(modules.mcpnative.snapshot() or snap, previous)
+  end
+  if modules.mcpapple.busy() then
+    return false
+  end
   if kind == "pursue" and snap then
     return modules.autopearl.pursue(snap)
   end
@@ -235,12 +264,20 @@ function Runtime.createAPI(loaded)
     getUIConfig = function() return loaded.gameui.definition end,
     resetState = Runtime.reset,
     controls = {
-      onStopPvP = Runtime.reset,
+      onStopPvP = function()
+        if not loaded.mcpapple.busy() then
+          Runtime.reset()
+        end
+      end,
+      onEatApple = function() return Runtime.command("apple") end,
       onSpearLunge = function() return Runtime.command("spear") end,
       onWindFeet = function() return Runtime.command("wind") end,
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,
     },
+    createActions = function()
+      return { states = { onEatApple = loaded.mcpapple.busy } }
+    end,
     getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history() } end,
     updateBlockers = {
       loaded.mcpspear.busy,

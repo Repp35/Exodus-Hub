@@ -33,7 +33,7 @@ function Cycle.restore(action, snap)
   if action.hold then
     native.holdUse(nil, false)
   end
-  if inventory.manual() or action.character ~= snap.character or action.selection ~= snap.selection then
+  if action.character ~= snap.character or not action.exclusive and (inventory.manual() or action.selection ~= snap.selection) then
     actions.cancel(action, snap.now, "manual_override")
     action.phase = "done"
     return true
@@ -54,7 +54,7 @@ function Cycle.step(action, snap, direction, allowed)
   if action.phase == "done" then
     return true
   end
-  if action.character ~= snap.character or action.selection ~= snap.selection or inventory.manual() then
+  if action.character ~= snap.character or not action.exclusive and (action.selection ~= snap.selection or inventory.manual()) then
     Cycle.cancel(action, snap, "manual_override")
     return true
   end
