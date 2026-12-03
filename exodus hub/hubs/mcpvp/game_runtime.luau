@@ -160,14 +160,18 @@ function Runtime.bind(loaded)
           return
         end
         survival.move(snap)
+        local current = target.current(snap)
+        local focus = loaded.utils.getConfigValue("MCAimLock")
+          and target.lock(snap, native.weapon(snap, current) or snap.tool) or nil
         if loaded.mcpcamera.manual() then
-          local current = target.current(snap)
           aim.manual(snap, current and current.character)
-          native.clearAim()
-          loaded.mcpmace.releaseAim()
-          target.observeView(snap)
-          aim.observe(snap)
-          return
+          if not focus then
+            native.clearAim()
+            loaded.mcpmace.releaseAim()
+            target.observeView(snap)
+            aim.observe(snap)
+            return
+          end
         end
         if loaded.mcpshield.busy() then
           loaded.mcpshield.renderAim(snap, dt)
@@ -181,12 +185,7 @@ function Runtime.bind(loaded)
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
           loaded.mcpmace.releaseAttack()
-          local current = target.current(snap)
-          if current and aim.suppressed(current.character) then
-            native.clearAim("melee")
-          else
-            native.renderAim(snap, dt, "melee")
-          end
+          native.renderAim(snap, dt, "melee")
         else
           native.clearAim("melee")
           if
@@ -205,8 +204,6 @@ function Runtime.bind(loaded)
         target.observeView(snap)
         pearl.aim(snap, dt)
         if not native.blocked(snap) then
-          local current = target.current(snap)
-          local focus = current and current.distance <= loaded.mcpoptions.tuning.focusRangeBlocks and current or nil
           aim.step(snap, focus, dt, current and current.character)
         end
         aim.observe(snap)

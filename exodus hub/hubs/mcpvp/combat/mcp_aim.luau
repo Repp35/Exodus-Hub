@@ -154,7 +154,6 @@ local function direction(snap, model, range, point)
   local projected, visible = snap.camera:WorldToViewportPoint(point)
   return delta.Unit, distance, visible and projected.Z > 0
 end
-function Aim.suppressed(model) return model ~= nil and released[model] == true end
 function Aim.manual(snap, model)
   model = model or held
   held = nil
@@ -184,6 +183,9 @@ local function assist(snap, opponent)
 end
 function Aim.step(snap, focus, dt, recovery)
   local lock, enabled = utils.getConfigValue("MCAimLock"), utils.getConfigValue("MCAimAssist")
+  if lock and focus then
+    resumeAt = 0
+  end
   if snap.now < resumeAt then
     return
   end
@@ -192,9 +194,10 @@ function Aim.step(snap, focus, dt, recovery)
     return
   end
   local aim, pull, speed, radius
-  if lock and focus and not released[focus.character] then
+  if lock and focus then
     local point = lockPoint(focus)
-    aim = direction(snap, focus.character, tuning.focusRangeBlocks, point)
+    local delta = point - snap.camera.CFrame.Position
+    aim = delta.Magnitude > 0.001 and delta.Unit or nil
     if aim then
       held, pull = focus.character, 120
       speed, radius = math.rad(3600), 0
@@ -218,7 +221,7 @@ function Aim.step(snap, focus, dt, recovery)
   lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
 end
 Aim.__contract = {
-  provides = { "setup", "reset", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused", "manual", "suppressed" },
+  provides = { "setup", "reset", "step", "teardown", "looking", "canTurn", "yielding", "pause", "turn", "observe", "returning", "paused", "manual" },
   requires = { Geometry = "mcpgeometry", Utils = "utils", Units = "mcpunits", Options = "mcpoptions", Lifetime = "lifetime" },
   requiresMethods = {
     Geometry = { "point", "visible" },

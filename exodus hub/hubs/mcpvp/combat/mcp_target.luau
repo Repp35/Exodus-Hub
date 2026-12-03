@@ -111,21 +111,13 @@ function Target.observeView(snap)
   if looking then
     fight.lookAt = snap.now
   end
-  if aim.yielding(snap, value) then
-    Target.abandon(snap, value)
-    return
-  end
-  if value.distance > tuning.assistRangeBlocks then
-    Target.abandon(snap, value)
-    return
-  end
   if fight.chasing then
     local tool = native.weapon(snap, value) or snap.tool
     if geometry.swordMode(snap) and geometry.direction(snap, value, tool) then
       fight.chasing, fight.chaseUntil = false, nil
     end
   end
-  -- Keep the opponent until they leave assist range or the player turns away.
+  -- Leaving hit range or moving the camera never discards the combat opponent.
   if value.distance <= tuning.focusRangeBlocks then
     if fight.suspended then
       fight.suspended = false
