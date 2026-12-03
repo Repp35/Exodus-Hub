@@ -68,7 +68,7 @@ return {
   { name = "uitheme", path = "ui/theme.luau", hash = "aeeb8f116e80e4770c07a9304e5c287d4cbae52722ef02ef3b21187835df8c97" },
   { name = "uikit", path = "ui/toolkit.luau", hash = "b47d5f8acf98020746e459c497e767f64db82a62451461264a567a00bfd82b64" },
   { name = "antiafk", path = "universal/anti_afk.luau", hash = "deffa0400736d72e26dfaafc0add3210c7dd532d89cf66e2c489ee129ebab427" },
-  { name = "antilag", path = "universal/anti_lag/antilag.luau", hash = "03839a823323650b1cfb6ef91d09741d553cc1842e0e21fa7c20f6815523321d" },
+  { name = "antilag", path = "universal/anti_lag/antilag.luau", hash = "dc63c5669e0085246773487a72fa4edad2e0439d4e6a921546ee083a0d18680c" },
   { name = "autojump", path = "universal/autojump.luau", hash = "08be72bf203d2e6c86b6a16a1def0349a47c3381158da11423c647c392502544" },
   { name = "camera", path = "universal/camera.luau", hash = "211fb891c62f05419e7b771cc92c90b3c1bb25a049af37fb42de8e6f0068a1c6" },
   { name = "dumper", path = "universal/dumper.luau", hash = "f927972effd437777dc271102cc987e81d374d1f3f4baf99d387315206687de7" },

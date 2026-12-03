@@ -3,7 +3,9 @@
 local Performance = {}
 local root, activation
 function Performance.teardown()
-  if root then root.destroy() end
+  if root then
+    root.destroy()
+  end
   root, activation = nil, nil
   return true
 end
@@ -16,8 +18,13 @@ function Performance.setup(deps)
   utils.trackGlobal(cleanup)
   root.add(function() utils.untrackGlobal(cleanup) end)
   local function sync()
-    if activation then activation.destroy(); activation = nil end
-    if not options.isEnabled("AntiLagEnabled") then return end
+    if activation then
+      activation.destroy()
+      activation = nil
+    end
+    if not options.isEnabled("AntiLagEnabled") then
+      return
+    end
     local scope, loaded = root.child(), {}
     activation = scope
     local function attribute(object, key, value)
@@ -34,7 +41,9 @@ function Performance.setup(deps)
     attribute(player, "Setting_ExplosionVFX", false)
     local muteSword = options.isEnabled("PhantomRemoveSwordSounds")
     attribute(workspace, "PB_PerfSwordSounds", not muteSword)
-    if muteSword then attribute(player, "Setting_SwordSounds", false) end
+    if muteSword then
+      attribute(player, "Setting_SwordSounds", false)
+    end
     local scripts = player:FindFirstChild("PlayerScripts")
     local function disableEmitter(object)
       if object:IsA("ModuleScript") and object.Name == "Emitter2D" and not loaded[object] then
@@ -44,7 +53,9 @@ function Performance.setup(deps)
     end
     if scripts then
       scope.connect(scripts.DescendantAdded, disableEmitter)
-      for _, object in ipairs(scripts:GetDescendants()) do disableEmitter(object) end
+      for _, object in ipairs(scripts:GetDescendants()) do
+        disableEmitter(object)
+      end
     end
     local specs = {
       VFX = { "Core", "VFX", { "Spawn", "SpawnAtCFrame", "SpawnSwordEffect", "Emit", "Toggle" } },
@@ -63,16 +74,24 @@ function Performance.setup(deps)
           scope.defer(function()
             local ok, result = pcall(require, source)
             local module = ok and type(result) == "table" and (spec[2] and result[spec[2]] or result)
-            if not scope.alive or type(module) ~= "table" then return end
+            if not scope.alive or type(module) ~= "table" then
+              return
+            end
             for _, key in ipairs(spec[3]) do
               local original = module[key]
               if type(original) == "function" then
                 local function replacement(...)
-                  if not scope.alive or name == "SFX" and (not muteSword or select(3, ...) == "Death") then return original(...) end
+                  if not scope.alive or name == "SFX" and (not muteSword or select(3, ...) == "Death") then
+                    return original(...)
+                  end
                   return spec[4]
                 end
                 if pcall(function() module[key] = replacement end) then
-                  scope.add(function() if module[key] == replacement then module[key] = original end end)
+                  scope.add(function()
+                    if module[key] == replacement then
+                      module[key] = original
+                    end
+                  end)
                 end
               end
             end
@@ -81,7 +100,9 @@ function Performance.setup(deps)
       end
     end
     scope.connect(storage.DescendantAdded, function(object)
-      if object:IsA("ModuleScript") and specs[object.Name] then discover() end
+      if object:IsA("ModuleScript") and specs[object.Name] then
+        discover()
+      end
     end)
     discover()
   end

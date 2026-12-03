@@ -122,7 +122,7 @@ return {
         hash = "df3166146f1b094e0e72ebebd7941d6101ebda8588ecf74bc77dd7c852423d19",
       },
       { name = "movement", path = "hubs/phantom-ball/game/movement.luau", hash = "c1cdc7d9e4630944081ae268878b8355aadccb73db77a4973e7cf171b45f28cc" },
-      { name = "performance", path = "hubs/phantom-ball/game/performance.luau", hash = "b0de63e9b2027c5434662843fd9daff79a0c1a0b95f14abef7a26dcbe96d8bd9" },
+      { name = "performance", path = "hubs/phantom-ball/game/performance.luau", hash = "204770fa181435a1d0551383fd75682e58a72a5cb02302bfbbacc687a604037d" },
       {
         name = "playerregistry",
         path = "hubs/phantom-ball/game/player_registry.luau",
