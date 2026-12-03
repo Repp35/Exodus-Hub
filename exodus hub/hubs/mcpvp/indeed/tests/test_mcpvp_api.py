@@ -150,7 +150,7 @@ for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols", 
   assert(type(loaded[name].setup) == "function", name)
 end
 assert(loaded.config.defaults().MCAutoSword == true)
-assert(loaded.config.defaults().MCAutoApple == false)
+assert(loaded.config.describe("MCAutoApple") == nil)
 assert(loaded.config.defaults().MCSpearReturnMace == true)
 assert(loaded.config.validatePatch({ MCSpearReturnMace = false, MCSpearMaceKind = "Breach" }))
 assert(type(loaded.permissions.resolve("mcpspear", loaded).Native.lunge) == "function")

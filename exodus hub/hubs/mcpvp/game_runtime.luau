@@ -161,8 +161,7 @@ function Runtime.bind(loaded)
         end
         survival.move(snap)
         local current = target.current(snap)
-        local focus = loaded.utils.getConfigValue("MCAimLock")
-          and target.lock(snap, native.weapon(snap, current) or snap.tool) or nil
+        local focus = loaded.utils.getConfigValue("MCAimLock") and target.lock(snap, native.weapon(snap, current) or snap.tool) or nil
         if loaded.mcpcamera.manual() then
           aim.manual(snap, current and current.character)
           if not focus then
@@ -279,9 +278,7 @@ function Runtime.createAPI(loaded)
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,
     },
-    createActions = function()
-      return { states = { onEatApple = loaded.mcpapple.busy } }
-    end,
+    createActions = function() return { states = { onEatApple = loaded.mcpapple.busy } } end,
     getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history() } end,
     updateBlockers = {
       loaded.mcpspear.busy,

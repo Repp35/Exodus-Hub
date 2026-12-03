@@ -2,7 +2,22 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow", "MCFreeControls", "MCAutoApple", "MCAutoAppleBallVisible", "MCAutoAppleBallScale", "MCAutoAppleBallSquare", "MCAutoAppleBallX", "MCAutoAppleBallY", "MCAutoAppleKeybind", "MCCrystalHighRiskRadius" },
+  legacy = {
+    "MCAimStrength",
+    "MCAimSide",
+    "MCCritJump",
+    "MCCombatStartHits",
+    "MCCombatStartWindow",
+    "MCFreeControls",
+    "MCAutoApple",
+    "MCAutoAppleBallVisible",
+    "MCAutoAppleBallScale",
+    "MCAutoAppleBallSquare",
+    "MCAutoAppleBallX",
+    "MCAutoAppleBallY",
+    "MCAutoAppleKeybind",
+    "MCCrystalHighRiskRadius",
+  },
   defaults = {
     MCAimLock = true,
     MCAimAssist = true,
@@ -46,7 +61,6 @@ Options.tuning = {
   pearlMaxFlight = 3,
   pursuitMaxFlight = 3,
   autoPearlMaxFlight = 1.5,
-  autoPearlDecisionSeconds = 0.2,
   autoPearlChaseSeconds = 2.5,
 }
 function Options.setup() return true end

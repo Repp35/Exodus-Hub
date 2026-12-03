@@ -4,6 +4,8 @@ local Geometry = {}
 local units, world, players, weapons, boxes, shields, rules, gameConfig, collision
 local scene
 local storage, nextScan = nil, 0
+local statCache = setmetatable({}, { __mode = "k" })
+local EMPTY = {}
 local function library(name, methods)
   local source = storage:FindFirstChild(name)
   if not source then
@@ -46,13 +48,19 @@ function Geometry.setup(deps)
 end
 function Geometry.stats(tool)
   if not tool or not Geometry.ready() then
-    return {}
+    return EMPTY
   end
   local value = weapons.Stats(tool)
   if value == nil then
-    return {}
+    return EMPTY
   end
-  return { type = value.type, speed = value.speed, reach = value.reachBlocks or units.toBlocks(value.reach), damage = value.damage }
+  local reach = value.reachBlocks or units.toBlocks(value.reach)
+  local cached = statCache[tool]
+  if not cached or cached.type ~= value.type or cached.speed ~= value.speed or cached.reach ~= reach or cached.damage ~= value.damage then
+    cached = { type = value.type, speed = value.speed, reach = reach, damage = value.damage }
+    statCache[tool] = cached
+  end
+  return cached
 end
 function Geometry.maceKind(tool)
   if not tool or Geometry.stats(tool).type ~= "mace" then
@@ -76,7 +84,7 @@ function Geometry.melee(tool)
 end
 function Geometry.swordMode(snap)
   local kind = Geometry.stats(snap.tool).type
-  return kind == "sword" or kind == "axe" or Geometry.maceKind(snap.tool) == "breach" and Geometry.grounded(snap)
+  return kind == "sword" or kind == "axe" or Geometry.maceKind(snap.tool) == "breach" and (Geometry.grounded(snap) or Geometry.inWeb(snap))
 end
 function Geometry.blocking(character) return shields ~= nil and shields.IsBlocking(character) == true end
 function Geometry.allowed(character)
@@ -98,6 +106,14 @@ function Geometry.grounded(snap)
   local value = snap.character:GetAttribute("VoxelGrounded")
   return value == true or value == nil and snap.humanoid.FloorMaterial ~= Enum.Material.Air
 end
+function Geometry.inWeb(snap)
+  if snap.inWeb == nil then
+    snap.inWeb = snap.character:GetAttribute("InCobweb") == true or scene.inWeb(snap.root.Position)
+  end
+  return snap.inWeb
+end
+function Geometry.webs() return scene.webs() end
+function Geometry.worldReach(tool) return units.toWorld(Geometry.stats(tool).reach or 3) end
 -- Potions require current physical support, not a possibly stale grounded attribute.
 function Geometry.potionGrounded(snap)
   if
@@ -219,6 +235,10 @@ function Geometry.direction(snap, target, tool, horizontalMargin)
     return nil
   end
   local relative = units.toBlocks(snap.eye - target.root.Position)
+  local maximum = (Geometry.stats(tool).reach or 3) + 2
+  if relative:Dot(relative) > maximum * maximum then
+    return nil
+  end
   local crouch = target.character:GetAttribute("Sneaking") and 0.3 or 0
   local points = {
     Geometry.point(target.character, target.root),
@@ -394,8 +414,7 @@ function Geometry.jumpRisk(snap, position)
     return { min = at - units.offset(0.3, 1.25, 0.3), max = at + units.offset(0.3, 0.55, 0.3) }
   end
   local function intersects(low, high, box)
-    return box.max.X > low.X and box.min.X < high.X
-      and box.max.Y > low.Y and box.min.Y < high.Y and box.max.Z > low.Z and box.min.Z < high.Z
+    return box.max.X > low.X and box.min.X < high.X and box.max.Y > low.Y and box.min.Y < high.Y and box.max.Z > low.Z and box.min.Z < high.Z
   end
   local jump = units.toWorld(math.min(1, baseline and clearance(snap) or 1))
   local standing, jumping = body(position), body(position + Vector3.new(0, jump, 0))
@@ -542,6 +561,9 @@ function Geometry.jumpRisk(snap, position)
   return danger, nearest, peakDamage
 end
 function Geometry.pearlSafe(snap, landing)
+  if scene.inWeb(landing + units.offset(0, 1.25 + 3 / 64, 0)) then
+    return false
+  end
   local currentRisk, currentDistance = Geometry.jumpRisk(snap)
   local destinationRisk, destinationDistance = Geometry.jumpRisk(snap, landing + units.offset(0, 1.25, 0))
   return not destinationRisk or currentRisk and destinationDistance >= currentDistance
@@ -557,6 +579,9 @@ Geometry.__contract = {
     "eye",
     "gliding",
     "grounded",
+    "inWeb",
+    "webs",
+    "worldReach",
     "potionGrounded",
     "falling",
     "visible",
@@ -577,6 +602,6 @@ Geometry.__contract = {
     "blocking",
   },
   requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld" },
-  requiresMethods = { World = { "ray", "characters" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace" } },
+  requiresMethods = { World = { "ray", "characters", "inWeb", "webs" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace" } },
 }
 return Geometry

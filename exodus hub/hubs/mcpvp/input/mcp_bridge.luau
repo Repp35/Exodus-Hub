@@ -4,6 +4,7 @@ local Bridge = {}
 local utils, owner, nextScan = nil, nil, 0
 local functions, probes = {}, {}
 local scanDelay = 1
+local suspended = {}
 local names = {
   VoxelCombatClient = { performAttack = "attack" },
   ItemClient = { use = "use" },
@@ -139,9 +140,60 @@ function Bridge.upvalues(fn)
   local ok, values = pcall(getter, fn)
   return ok and type(values) == "table" and values or nil
 end
+function Bridge.suspendAuto(scope)
+  local env = type(getgenv) == "function" and getgenv() or _G
+  if type(env.getconnections) ~= "function" then
+    return false
+  end
+  local ok, connections = pcall(env.getconnections, game:GetService("RunService").Heartbeat)
+  if not ok or type(connections) ~= "table" then
+    return false
+  end
+  for _, connection in pairs(connections) do
+    local readable, fn, enabled = pcall(function() return connection.Function, connection.Enabled end)
+    if not readable or type(fn) ~= "function" or enabled ~= true or suspended[fn] then
+      continue
+    end
+    local scoped, environment = pcall(getfenv, fn)
+    local source = scoped and environment and environment.script
+    if typeof(source) ~= "Instance" then
+      continue
+    end
+    local combat = source.Name == "VoxelCombatClient" and source.Parent == utils.getLocalPlayer():FindFirstChild("PlayerScripts")
+    local repeated = source.Name == "ControllerInput" and source.Parent == game:GetService("ReplicatedStorage")
+    if not combat and not repeated then
+      continue
+    end
+    local identified = repeated
+    if combat then
+      for _, value in pairs(Bridge.upvalues(fn) or {}) do
+        if type(value) == "function" then
+          local named, name = pcall(debug.info, value, "n")
+          if named and (name == "performAttack" or name == "autoSmashTarget") then
+            identified = true
+            break
+          end
+        end
+      end
+    end
+    if identified then
+      local disabled = pcall(function() connection:Disable() end)
+      if disabled then
+        suspended[fn] = connection
+        scope.add(function()
+          if suspended[fn] == connection then
+            suspended[fn] = nil
+            pcall(function() connection:Enable() end)
+          end
+        end)
+      end
+    end
+  end
+  return next(suspended) ~= nil
+end
 function Bridge.teardown()
   owner, functions, probes, nextScan, scanDelay = nil, {}, {}, 0, 1
 end
 Bridge.__contract =
-  { provides = { "setup", "get", "upvalues", "teardown" }, requires = { Utils = "utils" }, requiresMethods = { Utils = { "getLocalPlayer" } } }
+  { provides = { "setup", "get", "upvalues", "suspendAuto", "teardown" }, requires = { Utils = "utils" }, requiresMethods = { Utils = { "getLocalPlayer" } } }
 return Bridge

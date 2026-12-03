@@ -35,7 +35,8 @@ local function candidate(player, snap, range)
   if distance > range then
     return nil
   end
-  local result = { player = player, character = character, root = root, humanoid = human, distance = distance }
+  local result = cached and cached.character == character and cached or {}
+  result.player, result.character, result.root, result.humanoid, result.distance = player, character, root, human, distance
   snap.candidates[player] = result
   return result
 end

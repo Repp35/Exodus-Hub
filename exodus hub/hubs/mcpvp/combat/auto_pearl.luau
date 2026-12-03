@@ -2,9 +2,10 @@
 --!optimize 2
 local Pearl = {}
 local native, geometry, target, units, ballistics, tuning, utils, prediction, actions, scene, navigator, aim
-local shot, motion, pursuit, queued, rangeState
-local plan, eligible
-local retryAt = 0
+local shot, motion, pursuit, rangeState
+local plan, eligible, advance
+local retryAt, webPlanAt = 0, 0
+local webSearch
 local speed, gravity, drag, inheritance = 30, 12, 0.99, 0
 local renderLead, measuredLatency = 1 / 60, nil
 function Pearl.setup(deps)
@@ -20,8 +21,7 @@ local function restore(snap)
   if shot.restored then
     return true
   end
-  shot.restored = snap.tool ~= nil and snap.tool ~= shot.tool
-    or native.restore(snap, shot.previous, true, shot.selection)
+  shot.restored = snap.tool ~= nil and snap.tool ~= shot.tool or native.restore(snap, shot.previous, true, shot.selection)
   return shot.restored
 end
 local function discard(snap, reason)
@@ -40,7 +40,8 @@ function Pearl.reset(manual)
     restore(snap)
   end
   discard(snap, "reset")
-  motion, pursuit, queued, rangeState, retryAt = nil, nil, nil, nil, 0
+  motion, pursuit, rangeState, retryAt, webPlanAt = nil, nil, nil, 0, 0
+  webSearch = nil
 end
 function Pearl.busy() return shot ~= nil and shot.phase ~= "flight" end
 function Pearl.pending() return shot ~= nil or pursuit ~= nil end
@@ -57,51 +58,44 @@ function Pearl.cancelEscape(snap)
     discard(snap, "totem_available")
   end
 end
-local function abandon(snap, value)
-  queued = nil
-  target.abandon(snap, value)
-end
+local function abandon(snap, value) target.abandon(snap, value) end
+local function chaseWeapon(snap) return geometry.melee(snap.tool) and not geometry.gliding(snap) and not geometry.inWeb(snap) and not native.manualItem(snap) end
 function Pearl.trackRange(snap)
   local value = target.current(snap)
-  if not value or not target.initiated(snap, value) then
-    queued, rangeState = nil, nil
+  if not utils.getConfigValue("MCAutoPearl") or not value or not target.initiated(snap, value) or not chaseWeapon(snap) or shot or pursuit then
+    rangeState = nil
     return
   end
-  if shot or pursuit then
-    return
-  end
-  if value.mode == "mace" then
-    queued, rangeState = nil, nil
-    return
-  end
-  local reachable = geometry.direction(snap, value, native.weapon(snap, value) or snap.tool) ~= nil
-  local same = rangeState and rangeState.id == value.id and rangeState.character == value.character
+  local reachable = geometry.direction(snap, value, snap.tool) ~= nil
+  local wind = snap.player:GetAttribute("ItemCooldown_WindCharge")
+  local same = rangeState
+    and rangeState.id == value.id
+    and rangeState.character == value.character
+    and rangeState.selection == snap.selection
+    and rangeState.tool == snap.tool
+    and rangeState.wind == wind
   if not same then
-    rangeState = { id = value.id, character = value.character }
-  end
-  if reachable then
-    rangeState.attempted = false
-    queued = nil
+    rangeState = { id = value.id, character = value.character, selection = snap.selection, tool = snap.tool, inside = reachable, wind = wind }
     return
   end
-  if rangeState.attempted or not utils.getConfigValue("MCAutoPearl") then
+  local exited = rangeState.inside and not reachable
+  rangeState.inside = reachable
+  if not exited then
     return
   end
-  -- A transient cooldown or view change must not discard the engaged opponent.
-  if snap.now < retryAt or not eligible(snap) or not aim.looking(snap, value, 0) then
-    queued = nil
+  -- Consume the edge before checking any condition. An unavailable shot never waits or retries.
+  if not utils.getConfigValue("MCAutoPearl") or snap.now < retryAt or not eligible(snap) or not aim.looking(snap, value, 0) then
     return
   end
-  if queued and snap.now <= queued.deadline or snap.now < (rangeState.planAt or 0) then
-    return
-  end
-  rangeState.planAt = snap.now + 0.05
   local route = plan(snap, value, false)
-  if not route then
-    queued = nil
-    return
+  if route and Pearl.launch(snap, route) then
+    shot.chosen, shot.automatic = value, true
+    advance(snap)
+    if shot and shot.phase == "equip" then
+      restore(snap)
+      discard(snap, "missed_edge")
+    end
   end
-  queued = { value = value, route = route, at = snap.now, deadline = snap.now + tuning.autoPearlDecisionSeconds }
 end
 function Pearl.observe(snap)
   if snap.pearlObserved then
@@ -236,8 +230,20 @@ function Pearl.route(snap, position, elevated)
   if (landing - units.toBlocks(snap.root.Position)).Magnitude < 1.5 then
     return nil
   end
-  local direction, duration =
-    ballistics.solve(origin, landing, speed, gravity, ray, tuning.pearlMaxFlight, drag, units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance)
+  if scene.inWeb(floor.Position + units.offset(0, 1.25 + 3 / 64, 0)) then
+    return nil
+  end
+  local direction, duration = ballistics.solve(
+    origin,
+    landing,
+    speed,
+    gravity,
+    ray,
+    tuning.pearlMaxFlight,
+    drag,
+    units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance,
+    geometry.inWeb(snap) and snap.root.Position or nil
+  )
   return direction
       and geometry.pearlSafe(snap, units.toWorld(landing))
       and { direction = direction, duration = duration, landing = landing, origin = origin, hop = true }
@@ -246,6 +252,9 @@ end
 plan = function(snap, value, pursuing)
   if pursuing then
     return navigator.plan(snap, value, { speed = speed, gravity = gravity, drag = drag, inheritance = inheritance })
+  end
+  if scene.inWeb(value.root.Position) then
+    return nil
   end
   local weapon = native.weapon(snap, value) or shot and shot.previous or snap.tool
   if not geometry.melee(weapon) then
@@ -279,12 +288,11 @@ plan = function(snap, value, pursuing)
   local inherited = units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance
   -- Try the current body first, then progressively lower points inside its hitbox.
   local bottom = body.Y - 1.25 + 0.08
-  local function canReach(landing, opponentPosition)
-    return geometry.reachableFrom(snap, value, weapon, units.toWorld(landing), units.toWorld(opponentPosition))
-  end
+  local function canReach(landing, opponentPosition) return geometry.reachableFrom(snap, value, weapon, units.toWorld(landing), units.toWorld(opponentPosition)) end
   for index = 0, 12 do
     local point = Vector3.new(aimPoint.X, aimPoint.Y + (bottom - aimPoint.Y) * index / 12, aimPoint.Z)
-    local route = ballistics.opponent(origin, point, actor, others, speed, gravity, drag, inherited, ray, limit, tuning.pearlMaxFlight, canReach, tuning.autoPearlMaxFlight)
+    local route =
+      ballistics.opponent(origin, point, actor, others, speed, gravity, drag, inherited, ray, limit, tuning.pearlMaxFlight, canReach, tuning.autoPearlMaxFlight)
     if route and route.contact <= tuning.autoPearlMaxFlight and geometry.pearlSafe(snap, units.toWorld(route.landing)) then
       return route
     end
@@ -305,18 +313,19 @@ local function reject(snap, reason)
   restore(snap)
   discard(snap, reason)
   if automatic then
-    if rangeState then
-      rangeState.attempted = false
-    end
     retryAt = snap.now + 0.1
   end
 end
-local function advance(snap)
+advance = function(snap)
   if shot and shot.escape and native.hasTotem(snap) then
     Pearl.cancelEscape(snap)
     return
   end
   if not shot or shot.phase ~= "equip" then
+    return
+  end
+  if shot.automatic and (shot.planAt ~= snap.now or geometry.gliding(snap) or geometry.inWeb(snap)) then
+    reject(snap, "missed_edge")
     return
   end
   if snap.now >= shot.equipDeadline then
@@ -350,6 +359,21 @@ local function advance(snap)
   end
   if shot.manual then
     shot.plan.direction, shot.plan.origin = snap.camera.CFrame.LookVector, units.toBlocks(snap.eye)
+  end
+  local checked = ballistics.trace(
+    units.toBlocks(snap.eye),
+    shot.plan.direction,
+    speed,
+    gravity,
+    drag,
+    units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance,
+    params(snap),
+    tuning.pearlMaxFlight,
+    shot.webEscape and snap.root.Position or nil
+  )
+  if not checked or shot.webEscape and (not checked.floor or not checked.landing or not geometry.pearlSafe(snap, units.toWorld(checked.landing))) then
+    reject(snap, "unsafe_web_path")
+    return
   end
   shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
   shot.teleport, shot.serverRequestAt = snap.character:GetAttribute("PearlTeleportAt"), workspace:GetServerTimeNow()
@@ -395,10 +419,50 @@ function Pearl.aim(snap, dt)
   renderLead = math.clamp(dt or 1 / 60, 0, 0.05)
   return false -- native Use receives the direction; neither auto pearl nor pursuit rotates the camera
 end
+local function leaveWeb(snap)
+  if not geometry.inWeb(snap) then
+    webSearch = nil
+    return false
+  end
+  if geometry.gliding(snap) or not geometry.melee(snap.tool) or not utils.getConfigValue("MCAutoPearl") then
+    return false
+  end
+  pursuit, rangeState = nil, nil
+  if snap.now < webPlanAt or not eligible(snap) then
+    return false
+  end
+  local own = units.toBlocks(snap.root.Position)
+  if not webSearch or webSearch.character ~= snap.character or (own - webSearch.origin).Magnitude > 0.5 then
+    webSearch = { character = snap.character, origin = own, index = 0 }
+  end
+  -- Bound failed searches as well as successful throws; an enclosed web never runs 40 solvers in one frame.
+  webPlanAt = snap.now + 0.05
+  local radii = { 2, 3, 4, 6, 8 }
+  for _ = 1, 4 do
+    local index = webSearch.index
+    local radius, angle = radii[math.floor(index / 8) + 1], (index % 8) * math.pi / 4
+    webSearch.index = index + 1
+    local route = Pearl.route(snap, own + Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius), true)
+    if route and Pearl.launch(snap, route) then
+      shot.webEscape = true
+      webSearch = nil
+      advance(snap)
+      return true
+    end
+    if webSearch.index >= 40 then
+      webSearch, webPlanAt = nil, snap.now + 0.35
+      break
+    end
+  end
+  return false
+end
 function Pearl.prepare(snap)
   Pearl.observe(snap)
   if shot then
     advance(snap)
+    return
+  end
+  if leaveWeb(snap) then
     return
   end
   if pursuit then
@@ -435,24 +499,6 @@ function Pearl.prepare(snap)
     end
     return
   end
-  local opportunity = queued
-  if not opportunity then
-    return
-  end
-  queued = nil
-  local value = target.current(snap)
-  if not value or value.character ~= opportunity.value.character then
-    return
-  end
-  if snap.now > opportunity.deadline or not eligible(snap) or not utils.getConfigValue("MCAutoPearl") or not aim.looking(snap, value, 0) then
-    return
-  end
-  if Pearl.launch(snap, opportunity.route) then
-    shot.chosen, shot.automatic = value, true
-    rangeState.attempted = true
-    shot.planAt = opportunity.at
-    advance(snap)
-  end
 end
 function Pearl.pursuing() return pursuit ~= nil end
 function Pearl.pursue(snap)
@@ -460,7 +506,7 @@ function Pearl.pursue(snap)
   if not value or pursuit then
     return false
   end
-  queued, retryAt = nil, 0
+  rangeState, retryAt = nil, 0
   target.pursue(snap, value)
   pursuit = { value = value, character = snap.character, selection = snap.selection, weapon = native.weapon(snap, value) or snap.tool }
   return true
@@ -504,10 +550,10 @@ Pearl.__contract = {
   },
   requiresMethods = {
     Navigator = { "plan" },
-    World = { "ray", "characters" },
+    World = { "ray", "characters", "inWeb" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem", "hasTotem" },
-    Geometry = { "direction", "pearlSafe", "melee", "swordMode", "point", "visible", "windCharge", "stats", "reachableFrom" },
+    Geometry = { "inWeb", "gliding", "direction", "pearlSafe", "melee", "swordMode", "point", "visible", "windCharge", "stats", "reachableFrom" },
     Target = {
       "initiated",
       "current",
@@ -524,7 +570,7 @@ Pearl.__contract = {
       "arrived",
     },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
-    Ballistics = { "solve", "intercept", "direct", "opponent" },
+    Ballistics = { "solve", "intercept", "direct", "opponent", "trace" },
     Utils = { "getConfigValue", "recordError" },
     Aim = { "looking" },
     Prediction = { "sample", "actor" },

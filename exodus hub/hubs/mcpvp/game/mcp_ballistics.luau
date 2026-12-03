@@ -2,10 +2,11 @@
 --!native
 --!optimize 2
 local Ballistics = {}
-local units
+local units, scene
 local STEP = 0.05
+local AXES = { "X", "Y", "Z" }
 function Ballistics.setup(deps)
-  units = deps.Units
+  units, scene = deps.Units, deps.World
   return true
 end
 -- Exact sums for move -> drag -> gravity, including the fractional final tick.
@@ -20,6 +21,9 @@ local function coefficients(time, drag)
   return STEP * sum + fraction * power, STEP / (1 - drag) * (STEP * (n - sum) + fraction * (1 - power))
 end
 local function safeFloor(hit, destination, params)
+  if scene.inWeb(hit.Position + units.offset(0, 1.25 + 3 / 64, 0)) then
+    return false
+  end
   if hit.Normal.Y < 0.65 or hit.Material == Enum.Material.Water or (units.toBlocks(hit.Position) - destination).Magnitude > 15 / 32 then
     return false
   end
@@ -43,11 +47,15 @@ local function safeFloor(hit, destination, params)
   end
   return true
 end
-local function clear(origin, velocity, gravity, drag, duration, destination, params)
+local function clear(origin, velocity, gravity, drag, duration, destination, params, exitFrom)
   local position = origin
   for _ = 1, math.ceil((duration + STEP) / STEP) do
     local offset = velocity * STEP
     local hit = workspace:Raycast(units.toWorld(position), units.toWorld(offset), params)
+    local web = scene.webHit(units.toWorld(position), units.toWorld(offset), exitFrom)
+    if web and (not hit or web <= hit.Distance) then
+      return false
+    end
     if hit then
       return safeFloor(hit, destination, params)
     end
@@ -57,7 +65,7 @@ local function clear(origin, velocity, gravity, drag, duration, destination, par
   return false
 end
 -- Positions are blocks; speed is blocks/s and gravity is blocks/s^2.
-function Ballistics.solve(origin, destination, speed, gravity, params, maxFlight, drag, inherited)
+function Ballistics.solve(origin, destination, speed, gravity, params, maxFlight, drag, inherited, exitFrom)
   drag, maxFlight = drag or 0.99, maxFlight or 6
   if speed <= 0 or gravity <= 0 or drag <= 0 or drag > 1 or maxFlight <= STEP then
     return nil
@@ -87,7 +95,7 @@ function Ballistics.solve(origin, destination, speed, gravity, params, maxFlight
       local duration = (left + right) * 0.5
       local _, velocity = required(duration)
       local direction = velocity.Unit
-      if clear(origin, direction * speed + inherited, gravity, drag, duration, destination, params) then
+      if clear(origin, direction * speed + inherited, gravity, drag, duration, destination, params, exitFrom) then
         return direction, duration
       end
     end
@@ -95,9 +103,37 @@ function Ballistics.solve(origin, destination, speed, gravity, params, maxFlight
   end
   return nil
 end
+-- Validate the actual submitted arc, including manual throws and late map changes.
+function Ballistics.trace(origin, direction, speed, gravity, drag, inherited, params, maxFlight, exitFrom)
+  local position, velocity = origin, direction * speed + (inherited or Vector3.zero)
+  for tick = 1, math.ceil(maxFlight / STEP) do
+    local offset = velocity * STEP
+    local hit = workspace:Raycast(units.toWorld(position), units.toWorld(offset), params)
+    local web = scene.webHit(units.toWorld(position), units.toWorld(offset), exitFrom)
+    if web and (not hit or web <= hit.Distance) then
+      return nil
+    end
+    if hit then
+      local landing = units.toBlocks(hit.Position)
+      if scene.inWeb(hit.Position + units.offset(0, 1.25 + 3 / 64, 0)) then
+        return nil
+      end
+      return {
+        direction = direction,
+        origin = origin,
+        landing = landing,
+        duration = (tick - 1) * STEP + STEP * hit.Distance / math.max(0.001, units.toWorld(offset.Magnitude)),
+        floor = safeFloor(hit, landing, params),
+      }
+    end
+    position += offset
+    velocity = velocity * drag - Vector3.new(0, gravity * STEP, 0)
+  end
+  return { direction = direction, origin = origin, duration = maxFlight }
+end
 local function boxFraction(origin, delta, low, high)
   local near, far = 0, 1
-  for _, axis in ipairs({ "X", "Y", "Z" }) do
+  for _, axis in ipairs(AXES) do
     if math.abs(delta[axis]) < 1e-8 then
       if origin[axis] < low[axis] or origin[axis] > high[axis] then
         return nil
@@ -134,6 +170,10 @@ local function hitsPlayer(origin, velocity, gravity, drag, duration, target, oth
   for _ = 1, math.ceil((duration + 0.5) / STEP) do
     local offset = velocity * STEP
     local hit = workspace:Raycast(units.toWorld(position), units.toWorld(offset), params)
+    local web = scene.webHit(units.toWorld(position), units.toWorld(offset))
+    if web and (not hit or web <= hit.Distance) then
+      return nil
+    end
     local fraction = actorHit(position, offset, target, time, STEP, 0.06)
     local solid = hit and hit.Distance / units.toWorld(offset.Magnitude) or math.huge
     for _, other in ipairs(others) do
@@ -215,6 +255,10 @@ function Ballistics.opponent(origin, aimPoint, target, others, speed, gravity, d
   for _ = 1, math.ceil(maxFlight / STEP) do
     local offset = velocity * STEP
     local hit = workspace:Raycast(units.toWorld(position), units.toWorld(offset), params)
+    local web = scene.webHit(units.toWorld(position), units.toWorld(offset))
+    if web and (not hit or web <= hit.Distance) then
+      return nil
+    end
     local solid = hit and hit.Distance / math.max(1e-8, units.toWorld(offset.Magnitude)) or math.huge
     local fraction = actorHit(position, offset, target, time, STEP, 0.06)
     for _, other in ipairs(others) do
@@ -231,8 +275,12 @@ function Ballistics.opponent(origin, aimPoint, target, others, speed, gravity, d
       local at = time + STEP * solid
       local expected = target.predict(at)
       local gap = impact - expected
-      if not contact or (gap * Vector3.new(1, 0, 1)).Magnitude > maxMissDistance + 0.3
-        or not safeFloor(hit, impact, params) or not canReach(impact, expected) then
+      if
+        not contact
+        or (gap * Vector3.new(1, 0, 1)).Magnitude > maxMissDistance + 0.3
+        or not safeFloor(hit, impact, params)
+        or not canReach(impact, expected)
+      then
         return nil
       end
       return { direction = direction, duration = at, contact = contact, landing = impact, origin = origin }
@@ -323,8 +371,8 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
   return nil, outsideView and "view" or nil
 end
 Ballistics.__contract = {
-  provides = { "setup", "solve", "intercept", "direct", "opponent" },
-  requires = { Units = "mcpunits" },
-  requiresMethods = { Units = { "toBlocks", "toWorld", "offset" } },
+  provides = { "setup", "solve", "intercept", "direct", "opponent", "trace" },
+  requires = { Units = "mcpunits", World = "mcpworld" },
+  requiresMethods = { Units = { "toBlocks", "toWorld", "offset" }, World = { "inWeb", "webHit" } },
 }
 return Ballistics

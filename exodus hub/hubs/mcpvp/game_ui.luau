@@ -2,8 +2,13 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
-  { title = "Comer maçã", label = "MAÇÃ", action = "onEatApple", prefix = "MCEatAppleBall",
-    description = "Come uma maçã e volta ao item anterior. Toque novamente para cancelar." },
+  {
+    title = "Comer maçã",
+    label = "MAÇÃ",
+    action = "onEatApple",
+    prefix = "MCEatAppleBall",
+    description = "Come uma maçã e volta ao item anterior. Toque novamente para cancelar.",
+  },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
   { title = "Assistência de mira", label = "MIRA", key = "MCAimAssist", prefix = "MCAimAssistBall" },
@@ -287,7 +292,17 @@ GameUI.definition = {
 GameUI.__config = {
   schema = {},
   defaults = {},
-  legacy = { "MCMiniSettings", "MCAdvancedSettings", "MCAppleBallVisible", "MCAppleBallScale", "MCAppleBallSquare", "MCAppleBallX", "MCAppleBallY", "MCEatAppleBallVisible", "MCSpearBallVisible" },
+  legacy = {
+    "MCMiniSettings",
+    "MCAdvancedSettings",
+    "MCAppleBallVisible",
+    "MCAppleBallScale",
+    "MCAppleBallSquare",
+    "MCAppleBallX",
+    "MCAppleBallY",
+    "MCEatAppleBallVisible",
+    "MCSpearBallVisible",
+  },
 }
 for _, ball in ipairs(miniBalls) do
   for _, key in ipairs({ ball.visibleKey, ball.squareKey }) do

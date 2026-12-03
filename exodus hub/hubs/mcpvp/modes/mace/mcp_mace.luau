@@ -33,7 +33,6 @@ function Mace.reset(manual)
   cycle.cancel(windAction, snap, "reset")
   windAction, visualAim = nil, nil
   clear(snap)
-  owner, spent = nil, false
   if not snap or not geometry.windCharge(snap.tool) then
     windTool, windCount, windCharacter, windSelection = nil, nil, nil, nil
   end
@@ -75,14 +74,25 @@ local function weapon(snap)
 end
 function Mace.releaseAttack()
   action, visualAim, windVisual = nil, nil, nil
-  spent = false
   native.clearAim("mace")
 end
 function Mace.releaseAim()
   visualAim, windVisual = nil, nil
   native.clearAim("mace")
 end
+local function observeFall(snap)
+  if owner ~= snap.character then
+    owner, spent = snap.character, false
+  elseif spent and not geometry.inWeb(snap) then
+    local velocity = snap.root.AssemblyLinearVelocity.Y
+    -- A web's zero velocity/fall-distance reset is not another fall.
+    if geometry.grounded(snap) and math.abs(velocity) < 0.1 or velocity > 0.1 and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) <= 0 then
+      spent = false
+    end
+  end
+end
 function Mace.canUse(snap)
+  observeFall(snap)
   return enabled()
     and not inventory.manual()
     and weapon(snap) ~= nil
@@ -225,19 +235,12 @@ function Mace.confirmHit(snap, blocked, value, operation)
     end
     action.confirmed = not blocked
     action.rejected = blocked == true
-    spent = action.confirmed
     return true
   end
   return false
 end
 function Mace.prepare(snap)
-  if owner ~= snap.character then
-    clear(snap)
-    owner, spent = snap.character, false
-  end
-  if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y >= 0 then
-    spent = false
-  end
+  observeFall(snap)
   if action and snap.now - action.at >= 3 then
     clear(snap)
     return false
@@ -259,8 +262,8 @@ function Mace.prepare(snap)
     if snap.now - action.at < 1 / 15 then
       return true
     end
-    action.rejected = nil
-    action.phase, action.swing = "fall", snap.character:GetAttribute("LocalAttackSwing")
+    clear(snap)
+    return false
   end
   if spent then
     clear(snap)
@@ -335,7 +338,8 @@ function Mace.strike(snap)
   if direction then
     sent, operation = native.smash(snap, chosen, direction)
   end
-  if sent then
+  if operation then
+    spent = true
     local engaged = target.engage(snap, chosen, "mace")
     if engaged then
       chosen = engaged
@@ -475,7 +479,7 @@ Mace.__contract = {
       "renderAim",
       "clearAim",
     },
-    Geometry = { "grounded", "gliding", "maceKind", "stats", "melee", "windCharge", "maceDirection", "point", "swordMode", "blocking" },
+    Geometry = { "inWeb", "grounded", "gliding", "maceKind", "stats", "melee", "windCharge", "maceDirection", "point", "swordMode", "blocking" },
     Target = { "mace", "engage" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },

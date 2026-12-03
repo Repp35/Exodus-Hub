@@ -15,6 +15,7 @@ local actions
 local jumpAction, sprintAction, resumeAction
 local holdingUse, itemLock
 local pendingAttacks, visualHits = {}, {}
+local libraries = {}
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
     if restoreAim then
@@ -26,8 +27,35 @@ local function releaseStaleInput()
 end
 local function library(name)
   local source = storage:FindFirstChild(name)
+  local cached = libraries[name]
+  if cached and cached.source == source then
+    return cached.value
+  end
   local ok, value = pcall(function() return source and require(source) end)
+  if ok and type(value) == "table" then
+    libraries[name] = { source = source, value = value }
+  end
   return ok and type(value) == "table" and value or nil
+end
+local function withoutWebCollision(snap, fn)
+  local reach = geometry.worldReach(snap.tool)
+  local changed = {}
+  local ok, result = pcall(function()
+    for _, part in ipairs(geometry.webs()) do
+      if part.Parent and part.CanCollide and (part.Position - snap.eye).Magnitude <= reach + part.Size.Magnitude * 0.5 then
+        changed[#changed + 1] = part
+        part.CanCollide = false
+      end
+    end
+    return fn()
+  end)
+  for _, part in ipairs(changed) do
+    pcall(function() part.CanCollide = true end)
+  end
+  if not ok then
+    error(result, 0)
+  end
+  return result
 end
 function Native.setup(deps)
   utils, bridge, geometry, inventory, actions = deps.Utils, deps.Bridge, deps.Geometry, deps.Inventory, deps.Actions
@@ -53,8 +81,13 @@ function Native.snapshot(now)
     return nil
   end
   local tool = character:FindFirstChildOfClass("Tool")
-  if itemLock and itemLock.character == character and itemLock.tool.Parent
-    and (tonumber(itemLock.tool:GetAttribute("Count")) or 1) > 0 and tool ~= itemLock.tool then
+  if
+    itemLock
+    and itemLock.character == character
+    and itemLock.tool.Parent
+    and (tonumber(itemLock.tool:GetAttribute("Count")) or 1) > 0
+    and tool ~= itemLock.tool
+  then
     Native.equip({ character = character, humanoid = human }, itemLock.tool)
     tool = character:FindFirstChildOfClass("Tool")
   end
@@ -120,7 +153,7 @@ function Native.find(snap, kind, hotbarOnly)
       tool
       and (tool.Parent == snap.character or tool.Parent == backpack)
       and (tonumber(tool:GetAttribute("Count")) or 1) > 0
-      and (geometry.stats(tool).type == kind or tool:GetAttribute("ClassItem") == kind)
+      and (tool:GetAttribute("ClassItem") == kind or geometry.stats(tool).type == kind)
     then
       return tool
     end
@@ -132,7 +165,7 @@ function Native.find(snap, kind, hotbarOnly)
     for _, tool in ipairs(parent and parent:GetChildren() or {}) do
       if
         tool:IsA("Tool")
-        and (geometry.stats(tool).type == kind or tool:GetAttribute("ClassItem") == kind)
+        and (tool:GetAttribute("ClassItem") == kind or geometry.stats(tool).type == kind)
         and (tonumber(tool:GetAttribute("Count")) or 1) > 0
       then
         return tool
@@ -143,8 +176,7 @@ function Native.find(snap, kind, hotbarOnly)
 end
 function Native.hasTotem(snap)
   if snap.totemAvailable == nil then
-    snap.totemAvailable = snap.character:GetAttribute("OffhandItem") == "totem"
-        and (tonumber(snap.character:GetAttribute("OffhandCount")) or 1) > 0
+    snap.totemAvailable = snap.character:GetAttribute("OffhandItem") == "totem" and (tonumber(snap.character:GetAttribute("OffhandCount")) or 1) > 0
       or Native.find(snap, "Totem") ~= nil
   end
   return snap.totemAvailable
@@ -365,6 +397,9 @@ local function call(action, snap, direction)
       return false
     end
     if fn then
+      if action == "Attack" then
+        return withoutWebCollision(snap, function() return fn(direction) ~= false end)
+      end
       return fn(direction) ~= false
     end
     if not controller or type(controller.BeginTouch) ~= "function" or type(controller.EndTouch) ~= "function" then
@@ -544,8 +579,14 @@ end
 function Native.attack(snap, value, _direction)
   -- Resolve contact at dispatch time, independently of the rendered camera turn.
   local live = Native.snapshot()
-  if not live or live.character ~= snap.character or live.selection ~= snap.selection
-    or live.tool ~= snap.tool or Native.blocked(live) or Native.charge(live) < 1 then
+  if
+    not live
+    or live.character ~= snap.character
+    or live.selection ~= snap.selection
+    or live.tool ~= snap.tool
+    or Native.blocked(live)
+    or Native.charge(live) < 1
+  then
     return false
   end
   local direction = geometry.direction(live, value, live.tool)
@@ -778,6 +819,7 @@ function Native.teardown()
   end
   hooked, original, hooker = nil, nil, nil
   Native.reset()
+  table.clear(libraries)
 end
 Native.__contract = {
   provides = {
@@ -826,6 +868,8 @@ Native.__contract = {
     Bridge = { "get" },
     Geometry = {
       "potionGrounded",
+      "webs",
+      "worldReach",
       "gliding",
       "maceDirection",
       "hit",

@@ -1,9 +1,10 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope, mace, apple
+local modules, scope, mace, apple, bridge
 function Input.setup(deps)
   mace, apple = deps.Mace, deps.Apple
+  bridge = deps.Bridge
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -82,7 +83,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
           return
         end
       end
-      if processed or native.isDispatching() or input:GetFocusedTextBox() then
+      if native.isDispatching() or input:GetFocusedTextBox() then
         return
       end
       local attack = controller and controller.Matches(event, "Attack") or not controller and event.UserInputType == Enum.UserInputType.MouseButton1
@@ -96,7 +97,18 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       if type(event) == "table" and event.RepeatedAttack then
         return
       end
+      if processed and not modules.mcpgeometry.inWeb(snap) then
+        return
+      end
       target.manual(snap, nil, true)
+      -- BlockBreakClient can consume the click on a web before the combat listener sees it.
+      if modules.mcpgeometry.inWeb(snap) and modules.mcpgeometry.swordMode(snap) and not native.blocked(snap) then
+        local chosen = target.current(snap)
+        if chosen and native.attack(snap, chosen) then
+          target.attacked(snap, chosen)
+        end
+        return
+      end
       if modules.utils.getConfigValue("MCAutoCrit") and not warned then
         local ready, reason = native.gate(gate)
         if not ready and reason then
@@ -134,8 +146,12 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       local current, lifetime = controller, inputScope
       local original = current.BeginTouch
       local function begin(action)
-        if apple.busy() and not native.isDispatching() and not modules.mcpinventory.isDispatching()
-          and (action == "Use" or action == "Attack" or action == "Drop" or action == "Inventory") then
+        if
+          apple.busy()
+          and not native.isDispatching()
+          and not modules.mcpinventory.isDispatching()
+          and (action == "Use" or action == "Attack" or action == "Drop" or action == "Inventory")
+        then
           return false
         end
         if lifetime.alive and not native.isDispatching() and not modules.mcpinventory.isDispatching() then
@@ -177,6 +193,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
 
   -- Input discovery is maintenance, independent of the physics decision path.
   local activation = scope
+  local nextAutoScan = 0
   local function maintain()
     if scope ~= activation or not activation.alive then
       return
@@ -186,6 +203,10 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       modules.utils.recordError("mcpvp.input", tostring(reason))
     end
     run("input.gate", native.gate, gate)
+    if os.clock() >= nextAutoScan then
+      nextAutoScan = os.clock() + 2
+      run("input.auto", bridge.suspendAuto, activation)
+    end
     activation.delay(0.5, maintain)
   end
   maintain()
@@ -202,13 +223,15 @@ Input.__contract = {
     Lifetime = "lifetime",
     Mace = "mcpmace",
     Apple = "mcpapple",
+    Bridge = "mcpbridge",
   },
   requiresMethods = {
     Mace = { "inRange" },
     Apple = { "busy" },
+    Bridge = { "suspendAuto" },
     Utils = { "isActive", "getConfigValue", "recordError" },
-    Native = { "blocked", "realAim", "isDispatching", "gate" },
-    Geometry = { "melee", "hit", "swordMode" },
+    Native = { "blocked", "realAim", "isDispatching", "gate", "attack" },
+    Geometry = { "melee", "hit", "swordMode", "inWeb" },
     Inventory = { "release", "isDispatching" },
     Supplies = { "release" },
     Lifetime = { "scope" },

@@ -110,13 +110,28 @@ function Apple.request(snap, previousTool)
   action = cycle.create(snap, "apple", tool, { hold = true, exclusive = true })
   action.previous = previousTool
   reservation = native.lockItem(snap, tool)
-  game:GetService("ContextActionService"):BindActionAtPriority(inputLock, function()
-    return Enum.ContextActionResult.Sink
-  end, false, Enum.ContextActionPriority.High.Value + 100,
-    Enum.KeyCode.One, Enum.KeyCode.Two, Enum.KeyCode.Three, Enum.KeyCode.Four,
-    Enum.KeyCode.Five, Enum.KeyCode.Six, Enum.KeyCode.Seven, Enum.KeyCode.Eight, Enum.KeyCode.Nine,
-    Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonR1,
-    Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2, Enum.UserInputType.MouseWheel)
+  game:GetService("ContextActionService"):BindActionAtPriority(
+    inputLock,
+    function() return Enum.ContextActionResult.Sink end,
+    false,
+    Enum.ContextActionPriority.High.Value + 100,
+    Enum.KeyCode.One,
+    Enum.KeyCode.Two,
+    Enum.KeyCode.Three,
+    Enum.KeyCode.Four,
+    Enum.KeyCode.Five,
+    Enum.KeyCode.Six,
+    Enum.KeyCode.Seven,
+    Enum.KeyCode.Eight,
+    Enum.KeyCode.Nine,
+    Enum.KeyCode.Q,
+    Enum.KeyCode.E,
+    Enum.KeyCode.ButtonL1,
+    Enum.KeyCode.ButtonR1,
+    Enum.KeyCode.ButtonL2,
+    Enum.KeyCode.ButtonR2,
+    Enum.UserInputType.MouseWheel
+  )
   Apple.step(snap)
   return true
 end
@@ -137,8 +152,7 @@ function Apple.step(snap)
   if done then
     local finished = action
     action = nil
-    if not finished.confirmed and not finished.cancelled and finished.tool.Parent
-      and (tonumber(finished.tool:GetAttribute("Count")) or 1) > 0 then
+    if not finished.confirmed and not finished.cancelled and finished.tool.Parent and (tonumber(finished.tool:GetAttribute("Count")) or 1) > 0 then
       action = cycle.create(snap, "apple", finished.tool, { hold = true, exclusive = true })
       action.previous = finished.previous
       reservation = reservation or native.lockItem(snap, finished.tool)

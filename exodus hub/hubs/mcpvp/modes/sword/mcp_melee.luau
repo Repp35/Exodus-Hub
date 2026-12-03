@@ -104,7 +104,7 @@ function Melee.prepare(snap)
     return
   end
   updateFlight(snap)
-  local risk = critical(snap) and geometry.jumpRisk(snap)
+  local risk = critical(snap) and (geometry.inWeb(snap) or geometry.jumpRisk(snap))
   if risk then
     blockCritical(snap)
   end
@@ -172,7 +172,7 @@ function Melee.strike(snap)
   if not value or native.blocked(snap) then
     return
   end
-  if cycle and critical(snap) and geometry.jumpRisk(snap) then
+  if cycle and critical(snap) and (geometry.inWeb(snap) or geometry.jumpRisk(snap)) then
     blockCritical(snap)
   end
   local tool
@@ -226,7 +226,7 @@ Melee.__contract = {
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "sprint", "blocked", "weapon", "equip", "charge", "jump", "jumpState", "attack" },
-    Geometry = { "grounded", "direction", "stats", "jumpRisk", "criticalWindow", "melee", "falling", "maceKind", "swordMode" },
+    Geometry = { "inWeb", "grounded", "direction", "stats", "jumpRisk", "criticalWindow", "melee", "falling", "maceKind", "swordMode" },
     Target = { "isCurrent", "near", "attacked" },
     Utils = { "getConfigValue" },
   },
