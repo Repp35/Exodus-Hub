@@ -2,7 +2,7 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow", "MCFreeControls", "MCAutoApple", "MCAutoAppleBallVisible", "MCAutoAppleBallScale", "MCAutoAppleBallSquare", "MCAutoAppleBallX", "MCAutoAppleBallY", "MCAutoAppleKeybind" },
+  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow", "MCFreeControls", "MCAutoApple", "MCAutoAppleBallVisible", "MCAutoAppleBallScale", "MCAutoAppleBallSquare", "MCAutoAppleBallX", "MCAutoAppleBallY", "MCAutoAppleKeybind", "MCCrystalHighRiskRadius" },
   defaults = {
     MCAimLock = true,
     MCAimAssist = true,
@@ -15,7 +15,6 @@ Options.__config = {
     MCAutoMace = false,
     MCMaceWindSwap = true,
     MCAutoPearl = true,
-    MCCrystalHighRiskRadius = 3,
     MCAutoRefill = true,
     MCAutoTotem = true,
   },
@@ -31,13 +30,9 @@ Options.__config = {
     MCAutoMace = "boolean",
     MCMaceWindSwap = "boolean",
     MCAutoPearl = "boolean",
-    MCCrystalHighRiskRadius = "rate",
     MCAutoRefill = "boolean",
     MCAutoTotem = "boolean",
   },
-}
-Options.__config.constraints = {
-  MCCrystalHighRiskRadius = { min = 1, max = 6 },
 }
 Options.tuning = {
   focusRangeBlocks = 5,
@@ -65,6 +60,7 @@ function Options.migrateConfig(data)
     "MCCombatStartWindow",
     "MCFreeControls",
     "MCAdvancedSettings",
+    "MCCrystalHighRiskRadius",
     "MCAutoApple",
     "MCAutoAppleBallVisible",
     "MCAutoAppleBallScale",

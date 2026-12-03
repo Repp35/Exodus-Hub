@@ -1,7 +1,7 @@
 -- [[ mcpgeometry ]]
 --!optimize 2
 local Geometry = {}
-local units, world, players, weapons, boxes, shields, rules, gameConfig, collision, utils
+local units, world, players, weapons, boxes, shields, rules, gameConfig, collision
 local scene
 local storage, nextScan = nil, 0
 local function library(name, methods)
@@ -38,7 +38,7 @@ function Geometry.ready()
 end
 function Geometry.setup(deps)
   units, world, players = deps.Units, deps.Utils.getWorkspace(), game:GetService("Players")
-  scene, utils = deps.World, deps.Utils
+  scene = deps.World
   storage, nextScan = game:GetService("ReplicatedStorage"), 0
   weapons, boxes, shields, rules, gameConfig, collision = nil, nil, nil, nil, nil, nil
   Geometry.ready()
@@ -374,17 +374,15 @@ end
 function Geometry.jumpRisk(snap, position)
   local baseline = position == nil
   if baseline and snap.crystalRisk then
-    return snap.crystalRisk[1], snap.crystalRisk[2]
+    return snap.crystalRisk[1], snap.crystalRisk[2], snap.crystalRisk[3]
   end
   local crystalConfig = gameConfig and gameConfig.Items and gameConfig.Items.EndCrystal
   local power = tonumber(crystalConfig and crystalConfig.power) or 6
-  -- The client dump exposes power, not the server's damage formula. This is an
-  -- explicit high-risk policy radius, excluding the outer low-damage blast area.
-  local highRadius = math.clamp(tonumber(utils.getConfigValue("MCCrystalHighRiskRadius")) or 3, 1, math.max(1, power))
-  local radius, blockSize = units.toWorld(highRadius), units.toWorld(1)
+  -- Minecraft Wiki: entity range = 2 * power; the crystal blast starts at its feet.
+  local radius, blockSize = units.toWorld(power * 2), units.toWorld(1)
   position = position or snap.root.Position
   local playerFeet = position - units.offset(0, 1.25, 0)
-  local nearest = math.huge
+  local nearest, peakDamage = math.huge, 0
   local ray = params(snap, true)
   local overlap = OverlapParams.new()
   overlap.FilterType, overlap.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
@@ -419,7 +417,7 @@ function Geometry.jumpRisk(snap, position)
   end
   local blastRay = RaycastParams.new()
   blastRay.FilterType, blastRay.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
-  blastRay.IgnoreWater = false
+  blastRay.IgnoreWater = true
   local ignored = table.clone(ray.FilterDescendantsInstances)
   for crystal in pairs(known) do
     ignored[#ignored + 1] = crystal
@@ -456,10 +454,17 @@ function Geometry.jumpRisk(snap, position)
     return true
   end
   local function exposed(origin, box)
-    for _, x in ipairs({ box.min.X + units.toWorld(1 / 64), box.max.X - units.toWorld(1 / 64) }) do
-      for _, y in ipairs({ box.min.Y + units.toWorld(1 / 64), box.max.Y - units.toWorld(1 / 64) }) do
-        for _, z in ipairs({ box.min.Z + units.toWorld(1 / 64), box.max.Z - units.toWorld(1 / 64) }) do
-          if world:Raycast(origin, Vector3.new(x, y, z) - origin, blastRay) then
+    -- Java exposure sampling uses the complete player collision box, not a fixed radius.
+    local size = units.toBlocks(box.max - box.min)
+    local sx, sy, sz = 1 / (size.X * 2 + 1), 1 / (size.Y * 2 + 1), 1 / (size.Z * 2 + 1)
+    local ox, oz = (1 - math.floor(1 / sx) * sx) / 2, (1 - math.floor(1 / sz) * sz) / 2
+    for x = 0, 1, sx do
+      for y = 0, 1, sy do
+        for z = 0, 1, sz do
+          local sample = box.min + (box.max - box.min) * Vector3.new(x, y, z) + units.offset(ox, 0, oz)
+          local offset = origin - sample
+          local hit = world:Raycast(sample, offset, blastRay)
+          if hit and hit.Distance < offset.Magnitude - units.toWorld(1 / 320) then
             return false
           end
         end
@@ -472,21 +477,24 @@ function Geometry.jumpRisk(snap, position)
     if height < -1 / 64 or height > 1 + 1 / 64 then
       return
     end
-    local origin = feet + units.offset(0, 1, 0)
+    local origin = feet
     for _, box in ipairs({ standing, jumping }) do
-      local dx = math.max(box.min.X - origin.X, origin.X - box.max.X, 0)
-      local dy = math.max(box.min.Y - origin.Y, origin.Y - box.max.Y, 0)
-      local dz = math.max(box.min.Z - origin.Z, origin.Z - box.max.Z, 0)
-      local distance = dx * dx + dy * dy + dz * dz
-      if distance <= radius * radius and exposed(origin, box) then
-        nearest = math.min(nearest, distance)
+      local entityFeet = Vector3.new((box.min.X + box.max.X) * 0.5, box.min.Y, (box.min.Z + box.max.Z) * 0.5)
+      local distance = (entityFeet - origin).Magnitude ^ 2
+      if distance < nearest and distance <= radius * radius and exposed(origin, box) then
+        local impact = math.clamp(1 - math.sqrt(distance) / radius, 0, 1)
+        local damage = 7 * power * (impact * impact + impact) + 1
+        -- Fully blocked/edge impacts deal only the minimum 1 damage, not a full-exposure hit.
+        if damage > 1 then
+          nearest, peakDamage = distance, damage
+        end
       end
     end
   end
   for _, feet in ipairs(crystals) do
     dangerous(feet)
   end
-  local seen = {}
+  local seen, sites = {}, {}
   for _, block in ipairs(world:GetPartBoundsInRadius(position, radius + units.toWorld(2), overlap)) do
     local key = string.lower(tostring(block:GetAttribute("BlockKey") or block.Name))
     if key ~= "obsidian" then
@@ -508,18 +516,30 @@ function Geometry.jumpRisk(snap, position)
         if not seen[id] then
           seen[id] = true
           local feet = Vector3.new((x + 0.5) * blockSize, top, (z + 0.5) * blockSize)
-          if placementClear(feet) then
-            dangerous(feet)
-          end
+          sites[#sites + 1] = feet
         end
       end
     end
   end
+  local function horizontalDistance(feet)
+    local dx, dz = feet.X - position.X, feet.Z - position.Z
+    return dx * dx + dz * dz
+  end
+  table.sort(sites, function(a, b) return horizontalDistance(a) < horizontalDistance(b) end)
+  for _, feet in ipairs(sites) do
+    -- A farther horizontal candidate cannot beat an already verified full-exposure hit.
+    if horizontalDistance(feet) >= nearest then
+      break
+    end
+    if placementClear(feet) then
+      dangerous(feet)
+    end
+  end
   local danger = nearest < math.huge
   if baseline then
-    snap.crystalRisk = { danger, nearest }
+    snap.crystalRisk = { danger, nearest, peakDamage }
   end
-  return danger, nearest
+  return danger, nearest, peakDamage
 end
 function Geometry.pearlSafe(snap, landing)
   local currentRisk, currentDistance = Geometry.jumpRisk(snap)
@@ -557,6 +577,6 @@ Geometry.__contract = {
     "blocking",
   },
   requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld" },
-  requiresMethods = { World = { "ray", "characters" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace", "getConfigValue" } },
+  requiresMethods = { World = { "ray", "characters" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace" } },
 }
 return Geometry
