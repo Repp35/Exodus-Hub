@@ -113,6 +113,7 @@ function Native.create(parent, definition)
   local cursor, strokes = createCursor(area)
   local cursorScale = instance("UIScale", {}, cursor)
   scope.add(runtime.mountLayer(gui, parent, definition.layer or 0))
+  gui.Parent = parent
   local function geometry()
     local size = area.AbsoluteSize
     return size, math.max(0, size.X - (diameter or 0)), math.max(0, size.Y - (diameter or 0))

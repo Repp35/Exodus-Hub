@@ -5,6 +5,14 @@
 local Controller = {}
 local callbacks, signals = {}, {}
 local dispatching = false
+local renderCallbacks, renderBound, rendering = {}, false, false
+local RENDER_BINDING = "ExodusUniversalBeforeRender"
+local function disconnectRender()
+  if renderBound then
+    game:GetService("RunService"):UnbindFromRenderStep(RENDER_BINDING)
+    renderBound = false
+  end
+end
 local function disconnectSignals()
   for _, connection in ipairs(signals) do
     connection:Disconnect()
@@ -40,7 +48,9 @@ end
 function Controller.setup() return true end
 function Controller.teardown()
   disconnectSignals()
+  disconnectRender()
   table.clear(callbacks)
+  table.clear(renderCallbacks)
   return true
 end
 function Controller.connectPhysics(scope, callback)
@@ -68,6 +78,55 @@ function Controller.connectPhysics(scope, callback)
     assert(before and after and before ~= after, "Two physics phases are required")
     signals[1] = before:Connect(function(first, second) step(second or first) end)
     signals[2] = after:Connect(step)
+  end
+end
+function Controller.connectRender(scope, callback)
+  assert(type(scope) == "table" and type(scope.add) == "function" and type(callback) == "function", "Invalid render subscription")
+  if not scope.alive then
+    return
+  end
+  local entry = { alive = true, callback = callback, scope = scope }
+  renderCallbacks[#renderCallbacks + 1] = entry
+  scope.add(function()
+    entry.alive = false
+    if not rendering then
+      local index = table.find(renderCallbacks, entry)
+      if index then
+        table.remove(renderCallbacks, index)
+      end
+      if #renderCallbacks == 0 then
+        disconnectRender()
+      end
+    end
+  end)
+  if not renderBound then
+    renderBound = true
+    game:GetService("RunService"):BindToRenderStep(RENDER_BINDING, Enum.RenderPriority.Last.Value + 1, function(dt)
+      rendering = true
+      local count = #renderCallbacks
+      for index = 1, count do
+        local item = renderCallbacks[index]
+        if item and item.alive and item.scope.alive then
+          local ok, reason = pcall(item.callback, dt)
+          if not ok then
+            if item.scope.fail then
+              item.scope.fail(reason)
+            else
+              warn("[Exodus Universal] " .. tostring(reason))
+            end
+          end
+        end
+      end
+      rendering = false
+      for index = #renderCallbacks, 1, -1 do
+        if not renderCallbacks[index].alive then
+          table.remove(renderCallbacks, index)
+        end
+      end
+      if #renderCallbacks == 0 then
+        disconnectRender()
+      end
+    end)
   end
 end
 function Controller.create(utils, lifetime, definition)
@@ -171,7 +230,7 @@ function Controller.create(utils, lifetime, definition)
 end
 Controller.__contract = {
   access = { default = "lifetime.manage" },
-  provides = { "setup", "teardown", "create", "connectPhysics" },
+  provides = { "setup", "teardown", "create", "connectPhysics", "connectRender" },
   requires = {},
 }
 return Controller

@@ -209,6 +209,31 @@ scope.destroy()
 services.RunService.PreSimulation:Fire(1 / 60)
 services.RunService.PostSimulation:Fire(1 / 60)
 assert(calls == 2)
+local renderCallback, renderPriority, renderBinds, renderUnbinds = nil, nil, 0, 0
+function services.RunService:BindToRenderStep(name, priority, callback)
+  assert(name == "ExodusUniversalBeforeRender")
+  renderCallback, renderPriority = callback, priority
+  renderBinds += 1
+end
+function services.RunService:UnbindFromRenderStep(name)
+  assert(name == "ExodusUniversalBeforeRender")
+  renderCallback = nil
+  renderUnbinds += 1
+end
+local first, second = loaded.lifetime.scope(), loaded.lifetime.scope()
+local firstCalls, secondCalls = 0, 0
+loaded.universalcontroller.connectRender(first, function() firstCalls += 1 end)
+loaded.universalcontroller.connectRender(second, function() secondCalls += 1 end)
+assert(renderBinds == 1 and renderPriority == Enum.RenderPriority.Last.Value + 1)
+renderCallback(1 / 60)
+assert(firstCalls == 1 and secondCalls == 1)
+first.destroy()
+renderCallback(1 / 60)
+assert(firstCalls == 1 and secondCalls == 2 and renderUnbinds == 0)
+second.destroy()
+assert(renderCallback == nil and renderUnbinds == 1)
+loaded.universalcontroller.connectRender(first, function() error("Destroyed scope was subscribed") end)
+assert(renderCallback == nil and renderBinds == 1)
 """)
 
 
@@ -245,7 +270,8 @@ binding.restore()
 assert(stored.Limit == 24)
 
 local world = services.Workspace
-world.CurrentCamera = { FieldOfView = 76 }
+world.CurrentCamera = node("Camera")
+world.CurrentCamera.FieldOfView = 76
 assert(loaded.fov.setValue(100))
 assert(loaded.fov.setEnabled(true))
 assert(world.CurrentCamera.FieldOfView == 100)

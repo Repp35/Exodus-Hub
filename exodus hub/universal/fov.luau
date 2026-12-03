@@ -44,14 +44,43 @@ function FOV.setup(deps)
     values.FieldOfView = math.clamp(tonumber(utils.getConfigValue("UniversalFOV")) or 70, 1, 120)
     return values
   end)
+  local applying = false
+  local function apply()
+    if applying then
+      return
+    end
+    applying = true
+    local ok, reason = pcall(binding.update)
+    applying = false
+    if not ok then
+      error(reason, 0)
+    end
+  end
   controller = deps.Controller.create(utils, deps.Lifetime, {
     key = "UniversalFOVEnabled",
     valueKey = "UniversalFOV",
     min = 1,
     max = 120,
-    start = function(scope) deps.Controller.connectPhysics(scope, binding.update) end,
+    start = function(scope)
+      local propertyConnection
+      local function watchCamera()
+        if propertyConnection then
+          scope.remove(propertyConnection)
+          propertyConnection = nil
+        end
+        local camera = Workspace.CurrentCamera
+        if camera then
+          propertyConnection = scope.connect(camera:GetPropertyChangedSignal("FieldOfView"), apply)
+        end
+        apply()
+      end
+      scope.connect(Workspace:GetPropertyChangedSignal("CurrentCamera"), watchCamera)
+      deps.Controller.connectPhysics(scope, apply)
+      deps.Controller.connectRender(scope, apply)
+      watchCamera()
+    end,
     stop = binding.restore,
-    update = binding.update,
+    update = apply,
   })
   return controller.sync()
 end
@@ -61,7 +90,7 @@ FOV.__contract = {
   requiresMethods = {
     Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
     Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
+    Controller = { "create", "connectPhysics", "connectRender" },
     Binding = { "create" },
   },
   provides = { "setup", "teardown", "setEnabled", "setValue" },
