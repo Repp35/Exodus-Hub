@@ -1,221 +1,110 @@
--- [[ shared, reversible scene optimization ]]
+-- [[ shared anti lag: lowest graphics, no visual effects, reversible properties ]]
 --!optimize 2
 -- @modules antilag
 local AntiLag = {}
-local utils, properties, spatial, lifetime, scheduler
-local session, observer
-local working, revision = false, 0
+local controller, enabled = nil, false
+local records, entries, cursor = {}, {}, 0
 local CONFIG = {
-  schema = { AntiLagEnabled = "boolean" },
-  defaults = { AntiLagEnabled = false },
-  legacy = {
-    "AntiLagDistanceCull",
-    "AntiLagRenderDistance",
-    "AntiLagKeepNear",
-    "AntiLagSimplifyFar",
-    "AntiLagRemoveEffects",
-    "AntiLagFlatMaterials",
-    "AntiLagLowestGraphics",
-    "AntiLagRemoveTextures",
-  },
+  schema = { AntiLagEnabled = "boolean" }, defaults = { AntiLagEnabled = false },
+  legacy = { "AntiLagDistanceCull", "AntiLagRenderDistance", "AntiLagKeepNear", "AntiLagSimplifyFar", "AntiLagRemoveEffects", "AntiLagFlatMaterials", "AntiLagLowestGraphics", "AntiLagRemoveTextures" },
 }
-local function setting(key)
-  local value = utils and utils.getConfigValue(key)
-  return if value == nil then CONFIG.defaults[key] else value
-end
-local function profile()
-  return {
-    StartEnabled = false,
-    CullEnabled = true,
-    CullDistance = 300,
-    CullKeepNear = 64,
-    SimplifyFar = true,
-    Particles = true,
-    TrailsAndBeams = true,
-    LegacyEffects = true,
-    FlatMaterials = true,
-    LowestGraphics = true,
-    PostEffects = true,
-    Lights = true,
-    Shadows = true,
-    FlatLighting = true,
-    FlatSky = true,
-    Atmosphere = true,
-    Clouds = true,
-    NoFog = true,
-    Water = true,
-    TransparentWater = false,
-    TerrainDecoration = true,
-    MaintainEffects = true,
-    RestoreLatest = false,
-    BudgetMs = 2,
-    MaxItemsPerFrame = 512,
-    ReapplyInterval = 0.1,
-  }
+local function remove(object)
+  local entry = entries[object]
+  if not entry then return end
+  if entry.connection then entry.connection:Disconnect() end
+  entry.binding.restore()
+  local last = records[#records]
+  records[entry.index], last.index = last, entry.index
+  records[#records], entries[object] = nil, nil
 end
 local function stop()
-  local owner = session
-  if not owner then
-    return
-  end
-  if owner.spatial then
-    owner.spatial:Destroy()
-  end
-  if owner.engine then
-    owner.engine:Destroy()
-    while owner.engine:GetStatus().Alive do
-      game:GetService("RunService").Heartbeat:Wait()
-    end
-  end
-  owner.scope.destroy()
-  if session == owner then
-    session = nil
-  end
-end
-local function start()
-  local settings
-  pcall(function() settings = UserSettings():GetService("UserGameSettings") end)
-  local owner = { scope = lifetime.scope(), detail = setmetatable({}, { __mode = "k" }), profile = profile() }
-  session = owner
-  owner.engine = properties.create({
-    Workspace = workspace,
-    Lighting = game:GetService("Lighting"),
-    RunService = game:GetService("RunService"),
-    CollectionService = game:GetService("CollectionService"),
-    GameSettings = settings,
-    Roots = { workspace, game:GetService("Lighting") },
-    PhasesPerFrame = 2,
-    ConnectPhysics = function(callback)
-      local scope = owner.scope.child()
-      scheduler.connectPhysics(scope, callback)
-      return { Disconnect = scope.destroy }
-    end,
-    ExtraPolicy = function(object, target, watch)
-      local state = owner.detail[object]
-      if state == "hidden" then
-        target.LocalTransparencyModifier = 1
-      elseif state == "simple" then
-        target.Reflectance = 0
-        if object:IsA("MeshPart") then
-          target.RenderFidelity = Enum.RenderFidelity.Performance
-        end
-      end
-      return target, watch
-    end,
-  }, owner.profile)
-  owner.spatial = spatial.create({
-    Workspace = workspace,
-    ConnectPhysics = function(callback)
-      local scope = owner.scope.child()
-      scheduler.connectPhysics(scope, callback)
-      return { Disconnect = scope.destroy }
-    end,
-    GetFocusPosition = function()
-      local player = utils.getLocalPlayer()
-      local root = player and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-      return root and root.Position
-    end,
-    OnState = function(object, state)
-      owner.detail[object] = state
-      owner.engine:RefreshInstance(object, false)
-    end,
-  }, function(key) return owner.engine:GetOption(key) end)
-  owner.engine:SetEnabled(true)
-  owner.spatial:SetEnabled(owner.profile.CullEnabled or owner.profile.SimplifyFar)
-end
-local function reconcile()
-  revision += 1
-  if working then
-    return
-  end
-  working = true
-  task.defer(function()
-    local seen
-    repeat
-      seen = revision
-      local ok, reason = pcall(function()
-        if utils and utils.isActive() and setting("AntiLagEnabled") then
-          if not session then
-            start()
-          else
-            local requested = profile()
-            session.engine:SetOptions(requested)
-            session.profile = requested
-            session.spatial:SetEnabled(requested.CullEnabled or requested.SimplifyFar)
-            session.spatial:Refresh()
-          end
-        else
-          stop()
-        end
-      end)
-      if not ok then
-        local reporting = utils
-        local restored, restoreError = pcall(stop)
-        if reporting then
-          reporting.recordError("AntiLag", tostring(reason))
-          reporting.setConfig({ AntiLagEnabled = false })
-        end
-        if not restored then
-          warn("[Exodus AntiLag] " .. tostring(restoreError))
-        end
-      end
-    until seen == revision
-    working = false
-  end)
-end
-function AntiLag.setEnabled(enabled)
-  if not utils then
-    return false, "recurso indisponível"
-  end
-  return utils.setConfig({ AntiLagEnabled = enabled == true })
-end
-function AntiLag.getStatus()
-  return {
-    enabled = session ~= nil,
-    busy = working,
-    engine = session and session.engine and session.engine:GetStatus(),
-    spatial = session and session.spatial and session.spatial:GetStatus(),
-  }
+  enabled = false
+  while #records > 0 do remove(records[#records].object) end
+  cursor = 0
 end
 function AntiLag.teardown()
-  utils = nil
-  revision += 1
-  if observer then
-    observer:Disconnect()
-    observer = nil
-  end
-  while working do
-    game:GetService("RunService").Heartbeat:Wait()
-  end
+  if controller then controller.destroy(); controller = nil end
   stop()
   return true
 end
+function AntiLag.setEnabled(value)
+  if not controller then return false, "recurso indisponível" end
+  return controller.setEnabled(value)
+end
+function AntiLag.getStatus() return { enabled = enabled, busy = false, instances = #records } end
 function AntiLag.setup(deps)
   AntiLag.teardown()
-  utils, properties, spatial, lifetime, scheduler = deps.Utils, deps.Properties, deps.Spatial, deps.Lifetime, deps.Controller
-  observer = utils.observeConfig(function(changes)
-    for key in pairs(changes) do
-      if CONFIG.schema[key] and (session or setting("AntiLagEnabled")) then
-        reconcile()
-        break
+  local world, lighting, graphics = deps.Utils.getWorkspace(), game:GetService("Lighting"), nil
+  pcall(function() graphics = UserSettings():GetService("UserGameSettings") end)
+  local invisible = NumberSequence.new(1)
+  local effectFolders = { Effects = true, VFX = true, VisualEffects = true, ClientEffects = true, LocalEffects = true, ParticleEffects = true }
+  local function values(object)
+    if object == graphics then return { SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1 } end
+    if object == lighting then return { GlobalShadows = false } end
+    if object:IsA("ParticleEmitter") then return { Enabled = false, Lifetime = NumberRange.new(0), Transparency = invisible } end
+    if object:IsA("Trail") or object:IsA("Beam") then return { Enabled = false, Transparency = invisible } end
+    if object:IsA("Highlight") then return { FillTransparency = 1, OutlineTransparency = 1 } end
+    if object:IsA("Explosion") or object:IsA("ForceField") then return { Visible = false } end
+    if object:IsA("Atmosphere") then return { Density = 0, Haze = 0, Glare = 0 } end
+    if object:IsA("Sky") then return { CelestialBodiesShown = false, StarCount = 0 } end
+    if object:IsA("Smoke") then return { Enabled = false, Opacity = 0 } end
+    if object:IsA("Fire") or object:IsA("Sparkles") or object:IsA("PostEffect") or object:IsA("Light") or object:IsA("Clouds") then return { Enabled = false } end
+    if object:IsA("Terrain") then return { WaterWaveSize = 0, WaterWaveSpeed = 0, WaterReflectance = 0 } end
+    if object:IsA("BasePart") then
+      local ancestor = object
+      while ancestor and ancestor ~= world do
+        if effectFolders[ancestor.Name] or ancestor:GetAttribute("VFX") == true then return { CastShadow = false, LocalTransparencyModifier = 1 } end
+        ancestor = ancestor.Parent
       end
+      return { CastShadow = false }
     end
-  end)
-  if setting("AntiLagEnabled") then
-    reconcile()
   end
-  return true
+  local function add(object, deferred)
+    if (not object.Parent and object ~= graphics) or entries[object] then return end
+    local desired = values(object)
+    if not desired then return end
+    local binding = deps.Binding.create(function() return (object == graphics or object.Parent) and object or nil end, function() return desired end)
+    local entry = { object = object, binding = binding, index = #records + 1 }
+    entries[object], records[entry.index] = entry, entry
+    if not deferred or not object:IsA("BasePart") then binding.update() end
+    if object:IsA("ParticleEmitter") or object:IsA("Trail") then object:Clear() end
+    if desired.CastShadow == nil or desired.LocalTransparencyModifier ~= nil then
+      entry.connection = object.Changed:Connect(function(key)
+        if enabled and desired[key] ~= nil then pcall(binding.update) end
+      end)
+    end
+  end
+  controller = deps.Controller.create(deps.Utils, deps.Lifetime, {
+    key = "AntiLagEnabled",
+    start = function(scope)
+      enabled = true
+      for _, root in ipairs({ world, lighting }) do
+        scope.connect(root.DescendantAdded, add)
+        scope.connect(root.DescendantRemoving, remove)
+        for _, object in ipairs(root:GetDescendants()) do add(object, true) end
+      end
+      add(lighting)
+      if graphics then add(graphics) end
+      deps.Controller.connectPhysics(scope, function()
+        local deadline = os.clock() + 0.001
+        for _ = 1, math.min(64, #records) do
+          if #records == 0 or os.clock() >= deadline then break end
+          cursor = cursor % #records + 1
+          records[cursor].binding.update()
+        end
+      end)
+    end,
+    stop = stop,
+  })
+  return controller.sync()
 end
 AntiLag.__config = CONFIG
 AntiLag.__contract = {
   provides = { "setup", "teardown", "setEnabled", "getStatus" },
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Properties = "renderproperties", Spatial = "renderspatial" },
+  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Binding = "propertybinding" },
   requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "getLocalPlayer", "isActive", "observeConfig", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "connectPhysics" },
-    Properties = { "create" },
-    Spatial = { "create" },
+    Utils = { "getWorkspace", "getConfigValue", "setConfig", "observeConfig", "trackGlobal", "untrackGlobal", "recordError" },
+    Lifetime = { "scope" }, Controller = { "create", "connectPhysics" }, Binding = { "create" },
   },
 }
 return AntiLag

@@ -165,7 +165,6 @@ GameUI.definition = {
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "AutoParry", shortcutKey = "ParryKeybind" },
-            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
             {
               kind = "toggle",
               title = "Religar AP ao morrer",
@@ -247,7 +246,6 @@ GameUI.definition = {
           column = 2,
           components = {
             { kind = "toggle", title = "Auto Spam", key = "AutoSpam", shortcutKey = "ClashKeybind" },
-            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
             {
               kind = "toggle",
               title = "Mini Clash UI",
@@ -331,10 +329,12 @@ GameUI.definition = {
       columns = 2,
       sections = {
         {
-          title = "Auto Dark",
+          title = "Habilidades automáticas",
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Dark", key = "AutoDark", shortcutKey = "DarkKeybind" },
+            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
+            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
             {
               kind = "toggle",
               title = "Mini Dark UI",
@@ -596,6 +596,7 @@ GameUI.translations = {
     ["Ações de movimento"] = "Movement actions",
     ["Combate"] = "Combat",
     ["Configurações do spam"] = "Spam settings",
+    ["Habilidades automáticas"] = "Automatic abilities",
     ["Controle rápido"] = "Quick controls",
     ["Desativação automática"] = "Automatic deactivation",
     ["Espadas"] = "Swords",

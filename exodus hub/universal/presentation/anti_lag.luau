@@ -10,7 +10,7 @@ Section.definition = {
       kind = "toggle",
       title = "Anti lag",
       key = "AntiLagEnabled",
-      description = "Renderiza até 300 studs, sem luzes e sombras.",
+      description = "Reduz o gráfico ao mínimo e bloqueia efeitos sem remover texturas nem limitar a distância de renderização.",
     },
   },
 }

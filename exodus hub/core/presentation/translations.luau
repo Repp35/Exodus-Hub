@@ -78,7 +78,7 @@ Translations.translations = {
     ["Permite voar."] = "Fly through the air.",
     ["Pula novamente ao tocar o chão."] = "Jump again on landing.",
     ["Remove a neblina do cenário."] = "Remove scene fog.",
-    ["Renderiza até 300 studs, sem luzes e sombras."] = "Render up to 300 studs without lights or shadows.",
+    ["Reduz o gráfico ao mínimo e bloqueia efeitos sem remover texturas nem limitar a distância de renderização."] = "Set graphics to minimum and block effects without removing textures or limiting render distance.",
     ["Salva bytecode e, se ativado, código decompilado."] = "Save bytecode and optionally decompiled source.",
 
     ["Misto (PT + EN)"] = "Mixed (PT + EN)",
