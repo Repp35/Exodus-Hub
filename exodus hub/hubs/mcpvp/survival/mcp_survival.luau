@@ -40,6 +40,14 @@ function Survival.teardown()
   end
 end
 function Survival.busy() return escape ~= nil end
+local function cancelEscape(snap)
+  if escape or routeJob or walking then
+    escape, routeJob = nil, nil
+    generation += 1
+    stopWalking(snap)
+  end
+  pearl.cancelEscape(snap)
+end
 local function rayParams(snap) return scene.ray(snap, "escape") end
 local function away(snap)
   local source = escape and escape.foe
@@ -130,6 +138,10 @@ local function requestWalk(snap)
   end)
 end
 function Survival.move(snap)
+  if native.hasTotem(snap) then
+    cancelEscape(snap)
+    return
+  end
   if not walking or not escape or walking.character ~= snap.character then
     return
   end
@@ -182,12 +194,16 @@ function Survival.step(snap, available)
     end
     return false
   end
-  local hasTotem = snap.character:GetAttribute("OffhandItem") == "totem" or native.find(snap, "Totem") ~= nil
-  if hasTotem or snap.humanoid.Health > snap.humanoid.MaxHealth * 0.6 then
+  if native.hasTotem(snap) then
+    cancelEscape(snap)
+    episode = false
+    return false
+  end
+  if snap.humanoid.Health > snap.humanoid.MaxHealth * 0.6 then
     episode = false
   end
   local value = target.current(snap)
-  if not escape and not episode and not hasTotem and snap.humanoid.Health <= snap.humanoid.MaxHealth * 0.5 then
+  if not escape and not episode and snap.humanoid.Health <= snap.humanoid.MaxHealth * 0.5 then
     local threat = value or target.threat(snap)
     escape = {
       foe = threat and threat.root,
@@ -237,7 +253,7 @@ function Survival.step(snap, available)
   end
   local far = escape.position and units.distance(snap.root.Position, escape.position) >= 12
   local moved = units.distance(snap.root.Position, escape.origin) >= 8
-  if far or not escape.position and moved or snap.humanoid.Health > snap.humanoid.MaxHealth * 0.6 or hasTotem then
+  if far or not escape.position and moved or snap.humanoid.Health > snap.humanoid.MaxHealth * 0.6 then
     escape, episode, routeJob = nil, true, nil
     generation += 1
     stopWalking(snap)
@@ -278,10 +294,10 @@ Survival.__contract = {
     World = { "ray" },
     Controls = { "moving" },
     Lifetime = { "scope" },
-    Native = { "snapshot", "find", "jump" },
+    Native = { "snapshot", "find", "jump", "hasTotem" },
     Geometry = { "grounded", "headroom", "jumpRisk" },
     Target = { "current", "threat" },
-    Pearl = { "route", "launch", "advance", "busy", "pending", "escaping", "cancelPrepared" },
+    Pearl = { "route", "launch", "advance", "busy", "pending", "escaping", "cancelPrepared", "cancelEscape" },
     Units = { "toBlocks", "toWorld", "offset", "distance" },
     Utils = { "getConfigValue", "recordError" },
   },

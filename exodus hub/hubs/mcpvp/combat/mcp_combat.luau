@@ -192,6 +192,8 @@ function Combat.prepare(snap)
   end
   enter("melee")
   melee.prepare(snap)
+  -- Submit an already valid contact now; PostSimulation catches newly entered reach.
+  melee.strike(snap)
 end
 function Combat.strike(snap)
   if snap.character ~= character or native.blocked(snap) then

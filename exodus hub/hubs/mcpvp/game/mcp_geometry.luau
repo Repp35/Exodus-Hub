@@ -1,7 +1,7 @@
 -- [[ mcpgeometry ]]
 --!optimize 2
 local Geometry = {}
-local units, world, players, weapons, boxes, shields, rules, gameConfig, collision
+local units, world, players, weapons, boxes, shields, rules, gameConfig, collision, utils
 local scene
 local storage, nextScan = nil, 0
 local function library(name, methods)
@@ -38,7 +38,7 @@ function Geometry.ready()
 end
 function Geometry.setup(deps)
   units, world, players = deps.Units, deps.Utils.getWorkspace(), game:GetService("Players")
-  scene = deps.World
+  scene, utils = deps.World, deps.Utils
   storage, nextScan = game:GetService("ReplicatedStorage"), 0
   weapons, boxes, shields, rules, gameConfig, collision = nil, nil, nil, nil, nil, nil
   Geometry.ready()
@@ -234,6 +234,15 @@ function Geometry.direction(snap, target, tool, horizontalMargin)
   end
   return nil
 end
+function Geometry.reachableFrom(snap, value, tool, landing, opponentPosition)
+  local future = table.clone(snap)
+  local rootPosition = landing + units.offset(0, 1.25 + 3 / 64, 0)
+  future.eye = boxes.Eye(rootPosition, snap.character:GetAttribute("Sneaking"))
+  local opponent = table.clone(value)
+  -- Geometry-only pose: the native hit boxes and terrain ray still decide reach.
+  opponent.root = { Position = opponentPosition, CFrame = value.root.CFrame, Parent = value.root.Parent }
+  return Geometry.direction(future, opponent, tool) ~= nil
+end
 function Geometry.maceDirection(snap, value, tool, lead)
   if not value or not value.character.Parent or not value.root.Parent then
     return nil
@@ -369,46 +378,144 @@ function Geometry.jumpRisk(snap, position)
   end
   local crystalConfig = gameConfig and gameConfig.Items and gameConfig.Items.EndCrystal
   local power = tonumber(crystalConfig and crystalConfig.power) or 6
-  power = power > 0 and power < math.huge and power or 6
-  -- Vanilla power-6 crystals can damage within 12 blocks. Cover the full body and jump.
-  local radius = units.toWorld(power * 2 + 1 / 320)
+  -- The client dump exposes power, not the server's damage formula. This is an
+  -- explicit high-risk policy radius, excluding the outer low-damage blast area.
+  local highRadius = math.clamp(tonumber(utils.getConfigValue("MCCrystalHighRiskRadius")) or 3, 1, math.max(1, power))
+  local radius, blockSize = units.toWorld(highRadius), units.toWorld(1)
   position = position or snap.root.Position
+  local playerFeet = position - units.offset(0, 1.25, 0)
   local nearest = math.huge
-  local bodyLow = position - units.offset(0.3, 1.25, 0.3)
-  local bodyHigh = position + units.offset(0.3, 2.05, 0.3)
-  local function dangerous(low, high)
-    local dx = math.max(low.X - bodyHigh.X, bodyLow.X - high.X, 0)
-    local dy = math.max(low.Y - bodyHigh.Y, bodyLow.Y - high.Y, 0)
-    local dz = math.max(low.Z - bodyHigh.Z, bodyLow.Z - high.Z, 0)
-    nearest = math.min(nearest, dx * dx + dy * dy + dz * dz)
-    return nearest <= radius * radius
-  end
-  local crystals = game:GetService("CollectionService"):GetTagged("EndCrystal")
-  local folder = world:FindFirstChild("EndCrystals")
-  if folder then
-    for _, crystal in ipairs(folder:GetChildren()) do
-      crystals[#crystals + 1] = crystal
-    end
-  end
-  for _, crystal in ipairs(crystals) do
-    local feet = crystal:GetAttribute("CrystalFeet")
-    if crystal.Parent and typeof(feet) == "Vector3" then
-      dangerous(feet, feet + units.offset(0, 1, 0))
-    end
-  end
+  local ray = params(snap, true)
   local overlap = OverlapParams.new()
-  overlap.FilterType = Enum.RaycastFilterType.Exclude
-  overlap.FilterDescendantsInstances = params(snap, true).FilterDescendantsInstances
-  for _, block in ipairs(world:GetPartBoundsInRadius(position, radius + units.toWorld(3.5), overlap)) do
-    local key = string.lower(tostring(block:GetAttribute("BlockKey") or block.Name))
-    if key == "obsidian" then
-      local half = block.Size * 0.5
-      local low = block.Position + Vector3.new(-half.X, half.Y, -half.Z)
-      local high = block.Position + Vector3.new(half.X, half.Y + units.toWorld(1), half.Z)
-      dangerous(low, high)
+  overlap.FilterType, overlap.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
+  overlap.FilterDescendantsInstances = ray.FilterDescendantsInstances
+  local function body(at)
+    if collision then
+      return collision.Body(at)
+    end
+    return { min = at - units.offset(0.3, 1.25, 0.3), max = at + units.offset(0.3, 0.55, 0.3) }
+  end
+  local function intersects(low, high, box)
+    return box.max.X > low.X and box.min.X < high.X
+      and box.max.Y > low.Y and box.min.Y < high.Y and box.max.Z > low.Z and box.min.Z < high.Z
+  end
+  local jump = units.toWorld(math.min(1, baseline and clearance(snap) or 1))
+  local standing, jumping = body(position), body(position + Vector3.new(0, jump, 0))
+  local crystals, known = {}, {}
+  local function addCrystal(crystal)
+    if not known[crystal] and crystal.Parent then
+      local feet = crystal:GetAttribute("CrystalFeet")
+      if typeof(feet) == "Vector3" then
+        crystals[#crystals + 1], known[crystal] = feet, true
+      end
     end
   end
-  local danger = nearest <= radius * radius
+  for _, crystal in ipairs(game:GetService("CollectionService"):GetTagged("EndCrystal")) do
+    addCrystal(crystal)
+  end
+  local folder = world:FindFirstChild("EndCrystals")
+  for _, crystal in ipairs(folder and folder:GetChildren() or {}) do
+    addCrystal(crystal)
+  end
+  local blastRay = RaycastParams.new()
+  blastRay.FilterType, blastRay.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
+  blastRay.IgnoreWater = false
+  local ignored = table.clone(ray.FilterDescendantsInstances)
+  for crystal in pairs(known) do
+    ignored[#ignored + 1] = crystal
+  end
+  blastRay.FilterDescendantsInstances = ignored
+  local placementOverlap = OverlapParams.new()
+  placementOverlap.FilterType, placementOverlap.RespectCanCollide = Enum.RaycastFilterType.Exclude, false
+  placementOverlap.FilterDescendantsInstances = ignored
+  local function placementClear(feet)
+    local low, high = feet - units.offset(0.5 - 1 / 320, -1 / 320, 0.5 - 1 / 320), feet + units.offset(0.5 - 1 / 320, 2 - 1 / 320, 0.5 - 1 / 320)
+    for _, part in ipairs(world:GetPartBoundsInBox(CFrame.new((low + high) * 0.5), high - low, placementOverlap)) do
+      if part.CanCollide or part:GetAttribute("BlockKey") ~= nil then
+        return false
+      end
+    end
+    for _, otherFeet in ipairs(crystals) do
+      if intersects(low, high, { min = otherFeet - units.offset(1, 0, 1), max = otherFeet + units.offset(1, 2, 1) }) then
+        return false
+      end
+    end
+    -- A player occupies the placement cells, even when parts have CanCollide off.
+    if intersects(low, high, standing) and intersects(low, high, jumping) then
+      return false
+    end
+    for _, character in ipairs(scene.characters(snap)) do
+      if character ~= snap.character then
+        local root = character:FindFirstChild("HumanoidRootPart")
+        local human = character:FindFirstChildOfClass("Humanoid")
+        if root and human and human.Health > 0 and intersects(low, high, body(root.Position)) then
+          return false
+        end
+      end
+    end
+    return true
+  end
+  local function exposed(origin, box)
+    for _, x in ipairs({ box.min.X + units.toWorld(1 / 64), box.max.X - units.toWorld(1 / 64) }) do
+      for _, y in ipairs({ box.min.Y + units.toWorld(1 / 64), box.max.Y - units.toWorld(1 / 64) }) do
+        for _, z in ipairs({ box.min.Z + units.toWorld(1 / 64), box.max.Z - units.toWorld(1 / 64) }) do
+          if world:Raycast(origin, Vector3.new(x, y, z) - origin, blastRay) then
+            return false
+          end
+        end
+      end
+    end
+    return true
+  end
+  local function dangerous(feet)
+    local height = units.toBlocks(feet.Y - playerFeet.Y)
+    if height < -1 / 64 or height > 1 + 1 / 64 then
+      return
+    end
+    local origin = feet + units.offset(0, 1, 0)
+    for _, box in ipairs({ standing, jumping }) do
+      local dx = math.max(box.min.X - origin.X, origin.X - box.max.X, 0)
+      local dy = math.max(box.min.Y - origin.Y, origin.Y - box.max.Y, 0)
+      local dz = math.max(box.min.Z - origin.Z, origin.Z - box.max.Z, 0)
+      local distance = dx * dx + dy * dy + dz * dz
+      if distance <= radius * radius and exposed(origin, box) then
+        nearest = math.min(nearest, distance)
+      end
+    end
+  end
+  for _, feet in ipairs(crystals) do
+    dangerous(feet)
+  end
+  local seen = {}
+  for _, block in ipairs(world:GetPartBoundsInRadius(position, radius + units.toWorld(2), overlap)) do
+    local key = string.lower(tostring(block:GetAttribute("BlockKey") or block.Name))
+    if key ~= "obsidian" then
+      continue
+    end
+    local half = block.Size * 0.5
+    local top = block.Position.Y + half.Y
+    local height = units.toBlocks(top - playerFeet.Y)
+    if height < -1 / 64 or height > 1 + 1 / 64 then
+      continue
+    end
+    local left = math.max(math.floor((block.Position.X - half.X) / blockSize), math.floor((position.X - radius) / blockSize))
+    local right = math.min(math.ceil((block.Position.X + half.X) / blockSize) - 1, math.floor((position.X + radius) / blockSize))
+    local back = math.max(math.floor((block.Position.Z - half.Z) / blockSize), math.floor((position.Z - radius) / blockSize))
+    local front = math.min(math.ceil((block.Position.Z + half.Z) / blockSize) - 1, math.floor((position.Z + radius) / blockSize))
+    for x = left, right do
+      for z = back, front do
+        local id = tostring(x) .. ":" .. tostring(top) .. ":" .. tostring(z)
+        if not seen[id] then
+          seen[id] = true
+          local feet = Vector3.new((x + 0.5) * blockSize, top, (z + 0.5) * blockSize)
+          if placementClear(feet) then
+            dangerous(feet)
+          end
+        end
+      end
+    end
+  end
+  local danger = nearest < math.huge
   if baseline then
     snap.crystalRisk = { danger, nearest }
   end
@@ -436,6 +543,7 @@ Geometry.__contract = {
     "point",
     "hit",
     "direction",
+    "reachableFrom",
     "incoming",
     "aerialMace",
     "maceDirection",
@@ -449,6 +557,6 @@ Geometry.__contract = {
     "blocking",
   },
   requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld" },
-  requiresMethods = { World = { "ray", "characters" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace" } },
+  requiresMethods = { World = { "ray", "characters" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace", "getConfigValue" } },
 }
 return Geometry

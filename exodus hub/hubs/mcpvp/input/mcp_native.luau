@@ -113,12 +113,12 @@ function Native.blocked(snap)
     or snap.root.Anchored
 end
 function Native.find(snap, kind, hotbarOnly)
-  local slots = inventory.slots()
-  for slot = 1, 9 do
+  local slots, backpack = inventory.slots(), player:FindFirstChild("Backpack")
+  for slot = 1, hotbarOnly and 9 or 36 do
     local tool = slots and slots[slot]
     if
       tool
-      and tool.Parent
+      and (tool.Parent == snap.character or tool.Parent == backpack)
       and (tonumber(tool:GetAttribute("Count")) or 1) > 0
       and (geometry.stats(tool).type == kind or tool:GetAttribute("ClassItem") == kind)
     then
@@ -140,6 +140,14 @@ function Native.find(snap, kind, hotbarOnly)
     end
   end
   return nil
+end
+function Native.hasTotem(snap)
+  if snap.totemAvailable == nil then
+    snap.totemAvailable = snap.character:GetAttribute("OffhandItem") == "totem"
+        and (tonumber(snap.character:GetAttribute("OffhandCount")) or 1) > 0
+      or Native.find(snap, "Totem") ~= nil
+  end
+  return snap.totemAvailable
 end
 function Native.lockItem(snap, tool)
   local token = { character = snap.character, tool = tool }
@@ -533,15 +541,20 @@ local function submitAttack(snap, value, direction, mode)
   local sent = call("Attack", snap, direction)
   return sent, operation
 end
-function Native.attack(snap, value, direction)
-  if Native.blocked(snap) or Native.charge(snap) < 1 then
+function Native.attack(snap, value, _direction)
+  -- Resolve contact at dispatch time, independently of the rendered camera turn.
+  local live = Native.snapshot()
+  if not live or live.character ~= snap.character or live.selection ~= snap.selection
+    or live.tool ~= snap.tool or Native.blocked(live) or Native.charge(live) < 1 then
     return false
   end
-  direction = direction or geometry.direction(snap, value, snap.tool)
+  local direction = geometry.direction(live, value, live.tool)
   if not direction then
     return false
   end
-  return submitAttack(snap, value, direction, "melee")
+  local attackFrame = aimFrameAt(live.eye, direction)
+  -- submitAttack queues the visible pose, then submits the exact native eye ray immediately.
+  return submitAttack(live, value, attackFrame.LookVector, "melee")
 end
 function Native.breakShield(snap, value)
   if Native.blocked(snap) or geometry.stats(snap.tool).type ~= "axe" then
@@ -772,6 +785,7 @@ Native.__contract = {
     "snapshot",
     "blocked",
     "find",
+    "hasTotem",
     "equip",
     "lockItem",
     "unlockItem",

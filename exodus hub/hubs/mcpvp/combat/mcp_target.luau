@@ -352,6 +352,7 @@ function Target.pursue(snap, value)
   if not Target.isCurrent(snap, value) then
     select(snap, valid)
   end
+  fight.initiated = true
   fight.manualChase = fight.manualChase or not fight.chasing
   fight.chasing, fight.suspended = true, false
   fight.pursuitAt = combatTime(snap.now)

@@ -202,6 +202,53 @@ function Ballistics.direct(origin, position, speed, gravity, drag, inherited, pa
   local result = verify(direction)
   return result and { direction = direction, origin = origin, landing = result.landing, duration = result.duration, verify = verify } or nil
 end
+-- Prove body contact and then simulate the same shot with the target absent.
+-- A miss must land where the opponent remains inside the weapon's damage reach.
+function Ballistics.opponent(origin, aimPoint, target, others, speed, gravity, drag, inherited, params, maxMissDistance, maxFlight, canReach, maxContactTime)
+  local delta = aimPoint - origin
+  if delta.Magnitude < 0.01 or maxMissDistance <= 0 then
+    return nil
+  end
+  inherited = inherited or Vector3.zero
+  local direction = delta.Unit
+  local velocity, position, time, contact = direction * speed + inherited, origin, 0, nil
+  for _ = 1, math.ceil(maxFlight / STEP) do
+    local offset = velocity * STEP
+    local hit = workspace:Raycast(units.toWorld(position), units.toWorld(offset), params)
+    local solid = hit and hit.Distance / math.max(1e-8, units.toWorld(offset.Magnitude)) or math.huge
+    local fraction = actorHit(position, offset, target, time, STEP, 0.06)
+    for _, other in ipairs(others) do
+      local earlier = actorHit(position, offset, other, time, STEP)
+      if earlier and earlier < solid and (not fraction or earlier < fraction) then
+        return nil
+      end
+    end
+    if not contact and fraction and fraction < solid then
+      contact = time + STEP * fraction
+    end
+    if hit then
+      local impact = units.toBlocks(hit.Position)
+      local at = time + STEP * solid
+      local expected = target.predict(at)
+      local gap = impact - expected
+      if not contact or (gap * Vector3.new(1, 0, 1)).Magnitude > maxMissDistance + 0.3
+        or not safeFloor(hit, impact, params) or not canReach(impact, expected) then
+        return nil
+      end
+      return { direction = direction, duration = at, contact = contact, landing = impact, origin = origin }
+    end
+    position += offset
+    velocity = velocity * drag - Vector3.new(0, gravity * STEP, 0)
+    time += STEP
+    if not contact and time > (maxContactTime or maxFlight) then
+      return nil
+    end
+    if contact and ((position - target.predict(time)) * Vector3.new(1, 0, 1)).Magnitude > maxMissDistance + 0.3 then
+      return nil
+    end
+  end
+  return nil
+end
 -- Close pursuit targets the floor below predicted feet; distant pursuit intercepts the body.
 function Ballistics.intercept(origin, target, others, speed, gravity, drag, inherited, params, maxFlight, ownPosition, near, canAim, policy)
   local aimOffset = policy and policy.wallBackstop and Vector3.new(0, 0.1, 0) or Vector3.new(0, -1.05, 0)
@@ -276,7 +323,7 @@ function Ballistics.intercept(origin, target, others, speed, gravity, drag, inhe
   return nil, outsideView and "view" or nil
 end
 Ballistics.__contract = {
-  provides = { "setup", "solve", "intercept", "direct" },
+  provides = { "setup", "solve", "intercept", "direct", "opponent" },
   requires = { Units = "mcpunits" },
   requiresMethods = { Units = { "toBlocks", "toWorld", "offset" } },
 }

@@ -15,6 +15,7 @@ Options.__config = {
     MCAutoMace = false,
     MCMaceWindSwap = true,
     MCAutoPearl = true,
+    MCCrystalHighRiskRadius = 3,
     MCAutoRefill = true,
     MCAutoTotem = true,
   },
@@ -30,9 +31,13 @@ Options.__config = {
     MCAutoMace = "boolean",
     MCMaceWindSwap = "boolean",
     MCAutoPearl = "boolean",
+    MCCrystalHighRiskRadius = "rate",
     MCAutoRefill = "boolean",
     MCAutoTotem = "boolean",
   },
+}
+Options.__config.constraints = {
+  MCCrystalHighRiskRadius = { min = 1, max = 6 },
 }
 Options.tuning = {
   focusRangeBlocks = 5,
@@ -43,8 +48,8 @@ Options.tuning = {
   pursuitResumeSeconds = 3,
   pursuitScreenMargin = 0.15,
   pearlLandingRadiusBlocks = 1.25,
-  pearlMaxFlight = 6,
-  pursuitMaxFlight = 12,
+  pearlMaxFlight = 3,
+  pursuitMaxFlight = 3,
   autoPearlMaxFlight = 1.5,
   autoPearlDecisionSeconds = 0.2,
   autoPearlChaseSeconds = 2.5,
