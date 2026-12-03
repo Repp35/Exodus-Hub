@@ -20,7 +20,8 @@ local function restore(snap)
   if shot.restored then
     return true
   end
-  shot.restored = native.restore(snap, shot.previous, true, shot.selection)
+  shot.restored = snap.tool ~= nil and snap.tool ~= shot.tool
+    or native.restore(snap, shot.previous, true, shot.selection)
   return shot.restored
 end
 local function discard(snap, reason)
@@ -63,7 +64,7 @@ function Pearl.trackRange(snap)
   if shot or pursuit then
     return
   end
-  if value.mode == "mace" or not geometry.swordMode(snap) then
+  if value.mode == "mace" then
     queued, rangeState = nil, nil
     return
   end
@@ -81,7 +82,7 @@ function Pearl.trackRange(snap)
     return
   end
   -- A transient cooldown or view change must not discard the engaged opponent.
-  if native.manualItem(snap) or snap.now < retryAt or not eligible(snap) or not aim.looking(snap, value, 0) then
+  if snap.now < retryAt or not eligible(snap) or not aim.looking(snap, value, 0) then
     queued = nil
     return
   end
@@ -228,39 +229,19 @@ plan = function(snap, value, pursuing)
   if pursuing then
     return navigator.plan(snap, value, { speed = speed, gravity = gravity, drag = drag, inheritance = inheritance })
   end
-  local ray = params(snap)
-  local latency = renderLead
-  local ok, ping = pcall(snap.player.GetNetworkPing, snap.player)
-  if ok and type(ping) == "number" then
-    latency += math.clamp(ping * 2, 0, 0.5)
-  else
-    latency += measuredLatency or 0
-  end
-  local origin, own = units.toBlocks(snap.eye), units.toBlocks(snap.root.Position)
-  local inherited = units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance
-  local distance = units.distance(snap.eye, value.root.Position)
-  if distance > (speed + inherited.Magnitude) * tuning.autoPearlMaxFlight then
+  local origin = units.toBlocks(snap.eye)
+  local destination = units.toBlocks(geometry.point(value.character, value.root))
+  local delta = destination - origin
+  if delta.Magnitude < 0.01 or delta.Magnitude > speed * tuning.autoPearlMaxFlight then
     return nil
   end
-  local actor = prediction.actor(value.root, value.character, motion, latency, ray, true)
-  local route =
-    ballistics.direct(origin, actor.predict(math.min(tuning.autoPearlMaxFlight, distance / speed)), speed, gravity, drag, inherited, ray, own, actor)
-  if not route then
-    route = ballistics.intercept(origin, actor, {}, speed, gravity, drag, inherited, ray, tuning.autoPearlMaxFlight, own, distance <= 6, nil, {
-      floorAim = true,
-      allowHigh = false,
-      lowPitch = 0,
-      maxPitch = 0,
-      landingRadius = tuning.pearlLandingRadiusBlocks,
-    })
+  if not geometry.visible(snap, units.toWorld(destination), value.character, snap.eye)
+    or not geometry.pearlSafe(snap, value.root.Position) then
+    return nil
   end
-  return route
-      and route.direction.Y <= 0
-      and (route.direction * speed + inherited).Y <= 0
-      and route.duration <= tuning.autoPearlMaxFlight
-      and geometry.pearlSafe(snap, units.toWorld(route.landing))
-      and route
-    or nil
+  -- Target the opponent's current body, without projecting the throw beyond them.
+  return { direction = delta.Unit, duration = delta.Magnitude / speed, landing = destination, origin = origin }
+
 end
 eligible = function(snap)
   return not native.blocked(snap)
@@ -333,7 +314,7 @@ function Pearl.launch(snap, route, escaping)
   shot = actions.create(snap, "pearl", {
     phase = "equip",
     tool = native.find(snap, "Pearl", true),
-    previous = snap.tool,
+    previous = geometry.windCharge(snap.tool) and native.weapon(snap, target.current(snap)) or snap.tool,
     plan = route,
     planAt = snap.now,
     equipDeadline = snap.now + 1.5,
@@ -458,7 +439,7 @@ Pearl.__contract = {
     World = { "ray" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem" },
-    Geometry = { "direction", "pearlSafe", "melee", "swordMode" },
+    Geometry = { "direction", "pearlSafe", "melee", "swordMode", "point", "visible", "windCharge" },
     Target = {
       "initiated",
       "current",

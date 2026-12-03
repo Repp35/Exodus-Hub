@@ -169,9 +169,7 @@ function Runtime.bind(loaded)
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
           loaded.mcpmace.releaseAttack()
-          if native.renderAim(snap, dt, "melee") then
-            return
-          end
+          native.renderAim(snap, dt, "melee")
         else
           native.clearAim("melee")
           if
@@ -185,26 +183,14 @@ function Runtime.bind(loaded)
           then
             loaded.mcpmace.strike(snap)
           end
-          if loaded.mcpmace.renderAim(snap, dt) then
-            return
-          end
-          if loaded.mcpmace.canUse(snap) or loaded.mcpmace.windBusy() or loaded.mcpmace.busy() then
-            return
-          end
+          loaded.mcpmace.renderAim(snap, dt)
         end
         target.observeView(snap)
-        if not supplies.busy() and not native.blocked(snap) and not native.manualItem(snap) then
-          local aimingPearl = pearl.aim(snap, dt)
-          if not aimingPearl and not survival.busy() and loaded.mcpgeometry.swordMode(snap) then
-            if loaded.utils.getConfigValue("MCAimLock") then
-              local focus = target.lock(snap, snap.tool)
-              if focus then
-                aim.step(snap, focus, dt)
-              end
-            else
-              aim.step(snap, nil, dt)
-            end
-          end
+        pearl.aim(snap, dt)
+        if not native.blocked(snap) then
+          local current = target.current(snap)
+          local focus = current and current.distance <= loaded.mcpoptions.tuning.focusRangeBlocks and current or nil
+          aim.step(snap, focus, dt, current and current.character)
         end
         aim.observe(snap)
       end
@@ -229,8 +215,7 @@ function Runtime.command(kind)
     or modules.mcpsurvival.busy()
     or modules.mcpapple.busy()
     or modules.mcpmace.busy()
-    or kind ~= "spear" and modules.mcpmace.windBusy()
-    or modules.autopearl.busy()
+    or kind == "spear" and (modules.mcpmace.windBusy() or modules.autopearl.busy())
   then
     return false
   end

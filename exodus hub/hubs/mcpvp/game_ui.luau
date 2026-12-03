@@ -3,7 +3,6 @@
 local GameUI = {}
 local miniBalls = {
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
-  { title = "Maçã automática", label = "MAÇÃ", key = "MCAutoApple", prefix = "MCAutoAppleBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
   { title = "Assistência de mira", label = "MIRA", key = "MCAimAssist", prefix = "MCAimAssistBall" },
   { title = "Ataque automático", label = "ATAQUE", key = "MCAutoSword", prefix = "MCSwordBall" },
@@ -132,12 +131,6 @@ GameUI.definition = {
           title = "Recuperação e efeitos",
           column = 1,
           components = {
-            {
-              kind = "toggle",
-              title = "Maçã automática",
-              key = "MCAutoApple",
-              description = "Usa maçã conforme o dano e os golpes recebidos.",
-            },
             {
               kind = "toggle",
               title = "Poções automáticas",

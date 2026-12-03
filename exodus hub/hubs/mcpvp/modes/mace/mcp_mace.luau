@@ -103,6 +103,9 @@ function Mace.throwWind(snap)
     return false
   end
   windAction = cycle.create(snap, "wind", tool)
+  if snap.tool and snap.tool:GetAttribute("ClassItem") == "Pearl" then
+    windAction.previous = weapon(snap) or snap.tool
+  end
   return true
 end
 function Mace.windBusy() return windAction ~= nil end
@@ -122,6 +125,10 @@ function Mace.windStep(snap)
       end
       current.phase, current.restoreAt = "restore", snap.now
     end
+  end
+  if current.phase == "restore" and snap.tool ~= nil and snap.tool ~= current.tool then
+    windAction = nil
+    return true
   end
   local before = current.phase
   local done = cycle.step(current, snap, Vector3.new(0, -1, 0), true)

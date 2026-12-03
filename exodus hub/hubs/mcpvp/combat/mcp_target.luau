@@ -111,16 +111,21 @@ function Target.observeView(snap)
   if looking then
     fight.lookAt = snap.now
   end
+  if aim.yielding(snap, value) then
+    Target.abandon(snap, value)
+    return
+  end
+  if value.distance > tuning.assistRangeBlocks then
+    Target.abandon(snap, value)
+    return
+  end
   if fight.chasing then
     local tool = native.weapon(snap, value) or snap.tool
     if geometry.swordMode(snap) and geometry.direction(snap, value, tool) then
       fight.chasing, fight.chaseUntil = false, nil
-    elseif snap.now >= (fight.chaseUntil or 0) then
-      Target.abandon(snap, value)
-      return
     end
   end
-  -- A nearby opponent stays engaged after a miss; a pearl chase still has a hard deadline.
+  -- Keep the opponent until they leave assist range or the player turns away.
   if value.distance <= tuning.focusRangeBlocks then
     if fight.suspended then
       fight.suspended = false
@@ -130,29 +135,6 @@ function Target.observeView(snap)
     return
   end
   if fight.chasing then
-    return
-  end
-  local idle = combatTime(snap.now) - math.max(fight.lastAttackAt, fight.pursuitAt or -math.huge)
-  if idle > tuning.attackIdleSeconds or not fight.chasing and snap.now - fight.lookAt > tuning.lookAwaySeconds then
-    Target.abandon(snap, value)
-    return
-  end
-  if fight.suspended then
-    if snap.now > fight.resumeUntil then
-      Target.abandon(snap, value)
-      return
-    end
-    if not looking then
-      fight.sawOutside = true
-    end
-    if looking and (fight.sawOutside or aim.returning(snap, value)) then
-      fight.suspended, fight.lookAt = false, snap.now
-      aim.reset()
-    end
-    return
-  end
-  if value.distance > tuning.focusRangeBlocks and aim.yielding(snap, value) then
-    suspend(snap, value)
     return
   end
 

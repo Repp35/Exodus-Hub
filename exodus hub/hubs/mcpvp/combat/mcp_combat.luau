@@ -1,6 +1,6 @@
 -- [[ mcpcombat ]]
 --!optimize 2
--- Observe first, continue the current transaction, then choose exactly one owner.
+-- Observe first; wind and pearl advance independently of their acknowledgements.
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace, geometry
 local shield, spear
@@ -79,17 +79,19 @@ function Combat.serviceTotem(snap)
   )
 end
 local function continueTransaction(snap)
-  if mace.windBusy() then
+  local windWasBusy = mace.windBusy()
+  if windWasBusy then
     mace.windStep(snap)
-    if mace.windBusy() then
-      return "wind"
-    end
+  end
+  -- A pending wind acknowledgement never holds back a pearl submission.
+  if pearl.busy() or pearl.pursuing() or windWasBusy then
+    pearl.prepare(snap)
+  end
+  if mace.windBusy() then
+    return "wind"
   end
   if pearl.busy() then
-    pearl.prepare(snap)
-    if pearl.busy() then
-      return "pearl"
-    end
+    return "pearl"
   end
   if apple.busy() then
     apple.step(snap, false)
@@ -163,11 +165,6 @@ function Combat.prepare(snap)
   end
   if supplies.refillStep(snap, not native.blocked(snap) and not mace.inRange(snap)) then
     enter("supplies")
-    return
-  end
-  if apple.step(snap, not native.blocked(snap) and not survival.busy()) then
-    pearl.cancelPrepared(snap)
-    enter("apple")
     return
   end
   if survival.step(snap, not native.blocked(snap)) then

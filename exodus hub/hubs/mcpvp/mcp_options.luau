@@ -2,7 +2,7 @@
 --!optimize 2
 local Options = {}
 Options.__config = {
-  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow", "MCFreeControls" },
+  legacy = { "MCAimStrength", "MCAimSide", "MCCritJump", "MCCombatStartHits", "MCCombatStartWindow", "MCFreeControls", "MCAutoApple", "MCAutoAppleBallVisible", "MCAutoAppleBallScale", "MCAutoAppleBallSquare", "MCAutoAppleBallX", "MCAutoAppleBallY", "MCAutoAppleKeybind" },
   defaults = {
     MCAimLock = true,
     MCAimAssist = true,
@@ -10,7 +10,6 @@ Options.__config = {
     MCAutoStrength = true,
     MCAutoSpeed = true,
     MCAutoEscape = true,
-    MCAutoApple = false,
     MCAutoCrit = true,
     MCAutoSword = true,
     MCAutoMace = false,
@@ -26,7 +25,6 @@ Options.__config = {
     MCAutoStrength = "boolean",
     MCAutoSpeed = "boolean",
     MCAutoEscape = "boolean",
-    MCAutoApple = "boolean",
     MCAutoCrit = "boolean",
     MCAutoSword = "boolean",
     MCAutoMace = "boolean",
@@ -38,7 +36,7 @@ Options.__config = {
 }
 Options.tuning = {
   focusRangeBlocks = 5,
-  assistRangeBlocks = 6,
+  assistRangeBlocks = 24,
   lookAwaySeconds = 3,
   attackIdleSeconds = 5,
   retaliationSeconds = 2.5,
@@ -62,6 +60,13 @@ function Options.migrateConfig(data)
     "MCCombatStartWindow",
     "MCFreeControls",
     "MCAdvancedSettings",
+    "MCAutoApple",
+    "MCAutoAppleBallVisible",
+    "MCAutoAppleBallScale",
+    "MCAutoAppleBallSquare",
+    "MCAutoAppleBallX",
+    "MCAutoAppleBallY",
+    "MCAutoAppleKeybind",
     "MCAppleBallVisible",
     "MCAppleBallScale",
     "MCAppleBallSquare",

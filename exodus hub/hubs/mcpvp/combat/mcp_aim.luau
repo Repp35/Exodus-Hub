@@ -196,9 +196,7 @@ local function assist(snap)
           return nil
         end
       end
-      if distance <= tuning.focusRangeBlocks or visible and look:Dot(aim) >= math.cos(math.rad(20)) then
-        return aim
-      end
+      return aim
     end
     held = nil
   end
@@ -231,9 +229,6 @@ local function assist(snap)
 end
 function Aim.step(snap, focus, dt, recovery)
   local lock, enabled = utils.getConfigValue("MCAimLock"), utils.getConfigValue("MCAimAssist")
-  if lock and focus then
-    resumeAt = 0
-  end
   if snap.now < resumeAt then
     return
   end
@@ -243,7 +238,7 @@ function Aim.step(snap, focus, dt, recovery)
   end
   local aim, pull, speed, radius
   if lock and focus then
-    local point = focus.point or lockPoint(focus)
+    local point = lockPoint(focus)
     -- The lock point already passed the native eye-ray / range validation in Target.lock.
     local delta = point - snap.camera.CFrame.Position
     aim = delta.Magnitude > 0.001 and delta.Unit or nil
@@ -252,22 +247,15 @@ function Aim.step(snap, focus, dt, recovery)
       speed, radius = math.rad(3600), 0
     end
   end
-  if not aim and enabled and not lock then
-    if recovery then
-      if snap.now - manualAt < 0.15 or stick then
-        return
+  if not aim and enabled then
+    if recovery and held ~= recovery then
+      local retained = direction(snap, recovery, tuning.assistRangeBlocks)
+      if retained then
+        held = recovery
       end
-      local root = recovery:FindFirstChild("HumanoidRootPart")
-      local delta = root and geometry.point(recovery, root) - snap.camera.CFrame.Position
-      aim = delta and delta.Magnitude > 0.001 and delta.Unit or nil
-      radius = math.rad(6)
-    else
-      aim = assist(snap)
     end
-    pull, speed = 10, math.rad(84)
-    if input.PreferredInput == Enum.PreferredInput.Gamepad then
-      pull, speed = 2.9, math.rad(24)
-    end
+    aim = assist(snap)
+    pull, speed, radius = 16, math.rad(540), 0
   end
   local frame = snap.camera.CFrame
   if aim then
