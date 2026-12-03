@@ -161,6 +161,8 @@ function Runtime.bind(loaded)
         end
         survival.move(snap)
         if loaded.mcpcamera.manual() then
+          local current = target.current(snap)
+          aim.manual(snap, current and current.character)
           native.clearAim()
           loaded.mcpmace.releaseAim()
           target.observeView(snap)
@@ -179,7 +181,12 @@ function Runtime.bind(loaded)
         local swordMode = loaded.mcpgeometry.swordMode(snap)
         if swordMode then
           loaded.mcpmace.releaseAttack()
-          native.renderAim(snap, dt, "melee")
+          local current = target.current(snap)
+          if current and aim.suppressed(current.character) then
+            native.clearAim("melee")
+          else
+            native.renderAim(snap, dt, "melee")
+          end
         else
           native.clearAim("melee")
           if

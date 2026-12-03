@@ -107,7 +107,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Assistência de mira",
               key = "MCAimAssist",
-              description = "Ajuda a recuperar a mira no oponente próximo.",
+              description = "Ajuda a mirar apenas no oponente próximo do PvP, respeitando sua câmera.",
             },
           },
         },
@@ -359,7 +359,7 @@ GameUI.translations = {
     ["PERSEGUIR"] = "PURSUE",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
 
-    ["Ajuda a recuperar a mira no oponente próximo."] = "Help recover aim on the nearby opponent.",
+    ["Ajuda a mirar apenas no oponente próximo do PvP, respeitando sua câmera."] = "Help aim only at the nearby PvP opponent while respecting manual camera input.",
     ["Antecipa a maçã pelo dano e ritmo dos golpes recebidos."] = "Time apples using damage and the pace of incoming hits.",
     ["Anterior ou disponível"] = "Previous or available",
     ["Assistência de mira"] = "Aim assist",
