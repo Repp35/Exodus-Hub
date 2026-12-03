@@ -28,7 +28,7 @@ return {
       { name = "mcpunits", path = "hubs/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },
       { name = "mcpworld", path = "hubs/mcpvp/game/mcp_world.luau", hash = "67d867e9db68e21aeb50d1143533246968951a0f7f4005e8184e01c483528d75" },
       { name = "gameruntime", path = "hubs/mcpvp/game_runtime.luau", hash = "64a0326520d1190fa0e1f9bfc674da69c47268cd873b59d0d7d0f940e38d3475" },
-      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "b13aa4fe69706191489d5a841cc4d80dd6db29adf602d03aedbcbc503af94c44" },
+      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "9e6d509b25ed9d26db7d3a6b5a948bfb899e3e4b6a268527d37b03e974e2fed7" },
       { name = "mcpbridge", path = "hubs/mcpvp/input/mcp_bridge.luau", hash = "a83d525fb62c19ed5c4f0bed9c63b75b4775c407c2686aaba9c40c827c1581a6" },
       { name = "mcpcamera", path = "hubs/mcpvp/input/mcp_camera.luau", hash = "71585a92d9a459903cd681d260f92f5cdb6ab739f447b524a6d9f6916d657c71" },
       { name = "mcpcontrols", path = "hubs/mcpvp/input/mcp_controls.luau", hash = "cde7c32d4f9a055096ccfb001ffc0b3801ceacfc901e8ae0fa0d4ff91373562b" },

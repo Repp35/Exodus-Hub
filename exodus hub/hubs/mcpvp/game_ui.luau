@@ -2,7 +2,7 @@
 --!optimize 2
 local GameUI = {}
 local miniBalls = {
-  { title = "Comer maçã", label = "MAÇÃ", action = "onEatApple", prefix = "MCEatAppleBall", defaultVisible = true,
+  { title = "Comer maçã", label = "MAÇÃ", action = "onEatApple", prefix = "MCEatAppleBall",
     description = "Come uma maçã e volta ao item anterior. Toque novamente para cancelar." },
   { title = "Mace automática", label = "MACE", key = "MCAutoMace", prefix = "MCMaceBall" },
   { title = "Trava de mira", label = "TRAVA", key = "MCAimLock", prefix = "MCAimLockBall" },
@@ -19,7 +19,6 @@ local miniBalls = {
     label = "LANÇA",
     action = "onSpearLunge",
     prefix = "MCSpearBall",
-    defaultVisible = true,
     description = "Usa Lunge na direção do oponente ou da mira.",
   },
   { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
@@ -41,12 +40,17 @@ local miniBalls = {
 }
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly = true
+  mini.defaultVisible = false
   mini.textSize = 14
   if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" or mini.action == "onSpearLunge" then
     mini.offColor, mini.pulse = "accent", true
   end
   mini.id = mini.prefix
   mini.visibleKey = mini.prefix .. "Visible"
+  -- Old defaults were saved as true without a manual opt-in.
+  if mini.prefix == "MCEatAppleBall" or mini.prefix == "MCSpearBall" then
+    mini.visibleKey = mini.prefix .. "ManualVisible"
+  end
   mini.xKey, mini.yKey = mini.prefix .. "X", mini.prefix .. "Y"
   mini.scaleKey, mini.squareKey = mini.prefix .. "Scale", mini.prefix .. "Square"
 end
@@ -283,7 +287,7 @@ GameUI.definition = {
 GameUI.__config = {
   schema = {},
   defaults = {},
-  legacy = { "MCMiniSettings", "MCAdvancedSettings", "MCAppleBallVisible", "MCAppleBallScale", "MCAppleBallSquare", "MCAppleBallX", "MCAppleBallY" },
+  legacy = { "MCMiniSettings", "MCAdvancedSettings", "MCAppleBallVisible", "MCAppleBallScale", "MCAppleBallSquare", "MCAppleBallX", "MCAppleBallY", "MCEatAppleBallVisible", "MCSpearBallVisible" },
 }
 for _, ball in ipairs(miniBalls) do
   for _, key in ipairs({ ball.visibleKey, ball.squareKey }) do
@@ -291,7 +295,7 @@ for _, ball in ipairs(miniBalls) do
   end
   GameUI.__config.schema[ball.scaleKey] = "miniScale"
   GameUI.__config.schema[ball.xKey], GameUI.__config.schema[ball.yKey] = "position", "position"
-  GameUI.__config.defaults[ball.visibleKey] = ball.defaultVisible == true
+  GameUI.__config.defaults[ball.visibleKey] = false
   GameUI.__config.defaults[ball.scaleKey], GameUI.__config.defaults[ball.squareKey] = 1, false
 end
 for _, page in ipairs(GameUI.definition.pages) do
