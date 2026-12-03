@@ -88,7 +88,7 @@ return {
   { name = "sectioncamera", path = "universal/presentation/camera.luau", hash = "70082f4ea6a6d3f0c071c1020e1533e20349e00b00f9562782153658b3e63246" },
   { name = "sectionjumping", path = "universal/presentation/jumping.luau", hash = "75ce35c62e805fb0499f7ff80c8e3580dc1ceaf86687403ff640e0f0e767f511" },
   { name = "sectionmovement", path = "universal/presentation/movement.luau", hash = "bae147ccd5a1b0d764aca432edc2ae176e5711eeadec66c228a50aa3c763d8a7" },
-  { name = "sectionshiftlock", path = "universal/presentation/shift_lock.luau", hash = "e221c27b6b7e5348ae65b3b0eb8fb73323daecf8ae349d5601fa6b1305f433d0" },
+  { name = "sectionshiftlock", path = "universal/presentation/shift_lock.luau", hash = "397c98253f7cd266110bf3ace72ce7610b461bbaecd693d169d14b40049dc7bf" },
   { name = "sectiontools", path = "universal/presentation/tools.luau", hash = "a9e6f32ad70709f614762f3237953db2c48d28dc4ca972e90177cee12d0983fa" },
   { name = "sectionvisual", path = "universal/presentation/visual.luau", hash = "77bb55db757caf72d442990cb85afb82d65b07ffd207fc83036bcb0e153cb7f0" },
   { name = "servers", path = "universal/servers.luau", hash = "fb653e37b346bec3b2a6b9de0e8bba8cbc08061e0eafcf011f0f7c16e80d25f4" },

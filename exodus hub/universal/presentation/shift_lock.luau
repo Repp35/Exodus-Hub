@@ -6,13 +6,13 @@ Section.definition = {
   column = 1,
   title = "Shift Lock",
   components = {
-    { kind = "label", title = "Controles" },
     {
       kind = "toggle",
       title = "Shift Lock universal",
       description = "Adiciona um Shift Lock independente do jogo.",
       key = "UniversalShiftLockEnabled",
     },
+    { kind = "label", title = "Controles", parentKey = "UniversalShiftLockEnabled", desktopOnly = true },
     {
       kind = "toggle",
       title = "Ativado",
@@ -25,13 +25,15 @@ Section.definition = {
       title = "Tecla do Shift Lock",
       description = "Atalho adicional. O Shift Lock do jogo continua independente.",
       key = "ShiftLockKeybind",
+      parentKey = "UniversalShiftLockEnabled",
       desktopOnly = true,
     },
-    { kind = "label", title = "Botão no mobile", mobileOnly = true },
+    { kind = "label", title = "Botão no mobile", parentKey = "UniversalShiftLockEnabled", mobileOnly = true },
     {
       kind = "slider",
       title = "Tamanho do botão",
       key = "ShiftLockButtonScale",
+      parentKey = "UniversalShiftLockEnabled",
       mobileOnly = true,
       min = 0.5,
       max = 2,
@@ -43,6 +45,7 @@ Section.definition = {
       title = "Travar posição",
       description = "Fixa a posição sem desativar o botão.",
       key = "ShiftLockButtonLocked",
+      parentKey = "UniversalShiftLockEnabled",
       mobileOnly = true,
     },
     {
@@ -50,6 +53,7 @@ Section.definition = {
       title = "Vibração",
       description = "Vibra ao ligar e desligar, se o aparelho oferecer suporte.",
       key = "ShiftLockVibration",
+      parentKey = "UniversalShiftLockEnabled",
       mobileOnly = true,
     },
   },
