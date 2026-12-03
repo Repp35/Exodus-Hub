@@ -1,4 +1,4 @@
--- [[ auto parry: ordered target episodes and native clash cadence ]]
+-- [[ auto parry: one precise defense per confirmed incoming episode ]]
 --!optimize 2
 
 -- code
@@ -190,14 +190,14 @@ local function timing(value, now, explicitFactor, own)
   }
 end
 local function cooldownState(mode) return mode == "training" and cooldown.getTrainingCooldownState() or cooldown.getDeflectCooldownState() end
-local function ready(cd, mode, clash)
+local function ready(cd, mode)
   if not cd then
     return false
   end
   if mode == "training" then
     return cd.blocking == false
   end
-  return (cd.source == "local" or cd.source == "server") and (cd.blocking == false or (clash and cd.source == "local" and cd.miss ~= true))
+  return (cd.source == "local" or cd.source == "server") and cd.blocking == false
 end
 local function usable(value)
   return gameInfo.isSnapshotValid(value)
@@ -213,10 +213,6 @@ local function recover(value, cd, now)
   end
   local training = state.mode == "training"
   local confirmed = training and value.trainingParryAt or cd.lastParriedAt
-  if training and ready(cd, state.mode, false) and not finite(confirmed) then
-    state.fired, state.shot = false, nil
-    return
-  end
   if cd.miss == true and cd.blocking == false and finite(cd.pressAt) and cd.pressAt >= shot.at - 0.001 then
     state.fired, state.shot = false, nil
     return
@@ -227,7 +223,7 @@ local function recover(value, cd, now)
   if (not training and confirmed < shot.at) or (training and confirmed < shot.serverTime) then
     return
   end
-  if (training and value.targetId ~= state.player.UserId) or (not training and value.exchangeTargetId ~= state.player.UserId) then
+  if (training and value.targetId ~= state.player.UserId) or (not training and (not state.known or state.target ~= state.player.UserId)) then
     return
   end
   local version = value.syncVersion or value.syncSequence
@@ -263,8 +259,7 @@ local function manualStamp(now)
   return finite(stamp) and stamp > state.episodeAt and stamp <= now and stamp ~= state.lastOwnPress and stamp or nil
 end
 local function dispatch(value, now)
-  local repeatClash = state.mode ~= "training" and state.clash
-  if sending or (state.fired and not repeatClash) then
+  if sending or state.fired then
     return false
   end
   local interval = state.mode == "training" and POLICY.TRAINING_INTERVAL or POLICY.NATIVE_INTERVAL
@@ -278,18 +273,27 @@ local function dispatch(value, now)
   end
   local generation, cycle, ball, mode = state.generation, state.cycle, state.ball, state.mode
   local function guard()
-    if generation ~= state.generation or cycle ~= state.cycle or not live() then
+    if generation ~= state.generation or cycle ~= state.cycle or state.fired or not live() then
       return false
     end
     if mode ~= "training" and inputState.isSpamActive() then
       return false
     end
-    local current = gameInfo.getParrySnapshot(clock(), true, false, state.tracker.floor)
+    local time = clock()
+    local observed = gameInfo.getSnapshotAt(time)
+    if not usable(observed) or observed.ball ~= ball then
+      return false
+    end
+    observe(observed, time)
+    if cycle ~= state.cycle or not state.known or state.target ~= state.player.UserId then
+      return false
+    end
+    local current = gameInfo.getParrySnapshot(time, true, false, state.tracker.floor)
     if not usable(current) or current.ball ~= ball or (current.mode == "training" and "training" or "match") ~= mode then
       return false
     end
     local cd = cooldownState(mode)
-    if not ready(cd, mode, mode ~= "training" and gameInfo.isNativeClash()) then
+    if not ready(cd, mode) then
       return false
     end
     if mode ~= "training" and manualStamp(clock()) then
@@ -319,9 +323,6 @@ local function dispatch(value, now)
     return false
   end
   state.acceptedCalls = (state.acceptedCalls or 0) + 1
-  if repeatClash then
-    state.clashCalls = (state.clashCalls or 0) + 1
-  end
   rate(now, true)
   if generation ~= state.generation or cycle ~= state.cycle then
     return true
@@ -375,7 +376,7 @@ local function tick()
     phase("not_target")
     return false
   end
-  if state.fired and not state.clash then
+  if state.fired then
     phase("awaiting_return")
     return false
   end
@@ -389,12 +390,10 @@ local function tick()
       trainingConfirmation = value.trainingParryAt,
     }
     cooldown.recordDeflectAttempt(manual)
-    if not state.clash then
-      phase("manual_deflect")
-      return false
-    end
+    phase("manual_deflect")
+    return false
   end
-  if not ready(cd, state.mode, state.clash) then
+  if not ready(cd, state.mode) then
     phase("deflect_cooldown")
     return false
   end

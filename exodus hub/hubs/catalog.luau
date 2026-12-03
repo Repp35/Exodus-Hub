@@ -103,8 +103,8 @@ return {
       { name = "autodark", path = "hubs/phantom-ball/combat/auto_dark.luau", hash = "a7f016ffd1e29127967c77184933a20bb855f6f0b72a65013f88148e7cb2a2a4" },
       { name = "autodash", path = "hubs/phantom-ball/combat/auto_dash.luau", hash = "556465a1cb4a3f936bda5a5ae6eb89217c9620400f8d32286d8b44b10226d3fd" },
       { name = "autofierce", path = "hubs/phantom-ball/combat/auto_fierce.luau", hash = "9378d305f05691621a61f5c3a9c47e6559927c4ae5b9e09baba4987a90b6d0e0" },
-      { name = "autoparry", path = "hubs/phantom-ball/combat/auto_parry.luau", hash = "a85d489d8c754152935e38d367a636eb626a99c55170a37b8cd61c423e8d787c" },
-      { name = "autospam", path = "hubs/phantom-ball/combat/auto_spam.luau", hash = "e05958636fd3810c06f5f8f68d582a3c2d88a17b629e534fe765a1cbfb6657eb" },
+      { name = "autoparry", path = "hubs/phantom-ball/combat/auto_parry.luau", hash = "c7971af348f2261ba80ae41f2b9c279bbb2c36d698adc5ae8ed565736e2e0492" },
+      { name = "autospam", path = "hubs/phantom-ball/combat/auto_spam.luau", hash = "a483c3aed6324e14385ac58c46bf462a7be98222640c8e8115b87947aa883999" },
       {
         name = "dynamicparry",
         path = "hubs/phantom-ball/combat/dynamic_parry.luau",

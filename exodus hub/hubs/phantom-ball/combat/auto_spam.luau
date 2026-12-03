@@ -122,14 +122,26 @@ local function sequenceOrder(state, incoming)
   local delta = (incoming - state.sequence) % 65536
   return delta == 0 and "same" or (delta < 32768 and "new" or "old")
 end
-local function targetOf(s)
+local function targetOf(s) return s and userId(s.exchangeTargetId) or nil end
+local function targetSnapshot(s)
   if not s then
     return nil
   end
-  if s.exchangeTargetId ~= nil then
-    return userId(s.exchangeTargetId)
+  local id = targetOf(s)
+  if s.targetSource == "sync.TargetPlayerID" and s.targetId == (id or -1) then
+    return s
   end
-  return userId(s.targetId)
+  local result = table.clone(s)
+  result.targetId, result.exchangeTargetId = id or -1, id or -1
+  result.targeted, result.targetUncertain = id == localPlayer.UserId, id == nil
+  result.targetSource = "sync.TargetPlayerID"
+  result.targetSignals = {
+    known = id ~= nil,
+    targetId = id or -1,
+    targeted = result.targeted,
+    signals = { { name = "sync.TargetPlayerID", available = id ~= nil, targetId = id or -1, targeted = result.targeted } },
+  }
+  return result
 end
 local function lifecycleGate(state, s)
   if not s or not s.ball or not s.ball.Parent then
@@ -151,30 +163,15 @@ end
 local function selectSnapshot(state, s, time)
   local cached = state.packetSnapshot
   if not s or not cached or s.ball ~= cached.ball or time < state.packetAt or time - state.packetAt > CONFIG.TIMING.PACKET_CACHE_AGE then
-    return s
+    return targetSnapshot(s)
   end
   if s.teleported or s.resetting or s.locked or s.frozen or s.ballValid == false or s.valid == false or s.ballCanMove == false or s.mode == "training" then
-    return s
+    return targetSnapshot(s)
   end
-  local order = sequenceOrder(state, s.syncSequence)
-  if order == "old" then
-    return cached
+  if sequenceOrder(state, s.syncSequence) == "old" then
+    return targetSnapshot(cached)
   end
-  if
-    order == "same"
-    and s.targetSignals
-    and s.targetSignals.known
-    and targetOf(s) == localPlayer.UserId
-    and targetOf(cached) ~= localPlayer.UserId
-    and cached.exchangeTargetId ~= nil
-    and s.exchangeTargetId == nil
-    and targetOf(s) ~= targetOf(cached)
-  then
-    local result = table.clone(s)
-    result.exchangeTargetId = cached.exchangeTargetId
-    return result
-  end
-  return s
+  return targetSnapshot(s)
 end
 local function geometry(state, s, factor)
   local speed = snapshotSpeed(s)
@@ -232,10 +229,7 @@ local function insideSpamWindow(state, s, time, factor)
   return delta:Dot(delta) <= g.fullRadius * g.fullRadius
 end
 local function observeTarget(state, s, time, event)
-  if not event and not (s.targetSignals and s.targetSignals.known) then
-    return
-  end
-  local target = s and not s.targetUncertain and targetOf(s)
+  local target = targetOf(s)
   if not target or state.target == target then
     return
   end
@@ -298,10 +292,7 @@ local function distantTargetGate(state, s)
   if not state.active or not s then
     return nil
   end
-  local target = userId(s.exchangeTargetId)
-  if not target and not s.targetUncertain then
-    target = userId(s.targetId)
-  end
+  local target = targetOf(s)
   if not target or target == localPlayer.UserId or target == state.partner then
     return nil
   end
@@ -339,6 +330,9 @@ local function autoHardStop(state, s)
   end
   if state.partner and not playerIsAlive(state.partner) then
     return "opponent_left_or_died"
+  end
+  if not targetOf(s) then
+    return "target_unavailable"
   end
   return distantTargetGate(state, s)
 end
@@ -468,9 +462,13 @@ local function evaluateCore(state, s, time, packet)
   if packet and s then
     state.packetSnapshot, state.packetAt = table.clone(s), time
   end
-  if s then
-    observeTarget(state, s, time, packet)
+  if not targetOf(s) then
+    deactivate(state, "target_unavailable", time)
+    clearEvidence(state)
+    state.lastGate, state.gates.common = "target_unavailable", "target_unavailable"
+    return
   end
+  observeTarget(state, s, time, packet)
   if state.active then
     local stop = deactivationGate(state, s, time)
     if stop then
@@ -499,6 +497,7 @@ local function evaluateCore(state, s, time, packet)
   observeStats(state, s, time, packet)
 end
 evaluate = function(state, s, time, packet)
+  s = targetSnapshot(s)
   local previous = state.evaluation
   local memo = not previous and state.scratch or {}
   if not memo then
@@ -728,18 +727,8 @@ function AutoSpam.onBallSync(data)
       s.serverTime = data.ServerTime
     end
   end
-  if data.Source == "target" and data.TargetPlayerID ~= nil and not userId(data.TargetPlayerID) then
-    state.target, state.outbound, state.returnEvidence, state.exchange = nil, nil, nil, nil
-    state.leg = state.leg + 1
-  end
-  local targetEvent = data.Source == "target" and userId(data.TargetPlayerID) or nil
-  if targetEvent then
-    s = table.clone(s)
-    s.syncSequence = state.sequence or s.syncSequence
-    s.targetId, s.exchangeTargetId = targetEvent, targetEvent
-    s.targeted, s.targetUncertain = targetEvent == localPlayer.UserId, false
-  end
-  evaluate(state, s, time, received or targetEvent ~= nil)
+  -- Attribute, highlight and color events cannot substitute for the network TargetPlayerID.
+  evaluate(state, s, time, received)
 end
 function AutoSpam.onDefenseOpportunity(snapshot)
   local state = current
@@ -808,7 +797,7 @@ end
 function AutoSpam.getStatus()
   local state = current
   local time = utils and now() or 0
-  local s = state and gameInfo.getSnapshotAt(time)
+  local s = state and targetSnapshot(gameInfo.getSnapshotAt(time))
   return {
     active = state ~= nil and state.active,
     phase = state and state.phase or "detached",
