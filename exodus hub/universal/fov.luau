@@ -3,14 +3,15 @@
 -- @modules fov
 
 local FOV = {}
-local controller, binding
+local controller, binding, preferenceConnection, initialFOV
 local Workspace = game:GetService("Workspace")
 local CONFIG = {
-  schema = { UniversalFOVEnabled = "boolean", UniversalFOV = "rate" },
-  defaults = { UniversalFOVEnabled = false },
+  schema = { UniversalFOVEnabled = "boolean", UniversalFOV = "rate", UniversalFOVCustomized = "boolean" },
+  defaults = { UniversalFOVEnabled = false, UniversalFOVCustomized = false },
   resolveDefaults = function()
     local camera = Workspace.CurrentCamera
-    return { UniversalFOV = camera and camera.FieldOfView or 70 }
+    initialFOV = camera and camera.FieldOfView or 70
+    return { UniversalFOV = initialFOV }
   end,
 }
 function FOV.setEnabled(value)
@@ -26,6 +27,10 @@ function FOV.setValue(value)
   return controller.setValue(value)
 end
 function FOV.teardown()
+  if preferenceConnection then
+    preferenceConnection:Disconnect()
+    preferenceConnection = nil
+  end
   if controller then
     controller.destroy()
     controller = nil
@@ -39,6 +44,14 @@ end
 function FOV.setup(deps)
   FOV.teardown()
   local utils = deps.Utils
+  if utils.getConfigValue("UniversalFOVCustomized") ~= true then
+    utils.setConfig({ UniversalFOV = initialFOV or (Workspace.CurrentCamera and Workspace.CurrentCamera.FieldOfView) or 70 })
+  end
+  preferenceConnection = utils.observeConfig(function(changes)
+    if changes.UniversalFOV ~= nil and changes.UniversalFOVCustomized == nil then
+      utils.setConfig({ UniversalFOVCustomized = true })
+    end
+  end)
   local values = {}
   binding = deps.Binding.create(function() return Workspace.CurrentCamera end, function()
     values.FieldOfView = math.clamp(tonumber(utils.getConfigValue("UniversalFOV")) or 70, 1, 120)

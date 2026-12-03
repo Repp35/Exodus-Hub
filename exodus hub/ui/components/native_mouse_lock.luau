@@ -16,51 +16,6 @@ local function instance(kind, properties, parent)
   object.Parent = parent
   return object
 end
--- The original cursor's ring and four ticks, rendered as vectors at any size.
-local function createCursor(parent)
-  local cursor = instance("CanvasGroup", {
-    Name = "MouseLockedCursor",
-    BackgroundTransparency = 1,
-    Active = false,
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    GroupTransparency = 1,
-    Size = UDim2.fromOffset(0, 0),
-    Visible = false,
-    ZIndex = 9,
-  }, parent)
-  local strokes = {}
-  for _, thickness in ipairs({ 4, 2 }) do
-    local ring = instance("Frame", {
-      AnchorPoint = Vector2.new(0.5, 0.5),
-      Position = UDim2.fromScale(0.5, 0.5),
-      Size = UDim2.fromScale(0.625, 0.625),
-      BackgroundTransparency = 1,
-      ZIndex = 9,
-    }, cursor)
-    instance("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
-    local stroke = instance("UIStroke", {
-      Color = thickness == 4 and Color3.new(0, 0, 0) or Color3.new(1, 1, 1),
-      Thickness = thickness,
-    }, ring)
-    strokes[#strokes + 1] = { stroke, thickness }
-  end
-  for _, point in ipairs({ { 0.5, 0.12 }, { 0.5, 0.88 }, { 0.12, 0.5 }, { 0.88, 0.5 } }) do
-    local vertical = point[1] == 0.5
-    for _, outline in ipairs({ true, false }) do
-      local width, length = outline and 0.125 or 0.0625, outline and 0.24 or 0.18
-      instance("Frame", {
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(point[1], point[2]),
-        Size = UDim2.fromScale(vertical and width or length, vertical and length or width),
-        BackgroundColor3 = outline and Color3.new(0, 0, 0) or Color3.new(1, 1, 1),
-        ZIndex = 10,
-      }, cursor)
-    end
-  end
-  return cursor, strokes
-end
 function Native.create(parent, definition)
   local scope = runtime.scope()
   local motion = runtime.motion(scope)
@@ -100,7 +55,6 @@ function Native.create(parent, definition)
     GroupTransparency = 1,
     ZIndex = 10,
   }, button)
-  local buttonScale = instance("UIScale", {}, art)
   local offImage = instance("ImageLabel", {
     BackgroundTransparency = 1,
     Size = UDim2.fromScale(1, 1),
@@ -110,8 +64,6 @@ function Native.create(parent, definition)
   local onImage = offImage:Clone()
   onImage.Image, onImage.ImageTransparency = ON, 1
   onImage.Parent = art
-  local cursor, strokes = createCursor(area)
-  local cursorScale = instance("UIScale", {}, cursor)
   scope.add(runtime.mountLayer(gui, parent, definition.layer or 0))
   gui.Parent = parent
   local function geometry()
@@ -152,14 +104,6 @@ function Native.create(parent, definition)
       end
       sizeTarget = size
     end
-    local pixels = (options.crosshairSize or 16) * responsive
-    local cursorSize = UDim2.fromOffset(pixels, pixels)
-    if cursor.Size ~= cursorSize then
-      motion.play(cursor, "feedback", { Size = cursorSize })
-    end
-    for _, entry in ipairs(strokes) do
-      entry[1].Thickness = entry[2] * pixels / 32
-    end
     if held then
       return
     end
@@ -197,7 +141,6 @@ function Native.create(parent, definition)
     end
     local moved = dragged
     held, start, origin = nil, nil, nil
-    motion.play(buttonScale, "feedback", { Scale = 1 })
     if moved and definition.onMove then
       local _, maxX, maxY = geometry()
       definition.onMove(maxX > 0 and button.Position.X.Offset / maxX or 0, maxY > 0 and button.Position.Y.Offset / maxY or 0)
@@ -207,7 +150,6 @@ function Native.create(parent, definition)
   runtime.bindDrag(scope, button, function(event)
     if not held then
       held, start, origin, dragged = event, event.Position, button.Position, false
-      motion.play(buttonScale, "press", { Scale = 0.92 })
       return
     end
     local delta = event.Position - start
@@ -226,7 +168,6 @@ function Native.create(parent, definition)
     if definition.onActivate() == false then
       return
     end
-    motion.play(buttonScale, "press", { Scale = 0.88 }, function() motion.play(buttonScale, "feedback", { Scale = 1 }) end)
   end)
   scope.connect(area:GetPropertyChangedSignal("AbsoluteSize"), layout)
   scope.connect(parent.DescendantAdded, function(item)
@@ -239,7 +180,7 @@ function Native.create(parent, definition)
       scope.defer(findJump)
     end
   end)
-  local buttonRevision, cursorRevision = 0, 0
+  local buttonRevision = 0
   local handle = {}
   function handle.setOptions(value)
     if not scope.alive then
@@ -269,30 +210,15 @@ function Native.create(parent, definition)
       local revision = buttonRevision
       if value.visible then
         button.Visible = true
-        buttonScale.Scale = 0.85
       end
       motion.play(art, "feedback", { GroupTransparency = value.visible and 0 or 1 }, function()
         if buttonRevision == revision then
           button.Visible = value.visible == true
         end
       end)
-      motion.play(buttonScale, "feedback", { Scale = value.visible and 1 or 0.85 })
-    end
-    if value.crosshair ~= previous.crosshair then
-      cursorRevision += 1
-      local revision = cursorRevision
-      if value.crosshair then
-        cursor.Visible = true
-        cursorScale.Scale = 0.8
-      end
-      motion.play(cursor, "feedback", { GroupTransparency = value.crosshair and 0 or 1 }, function()
-        if cursorRevision == revision then
-          cursor.Visible = value.crosshair == true
-        end
-      end)
-      motion.play(cursorScale, "feedback", { Scale = value.crosshair and 1 or 0.8 })
     end
   end
+
   function handle.destroy()
     if retired then
       return
@@ -307,7 +233,6 @@ function Native.create(parent, definition)
     local fade = runtime.motion(retirement)
     retirement.add(function() gui:Destroy() end)
     fade.play(art, "feedback", { GroupTransparency = 1 })
-    fade.play(cursor, "feedback", { GroupTransparency = 1 })
     retirement.delay(0.2, retirement.destroy)
   end
   function handle.isAlive() return not retired and scope.alive and gui.Parent ~= nil end

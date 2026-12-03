@@ -38,7 +38,6 @@ Section.definition = {
 Section.__config = {
   schema = { DumperSettingsExpanded = "boolean" },
   defaults = { DumperSettingsExpanded = false },
-  persistent = { DumperSettingsExpanded = false },
 }
 for _, component in ipairs(Section.definition.components) do
   if component.shortcutKey then

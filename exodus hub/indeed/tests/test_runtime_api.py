@@ -142,6 +142,12 @@ UDim2.fromOffset = originalOffset
 assert(loaded.options.describe("UniversalFly").scope == "hub")
 assert(not loaded.config.isPersistentKey("UniversalFly"))
 assert(loaded.config.isPersistentKey("UniversalFlySpeed"))
+for _,key in ipairs({"UniversalSpeedEnabled","UniversalJumpPowerEnabled","UniversalGravityEnabled","UniversalInfiniteJump","AutoJump","UniversalNoclip"}) do
+ assert(not loaded.config.isPersistentKey(key),key .. " must start disabled in a new session")
+end
+for _,key in ipairs({"UniversalFOVEnabled","UniversalFOV","UniversalInvisicam","UniversalInfiniteZoom","UniversalFullbright","UniversalNoFog","AntiLagEnabled","AntiAFK","UniversalShiftLockEnabled","UniversalShiftLockActive","ShiftLockButtonScale","ShiftLockButtonLocked","ShiftLockVibration","ShiftLockButtonX","ShiftLockButtonY","UniversalSpeed","UniversalJumpPower","UniversalGravity","DumperSettingsExpanded"}) do
+ assert(loaded.config.isPersistentKey(key),key .. " must remain saved")
+end
 assert(not loaded.config.validatePatch({ AntiLagKeepNear = 128 }))
 assert(not loaded.config.validatePatch({ AntiLagKeepNear = 0 }))
 assert(not loaded.config.validatePatch({ AntiLagRenderDistance = math.huge }))

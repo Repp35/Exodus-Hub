@@ -15,8 +15,6 @@ local CONFIG = {
     UniversalShiftLockEnabled = "boolean",
     UniversalShiftLockActive = "boolean",
     ShiftLockKeybind = "keyCode",
-    ShiftLockMobileCrosshair = "boolean",
-    ShiftLockCrosshairSize = "rate",
     ShiftLockVibration = "boolean",
     ShiftLockButtonScale = "rate",
     ShiftLockButtonLocked = "boolean",
@@ -27,19 +25,15 @@ local CONFIG = {
     UniversalShiftLockEnabled = false,
     UniversalShiftLockActive = false,
     ShiftLockKeybind = Enum.KeyCode.LeftControl,
-    ShiftLockMobileCrosshair = false,
-    ShiftLockCrosshairSize = 16,
     ShiftLockVibration = false,
     ShiftLockButtonScale = 1,
     ShiftLockButtonLocked = false,
   },
   constraints = {
     ShiftLockButtonScale = { min = 0.5, max = 2 },
-    ShiftLockCrosshairSize = { min = 8, max = 64 },
     ShiftLockButtonX = { min = 0, max = 1 },
     ShiftLockButtonY = { min = 0, max = 1 },
   },
-  persistent = { UniversalShiftLockActive = false },
 }
 local function setting(key) return deps.Utils.getConfigValue(key) end
 local function touch() return deps.InputMode.get() == "touch" and setting("ForcePCUI") ~= true end
@@ -134,9 +128,7 @@ updateView = function()
     view.setOptions({
       visible = mobile,
       active = setting("UniversalShiftLockActive") == true,
-      crosshair = setting("UniversalShiftLockActive") == true and supported() and not blocked() and (not mobile or setting("ShiftLockMobileCrosshair") == true),
       scale = setting("ShiftLockButtonScale"),
-      crosshairSize = setting("ShiftLockCrosshairSize"),
       vibration = setting("ShiftLockVibration") == true,
       locked = setting("ShiftLockButtonLocked") == true,
       x = setting("ShiftLockButtonX"),
@@ -145,7 +137,7 @@ updateView = function()
   end
 end
 local function startActive(scope)
-  local amount, lastAvailable = 0, nil
+  local amount = 0
   local settings
   pcall(function() settings = UserSettings():GetService("UserGameSettings") end)
   local function gameLocked()
@@ -172,7 +164,7 @@ local function startActive(scope)
   end)
   local heldCamera, previousLock, previousOffset
   local pointerOwned, writing = false, false
-  local restoreBehavior, restoreIconEnabled
+  local restoreBehavior
   local function releaseCamera()
     if heldCamera then
       local desired = nativeLock()
@@ -191,7 +183,6 @@ local function startActive(scope)
       pointerOwned, writing = false, true
       local native = nativeLock()
       deps.Binding.release(scope, input, "MouseBehavior", native == true and Enum.MouseBehavior.LockCenter or restoreBehavior)
-      deps.Binding.release(scope, input, "MouseIconEnabled", restoreIconEnabled)
       writing = false
     end
   end
@@ -201,12 +192,11 @@ local function startActive(scope)
       return
     end
     if not pointerOwned then
-      restoreBehavior, restoreIconEnabled = input.MouseBehavior, input.MouseIconEnabled
+      restoreBehavior = input.MouseBehavior
       pointerOwned = true
     end
     writing = true
     deps.Binding.apply(scope, input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
-    deps.Binding.apply(scope, input, "MouseIconEnabled", false)
     writing = false
   end
   local function apply(dt)
@@ -249,11 +239,7 @@ local function startActive(scope)
       end
     end
     pointer()
-    local available = supported() and not blocked()
-    if available ~= lastAvailable then
-      lastAvailable = available
-      updateView()
-    end
+
   end
   local function fail(reason)
     scope.destroy()
@@ -279,12 +265,6 @@ local function startActive(scope)
   scope.connect(input:GetPropertyChangedSignal("MouseBehavior"), function()
     if pointerOwned and not writing then
       restoreBehavior = input.MouseBehavior
-      pointer()
-    end
-  end)
-  scope.connect(input:GetPropertyChangedSignal("MouseIconEnabled"), function()
-    if pointerOwned and not writing then
-      restoreIconEnabled = input.MouseIconEnabled
       pointer()
     end
   end)
