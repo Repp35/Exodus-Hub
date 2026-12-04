@@ -7,9 +7,7 @@ local pendingDistance, pinchDistance, transitionRequested
 local nextCameraScan = 0
 local MAX_ZOOM, FIRST_PERSON = 1000000, 1.25
 local ACTION = "ExodusMCPZoom"
-local function third()
-  return player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic
-end
+local function third() return player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic end
 local function cameraController()
   if not cameraModule and os.clock() >= nextCameraScan then
     nextCameraScan = os.clock() + 0.5
@@ -25,7 +23,13 @@ local function cameraController()
   return cameraModule and cameraModule.activeCameraController
 end
 local function available()
-  if not utils.isActive() or not third() or player:GetAttribute("MenuOpen") == true or game:GetService("GuiService").MenuIsOpen or game:GetService("UserInputService"):GetFocusedTextBox() then
+  if
+    not utils.isActive()
+    or not third()
+    or player:GetAttribute("MenuOpen") == true
+    or game:GetService("GuiService").MenuIsOpen
+    or game:GetService("UserInputService"):GetFocusedTextBox()
+  then
     return false
   end
   if nativeInput and type(nativeInput.IsBlocked) == "function" and nativeInput.IsBlocked() then
