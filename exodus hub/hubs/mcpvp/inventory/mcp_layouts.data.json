@@ -504,25 +504,29 @@
           "slot": 9,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 10,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 11,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 12,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 14,
@@ -570,7 +574,7 @@
         {
           "slot": 1,
           "match": {
-            "WeaponType": "bow"
+            "name": "Bow"
           }
         },
         {
@@ -647,25 +651,29 @@
           "slot": 9,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 10,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 11,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 12,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 13,
@@ -805,25 +813,29 @@
           "slot": 9,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 10,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 11,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 12,
           "match": {
             "ClassItem": "Totem"
-          }
+          },
+          "optional": true
         },
         {
           "slot": 14,
@@ -1062,7 +1074,7 @@
         {
           "slot": 2,
           "match": {
-            "ClassItem": "SwapElytra"
+            "ClassItem": "SwapChestplate"
           }
         },
         {
