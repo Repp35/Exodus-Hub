@@ -32,7 +32,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     end
   end
   local native = modules.mcpnative
-  local controller, inputScope
+  local controller, inputScope, matchesGuard
   local nextInputScan = 0
   local input = game:GetService("UserInputService")
   local function gate(snap, direction, submitted)
@@ -122,6 +122,22 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       end
     end)
   end
+  local function guardRepeatedInput(current, lifetime)
+    local previous = current.Matches
+    local function matches(event, action)
+      if lifetime.alive and modules.utils.isActive() and action == "Attack" and type(event) == "table" and event.RepeatedAttack then
+        return false
+      end
+      return previous(event, action)
+    end
+    current.Matches = matches
+    lifetime.add(function()
+      if current.Matches == matches then
+        current.Matches = previous
+      end
+    end)
+    return matches
+  end
   local function synchronizeInput()
     if os.clock() < nextInputScan then
       return
@@ -140,28 +156,18 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       value = nil
     end
     if inputScope and controller == value then
+      if matchesGuard and controller.Matches ~= matchesGuard then
+        matchesGuard = guardRepeatedInput(controller, inputScope)
+      end
       return
     end
     if inputScope then
       inputScope.destroy()
     end
-    controller, inputScope = value, scope.child()
+    controller, inputScope, matchesGuard = value, scope.child(), nil
     if controller then
       local current, lifetime = controller, inputScope
-      -- Stop only repeated native attacks; controller menus and navigation keep ticking.
-      local originalMatches = current.Matches
-      local function matches(event, action)
-        if lifetime.alive and modules.utils.isActive() and action == "Attack" and type(event) == "table" and event.RepeatedAttack then
-          return false
-        end
-        return originalMatches(event, action)
-      end
-      current.Matches = matches
-      lifetime.add(function()
-        if current.Matches == matches then
-          current.Matches = originalMatches
-        end
-      end)
+      matchesGuard = guardRepeatedInput(current, lifetime)
       local original = current.BeginTouch
       local function begin(action)
         if
@@ -211,7 +217,8 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
 
   -- Input discovery is maintenance, independent of the physics decision path.
   local activation = scope
-  local nextAutoScan = 0
+  local nextAutoScan, autoFailure = 0, nil
+  local autoStarted = os.clock()
   local function maintain()
     if scope ~= activation or not activation.alive then
       return
@@ -220,11 +227,20 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if not ok then
       modules.utils.recordError("mcpvp.input", tostring(reason))
     end
-    run("input.gate", native.gate, gate)
     if os.clock() >= nextAutoScan then
       nextAutoScan = os.clock() + 2
-      run("input.auto", bridge.suspendAuto, activation)
+      run("input.auto", function()
+        local ready, reason = bridge.suspendAuto(activation)
+        if ready then
+          autoFailure = nil
+        elseif os.clock() - autoStarted >= 6 and reason ~= autoFailure then
+          modules.utils.recordError("mcpvp.input.auto", reason)
+          autoFailure = reason
+        end
+      end)
     end
+    -- Discover/silence native producers before hooking their shared attack entry.
+    run("input.gate", native.gate, gate)
     activation.delay(0.5, maintain)
   end
   maintain()

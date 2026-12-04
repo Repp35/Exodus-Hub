@@ -816,6 +816,9 @@ function Native.gate(fn)
     if dispatching or not callback then
       return previous(direction)
     end
+    if bridge.isAutomaticAttack() then
+      return
+    end
     local success, allow = pcall(function()
       local snap = Native.snapshot()
       return not snap or callback(snap, direction)
@@ -934,7 +937,7 @@ Native.__contract = {
   requiresMethods = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
-    Bridge = { "get", "upvalues" },
+    Bridge = { "get", "upvalues", "isAutomaticAttack" },
     Geometry = {
       "potionGrounded",
       "webs",

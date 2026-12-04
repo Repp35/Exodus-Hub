@@ -176,6 +176,138 @@ assert(attackSent(nil, attackValues(fn)) == nil)
             result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_native_auto_suspension_cleanup_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/input/mcp_bridge.luau').read_text()
+        harness = r"""
+local Bridge
+local function instance(name, parent, class)
+  return {Name = name, Parent = parent, instance = true, IsA = function(_, value) return value == class end}
+end
+local scripts, storage, heartbeat = {}, {}, {}
+local player = instance("LocalPlayer", nil, "Player")
+function player:FindFirstChild(name) assert(name == "PlayerScripts"); return scripts end
+local combatSource = instance("VoxelCombatClient", scripts, "LocalScript")
+local controllerSource = instance("ControllerInput", storage, "ModuleScript")
+local chargeSource = instance("HeldItemFov", storage, "ModuleScript")
+local controller, charge = {InputBegan = {}}, {}
+local emitter = instance("InputBegan", nil, "BindableEvent")
+emitter.Event = controller.InputBegan
+local function attack() end
+local function smash() end
+local function maceLoop() return Bridge.isAutomaticAttack() end
+local function chargeLoop() return Bridge.isAutomaticAttack() end
+local function repeatLoop() return Bridge.isAutomaticAttack() end
+local function navigation() return Bridge.isAutomaticAttack() end
+local function manualInput() return Bridge.isAutomaticAttack() end
+local function beginTouch() end
+for _, fn in ipairs({maceLoop, chargeLoop, manualInput}) do
+  setfenv(fn, setmetatable({script = combatSource}, {__index = getfenv()}))
+end
+for _, fn in ipairs({repeatLoop, navigation, beginTouch}) do
+  setfenv(fn, setmetatable({script = controllerSource}, {__index = getfenv()}))
+end
+local values = {
+  [maceLoop] = {player, controller, smash, attack},
+  [chargeLoop] = {controller, charge, attack},
+  [repeatLoop] = {player, controller, {}, emitter},
+  [navigation] = {controller, {}},
+  [manualInput] = {controller, charge, attack, 10, 11},
+  [beginTouch] = {controller, {}, emitter},
+}
+local function connection(fn, rejects)
+  local item = {Function = fn, Enabled = true, enables = 0, disables = 0}
+  function item:Disable()
+    self.disables += 1
+    if rejects then return false end
+    self.Enabled = false
+  end
+  function item:Enable() self.enables += 1; self.Enabled = true end
+  return item
+end
+local maceConnection, chargeConnection, repeatConnection = connection(maceLoop), connection(chargeLoop, true), connection(repeatLoop)
+local menuConnection = connection(navigation)
+local connections = {maceConnection, chargeConnection, menuConnection}
+local objects = {manualInput, beginTouch, navigation, chargeLoop, repeatLoop}
+local hooks, originals = {}, {}
+local executor = {
+  getupvalues = function(fn) return values[fn] end,
+  getconnections = function(signal) assert(signal == heartbeat); return connections end,
+  getgc = function() return objects end,
+  hookfunction = function(fn, replacement)
+    hooks[fn] = replacement
+    local original = function(...) return fn(...) end
+    originals[fn] = originals[fn] or original
+    return original
+  end,
+}
+function storage:FindFirstChild(name)
+  if name == "ControllerInput" then return controllerSource end
+  if name == "HeldItemFov" then return chargeSource end
+end
+local environment = setmetatable({
+  game = {GetService = function(_, name)
+    if name == "ReplicatedStorage" then return storage end
+    assert(name == "RunService"); return {Heartbeat = heartbeat}
+  end},
+  typeof = function(value) return type(value) == "table" and value.instance and "Instance" or type(value) end,
+  getgenv = function() return executor end,
+  require = function(source) return source == controllerSource and controller or charge end,
+}, {__index = getfenv()})
+local chunk = assert(loadstring(source))
+setfenv(chunk, environment)
+Bridge = chunk()
+Bridge.setup({Utils = {getLocalPlayer = function() return player end}})
+Bridge.get = function(key) return key == "attack" and attack or key == "autoSmash" and smash or nil end
+local function scope()
+  local item = {alive = true, callbacks = {}}
+  function item.add(fn) item.callbacks[#item.callbacks + 1] = fn end
+  function item.destroy()
+    if not item.alive then return end
+    item.alive = false
+    for index = #item.callbacks, 1, -1 do item.callbacks[index]() end
+  end
+  return item
+end
+local lifetime = scope()
+assert(Bridge.suspendAuto(lifetime))
+local state = Bridge.autoState()
+assert(state.ready and state.mace and state.charged and state.repeated)
+assert(maceConnection.Enabled == false)
+assert(hooks[chargeLoop] and hooks[repeatLoop]) -- callback fallback when connections are unavailable or reject Disable
+assert(hooks[manualInput] == nil and hooks[beginTouch] == nil and hooks[navigation] == nil)
+assert(menuConnection.Enabled and menuConnection.disables == 0)
+assert(chargeLoop() == true and manualInput() == false)
+assert(Bridge.suspendAuto(lifetime)) -- retained GC hooks remain confirmed between scans
+-- Executor hooks may replace debug names/environments. Keep the identified origin.
+setfenv(chargeLoop, {})
+connections[#connections + 1] = repeatConnection
+maceConnection.Enabled = true
+assert(Bridge.suspendAuto(lifetime))
+assert(maceConnection.Enabled == false and repeatConnection.Enabled == false)
+lifetime.destroy()
+assert(maceConnection.Enabled and repeatConnection.Enabled)
+assert(maceConnection.enables == 1 and repeatConnection.enables == 1)
+assert(menuConnection.enables == 0)
+assert(hooks[chargeLoop] == originals[chargeLoop] and hooks[repeatLoop] == originals[repeatLoop])
+assert(chargeLoop() == false)
+Bridge.teardown(); Bridge.teardown(); lifetime.destroy()
+assert(maceConnection.enables == 1 and repeatConnection.enables == 1)
+connections, objects = {}, {}
+local partial = scope()
+local ready, reason = Bridge.suspendAuto(partial)
+assert(not ready and reason:find("charged") and reason:find("repeated"))
+assert(Bridge.autoState().ready == false) -- one successful hook is not full suppression
+Bridge.teardown(); partial.destroy()
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native_auto_cleanup_api.luau'
+            path.write_text('local source = ' + json.dumps(source) + '\n' + harness)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_shared_runtime_and_game_api(self):
         runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
         if not runtime:

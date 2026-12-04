@@ -6,6 +6,10 @@ local functions, probes = {}, {}
 local scanDelay = 1
 local suspended = {}
 local suppressed = {}
+local originalCallbacks = setmetatable({}, { __mode = "k" })
+local automatic = setmetatable({}, { __mode = "k" })
+local nextAutoScan = 0
+local autoState = { mace = false, charged = false, repeated = false, ready = false }
 local names = {
   VoxelCombatClient = { performAttack = "attack", autoSmashTarget = "autoSmash" },
   BlockBreakClient = { target = "blockTarget" },
@@ -143,75 +147,248 @@ function Bridge.upvalues(fn)
   local ok, values = pcall(getter, fn)
   return ok and type(values) == "table" and values or nil
 end
-function Bridge.suspendAuto(scope)
-  local env = type(getgenv) == "function" and getgenv() or _G
-  local attack = Bridge.get("attack")
-  local smash = Bridge.get("autoSmash")
-  if smash and not suppressed[smash] and type(env.hookfunction) == "function" then
-    local ok, original = pcall(env.hookfunction, smash, function() return nil end)
-    if ok and type(original) == "function" then
-      suppressed[smash] = original
-      scope.add(function()
-        if suppressed[smash] == original then
-          suppressed[smash] = nil
-          pcall(env.hookfunction, smash, original)
-        end
-      end)
+local function watchAutomatic(scope, fn, kind, source)
+  local current = automatic[fn]
+  if current and current.scope == scope then
+    return
+  end
+  local token = { scope = scope, kind = kind, source = source }
+  automatic[fn] = token
+  scope.add(function()
+    if automatic[fn] == token then
+      automatic[fn] = nil
+    end
+  end)
+end
+local function silenceFunction(scope, fn, env)
+  if suppressed[fn] then
+    return true
+  end
+  if type(env.hookfunction) ~= "function" then
+    return false
+  end
+  local token = { active = true }
+  local function replacement(...)
+    if not token.active then
+      return token.original(...)
     end
   end
-  if type(env.getconnections) ~= "function" then
-    return next(suppressed) ~= nil
+  local ok, original = pcall(env.hookfunction, fn, replacement)
+  if not ok or type(original) ~= "function" then
+    return false
   end
-  local ok, connections = pcall(env.getconnections, game:GetService("RunService").Heartbeat)
-  if not ok or type(connections) ~= "table" then
-    return next(suppressed) ~= nil
+  token.original = original
+  originalCallbacks[original] = true
+  function token.restore()
+    if suppressed[fn] ~= token then
+      return
+    end
+    token.active, suppressed[fn] = false, nil
+    originalCallbacks[original] = nil
+    pcall(env.hookfunction, fn, original)
   end
-  for _, connection in pairs(connections) do
-    local readable, fn = pcall(function() return connection.Function end)
-    local hasEnabled, enabled = pcall(function() return connection.Enabled end)
-    if not readable or type(fn) ~= "function" or hasEnabled and enabled == false or suspended[fn] then
-      continue
-    end
-    local scoped, environment = pcall(getfenv, fn)
-    local source = scoped and environment and environment.script
-    if typeof(source) ~= "Instance" then
-      continue
-    end
-    local combat = source.Name == "VoxelCombatClient" and source.Parent == utils.getLocalPlayer():FindFirstChild("PlayerScripts")
-    if not combat then
-      continue
-    end
-    local identified = false
-    if combat then
-      for _, value in pairs(Bridge.upvalues(fn) or {}) do
-        if type(value) == "function" then
-          local named, name = pcall(debug.info, value, "n")
-          -- Hooked closures may lose their debug name; their identity remains stable.
-          if value == attack or value == smash or named and (name == "performAttack" or name == "autoSmashTarget") then
-            identified = true
-            break
-          end
-        end
-      end
-    end
-    if identified then
-      local disabled = pcall(function() connection:Disable() end)
-      if disabled then
-        suspended[fn] = connection
-        scope.add(function()
-          if suspended[fn] == connection then
-            suspended[fn] = nil
+  suppressed[fn] = token
+  scope.add(token.restore)
+  return true
+end
+local function silenceConnection(scope, connection, fn, env)
+  local readable, enabled = pcall(function() return connection.Enabled end)
+  if readable and enabled == false then
+    return true
+  end
+  if readable and enabled == true then
+    local ok, result = pcall(function() return connection:Disable() end)
+    local checked, state = pcall(function() return connection.Enabled end)
+    if ok and result ~= false and checked and state == false then
+      if not suspended[connection] then
+        local token = { fn = fn }
+        function token.restore()
+          if suspended[connection] == token then
+            suspended[connection] = nil
             pcall(function() connection:Enable() end)
           end
-        end)
+        end
+        suspended[connection] = token
+        scope.add(token.restore)
+      end
+      return true
+    end
+  end
+  -- Some executors expose a callback but cannot disable its connection. Hook
+  -- that exact automatic callback, not the shared attack or input event.
+  return silenceFunction(scope, fn, env)
+end
+local function autoKind(fn, attack, smash, controller, charge, scripts, controllerSource, player)
+  local ok, environment = pcall(getfenv, fn)
+  local source = ok and environment and environment.script
+  if typeof(source) ~= "Instance" then
+    return nil
+  end
+  local combat = source.Name == "VoxelCombatClient" and source.Parent == scripts
+  if not combat and source ~= controllerSource then
+    return nil
+  end
+  local values = Bridge.upvalues(fn)
+  if not values then
+    return nil
+  end
+  local count, hasAttack, hasSmash, hasController, hasCharge, emitsInput, hasPlayer = 0, false, false, false, false, false, false
+  for _, value in pairs(values) do
+    count += 1
+    hasController = hasController or controller ~= nil and value == controller
+    hasCharge = hasCharge or charge ~= nil and value == charge
+    hasPlayer = hasPlayer or value == player
+    if type(value) == "function" then
+      local named, name = pcall(debug.info, value, "n")
+      hasAttack = hasAttack or attack ~= nil and value == attack or named and name == "performAttack"
+      hasSmash = hasSmash or smash ~= nil and value == smash or named and name == "autoSmashTarget"
+    elseif source == controllerSource and typeof(value) == "Instance" and value:IsA("BindableEvent") then
+      emitsInput = emitsInput or controller ~= nil and value.Event == controller.InputBegan
+    end
+  end
+  -- Dump: VoxelCombatClient Heartbeat at 1482 calls autoSmashTarget. The
+  -- charged-touch Heartbeat at 1418 has only timer/controller/charge/attack;
+  -- the manual InputBegan listener has many more upvalues and stays intact.
+  if combat and hasSmash then
+    return "mace", source
+  elseif combat and hasAttack and hasController and hasCharge and count <= 4 then
+    return "charged", source
+  elseif source == controllerSource and hasController and emitsInput and hasPlayer and count == 4 then
+    -- ControllerInput's attack-repeat Heartbeat at 491 emits InputBegan.
+    -- Its menu/navigation Heartbeat at 393 has no such emitter.
+    return "repeated", source
+  end
+  return nil
+end
+function Bridge.isAutomaticAttack()
+  for level = 2, 14 do
+    local ok, fn = pcall(debug.info, level, "f")
+    if not ok or fn == nil then
+      break
+    end
+    local token = automatic[fn]
+    if token and token.scope.alive ~= false then
+      return true
+    end
+  end
+  return false
+end
+function Bridge.autoState() return table.clone(autoState) end
+function Bridge.suspendAuto(scope)
+  local env = type(getgenv) == "function" and getgenv() or _G
+  local storage = game:GetService("ReplicatedStorage")
+  local player = utils.getLocalPlayer()
+  local scripts = player:FindFirstChild("PlayerScripts")
+  local controllerSource = storage:FindFirstChild("ControllerInput")
+  local chargeSource = storage:FindFirstChild("HeldItemFov")
+  local loaded, controller = pcall(function() return controllerSource and require(controllerSource) end)
+  local charged, charge = pcall(function() return chargeSource and require(chargeSource) end)
+  controller = loaded and type(controller) == "table" and controller or nil
+  charge = charged and type(charge) == "table" and charge or nil
+  local attack, smash = Bridge.get("attack"), Bridge.get("autoSmash")
+  local state = { mace = false, charged = false, repeated = false, ready = false }
+  local failed, stoppedCallbacks = {}, {}
+  if smash then
+    state.mace = silenceFunction(scope, smash, env)
+  end
+  local function currentOrigin(origin)
+    return origin
+      and origin.scope == scope
+      and (origin.source == controllerSource or origin.source.Name == "VoxelCombatClient" and origin.source.Parent == scripts)
+  end
+  -- Retain confirmed hooks between discovery scans; absence from a connection
+  -- listing is not evidence that a previously hooked producer became active.
+  for fn, origin in pairs(automatic) do
+    if currentOrigin(origin) and suppressed[fn] then
+      state[origin.kind] = true
+    end
+  end
+  for connection, token in pairs(suspended) do
+    local origin = automatic[token.fn]
+    local ok, enabled = pcall(function() return connection.Enabled end)
+    if currentOrigin(origin) and ok and enabled == false then
+      state[origin.kind] = true
+    end
+  end
+  local function identify(fn, connection)
+    if type(fn) ~= "function" or originalCallbacks[fn] or not connection and stoppedCallbacks[fn] then
+      return
+    end
+    local known = automatic[fn]
+    local kind, source
+    if known and known.scope == scope and (known.source == controllerSource or known.source.Name == "VoxelCombatClient" and known.source.Parent == scripts) then
+      kind, source = known.kind, known.source
+    else
+      kind, source = autoKind(fn, attack, smash, controller, charge, scripts, controllerSource, player)
+    end
+    if not kind then
+      return
+    end
+    -- Also deny these origins at the shared attack gate if an executor fails
+    -- to stop a connection. Hub dispatch and the manual listener bypass this list.
+    watchAutomatic(scope, fn, kind, source)
+    local stopped
+    if connection then
+      stopped = silenceConnection(scope, connection, fn, env)
+    else
+      stopped = silenceFunction(scope, fn, env)
+    end
+    state[kind] = state[kind] or stopped
+    failed[kind] = failed[kind] or not stopped
+    stoppedCallbacks[fn] = stoppedCallbacks[fn] or stopped
+  end
+  if type(env.getconnections) == "function" then
+    local ok, connections = pcall(env.getconnections, game:GetService("RunService").Heartbeat)
+    if ok and type(connections) == "table" then
+      for _, connection in pairs(connections) do
+        local readable, fn = pcall(function() return connection.Function end)
+        if readable then
+          identify(fn, connection)
+        end
       end
     end
   end
-  return next(suspended) ~= nil or next(suppressed) ~= nil
+  if not (state.mace and state.charged and state.repeated) and os.clock() >= nextAutoScan and type(env.getgc) == "function" then
+    nextAutoScan = os.clock() + 8
+    local ok, objects = pcall(env.getgc, false)
+    if ok and type(objects) == "table" then
+      for _, fn in pairs(objects) do
+        identify(fn)
+      end
+    end
+  end
+  for _, kind in ipairs({ "mace", "charged", "repeated" }) do
+    state[kind] = state[kind] and not failed[kind]
+  end
+  state.ready = state.mace and state.charged and state.repeated
+  autoState = state
+  if not state.ready then
+    local missing = {}
+    for _, kind in ipairs({ "mace", "charged", "repeated" }) do
+      if not state[kind] then
+        missing[#missing + 1] = kind
+      end
+    end
+    return false, "Bloqueio nativo incompleto: " .. table.concat(missing, ", ")
+  end
+  return true
 end
 function Bridge.teardown()
+  for _, tokens in ipairs({ suspended, suppressed }) do
+    local pending = table.clone(tokens)
+    for _, token in pairs(pending) do
+      token.restore()
+    end
+  end
+  automatic = setmetatable({}, { __mode = "k" })
+  originalCallbacks = setmetatable({}, { __mode = "k" })
+  autoState = { mace = false, charged = false, repeated = false, ready = false }
+  nextAutoScan = 0
   owner, functions, probes, nextScan, scanDelay = nil, {}, {}, 0, 1
 end
-Bridge.__contract =
-  { provides = { "setup", "get", "upvalues", "suspendAuto", "teardown" }, requires = { Utils = "utils" }, requiresMethods = { Utils = { "getLocalPlayer" } } }
+Bridge.__contract = {
+  provides = { "setup", "get", "upvalues", "suspendAuto", "isAutomaticAttack", "autoState", "teardown" },
+  requires = { Utils = "utils" },
+  requiresMethods = { Utils = { "getLocalPlayer" } },
+}
 return Bridge

@@ -288,7 +288,7 @@ function Runtime.createAPI(loaded)
       onBreakBlock = function() return Runtime.command("mine") end,
     },
     createActions = function() return { states = { onEatApple = loaded.mcpapple.busy, onBreakBlock = loaded.mcpmining.busy } } end,
-    getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history() } end,
+    getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history(), nativeAuto = loaded.mcpbridge.autoState() } end,
     updateBlockers = {
       loaded.mcpspear.busy,
       loaded.mcpshield.busy,
