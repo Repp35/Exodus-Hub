@@ -58,6 +58,7 @@ function Runtime.bind(loaded)
     local snap = native.snapshot()
     if snap then
       synchronize(snap)
+      loaded.mcpmace.observe(snap)
     end
     return snap
   end
@@ -150,6 +151,16 @@ function Runtime.bind(loaded)
       melee.strike(snap)
     end)
   end)
+  -- VoxelAirMovement integrates position/fall distance on Heartbeat. Inspect
+  -- that updated pose as well as the physics phases, before the next camera frame.
+  scope.connect(service.Heartbeat, function()
+    run("mace", function()
+      local snap = snapshot()
+      if snap then
+        melee.contact(snap)
+      end
+    end)
+  end)
   local binding = "ExodusMCPAim_" .. tostring(scope)
   scope.add(function() service:UnbindFromRenderStep(binding) end)
   service:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -157,6 +168,7 @@ function Runtime.bind(loaded)
       loaded.mcpinventory.present()
       local snap = snapshot()
       if snap then
+        melee.contact(snap)
         if loaded.mcpapple.busy() or loaded.mcpmining.busy() then
           aim.observe(snap)
           return
@@ -188,16 +200,6 @@ function Runtime.bind(loaded)
           native.renderAim(snap, dt, "melee")
         else
           native.clearAim("melee")
-          if
-            not loaded.mcpspear.busy()
-            and not supplies.busy()
-            and not pearl.busy()
-            and not loaded.mcpapple.busy()
-            and not survival.busy()
-            and not native.blocked(snap)
-          then
-            loaded.mcpmace.strike(snap)
-          end
           loaded.mcpmace.renderAim(snap, dt)
         end
         target.observeView(snap)

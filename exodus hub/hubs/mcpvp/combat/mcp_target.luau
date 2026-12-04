@@ -179,12 +179,16 @@ function Target.mace(snap, tool, immediateOnly, approachTime)
   local travel = units.toBlocks(snap.root.AssemblyLinearVelocity.Magnitude) * approachTime
   local best, bestDistance, approach
   local current = Target.current(snap)
-  -- Changing weapons keeps the opponent, even when another player is closer.
-  local candidates = current and { current.player } or players:GetPlayers()
+  -- Keep a reachable combat opponent, but an out-of-range stale target must
+  -- never hide another legal mace contact.
+  local candidates = players:GetPlayers()
   for _, player in ipairs(candidates) do
     local value = candidate(player, snap, reach + lead + travel + 2)
     if value then
       local direction, _, distance = geometry.maceDirection(snap, value, tool)
+      if direction and current and value.character == current.character then
+        return value
+      end
       if direction and (not bestDistance or distance < bestDistance or distance == bestDistance and value.player.UserId < best.player.UserId) then
         best, bestDistance = value, distance
       elseif not immediateOnly then

@@ -76,7 +76,8 @@ local Native = {}
 local pendingAttacks = {}
 local geometry = {swordMode = function() return false end, stats = function() return {type = "mace"} end}
 local lastAttack = -math.huge
-local call = function() return true end
+local dispatchAccepted = true
+local call = function() return dispatchAccepted end
 local actions = assert(loadstring(actionSource))()
 local workspace = {GetServerTimeNow = function() return 100 end}
 local count, effect, swing = 5, 120, 0
@@ -128,10 +129,50 @@ assert(Native.attackFeedback(snap, false).confirmed == true)
 assert(#pendingAttacks == 1)
 snap.now += 2
 assert(not Native.attackPending(snap))
+dispatchAccepted = false
+local sent, operation = submitAttack(snap, nil, nil, "mace")
+assert(sent == false and operation == nil)
+assert(not Native.attackPending(snap)) -- a rejected command is not pending feedback
+dispatchAccepted = true
+assert(submitAttack(snap, nil, nil, "mace")) -- retry did not consume a native input interval
 """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'action_confirmation.luau'
             path.write_text("local actionSource = " + json.dumps((ROOT / "hubs/mcpvp/actions/mcp_action.luau").read_text()) + "\n" + harness + source[start:end] + assertions)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_native_attack_dispatch_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/input/mcp_native.luau').read_text()
+        helpers = source[source.index('local function attackValues('):source.index('local function call(')]
+        harness = r"""
+local remote, values = {}, nil
+local bridge = {upvalues = function() return values end}
+local storage = {FindFirstChild = function(_, name)
+  assert(name == "VoxelCombat")
+  return {FindFirstChild = function(_, key) assert(key == "Attack"); return remote end}
+end}
+"""
+        assertions = r"""
+local fn = function() end
+assert(attackValues(fn) == nil)
+values = {clock = 1, sequence = 0}
+assert(attackValues(fn) == nil) -- unrelated closures cannot prove dispatch
+values = {remote = remote, sequence = 0, clock = 10.1}
+local before = attackValues(fn)
+values.clock = 10.2
+assert(attackSent(before, attackValues(fn)) == false) -- a local clock is not a submitted request
+values.sequence = 1
+assert(attackSent(before, attackValues(fn)) == true)
+assert(before.sequence == 0) -- executor tables may be reused between reads
+assert(attackSent(nil, attackValues(fn)) == nil)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'native_dispatch_api.luau'
+            path.write_text(harness + helpers + assertions)
             result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

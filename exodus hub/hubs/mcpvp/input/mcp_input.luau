@@ -35,7 +35,11 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
   local controller, inputScope
   local nextInputScan = 0
   local input = game:GetService("UserInputService")
-  local function gate(snap, direction)
+  local function gate(snap, direction, submitted)
+    if submitted then
+      mace.noteAttack(snap)
+      return true
+    end
     if apple.busy() or mining.busy() then
       return false
     end
@@ -45,8 +49,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if mace.inRange(snap) then
       return false
     end -- one owner for native mobile auto-smash and hub strikes
-    -- A native mace click outside the automatic contact window also spends the fall.
-    if mace.noteAttack(snap) or not modules.mcpgeometry.swordMode(snap) then
+    if not modules.mcpgeometry.swordMode(snap) then
       return true
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
@@ -57,8 +60,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       return true
     end
     local chosen = target.current(snap)
-    direction = direction or native.realAim(snap)
-    if chosen and not modules.mcpgeometry.hit(snap, chosen, snap.tool, direction) then
+    if chosen and not modules.mcpgeometry.direction(snap, chosen, snap.tool) then
       chosen = nil
     end
     return not melee.request(snap, chosen)
@@ -249,7 +251,7 @@ Input.__contract = {
     Mining = { "busy" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate", "attack" },
-    Geometry = { "melee", "hit", "swordMode", "inWeb" },
+    Geometry = { "melee", "hit", "swordMode", "inWeb", "direction" },
     Inventory = { "release", "isDispatching" },
     Supplies = { "release" },
     Lifetime = { "scope" },

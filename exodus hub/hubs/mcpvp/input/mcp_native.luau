@@ -356,6 +356,33 @@ local function aimFrameAt(origin, direction)
   local up = math.abs(direction.Unit.Y) > 0.9999 and Vector3.new(0, 0, -1) or Vector3.new(0, 1, 0)
   return CFrame.lookAt(origin, origin + direction, up)
 end
+-- performAttack returns nil on both rejection and submission. Its sequence
+-- advances only at a FireServer call; inspect the native closure, not our hook.
+local function attackValues(fn)
+  local values = fn and bridge.upvalues(fn)
+  local folder = storage and storage:FindFirstChild("VoxelCombat")
+  local remote = folder and folder:FindFirstChild("Attack")
+  if not values or not remote then
+    return nil
+  end
+  for _, value in pairs(values) do
+    if value == remote then
+      return table.clone(values)
+    end
+  end
+  return nil
+end
+local function attackSent(before, after)
+  if not before or not after then
+    return nil
+  end
+  for key, value in pairs(before) do
+    if type(value) == "number" and value >= 0 and value % 1 == 0 and after[key] == value + 1 then
+      return true
+    end
+  end
+  return false
+end
 local function call(action, snap, direction)
   if
     typeof(direction) ~= "Vector3"
@@ -368,6 +395,8 @@ local function call(action, snap, direction)
     return false
   end
   local fn = bridge.get(action == "Attack" and "attack" or "use")
+  local nativeAttack = action == "Attack" and (fn == hooked and original or fn)
+  local beforeAttack = nativeAttack and attackValues(nativeAttack)
   local oldDirection, oldFrame = player:GetAttribute("FrontCameraAimDirection"), player:GetAttribute("FrontCameraAimCFrame")
   local aimFrame
   local function restore()
@@ -428,7 +457,11 @@ local function call(action, snap, direction)
     return false
   end
   if action == "Attack" and fn then
-    -- Native animation markers are throttled to 150ms; dispatch and hit feedback are separate.
+    local submitted = attackSent(beforeAttack, attackValues(nativeAttack))
+    if submitted ~= nil then
+      return submitted
+    end
+    -- Executors without readable native upvalues retain the native input fallback.
     return accepted == true
   end
   if action == "Use" and fn then
@@ -572,11 +605,20 @@ local function submitAttack(snap, value, direction, mode)
   local operation = actions.create(snap, "attack", { mode = mode, target = value })
   actions.submit(operation, snap, 1)
   pendingAttacks[#pendingAttacks + 1] = operation
-  -- Preserve the native 15 Hz throttle even when dispatch has an ambiguous return.
+  local previousAttack = lastAttack
   lastAttack = snap.now
-  Native.face(snap, value, mode)
   local sent = call("Attack", snap, direction)
-  return sent, operation
+  if not sent then
+    actions.cancel(operation, snap.now, "not_dispatched")
+    local index = table.find(pendingAttacks, operation)
+    if index then
+      table.remove(pendingAttacks, index)
+    end
+    lastAttack = previousAttack
+    return false
+  end
+  Native.face(snap, value, mode)
+  return true, operation
 end
 function Native.attack(snap, value, _direction)
   -- Resolve contact at dispatch time, independently of the rendered camera turn.
@@ -648,20 +690,24 @@ function Native.stopGlide(snap)
   end
   return ok
 end
-function Native.smash(snap, value, direction)
+function Native.smash(snap, value, _direction)
+  local live = Native.snapshot()
   if
-    Native.blocked(snap)
-    or geometry.gliding(snap)
-    or snap.character:FindFirstChildOfClass("Tool") ~= snap.tool
-    or geometry.stats(snap.tool).type ~= "mace"
-    or snap.now - lastAttack < 1 / 15
+    not live
+    or live.character ~= snap.character
+    or live.selection ~= snap.selection
+    or live.tool ~= snap.tool
+    or Native.blocked(live)
+    or geometry.stats(live.tool).type ~= "mace"
+    or live.now - lastAttack < 1 / 15
   then
     return false
   end
-  if not geometry.hit(snap, value, snap.tool, direction) then
+  local direction = geometry.maceDirection(live, value, live.tool)
+  if not direction then
     return false
   end
-  return submitAttack(snap, value, direction, "mace")
+  return submitAttack(live, value, direction, "mace")
 end
 function Native.use(snap, tool, direction)
   local class = tool and tool:GetAttribute("ClassItem")
@@ -779,7 +825,22 @@ function Native.gate(fn)
       return previous(direction)
     end
     if allow then
-      return previous(direction)
+      local before = attackValues(previous)
+      local snap = Native.snapshot()
+      local marker = snap and snap.character:GetAttribute("LocalAttackSwing")
+      local result = previous(direction)
+      local submitted = attackSent(before, attackValues(previous))
+      if submitted == true or submitted == nil and snap and snap.character:GetAttribute("LocalAttackSwing") ~= marker then
+        lastAttack = os.clock()
+        local current = Native.snapshot()
+        if current then
+          local notified, reason = pcall(callback, current, direction, true)
+          if not notified then
+            utils.recordError("mcpvp.manual.confirm", tostring(reason))
+          end
+        end
+      end
+      return result
     end
   end)
   if ok and type(value) == "function" then
@@ -873,7 +934,7 @@ Native.__contract = {
   requiresMethods = {
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getLocalPlayer", "recordError" },
-    Bridge = { "get" },
+    Bridge = { "get", "upvalues" },
     Geometry = {
       "potionGrounded",
       "webs",

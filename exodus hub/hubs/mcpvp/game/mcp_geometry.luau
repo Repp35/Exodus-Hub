@@ -283,36 +283,25 @@ function Geometry.maceDirection(snap, value, tool, lead)
     value = table.clone(value)
     value.root = { Position = value.root.Position + otherVelocity * lead, Parent = value.root.Parent }
   end
-  -- VoxelCombatClient.autoSmashTarget: body box, reach - 0.3, inward blends.
-  -- The old ray touched the expanded hitbox edge and left no replication margin.
+  -- Use the actual hit box and reach from VoxelMeleeGeometry.Hit. The
+  -- auto-smash helper's smaller body box and inward margins are not hit rules.
   local crouch = value.character:GetAttribute("Sneaking") == true
-  local low = value.root.Position + Vector3.new(-0.96, -4, -0.96)
-  local high = value.root.Position + Vector3.new(0.96, 2.3 - (crouch and 0.96 or 0), 0.96)
+  local low = value.root.Position + Vector3.new(-1.28, -4.32, -1.28)
+  local high = value.root.Position + Vector3.new(1.28, 2.62 - (crouch and 0.96 or 0), 1.28)
   local nearest = snap.eye:Max(low):Min(high)
-  local reach = units.toWorld(Geometry.stats(tool).reach or 3)
-  if (nearest - snap.eye).Magnitude > reach + 0.32 then
-    return nil
-  end
   local center = (low + high) * 0.5
-  -- Prefer the native inward margin, then use the legal outer window if that is all that remains.
-  for _, margin in ipairs({ 0.1, 0 }) do
-    for _, blend in ipairs({ 0.4, 0.15, 0.7, 0.05 }) do
-      local point = nearest:Lerp(center, blend)
-      local delta = point - snap.eye
-      if delta.Magnitude > 0.05 then
-        local direction = delta.Unit
-        local hit = boxes.Hit(snap.eye, direction, value.root.Position, crouch, reach - margin)
-        if hit then
-          local distance = Geometry.hit(snap, value, tool, direction)
-          if distance then
-            return direction, point, distance
-          end
-        end
-      end
+  local points = { nearest, nearest:Lerp(center, 0.001), Geometry.point(value.character, value.root), center }
+  for _, point in ipairs(points) do
+    local delta = point - snap.eye
+    local direction = delta.Magnitude > 1e-6 and delta.Unit or Vector3.new(0, -1, 0)
+    local distance = Geometry.hit(snap, value, tool, direction)
+    if distance then
+      return direction, point, distance
     end
   end
   return nil
 end
+
 function Geometry.aimed(snap, value)
   local origin = snap.camera.CFrame.Position
   return boxes.Hit(

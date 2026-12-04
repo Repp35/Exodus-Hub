@@ -3,7 +3,7 @@
 local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
-local ascent
+local ascent, lastHeight
 local cycle, spear
 local windAction, visualAim, windVisual
 function Mace.setup(deps)
@@ -77,10 +77,13 @@ function Mace.releaseAim()
   native.clearAim("mace")
 end
 local function observeFall(snap)
+  local height = snap.root.Position.Y
   if owner ~= snap.character then
-    owner, spent, ascent = snap.character, false, nil
+    owner, spent, ascent, lastHeight = snap.character, false, nil, height
     return
   end
+  local previousHeight = lastHeight
+  lastHeight = height
   if not spent then
     return
   end
@@ -88,10 +91,10 @@ local function observeFall(snap)
     ascent = nil
     return
   end
-  local velocity, height = snap.root.AssemblyLinearVelocity.Y, snap.root.Position.Y
+  local velocity = snap.root.AssemblyLinearVelocity.Y
   local margin = units.toWorld(1 / 32)
-  if velocity > margin then
-    ascent = ascent or { base = height, peak = height }
+  if velocity > margin or previousHeight and height > previousHeight + margin then
+    ascent = ascent or { base = previousHeight or height, peak = height }
     ascent.peak = math.max(ascent.peak, height)
   elseif velocity < -margin and ascent and ascent.peak - ascent.base >= margin and ascent.peak - height >= margin then
     -- Only an observed rise followed by descent starts another attempt.
@@ -114,8 +117,9 @@ function Mace.canUse(snap)
     and weapon(snap) ~= nil
     and not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
-    -- Same minimum fall used by VoxelCombatClient's native auto-smash.
-    and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(1.75)
+    -- performAttack accepts any positive fall; the native auto-smash's height
+    -- threshold is an automation preference, not an attack prerequisite.
+    and ((tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) > 0 or geometry.gliding(snap))
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand
     and snap.character:GetAttribute("LocalInWater") ~= true
@@ -295,11 +299,11 @@ function Mace.prepare(snap)
     windAction = nil
   end
   if geometry.gliding(snap) then
-    action.phase = "glide"
+    -- Stop flight without waiting for a server acknowledgement to click.
+    -- performAttack itself has no glide gate; only the native auto helper does.
     if not action.glideStopAt and native.stopGlide(snap) then
       action.glideStopAt = snap.now
     end
-    return true
   end
   action.phase = "fall"
   return true
@@ -309,21 +313,10 @@ function Mace.strike(snap)
   if not action and Mace.canUse(snap) and not spent then
     Mace.prepare(snap)
   end
-  if
-    not action
-    or action.phase ~= "fall"
-    or action.character ~= snap.character
-    or action.selection ~= snap.selection
-    or not Mace.canUse(snap)
-    or spent
-    or geometry.gliding(snap)
-  then
+  if not action or action.phase ~= "fall" or action.character ~= snap.character or action.selection ~= snap.selection or not Mace.canUse(snap) or spent then
     return
   end
   local chosen = target.mace(snap, action.tool, true)
-  if geometry.blocking((chosen or action.chosen).character) and native.find(snap, "axe", true) then
-    return
-  end
   local direction = chosen and geometry.maceDirection(snap, chosen, action.tool)
   local sent, operation
   -- Revalidate contact after the glide stops, then swap immediately before the click.

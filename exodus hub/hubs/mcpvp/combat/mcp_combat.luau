@@ -115,8 +115,42 @@ local function continueTransaction(snap)
   end
   return nil
 end
+-- All frame phases use the same contact path. Pending consumable feedback and
+-- background movement do not own a legal mace click.
+function Combat.contact(snap)
+  mace.observe(snap)
+  if mace.state() == "recover" and mace.prepare(snap) then
+    enter("mace")
+    return true
+  end
+  if apple.busy() or native.blocked(snap) or not mace.inRange(snap) then
+    return false
+  end
+  if mining.busy() then
+    mining.reset(true)
+  end
+  if shield.busy() then
+    shield.reset(true)
+  end
+  if spear.busy() then
+    spear.reset(true)
+  end
+  if supplies.busy() then
+    supplies.release()
+  end
+  pearl.cancelPrepared(snap)
+  if mace.prepare(snap) then
+    enter("mace")
+    mace.strike(snap)
+    return true
+  end
+  return false
+end
 function Combat.prepare(snap)
   character = snap.character
+  if Combat.contact(snap) then
+    return
+  end
   if mining.step(snap) then
     enter("mining")
     return
@@ -131,26 +165,9 @@ function Combat.prepare(snap)
   apple.observe(snap)
   pearl.observe(snap)
   native.attackPending(snap) -- service acknowledgements without stalling another feature
-  if mace.state() == "recover" and mace.prepare(snap) then
-    enter("mace")
-    return
-  end
   if shield.busy() and shield.prepare(snap) then
     enter("shield")
     return
-  end
-  -- A submitted wind is waiting for evidence, not holding the attack input.
-  -- Resolve the mace contact before servicing or restoring that consumable.
-  if not spear.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and mace.inRange(snap) then
-    if shield.prepare(snap) then
-      enter("shield")
-      return
-    end
-    if mace.prepare(snap) then
-      enter("mace")
-      mace.strike(snap)
-      return
-    end
   end
   local continuing = continueTransaction(snap)
   if continuing then
@@ -179,13 +196,6 @@ function Combat.prepare(snap)
     pearl.cancelPrepared(snap)
     supplies.release()
     enter("manual")
-    return
-  end
-  -- A valid mace contact is more urgent than inventory maintenance.
-  if mace.canUse(snap) and mace.prepare(snap) then
-    enter("mace")
-    -- Submit an already legal contact before simulation; PostSimulation catches new contacts.
-    mace.strike(snap)
     return
   end
   if supplies.refillStep(snap, not native.blocked(snap) and not mace.inRange(snap)) then
@@ -219,11 +229,10 @@ function Combat.strike(snap)
   if snap.character ~= character or native.blocked(snap) then
     return
   end
-  if phase == "mace" or mace.canUse(snap) then
-    if not spear.busy() and not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not shield.busy() then
-      mace.strike(snap)
-    end
-  elseif phase == "melee" and not occupied() then
+  if Combat.contact(snap) then
+    return
+  end
+  if phase == "melee" and not occupied() then
     melee.strike(snap)
   end
 end
@@ -244,7 +253,7 @@ function Combat.state()
   }
 end
 Combat.__contract = {
-  provides = { "setup", "reset", "request", "prepare", "strike", "state", "serviceTotem" },
+  provides = { "setup", "reset", "request", "prepare", "strike", "contact", "state", "serviceTotem" },
   requires = {
     Native = "mcpnative",
     Melee = "mcpmelee",
@@ -263,7 +272,7 @@ Combat.__contract = {
     Geometry = { "melee", "swordMode" },
     Shield = { "reset", "busy", "prepare", "state" },
     Spear = { "reset", "busy", "step", "state" },
-    Mining = { "busy", "step", "state" },
+    Mining = { "busy", "step", "state", "reset" },
     Mace = {
       "reset",
       "busy",
