@@ -126,11 +126,15 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     end)
   end
   local function utilityUse()
-    if not modules.utils.isActive() or native.isDispatching() or not command then return nil end
+    if not modules.utils.isActive() or native.isDispatching() or not command then
+      return nil
+    end
     local snap = snapshot()
     local class = snap and snap.tool and snap.tool:GetAttribute("ClassItem")
     local kind = class == "WindCharge" and "wind" or class == "Pearl" and "pearl"
-    if not kind then return nil end
+    if not kind then
+      return nil
+    end
     return command(kind)
   end
   local function guardRepeatedInput(current, lifetime)
@@ -142,9 +146,14 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       end
       local matched = previous(event, action)
       if matched and action == "Use" and lifetime.alive and not native.isDispatching() and (type(event) == "table" or typeof(event) == "Instance") then
-        if handled[event] then return false end
+        if handled[event] then
+          return false
+        end
         local accepted = utilityUse()
-        if accepted ~= nil then handled[event] = true; return false end
+        if accepted ~= nil then
+          handled[event] = true
+          return false
+        end
       end
       return matched
     end
@@ -190,7 +199,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       local function begin(action)
         if lifetime.alive and action == "Use" and not native.isDispatching() then
           local accepted = utilityUse()
-          if accepted ~= nil then return accepted end
+          if accepted ~= nil then
+            return accepted
+          end
         end
         if
           apple.busy()
