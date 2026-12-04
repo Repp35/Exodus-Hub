@@ -91,6 +91,9 @@ function Cycle.step(action, snap, direction, allowed)
     end
   elseif native.beginUse(snap, action, direction, action.effect) then
     action.phase = "confirm"
+  else
+    actions.cancel(action, snap.now, "use_unavailable")
+    return Cycle.restore(action, snap)
   end
   return false
 end

@@ -104,7 +104,7 @@ function Apple.request(snap, previousTool)
     return true
   end
   local tool = find()
-  if not tool then
+  if not tool or not native.canUse(snap, tool) then
     return false
   end
   action = cycle.create(snap, "apple", tool, { hold = true, exclusive = true })
@@ -169,7 +169,7 @@ Apple.__contract = {
   requires = { Native = "mcpnative", Inventory = "mcpinventory", Geometry = "mcpgeometry", Target = "mcptarget", Utils = "utils", Cycle = "mcpitemcycle" },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
-    Native = { "snapshot", "holdUse", "restore", "equip", "blocked", "appleDuration", "useState", "lockItem", "unlockItem" },
+    Native = { "snapshot", "canUse", "holdUse", "restore", "equip", "blocked", "appleDuration", "useState", "lockItem", "unlockItem" },
     Inventory = { "slots" },
     Geometry = { "stats", "melee", "incoming" },
     Target = { "current", "threat" },

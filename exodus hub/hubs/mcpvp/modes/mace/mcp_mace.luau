@@ -134,12 +134,13 @@ function Mace.throwWind(snap)
     return false
   end
   local tool = native.find(snap, "WindCharge", true)
-  if not tool then
+  if not tool or not native.canUse(snap, tool) then
     return false
   end
   windAction = cycle.create(snap, "wind", tool)
   -- Wind is a selected item, not a temporary path back to a mace.
   windAction.previous = tool
+  Mace.windStep(snap)
   return true
 end
 function Mace.windBusy() return windAction ~= nil end
@@ -466,6 +467,7 @@ Mace.__contract = {
       "keep",
       "blocked",
       "find",
+      "canUse",
       "equip",
       "beginUse",
       "useState",

@@ -87,8 +87,7 @@ local function continueTransaction(snap)
   if windWasBusy then
     mace.windStep(snap)
   end
-  -- A queued lunge takes the native swap window immediately after Wind.Use,
-  -- rather than waiting for network consumption feedback and losing its charge.
+  -- A submitted lunge only waits for feedback and restoration here.
   if spear.busy() and spear.step(snap) then
     return "spear"
   end
@@ -150,6 +149,7 @@ function Combat.contact(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
+  supplies.observe(snap)
   if Combat.contact(snap) then
     return
   end
@@ -163,7 +163,6 @@ function Combat.prepare(snap)
     return
   end
   -- Observers run even while another action owns input. Nothing advances twice per frame.
-  supplies.observe(snap)
   apple.observe(snap)
   pearl.observe(snap)
   native.attackPending(snap) -- service acknowledgements without stalling another feature
@@ -192,16 +191,17 @@ function Combat.prepare(snap)
       return
     end
   end
+  -- Refill also runs after a consumable disappears from the player's hand.
+  if supplies.refillStep(snap, not native.blocked(snap) and not mace.inRange(snap)) then
+    enter("supplies")
+    return
+  end
   if native.manualItem(snap) and not mace.canUse(snap) then
     mace.reset()
     survival.reset()
     pearl.cancelPrepared(snap)
     supplies.release()
     enter("manual")
-    return
-  end
-  if supplies.refillStep(snap, not native.blocked(snap) and not mace.inRange(snap)) then
-    enter("supplies")
     return
   end
   if survival.step(snap, not native.blocked(snap)) then

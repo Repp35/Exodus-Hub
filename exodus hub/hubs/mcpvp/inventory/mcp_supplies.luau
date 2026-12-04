@@ -9,7 +9,11 @@ local effects = { { key = "MCAutoStrength", class = "StrengthPotion", effect = "
 local function enabled(key) return utils.getConfigValue(key) == true end
 local function alive(tool) return tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 end
 local function identity(tool)
-  return alive(tool) and tool.Name .. "|" .. tostring(tool:GetAttribute("ClassItem")) .. "|" .. tostring(tool:GetAttribute("BlockKey")) or nil
+  if not alive(tool) then
+    return nil
+  end
+  local class, block = tool:GetAttribute("ClassItem"), tool:GetAttribute("BlockKey")
+  return tostring(class or tool.Name) .. "|" .. tostring(block)
 end
 local function destination(slots, wanted)
   -- An exhausted stack still owns its slot. Backup items cannot claim it.
@@ -62,16 +66,15 @@ local function refill(snap, slots)
       for from = 10, 36 do
         local tool = slots[from]
         if identity(tool) == depleted[slot] then
-          if not inventory.move(snap, tool, from, slot) then
-            return false
+          if inventory.move(snap, tool, from, slot) then
+            depleted[slot] = nil
           end
-          depleted[slot] = nil
-          break
+          return true
         end
       end
     end
   end
-  return true
+  return false
 end
 local function beginPotion(snap, slots, effect, tool)
   potion = cycle.create(snap, "potion", tool, { effect = effect.effect })
@@ -102,7 +105,7 @@ function Supplies.manualEdit(snap, dropping)
     end
   else
     editing, settleUntil = true, snap.now + 0.25
-    depleted, seen, layout = {}, {}, {}
+    depleted, seen = {}, {}
   end
 end
 function Supplies.observe(snap)
@@ -114,7 +117,7 @@ function Supplies.observe(snap)
   inventory.step(snap)
   if inventory.manual() then
     editing, settleUntil = true, snap.now + 0.25
-    depleted, seen, layout = {}, {}, {}
+    depleted, seen = {}, {}
     return
   end
   local slots = inventory.slots()
@@ -128,22 +131,31 @@ function Supplies.observe(snap)
     editing = false
   end
   local backpack = snap.player:FindFirstChild("Backpack")
-  local positions = {}
+  local positions, full = {}, true
   for slot = 1, 36 do
     if slots[slot] then
       positions[slots[slot]] = slot
     end
   end
   for slot = 1, 9 do
+    if not alive(slots[slot]) then
+      full = false
+      break
+    end
+  end
+  for slot = 1, 9 do
     local tool, old = slots[slot], seen[slot]
     if alive(tool) then
-      local count = tonumber(tool:GetAttribute("Count"))
+      local count = tonumber(tool:GetAttribute("Count")) or 1
       if old and old.tool == tool and ignored[tool] and count ~= old.count then
         ignored[tool] = nil
       end
-      layout[slot] = identity(tool)
+      local key = identity(tool)
+      if full then
+        layout[slot] = key
+      end
       depleted[slot] = nil
-      seen[slot] = { tool = tool, count = count, key = layout[slot], held = tool == snap.tool or old and old.tool == tool and old.held }
+      seen[slot] = { tool = tool, count = count, key = key }
     elseif old then
       local previous = old.tool
       local count = tonumber(previous:GetAttribute("Count"))
@@ -152,9 +164,10 @@ function Supplies.observe(snap)
       local stillOwned = previous.Parent ~= nil and (previous.Parent == snap.character or previous.Parent == backpack)
       local exhausted = not moved
         and not ignored[previous]
+        and layout[slot] == old.key
         and old.count
         and old.count > 0
-        and (count ~= nil and count <= 0 or old.count == 1 and old.held and previous.Parent == nil)
+        and (count ~= nil and count <= 0 or old.count == 1 and previous.Parent == nil)
       if exhausted then
         depleted[slot] = old.key
         seen[slot] = nil
@@ -176,20 +189,7 @@ function Supplies.refillStep(snap, allowed)
   if not slots then
     return false
   end
-  for slot = 1, 9 do
-    if not alive(slots[slot]) and depleted[slot] then
-      for from = 10, 36 do
-        local tool = slots[from]
-        if identity(tool) == depleted[slot] then
-          if inventory.move(snap, tool, from, slot) then
-            depleted[slot] = nil
-          end
-          return true
-        end
-      end
-    end
-  end
-  return false
+  return refill(snap, slots)
 end
 -- Emergency offhand service is scheduled independently of background supplies.
 function Supplies.totemStep(snap, allowed)
@@ -232,7 +232,7 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
     return
   end
   -- All depleted items are restored before considering an extra hotbar totem.
-  if allowMaintenance ~= false and enabled("MCAutoRefill") and not refill(snap, slots) then
+  if allowMaintenance ~= false and enabled("MCAutoRefill") and refill(snap, slots) then
     return
   end
   if allowBackground ~= false and allowMaintenance ~= false and enabled("MCAutoPotion") then

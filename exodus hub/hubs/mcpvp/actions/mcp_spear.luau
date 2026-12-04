@@ -1,7 +1,7 @@
 -- [[ mcpspear ]]
 --!optimize 2
 local Spear = {}
-local native, geometry, target, inventory, actions, utils
+local native, geometry, inventory, actions, utils
 local action, followup
 Spear.__config = {
   schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text" },
@@ -9,7 +9,7 @@ Spear.__config = {
   constraints = { MCSpearMaceKind = { choices = { "Anterior", "Wind Burst", "Breach" } } },
 }
 function Spear.setup(deps)
-  native, geometry, target, inventory, actions, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Actions, deps.Utils
+  native, geometry, inventory, actions, utils = deps.Native, deps.Geometry, deps.Inventory, deps.Actions, deps.Utils
   return true
 end
 local function horizontal(vector)
@@ -17,9 +17,8 @@ local function horizontal(vector)
   return flat.Magnitude > 0.001 and flat.Unit or nil
 end
 local function direction(snap)
-  local value = target.current(snap)
-  local toward = value and horizontal(value.root.Position - snap.root.Position)
-  return toward or horizontal(native.realAim(snap)) or horizontal(snap.root.CFrame.LookVector)
+  -- Preserve the camera's heading even while looking straight up/down.
+  return horizontal(native.realAim(snap)) or horizontal(Vector3.new(0, 1, 0):Cross(snap.camera.CFrame.RightVector)) or horizontal(snap.root.CFrame.LookVector)
 end
 local function spear(snap)
   local slots = inventory.slots()
@@ -90,7 +89,7 @@ function Spear.reset(manual)
 end
 function Spear.teardown() Spear.reset() end
 function Spear.busy() return action ~= nil end
-function Spear.active() return action ~= nil and action.phase ~= "queued" end
+function Spear.active() return action ~= nil end
 function Spear.state() return action and action.phase or "idle" end
 function Spear.mace(snap)
   if geometry.stats(snap.tool).type ~= "spear" or not utils.getConfigValue("MCSpearReturnMace") then
@@ -104,10 +103,24 @@ function Spear.mace(snap)
 end
 function Spear.request(snap)
   local tool, aim = spear(snap), direction(snap)
-  if action or not tool or not aim or inventory.manual() then
+  if action or not tool or not aim or inventory.manual() or native.blocked(snap) or native.charge(snap) < 1 then
     return false
   end
-  action = actions.create(snap, "spear_lunge", { tool = tool, previous = snap.tool, direction = aim, phase = "queued", equipDeadline = snap.now + 4 })
+  action = actions.create(snap, "spear_lunge", { tool = tool, previous = snap.tool, direction = aim, phase = "equip" })
+  if not native.equip(snap, tool) then
+    actions.cancel(action, snap.now, "equip_unavailable")
+    restore(snap)
+    return false
+  end
+  actions.submit(action, snap, 2)
+  action.phase = "confirm"
+  local sent = native.lunge(snap, aim)
+  if not sent then
+    actions.cancel(action, snap.now, "lunge_unavailable")
+    restore(snap)
+    return false
+  end
+  action.submitted = true
   return true
 end
 function Spear.feedback(kind, impulse, character)
@@ -145,32 +158,14 @@ function Spear.step(snap)
   if current.phase == "restore" then
     return restore(snap)
   end
-  current.phase = "equip"
-  if snap.now >= current.equipDeadline or not current.tool.Parent then
-    actions.cancel(current, snap.now, "equip_timeout")
-    return restore(snap)
-  end
-  if native.blocked(snap) or not native.equip(snap, current.tool) or native.charge(snap) < 1 then
-    return true
-  end
-  current.direction = direction(snap) or current.direction
-  actions.submit(current, snap, 2)
-  current.phase = "confirm"
-  local _, attempted = native.lunge(snap, current.direction)
-  if attempted then
-    current.submitted = true
-  else
-    current.status, current.requestAt, current.deadline, current.phase = "prepared", nil, nil, "equip"
-  end
-  return true
+  return restore(snap)
 end
 Spear.__contract = {
   provides = { "setup", "teardown", "reset", "busy", "active", "state", "mace", "request", "feedback", "step" },
-  requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils" },
+  requires = { Native = "mcpnative", Geometry = "mcpgeometry", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils" },
   requiresMethods = {
     Native = { "snapshot", "restore", "keep", "realAim", "blocked", "equip", "charge", "lunge" },
     Geometry = { "stats", "maceKind" },
-    Target = { "current" },
     Inventory = { "slots", "manual" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getConfigValue", "recordError" },

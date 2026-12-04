@@ -22,7 +22,7 @@ function Melee.reset()
   cycle = nil
 end
 function Melee.request(snap, chosen)
-  if not chosen or not critical(snap) or not snap.tool or not geometry.swordMode(snap) then
+  if not chosen or not critical(snap) or not snap.tool or not geometry.swordMode(snap) or native.charge(snap) < 1 then
     return false
   end
   if cycle and cycle.character == snap.character and cycle.tool == snap.tool and cycle.selection == snap.selection then

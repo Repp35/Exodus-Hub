@@ -24,7 +24,7 @@ local miniBalls = {
     label = "LANÇA",
     action = "onSpearLunge",
     prefix = "MCSpearBall",
-    description = "Usa Lunge na direção do oponente ou da mira.",
+    description = "Usa Lunge na direção horizontal da sua mira.",
   },
   { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
   {
@@ -282,7 +282,7 @@ GameUI.definition = {
               shortcutKey = "onSpearLungeKeybind",
               desktopOnly = true,
               childrenExpanded = true,
-              description = "Usa Lunge na direção do oponente ou da mira.",
+              description = "Usa Lunge na direção horizontal da sua mira.",
             },
             { kind = "toggle", title = "Voltar para mace após impulso", key = "MCSpearReturnMace" },
             {
@@ -490,8 +490,7 @@ GameUI.translations = {
     ["Tenta críticos nos ataques automáticos e manuais."] = "Attempt criticals on automatic and manual attacks.",
     ["Totem automático"] = "Auto totem",
     ["Trava de mira"] = "Aim lock",
-    ["Uma estocada horizontal com Lunge em direção ao oponente atual; sem oponente, segue sua mira."] = "Lunge horizontally at the current opponent, or toward your aim if no opponent exists.",
-    ["Usa Lunge na direção do oponente ou da mira."] = "Lunge toward the opponent or your aim.",
+    ["Usa Lunge na direção horizontal da sua mira."] = "Lunge horizontally toward your aim.",
     ["Usa pérola ou caminhada com pouca vida apenas se não houver nenhum totem."] = "Use a pearl or walking to escape at low health only when no totems remain.",
     ["Velocidade"] = "Speed",
     ["Vento no pé"] = "Wind at feet",

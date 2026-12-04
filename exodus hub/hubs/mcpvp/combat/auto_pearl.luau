@@ -301,9 +301,8 @@ plan = function(snap, value, pursuing)
 
 end
 eligible = function(snap)
-  return not native.blocked(snap)
-    and native.find(snap, "Pearl", true) ~= nil
-    and (tonumber(snap.player:GetAttribute("ItemCooldown_Pearl")) or 0) <= workspace:GetServerTimeNow()
+  local tool = native.find(snap, "Pearl", true)
+  return tool ~= nil and native.canUse(snap, tool)
 end
 local function reject(snap, reason)
   if shot and shot.pursuit then
@@ -354,7 +353,11 @@ advance = function(snap)
     reject(snap, "origin_moved")
     return
   end
-  if not native.equip(snap, shot.tool) or not eligible(snap) then
+  if not eligible(snap) then
+    reject(snap, "use_unavailable")
+    return
+  end
+  if not native.equip(snap, shot.tool) then
     return
   end
   if shot.manual then
@@ -382,6 +385,8 @@ advance = function(snap)
     if shot.chosen then
       target.beginTransit(snap, shot.chosen, snap.now + shot.plan.duration + 1)
     end
+  else
+    reject(snap, "use_unavailable")
   end
 end
 function Pearl.launch(snap, route, escaping)
@@ -475,6 +480,7 @@ function Pearl.prepare(snap)
       return
     end
     if snap.now < retryAt or not eligible(snap) then
+      pursuit = nil
       return
     end
     local value = target.recent(snap)
@@ -505,12 +511,13 @@ end
 function Pearl.pursuing() return pursuit ~= nil end
 function Pearl.pursue(snap)
   local value = target.recent(snap)
-  if not value or pursuit or shot then
+  if not value or pursuit or shot or snap.now < retryAt or not eligible(snap) then
     return false
   end
   rangeState, retryAt = nil, 0
   target.pursue(snap, value)
   pursuit = { value = value, character = snap.character, selection = snap.selection, weapon = native.weapon(snap, value) or snap.tool }
+  Pearl.prepare(snap)
   return true
 end
 function Pearl.state() return shot and shot.phase or pursuit and "pursuit" or "idle" end
@@ -554,7 +561,7 @@ Pearl.__contract = {
     Navigator = { "plan" },
     World = { "ray", "characters", "inWeb" },
     Actions = { "create", "submit", "resolve", "cancel" },
-    Native = { "snapshot", "find", "weapon", "restore", "equip", "beginUse", "useState", "blocked", "manualItem", "hasTotem" },
+    Native = { "snapshot", "find", "weapon", "restore", "equip", "canUse", "beginUse", "useState", "blocked", "manualItem", "hasTotem" },
     Geometry = { "inWeb", "gliding", "direction", "pearlSafe", "melee", "swordMode", "point", "visible", "windCharge", "stats", "reachableFrom" },
     Target = {
       "initiated",

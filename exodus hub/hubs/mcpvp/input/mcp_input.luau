@@ -59,6 +59,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if native.blocked(snap) then
       return true
     end
+    if modules.utils.getConfigValue("MCAutoCrit") and native.charge(snap) < 1 then
+      return false
+    end
     local chosen = target.current(snap)
     if chosen and not modules.mcpgeometry.direction(snap, chosen, snap.tool) then
       chosen = nil
@@ -266,7 +269,7 @@ Input.__contract = {
     Bridge = { "suspendAuto" },
     Mining = { "busy" },
     Utils = { "isActive", "getConfigValue", "recordError" },
-    Native = { "blocked", "realAim", "isDispatching", "gate", "attack" },
+    Native = { "blocked", "charge", "realAim", "isDispatching", "gate", "attack" },
     Geometry = { "melee", "hit", "swordMode", "inWeb", "direction" },
     Inventory = { "release", "isDispatching" },
     Supplies = { "release" },

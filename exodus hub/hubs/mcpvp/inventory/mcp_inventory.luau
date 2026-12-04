@@ -239,13 +239,14 @@ function Inventory.move(snap, tool, from, to)
     return false
   end
   local previous = slots[to]
-  slots[from], slots[to] = previous, tool
+  -- An exhausted/destroyed stack is a vacancy, not an item to swap into storage.
+  slots[from], slots[to] = nil, tool
   if not pcall(cachedFn) then
     slots[from], slots[to] = tool, previous
     return false
   end
   local observed = Inventory.slots()
-  return observed ~= nil and observed[to] == tool and observed[from] == previous
+  return observed ~= nil and observed[to] == tool and not owned(observed[from])
 end
 -- One InventoryAction RPC may be outstanding. Timeout releases game control,
 -- but never permits resubmitting an RPC that could still succeed on the server.

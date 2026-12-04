@@ -503,8 +503,9 @@ function Native.beginUse(snap, action, direction, effect)
   end
   local sent, attempted = Native.use(snap, action.tool, direction)
   if not attempted then
-    -- Nothing reached native input; a prepared operation can retry safely.
-    action.status, action.requestAt, action.deadline = "prepared", nil, nil
+    -- Rejection ends this command; a later cooldown must not revive it.
+    actions.cancel(action, snap.now, "use_unavailable")
+    action.requestAt = nil
     return false
   end
   action.submitted = sent == true
@@ -708,26 +709,32 @@ function Native.smash(snap, value, _direction)
   end
   return submitAttack(live, value, direction, "mace")
 end
-function Native.use(snap, tool, direction)
+function Native.canUse(snap, tool)
   local class = tool and tool:GetAttribute("ClassItem")
-  if
-    type(class) ~= "string"
-    or not potionAllowed(snap, tool)
-    or (tonumber(tool:GetAttribute("Count")) or 0) < 1
-    or not Native.equip(snap, tool)
-    or Native.blocked(snap)
-  then
+  if type(class) ~= "string" or not tool.Parent or not potionAllowed(snap, tool) or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or Native.blocked(snap) then
     return false
   end
   local config = library("GameConfig")
   local item = config and config.Items and config.Items[class]
   local cooldown = math.max((tonumber(item and item.useDelay) or 0.35) + 0.01, (tonumber(item and item.cooldown) or 0) - 0.02)
-  if snap.now - (lastUse[class] or -math.huge) < cooldown then
+  local usedAt = lastUse[class] or -math.huge
+  -- ItemClient also sees manual uses. Its per-class timestamps are shared with
+  -- the native input path, so a hub command cannot outlive a manual cooldown.
+  for _, value in pairs(bridge.upvalues(bridge.get("use")) or {}) do
+    if type(value) == "table" and type(value[class]) == "number" then
+      usedAt = math.max(usedAt, value[class])
+    end
+  end
+  if snap.now - usedAt < cooldown then
     return false
   end
-  if (tonumber(player:GetAttribute("ItemCooldown_" .. class)) or 0) > workspace:GetServerTimeNow() then
-    return false
+  return (tonumber(player:GetAttribute("ItemCooldown_" .. class)) or 0) <= workspace:GetServerTimeNow()
+end
+function Native.use(snap, tool, direction)
+  if not Native.canUse(snap, tool) or not Native.equip(snap, tool) then
+    return false, false
   end
+  local class = tool:GetAttribute("ClassItem")
   snap.tool = tool
   local sent = call("Use", snap, direction)
   lastUse[class] = snap.now -- throttle ambiguous attempts as well as locally accepted input
@@ -923,6 +930,7 @@ Native.__contract = {
     "stopGlide",
     "breakShield",
     "lunge",
+    "canUse",
     "use",
     "useState",
     "beginUse",
