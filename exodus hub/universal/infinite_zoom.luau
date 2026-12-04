@@ -5,6 +5,8 @@ local InfiniteZoom = {}
 local controller, binding, player, originalMin, originalMax
 local kitCamera, kitInput, raycast, requestedMode, requestedAt
 local MAX_ZOOM = 1000000
+-- Switch just before the native camera enters the head (BaseCamera threshold: 1 stud).
+local FIRST_PERSON_TRIGGER = 1.25
 local CONFIG = { schema = { UniversalInfiniteZoom = "boolean" }, defaults = { UniversalInfiniteZoom = false } }
 local function findKitCamera()
   local scripts = player.FindFirstChild and player:FindFirstChild("PlayerScripts")
@@ -58,7 +60,7 @@ local function renderKit()
   end
   -- Native camera action: rear -> front -> first person.
   -- Complete the second step even though the game resets zoom between views.
-  if finishRearTransition or (not requestedMode and distance <= 0.5) then
+  if finishRearTransition or (not requestedMode and distance <= FIRST_PERSON_TRIGGER) then
     if kitInput.BeginTouch("Camera") then
       kitInput.EndTouch("Camera")
       requestedMode, requestedAt = mode, os.clock()
