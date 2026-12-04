@@ -80,6 +80,32 @@ function Pearl.cancelEscape(snap)
 end
 local function abandon(snap, value) target.abandon(snap, value) end
 local function chaseWeapon(snap) return geometry.melee(snap.tool) and not geometry.gliding(snap) and not geometry.inWeb(snap) and not native.manualItem(snap) end
+local FLAT = Vector3.new(1, 0, 1)
+local function sampleMotion(snap, value, state)
+  local position = units.toBlocks(value.root.Position)
+  local velocity = units.toBlocks(value.root.AssemblyLinearVelocity) * FLAT
+  if not state.sampleAt then
+    state.sampleAt, state.samplePosition, state.reported = snap.now, position, velocity
+    return
+  end
+  local elapsed = snap.now - state.sampleAt
+  if elapsed < 0.08 then
+    return
+  end
+  local observed = (position - state.samplePosition) * FLAT / elapsed
+  local previous = state.reported
+  local coherent = elapsed <= 0.35
+    and velocity.Magnitude > 0.5
+    and observed.Magnitude > 0.5
+    and previous.Magnitude > 0.5
+    and velocity.Unit:Dot(observed.Unit) >= 0.9
+    and velocity.Unit:Dot(previous.Unit) >= 0.9
+    and (velocity - observed).Magnitude <= math.max(1, velocity.Magnitude * 0.35)
+    and (velocity - previous).Magnitude <= math.max(1, velocity.Magnitude * 0.35)
+  state.stable = coherent and (state.stable or 0) + 1 or 0
+  state.observed = observed
+  state.sampleAt, state.samplePosition, state.reported = snap.now, position, velocity
+end
 function Pearl.trackRange(snap)
   if not utils.getConfigValue("MCAutoPearl") then
     rangeState = nil
@@ -100,6 +126,7 @@ function Pearl.trackRange(snap)
   if not rangeState or rangeState.id ~= value.id or rangeState.character ~= value.character or rangeState.owner ~= snap.character then
     rangeState = { id = value.id, character = value.character, owner = snap.character, sent = false }
   end
+  sampleMotion(snap, value, rangeState)
   if inside then
     rangeState.sent = false
     return
@@ -109,7 +136,7 @@ function Pearl.trackRange(snap)
   if rangeState.sent or snap.now < retryAt or not chaseWeapon(snap) or not eligible(snap) then
     return
   end
-  retryAt = snap.now + 0.25
+  retryAt = snap.now + 0.35
   local route = plan(snap, value, false)
   if route then
     -- The retry timestamp guards failed planning, not this valid launch.
@@ -304,41 +331,55 @@ plan = function(snap, value, pursuing)
   end
   local weapon = shot and shot.previous or snap.tool
   local reach = geometry.stats(weapon).reach or 3
+  local margin = 0.5
+  local usableReach = reach - margin
+  if usableReach <= 0 then
+    return nil
+  end
   local maxFlight = tuning.pearlMaxFlight
-  local velocity = units.toBlocks(value.root.AssemblyLinearVelocity)
-  local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
+  local velocity = units.toBlocks(value.root.AssemblyLinearVelocity) * FLAT
+  local state = rangeState
+  local consistent = state and state.id == value.id and (state.stable or 0) >= 2
+    and snap.now - state.sampleAt <= 0.2
+    and (velocity - state.reported).Magnitude <= math.max(1, velocity.Magnitude * 0.35)
+  local alternate = consistent and state.observed or Vector3.zero
+  local forecast = (velocity + alternate) * 0.5
   local inherited = units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance
   local latency = math.clamp(measuredLatency or 0.05, 0, 0.2)
-  local flat = Vector3.new(separation.X, 0, separation.Z)
-  local away = flat.Magnitude > 0.001 and horizontal:Dot(flat.Unit) or 0
+  local flat = separation * FLAT
+  local away = flat.Magnitude > 0.001 and forecast:Dot(flat.Unit) or 0
   local travel = math.clamp(separation.Magnitude / math.max(speed * 0.25, speed - away), 0.05, maxFlight)
   local ray = params(snap)
-  -- Solve toward the floor at the predicted opponent position, rather than
-  -- pointing the launch directly at their feet and hoping gravity is harmless.
-  -- At most two candidates; a failed plan never sends a short throw.
-  for attempt = 1, 2 do
-    local predicted = body + horizontal * (travel + latency)
-    local floor = workspace:Raycast(units.toWorld(predicted + Vector3.new(0, 0.5, 0)), units.offset(0, -5, 0), ray)
-    if not floor or floor.Normal.Y < 0.65 then
-      return nil
+  local ahead = consistent and away > 0.5 and forecast.Magnitude > 0.5
+    and forecast.Unit * math.min(0.6, usableReach * 0.25) or Vector3.zero
+  -- Evaluate a small uncertainty envelope, not the opponent's body. Both
+  -- motion estimates must still be inside weapon reach at actual impact.
+  for attempt = 1, 3 do
+    local predicted = body + forecast * (travel + latency)
+    local destination = predicted + (attempt == 1 and ahead or Vector3.zero)
+    local floor = workspace:Raycast(units.toWorld(destination + Vector3.new(0, 0.5, 0)), units.offset(0, -5, 0), ray)
+    if floor and floor.Normal.Y >= 0.65 then
+      local direction, duration, landing = ballistics.solve(origin, units.toBlocks(floor.Position), speed, gravity, ray, maxFlight, drag, inherited)
+      if direction and landing and duration <= maxFlight then
+        local landingRoot = landing + Vector3.new(0, 1.25 + 3 / 64, 0)
+        local fast = body + velocity * (duration + latency)
+        local slow = body + alternate * (duration + latency)
+        local first, second = landingRoot - fast, landingRoot - slow
+        local limit = usableReach * usableReach
+        local expected = (fast + slow) * 0.5
+        if (landingRoot - own).Magnitude >= 1
+          and first:Dot(first) <= limit and second:Dot(second) <= limit
+          and geometry.reachableFrom(snap, value, weapon, units.toWorld(landing), units.toWorld(expected))
+        then
+          return { direction = direction, origin = origin, duration = duration, landing = landing, floor = true }
+        end
+        travel = duration
+      end
     end
-    local landing = units.toBlocks(floor.Position)
-    local landingRoot = landing + Vector3.new(0, 1.25 + 3 / 64, 0)
-    if (landingRoot - own).Magnitude < 1 then
-      return nil
+    -- A centered fallback may succeed when the forward point is obstructed.
+    if attempt == 2 and ahead.Magnitude == 0 and not consistent then
+      break
     end
-    local direction, duration = ballistics.solve(origin, landing, speed, gravity, ray, maxFlight, drag, inherited)
-    if not direction then
-      return nil
-    end
-    -- The solver proves the floor impact. Compare against the opponent at
-    -- actual flight time, not at the time we started planning.
-    local expected = body + horizontal * (duration + latency)
-    local gap = landingRoot - expected
-    if gap:Dot(gap) <= math.max(0.25, reach - 0.25) ^ 2 then
-      return { direction = direction, origin = origin, duration = duration, landing = landing, floor = true }
-    end
-    travel = duration
   end
   return nil
 end
@@ -354,7 +395,7 @@ local function reject(snap, reason)
   restore(snap)
   discard(snap, reason)
   if automatic then
-    retryAt = snap.now + 0.1
+    retryAt = snap.now + 0.35
   end
 end
 advance = function(snap)
@@ -383,7 +424,7 @@ advance = function(snap)
       reject(snap, "opportunity_lost")
       return
     end
-    if shot.planAt ~= snap.now then
+    if not shot.automatic and shot.planAt ~= snap.now then
       local fresh = plan(snap, value, shot.pursuit)
       if not fresh then
         reject(snap, "no_intercept")
@@ -402,7 +443,15 @@ advance = function(snap)
   if not native.equip(snap, shot.tool) then
     return
   end
-  if shot.manual then
+  if shot.automatic and shot.planAt ~= snap.now then
+    local value = target.current(snap)
+    local fresh = value and plan(snap, value, false)
+    if not fresh then
+      reject(snap, "landing_unverified")
+      return
+    end
+    shot.plan, shot.planAt = fresh, snap.now
+  elseif shot.manual then
     shot.plan.direction, shot.plan.origin = manualDirection(snap), units.toBlocks(snap.eye)
   end
   -- Automatic plans have already validated the complete arc and landing
