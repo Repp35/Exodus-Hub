@@ -169,7 +169,13 @@ function Mace.windStep(snap)
     return false
   end
   if current.phase == "landing" then
-    if snap.now > current.landDeadline or current.character ~= snap.character or current.selection ~= snap.selection or not current.tool.Parent then
+    if snap.now >= current.landDeadline
+      or current.character ~= snap.character
+      or current.selection ~= snap.selection
+      or inventory.manual()
+      or (current.tool.Parent ~= snap.character and current.tool.Parent ~= snap.player:FindFirstChild("Backpack"))
+      or (tonumber(current.tool:GetAttribute("Count")) or 1) <= 0
+    then
       cycle.cancel(current, nil, "landing_cancelled")
       windAction = nil
       return false
