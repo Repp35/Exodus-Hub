@@ -132,7 +132,12 @@ def main():
             if 'indeed' in source.relative_to(ROOT).parts: continue
             sources[source.relative_to(ROOT).as_posix()] = outputs[source] if source in outputs else source.read_text()
     archive = ROOT / 'dist/runtime.json'
-    expected = json.dumps({'version': 1, 'sources': sources}, ensure_ascii=False, separators=(',', ':')) + '\n'
+    # Embed the loader for runtime-only automatic updates. Fingerprint the entire
+    # deterministic source map, including loader changes, without a Git API lookup.
+    sources['loader.luau'] = (ROOT / 'loader.luau').read_text()
+    payload = json.dumps(sources, ensure_ascii=False, separators=(',', ':'))
+    revision = hashlib.sha256(payload.encode('utf-8')).hexdigest()
+    expected = json.dumps({'version': 1, 'revision': revision, 'sources': sources}, ensure_ascii=False, separators=(',', ':')) + '\n'
     if args.check:
         if not archive.exists() or archive.read_text() != expected:
             raise SystemExit('Runtime package is stale. Run build_hub_catalog.py.')
