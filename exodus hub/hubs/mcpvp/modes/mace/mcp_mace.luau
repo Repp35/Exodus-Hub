@@ -169,7 +169,8 @@ function Mace.windStep(snap)
     return false
   end
   if current.phase == "landing" then
-    if snap.now >= current.landDeadline
+    if
+      snap.now >= current.landDeadline
       or current.character ~= snap.character
       or current.selection ~= snap.selection
       or inventory.manual()
