@@ -38,6 +38,7 @@ function Supplies.reset()
   storedRejected = {}
   local snap = native.snapshot()
   cycle.cancel(potion, snap, "reset")
+  cycle.clearAim()
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
   depleted, ignored, editing, settleUntil = {}, {}, false, 0
   totemActive = false
@@ -46,6 +47,7 @@ end
 function Supplies.release()
   -- Preserve hotbar history when a player selects a non-weapon item or opens inventory.
   cycle.cancel(potion, nil, "manual_override")
+  cycle.clearAim()
   potion, awaiting = nil, {}
   totemActive = false
   inventory.release()
@@ -94,6 +96,7 @@ local function beginPotion(snap, effect, tool, from)
 end
 local function synchronize(snap)
   if owner ~= snap.character then
+    cycle.clearAim()
     storedRejected = {}
     owner, layout, seen, potion, awaiting = snap.character, {}, {}, nil, {}
     depleted, ignored, editing, settleUntil = {}, {}, false, 0
@@ -274,7 +277,7 @@ Supplies.__contract = {
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils", Cycle = "mcpitemcycle", Geometry = "mcpgeometry" },
   requiresMethods = {
     Geometry = { "potionGrounded" },
-    Cycle = { "create", "step", "cancel", "renderAim" },
+    Cycle = { "create", "step", "cancel", "renderAim", "clearAim" },
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
     Native = { "snapshot", "equip", "restore", "beginUse", "useState", "blocked", "manualItem" },
     Utils = { "getConfigValue", "recordError" },
