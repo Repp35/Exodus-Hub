@@ -23,7 +23,7 @@ return {
       { name = "mcppursuit", path = "hubs/mcpvp/combat/mcp_pursuit.luau", hash = "d0fd0e768b39c5489f85d06b169f1c5c22f5b1661f51484803e52d98582da657" },
       { name = "mcpshield", path = "hubs/mcpvp/combat/mcp_shield.luau", hash = "2b945c4db1fa541a86884ca129ee886e2753252ed1914d6303541b5d3a84508e" },
       { name = "mcptarget", path = "hubs/mcpvp/combat/mcp_target.luau", hash = "df2b1f834decdc52fe4045911b7ed3647b9c0c95ac4b250bd902ea7d867f2250" },
-      { name = "mcpballistics", path = "hubs/mcpvp/game/mcp_ballistics.luau", hash = "a24047a8d3a8c19bb40b18e828794224e17f79bcce4bc39402345cd28300c207" },
+      { name = "mcpballistics", path = "hubs/mcpvp/game/mcp_ballistics.luau", hash = "e2bb01224a0baa168a294d3ba258cf6546af79d39a8549fbb071d91e59a09145" },
       { name = "mcpgeometry", path = "hubs/mcpvp/game/mcp_geometry.luau", hash = "2f2aed7bbe686dc9fda7dc36a0bf5526b5bb0669a8c5a71137111f46ac4befbb" },
       { name = "mcpmotion", path = "hubs/mcpvp/game/mcp_motion.luau", hash = "cbdad6a4d37ba06fc4f036c589c2e01e74244e5722140739c3c191f1c9f87948" },
       { name = "mcpunits", path = "hubs/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },
