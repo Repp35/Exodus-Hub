@@ -16,23 +16,15 @@ local CONFIG = {
   MAX_AUTO_RETRY_DELAY = 60,
   PLAYER_TIMEOUT = 10,
   CACHE_WAIT_TIMEOUT = 240,
-  BYPASS_IMMUTABLE_CACHE = false,
   DEBUG = false,
   DOWNLOAD_WORKERS = 1,
-  REQUEST_TIMEOUT = 5,
+  REQUEST_TIMEOUT = 15,
   FALLBACK_TIMEOUT = 100,
+  MAX_START_RETRIES = 2,
   DOWNLOAD_TIMEOUT = 230,
   PROJECT_PATH = "exodus%20hub/",
-  REPOSITORY_API = "https://api.github.com/repositories/",
   RAW_BASE_URL = "https://raw.githubusercontent.com/",
-  HEAD_REF_PATH = "/git/ref/heads/",
   CACHE_QUERY_KEY = "exodus_cache",
-  API_HEADERS = {
-    ["Accept"] = "application/vnd.github+json",
-    ["User-Agent"] = "Exodus-Hub-Loader",
-    ["Cache-Control"] = "no-cache, no-store",
-  },
-  RAW_CACHE_HEADERS = { ["Cache-Control"] = "no-cache, no-store" },
   RETRYABLE_HTTP_STATUS = { [408] = true, [425] = true, [429] = true },
   REGISTRY_PATH = "hubs/registry.luau",
   ACCESS_PATH = "hubs/access.luau",
@@ -355,13 +347,8 @@ end
 local Exodus = type(_G.Exodus) == "table" and _G.Exodus or {}
 local Modules = type(Exodus.Modules) == "table" and Exodus.Modules or {}
 local PROJECT_PATH = CONFIG.PROJECT_PATH
-local BASE_URL = _G.ExodusRepositoryBaseURL
+local BASE_URL = CONFIG.RAW_BASE_URL .. CONFIG.REPOSITORY_NAME .. "/"
 local HttpService = game:GetService("HttpService")
-local cacheSequence = 0
-local function cacheBuster()
-  cacheSequence += 1
-  return ("%d-%d-%d"):format(os.time(), math.floor(os.clock() * 1000000), cacheSequence)
-end
 local MODULE_MANIFEST = {}
 local selectedHub = {}
 local MODULE_ORDER = {}
@@ -426,7 +413,7 @@ local function getRequestFunction()
       local ok, response
       if type(task) == "table" and type(task.spawn) == "function" and type(task.wait) == "function" then
         local finished = false
-        local adapterDeadline = math.min(deadline, os.clock() + 1.5)
+        local adapterDeadline = deadline
         running[index] = true
         task.spawn(function()
           ok, response = pcall(candidates[index], options)
@@ -594,138 +581,74 @@ local function requestSingle(url, headers)
   local message = lastError or "Nenhum serviço HTTP disponível"
   return nil, message, lastMeta
 end
-local function validRevision(value) return type(value) == "string" and #value == 40 and value:match("^[%x]+$") ~= nil end
-local function validSource(source, path)
-  if type(source) ~= "string" or source == "" then
-    return false
-  end
-  if path:match("%.json$") then
-    local ok, data = pcall(HttpService.JSONDecode, HttpService, source)
-    return ok and type(data) == "table" and data.version == 1 and type(data.sources) == "table"
-  end
-  return type(loadstring) == "function" and loadstring(source, path) ~= nil
+local function validRevision(value)
+  return type(value) == "string" and (#value == 40 or #value == 64) and value:match("^[%x]+$") ~= nil
 end
-local function githubPayload(body)
-  local ok, data = pcall(HttpService.JSONDecode, HttpService, body)
-  if not ok or type(data) ~= "table" or data.encoding ~= "base64" or type(data.content) ~= "string" then
-    return nil
+local function runtimeRef()
+  if CONFIG.REVISION then
+    assert(validRevision(CONFIG.REVISION) and #CONFIG.REVISION == 40, "Invalid configured commit")
+    return CONFIG.REVISION
   end
-  local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  local bytes, value, bits = {}, 0, 0
-  for char in data.content:gmatch(".") do
-    if char == "=" then
-      break
-    end
-    if not char:match("%s") then
-      local position = alphabet:find(char, 1, true)
-      if not position then
-        return nil
-      end
-      value, bits = value * 64 + position - 1, bits + 6
-      if bits >= 8 then
-        bits -= 8
-        local divisor = 2 ^ bits
-        bytes[#bytes + 1] = string.char(math.floor(value / divisor))
-        value %= divisor
-      end
-    end
-  end
-  return table.concat(bytes), data.sha
+  return CONFIG.BRANCH or CONFIG.DEFAULT_BRANCH
 end
-local function request(url, headers)
-  local owner, repo, revision, path = url:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/([%x]+)/([^?]+)")
-  local pinned = owner and validRevision(revision)
-  local body, reason, meta = requestSingle(url, headers)
-  if body and (not pinned or validSource(body, path)) then
-    return body
-  end
-  if not pinned then
-    return nil, reason, meta
-  end
-  reason = reason or "Resposta inválida da origem"
-  local failures = { host(url) .. ": " .. reason }
-  pcall(notifyPersistent, "Exodus · Falha na origem. Tentando fontes alternativas…", "loader_transport", "critical", 5)
-  local prefix = owner .. "/" .. repo
-  local suffix = prefix .. "@" .. revision .. "/" .. path
-  local mirrors = {
-    { url = "https://cdn.jsdelivr.net/gh/" .. suffix },
-    { url = "https://rawcdn.githack.com/" .. prefix .. "/" .. revision .. "/" .. path },
-    { url = "https://cdn.statically.io/gh/" .. suffix },
-    {
-      url = "https://api.github.com/repos/" .. prefix .. "/contents/" .. path .. "?ref=" .. revision,
-      headers = { Accept = "application/vnd.github.raw+json", ["User-Agent"] = "Exodus-Hub-Loader" },
-    },
-    {
-      url = "https://api.github.com/repos/" .. prefix .. "/contents/" .. path .. "?ref=" .. revision,
-      headers = { Accept = "application/vnd.github.object+json" },
-      json = true,
-    },
-    { url = "https://raw.githack.com/" .. prefix .. "/" .. revision .. "/" .. path },
-    { url = "https://github.com/" .. prefix .. "/raw/" .. revision .. "/" .. path },
-    { url = "https://fastly.jsdelivr.net/gh/" .. suffix },
-    { url = "https://gcore.jsdelivr.net/gh/" .. suffix },
-    { url = "https://testingcf.jsdelivr.net/gh/" .. suffix },
-    { url = "https://quantil.jsdelivr.net/gh/" .. suffix },
-    { url = "https://api.github.com/repos/" .. prefix .. "/git/blobs/", blob = true, headers = { Accept = "application/vnd.github.raw+json" } },
-    { url = "https://api.github.com/repos/" .. prefix .. "/git/blobs/", blob = true, json = true, headers = { Accept = "application/vnd.github+json" } },
+local function runtimeURLs()
+  local ref = runtimeRef():gsub("[^/]+", function(segment) return HttpService:UrlEncode(segment) end)
+  local repo = CONFIG.REPOSITORY_NAME
+  local path = PROJECT_PATH .. CONFIG.BUNDLE_PATH
+  local suffix = repo .. "@" .. ref .. "/" .. path
+  return {
+    BASE_URL .. ref .. "/" .. path,
+    "https://cdn.jsdelivr.net/gh/" .. suffix,
+    "https://raw.githack.com/" .. repo .. "/" .. ref .. "/" .. path,
+    "https://github.com/" .. repo .. "/raw/" .. ref .. "/" .. path,
+    "https://cdn.statically.io/gh/" .. suffix,
+    "https://fastly.jsdelivr.net/gh/" .. suffix,
+    "https://gcore.jsdelivr.net/gh/" .. suffix,
+    "https://rawcdn.githack.com/" .. repo .. "/" .. ref .. "/" .. path,
   }
-  local preferred = requestState.preferredSource
-  for index, mirror in ipairs(mirrors) do
-    if host(mirror.url) == preferred then
-      mirrors[1], mirrors[index] = mirror, mirrors[1]
-      break
+end
+local function decodeRuntime(body)
+  if type(body) ~= "string" or body == "" then
+    return nil, "Pacote vazio"
+  end
+  local ok, bundle = pcall(HttpService.JSONDecode, HttpService, body)
+  if not ok or type(bundle) ~= "table" or bundle.version ~= 1 or type(bundle.sources) ~= "table" then
+    return nil, "Pacote de módulos inválido"
+  end
+  for name, source in pairs(bundle.sources) do
+    if type(name) ~= "string" or type(source) ~= "string" then
+      return nil, "Fonte inválida no pacote"
     end
   end
-  local deadline = os.clock() + CONFIG.FALLBACK_TIMEOUT
-  for _, mirror in ipairs(mirrors) do
+  for _, path in ipairs({ CONFIG.REGISTRY_PATH, CONFIG.ACCESS_PATH, CONFIG.CATALOG_PATH, CONFIG.MANIFEST_PATH }) do
+    if type(bundle.sources[path]) ~= "string" or bundle.sources[path] == "" then
+      return nil, "Arquivo ausente no runtime: " .. path
+    end
+  end
+  return bundle
+end
+local function fetchRuntime()
+  local failures, limit, deadline = {}, nil, os.clock() + CONFIG.FALLBACK_TIMEOUT
+  for _, url in ipairs(runtimeURLs()) do
     if os.clock() >= deadline then
       break
     end
-    local target = mirror.url
-    if mirror.blob then
-      requestState.blobs = type(requestState.blobs) == "table" and requestState.blobs or {}
-      local blob = requestState.blobs[url]
-      if not validRevision(blob) and not blocked(target) then
-        local raw =
-          requestSingle("https://api.github.com/repos/" .. prefix .. "/git/trees/" .. revision .. "?recursive=1", { Accept = "application/vnd.github+json" })
-        if raw then
-          local ok, tree = pcall(HttpService.JSONDecode, HttpService, raw)
-          if ok and type(tree) == "table" and type(tree.tree) == "table" then
-            local decodedPath = path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
-            for _, entry in ipairs(tree.tree) do
-              if entry.type == "blob" and entry.path == decodedPath and validRevision(entry.sha) then
-                blob = entry.sha
-                requestState.blobs[url] = blob
-                break
-              end
-            end
-          end
-        end
+    local body, reason, meta = requestSingle(url)
+    if body then
+      local bundle, decodeError = decodeRuntime(body)
+      if bundle then
+        pcall(clearPersistent, "loader_transport")
+        return bundle
       end
-      target = validRevision(blob) and (target .. blob) or nil
+      reason = decodeError
     end
-    local source, mirrorError
-    if target then
-      source, mirrorError = requestSingle(target, mirror.headers)
+    if meta and meta.rateLimited then
+      limit = math.max(limit or 0, requestState.cooldowns[host(url)] or 0)
     end
-    if source and mirror.json then
-      local decoded, blob = githubPayload(source)
-      source = decoded
-      if validRevision(blob) then
-        requestState.blobs = type(requestState.blobs) == "table" and requestState.blobs or {}
-        requestState.blobs[url] = blob
-      end
-    end
-    if source and validSource(source, path) then
-      requestState.preferredSource = host(mirror.url)
-      pcall(clearPersistent, "loader_transport")
-      return source
-    end
-    failures[#failures + 1] = host(mirror.url) .. ": " .. (mirrorError or "Conteúdo inválido ou blob indisponível")
+    failures[#failures + 1] = host(url) .. ": " .. tostring(reason)
   end
-  requestState.retryAt = requestState.cooldowns[host(url)]
-  pcall(clearPersistent, "loader_transport")
-  return nil, table.concat(failures, "; "), meta
+  requestState.retryAt = limit
+  return nil, "runtime.json indisponível: " .. table.concat(failures, "; ")
 end
 
 -- registry
@@ -791,114 +714,8 @@ local function execute(name, chunk)
   end
   return module
 end
-local repositoryMetadata
-local function resolveGitRevision()
-  local repo = repositoryMetadata or { full_name = CONFIG.REPOSITORY_NAME, default_branch = CONFIG.DEFAULT_BRANCH }
-  local branch = CONFIG.BRANCH or repo.default_branch
-  local body, reason = requestSingle("https://github.com/" .. repo.full_name .. ".git/info/refs?service=git-upload-pack", { ["Git-Protocol"] = "version=0" })
-  if CONFIG.REVISION and validRevision(CONFIG.REVISION) then
-    BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
-    _G.ExodusRepositoryBaseURL = BASE_URL
-    return CONFIG.REVISION
-  end
-  body = body or ""
-  local cursor = 1
-  while cursor + 3 <= #body do
-    local length = tonumber(body:sub(cursor, cursor + 3), 16)
-    if not length then
-      break
-    end
-    if length == 0 then
-      cursor += 4
-    elseif length < 4 or cursor + length - 1 > #body then
-      break
-    else
-      local packet = body:sub(cursor + 4, cursor + length - 1)
-      local revision, ref = packet:match("^([%x]+) ([^%z\n]+)")
-      if validRevision(revision) and ref == "refs/heads/" .. branch then
-        BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
-        _G.ExodusRepositoryBaseURL = BASE_URL
-        requestState.retryAt = nil
-        return revision
-      end
-      cursor += length
-    end
-  end
-  local encodedBranch = branch:gsub("[^/]+", function(segment) return HttpService:UrlEncode(segment) end)
-  local feed, feedError = requestSingle("https://github.com/" .. repo.full_name .. "/commits/" .. encodedBranch .. ".atom")
-  local revision = feed and feed:match("<entry>.-<id>tag:github%.com,2008:Grit::Commit/([%x]+)</id>")
-  if validRevision(revision) then
-    BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
-    _G.ExodusRepositoryBaseURL = BASE_URL
-    requestState.retryAt = nil
-    return revision
-  end
-  local cached = _G.ExodusLastLoadedRevision
-  if validRevision(cached) and _G.ExodusRepositoryBaseURL == CONFIG.RAW_BASE_URL .. repo.full_name .. "/" then
-    BASE_URL = _G.ExodusRepositoryBaseURL
-    requestState.retryAt = nil
-    pcall(notifyPersistent, "Exodus · Usando a última revisão carregada.", "loader_transport", "info", 5)
-    return cached
-  end
-  return nil, (reason or "Revisão Git inválida") .. "; feed: " .. (feedError or "revisão inválida")
-end
-local function resolveLatestRevision()
-  local repositoryURL = CONFIG.REPOSITORY_API .. tostring(CONFIG.REPOSITORY_ID)
-  local headers = CONFIG.API_HEADERS
-  local repo = repositoryMetadata
-  if not repo then
-    local metadata, metadataError, metadataMeta = request(repositoryURL .. "?" .. CONFIG.CACHE_QUERY_KEY .. "=" .. cacheBuster(), headers)
-    if not metadata then
-      pcall(notifyPersistent, "Exodus · API indisponível. Consultando revisão por Git…", "loader_transport", "critical", 5)
-      local revision, reason = resolveGitRevision()
-      if revision then
-        return revision
-      end
-      return nil, tostring(metadataError) .. "; Git: " .. tostring(reason)
-    end
-    local decoded
-    decoded, repo = pcall(HttpService.JSONDecode, HttpService, metadata)
-    if not decoded or type(repo) ~= "table" or type(repo.full_name) ~= "string" or not repo.full_name:match("^[%w_.%-]+/[%w_.%-]+$") then
-      return resolveGitRevision()
-    end
-    if tonumber(repo.id) ~= CONFIG.REPOSITORY_ID or type(repo.owner) ~= "table" or tonumber(repo.owner.id) ~= CONFIG.USER_ID then
-      return nil, "Repository or owner ID mismatch"
-    end
-    repositoryMetadata = repo
-  end
-  local revision = CONFIG.REVISION
-  local branch = CONFIG.BRANCH or repo.default_branch
-  if revision then
-    if not validRevision(revision) then
-      return nil, "Invalid configured revision"
-    end
-  else
-    if type(branch) ~= "string" or branch == "" then
-      return nil, "Invalid repository branch"
-    end
-    local encodedBranch = branch:gsub("[^/]+", function(segment) return HttpService:UrlEncode(segment) end)
-    local headURL = repositoryURL .. CONFIG.HEAD_REF_PATH .. encodedBranch
-    local body, requestError, requestMeta = request(headURL .. "?" .. CONFIG.CACHE_QUERY_KEY .. "=" .. cacheBuster(), headers)
-    if not body then
-      local revision, reason = resolveGitRevision()
-      if revision then
-        return revision
-      end
-      return nil, tostring(requestError) .. "; Git: " .. tostring(reason)
-    end
-    local ok, document = pcall(HttpService.JSONDecode, HttpService, body)
-    revision = ok and type(document) == "table" and type(document.object) == "table" and document.object.sha
-    if not validRevision(revision) then
-      return resolveGitRevision()
-    end
-  end
-  BASE_URL = CONFIG.RAW_BASE_URL .. repo.full_name .. "/"
-  _G.ExodusRepositoryBaseURL = BASE_URL
-  if CONFIG.DEBUG then
-    printStartup(("[Exodus] Repository %s, revision %s"):format(repo.full_name, revision))
-  end
-  return revision
-end
+local resolveLatestRevision
+local prepareRevision
 local function buildURLs(revision)
   local root = BASE_URL .. revision .. "/" .. PROJECT_PATH
   local urls = {}
@@ -910,37 +727,14 @@ end
 local downloadCache = {}
 local sourceCache = type(_G.ExodusSourceCache) == "table" and _G.ExodusSourceCache or { sources = {}, bytes = 0 }
 _G.ExodusSourceCache = sourceCache
-local sourceBundle, bundleFailure
+local sourceBundle, preparedBundle
 local function bundledSource(path, url)
   local root = url:sub(1, #url - #path)
-  if sourceBundle and sourceBundle.root == root then
-    return sourceBundle.sources[path]
+  if not sourceBundle or sourceBundle.root ~= root then
+    return nil, "Runtime não preparado"
   end
-  local cached = sourceCache.bundle
-  if cached and cached.root == root then
-    sourceBundle = cached
-    return cached.sources[path]
-  end
-  if bundleFailure and bundleFailure.root == root then
-    return nil, bundleFailure.reason
-  end
-  local body, reason = request(root .. CONFIG.BUNDLE_PATH)
-  if not body then
-    bundleFailure = { root = root, reason = reason }
-    return nil, reason
-  end
-  local ok, bundle = pcall(HttpService.JSONDecode, HttpService, body)
-  if not ok or type(bundle) ~= "table" or bundle.version ~= 1 or type(bundle.sources) ~= "table" then
-    return nil, "Pacote de módulos inválido"
-  end
-  for name, source in pairs(bundle.sources) do
-    if type(name) ~= "string" or type(source) ~= "string" then
-      return nil, "Fonte inválida no pacote"
-    end
-  end
-  sourceBundle = { root = root, sources = bundle.sources }
-  sourceCache.bundle = sourceBundle
-  return bundle.sources[path], "Módulo ausente no pacote: " .. path
+  local source = sourceBundle.sources[path]
+  return source, not source and ("Módulo ausente no runtime: " .. path) or nil
 end
 -- Source verification belongs to the transport; catalogs already declare SHA-256.
 local nativeSourceDigest
@@ -1065,6 +859,58 @@ local function sourceDigest(source)
   return table.concat(result)
 end
 
+-- Revisions identify the exact downloaded package, not a moving Git branch.
+local function identifyBundle(bundle)
+  local sources = bundle.sources
+  local fingerprint = bundle.revision
+  if type(fingerprint) ~= "string" or #fingerprint ~= 64 or not validRevision(fingerprint) then
+    -- Compatibility with packages published before the embedded loader.
+    fingerprint = sourceDigest(sources[CONFIG.MANIFEST_PATH] .. sources[CONFIG.CATALOG_PATH] .. sources[CONFIG.REGISTRY_PATH] .. sources[CONFIG.ACCESS_PATH])
+  end
+  bundle.revision = fingerprint
+  bundle.root = BASE_URL .. fingerprint .. "/" .. PROJECT_PATH
+  bundle.ref = runtimeRef()
+  return bundle
+end
+local function acquireBundle(allowCached)
+  local bundle, reason = fetchRuntime()
+  if bundle then
+    return identifyBundle(bundle)
+  end
+  local cached = sourceCache.bundle
+  if allowCached and type(cached) == "table" and cached.ref == runtimeRef() and validRevision(cached.revision) and type(cached.sources) == "table" then
+    pcall(notifyPersistent, "Exodus · Usando o último runtime disponível.", "loader_transport", "info", 5)
+    return cached
+  end
+  return nil, reason
+end
+resolveLatestRevision = function()
+  local bundle, reason = acquireBundle(false)
+  if not bundle then
+    return nil, reason
+  end
+  preparedBundle = bundle
+  return bundle.revision
+end
+prepareRevision = function(revision)
+  local bundle = preparedBundle
+  if not bundle or bundle.revision ~= revision then
+    return nil, "Runtime da revisão não preparado"
+  end
+  local source = bundle.sources[CONFIG.ENTRY_POINT]
+  if type(source) ~= "string" then
+    return nil, "Loader ausente no pacote; execute o loader atualizado"
+  end
+  local chunk, reason = compile(CONFIG.ENTRY_POINT, source)
+  if not chunk then
+    return nil, reason
+  end
+  return function()
+    _G.ExodusPreparedBundle = bundle
+    return chunk()
+  end
+end
+
 local function loadModule(name, relativePath, url, fingerprint)
   local cacheKey = fingerprint and (relativePath .. ":" .. fingerprint) or url
   local previous = downloadCache[url]
@@ -1081,24 +927,7 @@ local function loadModule(name, relativePath, url, fingerprint)
   local pending = { pending = true }
   downloadCache[url] = pending
   local ok, chunk, detail = pcall(function()
-    local downloadURL = CONFIG.BYPASS_IMMUTABLE_CACHE and (url .. "?" .. CONFIG.CACHE_QUERY_KEY .. "=" .. cacheBuster()) or url
-    local headers = CONFIG.BYPASS_IMMUTABLE_CACHE and CONFIG.RAW_CACHE_HEADERS or nil
-    local source, fetchError = sourceCache.sources[cacheKey], nil
-    if not source or CONFIG.BYPASS_IMMUTABLE_CACHE then
-      if relativePath == CONFIG.ENTRY_POINT then
-        source, fetchError = request(downloadURL, headers)
-      else
-        source, fetchError = bundledSource(relativePath, url)
-        if not source or fingerprint and sourceDigest(source) ~= fingerprint then
-          local bundleError = fetchError or "Integridade inválida no pacote"
-          local directError
-          source, directError = request(downloadURL, headers)
-          if not source then
-            fetchError = bundleError .. "; arquivo: " .. tostring(directError)
-          end
-        end
-      end
-    end
+    local source, fetchError = bundledSource(relativePath, url)
     if not source then
       return nil, fetchError
     end
@@ -1267,7 +1096,7 @@ local function prepareLoader()
   if not revision then
     return nil, revisionError
   end
-  local chunk, err = loadModule("reload loader", CONFIG.ENTRY_POINT, BASE_URL .. revision .. "/" .. PROJECT_PATH .. CONFIG.ENTRY_POINT)
+  local chunk, err = prepareRevision(revision)
   return chunk, err, revision
 end
 local reloadInFlight, reloadGeneration = false, 0
@@ -1322,19 +1151,22 @@ end
 local startToken = {}
 local startupPerformed = false
 local function startInternal()
-  bundleFailure = nil
   local wasStarted = Exodus.Started == true
   local requested = _G.ExodusRequestedRevision
   _G.ExodusRequestedRevision = nil
-  local version, revisionError
-  if type(requested) == "table" and validRevision(requested.revision) and BASE_URL then
-    version = requested.revision
+  local incoming = _G.ExodusPreparedBundle
+  _G.ExodusPreparedBundle = nil
+  local bundle, revisionError
+  if type(requested) == "table" and type(incoming) == "table" and incoming.revision == requested.revision and incoming.ref == runtimeRef() then
+    bundle = incoming
   else
-    version, revisionError = resolveLatestRevision()
+    bundle, revisionError = acquireBundle(true)
   end
-  if not version then
-    return false, "Loader", revisionError or "revisão atual indisponível"
+  if not bundle then
+    return false, "Loader", revisionError or "runtime indisponível"
   end
+  sourceBundle = bundle
+  local version = bundle.revision
   local playerReady, playerError = waitForLocalPlayer(CONFIG.PLAYER_TIMEOUT)
   if not playerReady then
     return false, "Loader", playerError
@@ -1377,11 +1209,11 @@ local function startInternal()
   local uiReady, runtime = loaded.bootstrap.start(loaded, MODULE_ORDER, urls, selectedHub, {
     revision = version,
     entryURL = function()
-      return BASE_URL .. (CONFIG.BRANCH or (repositoryMetadata and repositoryMetadata.default_branch) or "main") .. "/" .. PROJECT_PATH .. CONFIG.ENTRY_POINT
+      return BASE_URL .. runtimeRef() .. "/" .. PROJECT_PATH .. CONFIG.ENTRY_POINT
     end,
     reload = reloadLatest,
     latest = resolveLatestRevision,
-    prepare = function(revision) return loadModule("reload loader", CONFIG.ENTRY_POINT, BASE_URL .. revision .. "/" .. PROJECT_PATH .. CONFIG.ENTRY_POINT) end,
+    prepare = prepareRevision,
     present = function()
       notificationSurface.finish("loading")
       notifyPersistent(
@@ -1404,6 +1236,8 @@ local function startInternal()
   Exodus.Version = utils.version()
   Exodus.Revision = version
   _G.ExodusLastLoadedRevision = version
+  _G.ExodusRepositoryBaseURL = BASE_URL
+  sourceCache.bundle = sourceBundle
   if wasStarted then
     printStartup("Exodus: Reloaded.")
   else
@@ -1493,6 +1327,12 @@ local function startSafely()
     Exodus.StartError = startError
     Exodus.StartErrorModule = moduleName
     retryCount += 1
+    if retryCount > CONFIG.MAX_START_RETRIES then
+      _G.ExodusLoaderRecoveryToken = nil
+      printRawError(moduleName, startError, entry and entry.path or CONFIG.ENTRY_POINT)
+      pcall(notifyPersistent, "Exodus · Falha ao carregar runtime. Execute novamente mais tarde.", "loader_retry", "critical", 10)
+      return nil
+    end
     local delay = requestState.retryAt and requestState.retryAt > os.time() and (requestState.retryAt - os.time())
       or math.min(60, 5 * 2 ^ math.min(retryCount - 1, 4))
     if delay > 5 then
