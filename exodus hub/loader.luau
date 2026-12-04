@@ -581,9 +581,7 @@ local function requestSingle(url, headers)
   local message = lastError or "Nenhum serviço HTTP disponível"
   return nil, message, lastMeta
 end
-local function validRevision(value)
-  return type(value) == "string" and (#value == 40 or #value == 64) and value:match("^[%x]+$") ~= nil
-end
+local function validRevision(value) return type(value) == "string" and (#value == 40 or #value == 64) and value:match("^[%x]+$") ~= nil end
 local function runtimeRef()
   if CONFIG.REVISION then
     assert(validRevision(CONFIG.REVISION) and #CONFIG.REVISION == 40, "Invalid configured commit")
@@ -1208,9 +1206,7 @@ local function startInternal()
   activeLoaded = loaded
   local uiReady, runtime = loaded.bootstrap.start(loaded, MODULE_ORDER, urls, selectedHub, {
     revision = version,
-    entryURL = function()
-      return BASE_URL .. runtimeRef() .. "/" .. PROJECT_PATH .. CONFIG.ENTRY_POINT
-    end,
+    entryURL = function() return BASE_URL .. runtimeRef() .. "/" .. PROJECT_PATH .. CONFIG.ENTRY_POINT end,
     reload = reloadLatest,
     latest = resolveLatestRevision,
     prepare = prepareRevision,
