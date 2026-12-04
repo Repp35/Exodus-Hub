@@ -143,16 +143,10 @@ function Supplies.observe(snap)
     editing = false
   end
   local backpack = snap.player:FindFirstChild("Backpack")
-  local positions, full = {}, true
+  local positions = {}
   for slot = 1, 36 do
     if slots[slot] then
       positions[slots[slot]] = slot
-    end
-  end
-  for slot = 1, 9 do
-    if not alive(slots[slot]) then
-      full = false
-      break
     end
   end
   for slot = 1, 9 do
@@ -163,9 +157,9 @@ function Supplies.observe(snap)
         ignored[tool] = nil
       end
       local key = identity(tool)
-      if full then
-        layout[slot] = key
-      end
+      -- Presets such as Archer intentionally leave a hotbar slot empty.
+      -- Learn each occupied slot independently instead of requiring nine items.
+      layout[slot] = key
       depleted[slot] = nil
       seen[slot] = { tool = tool, count = count, key = key }
     elseif old then
