@@ -109,13 +109,12 @@ function Pearl.trackRange(snap)
   if rangeState.sent or snap.now < retryAt or not chaseWeapon(snap) or not eligible(snap) then
     return
   end
-  retryAt = snap.now + 0.15
+  retryAt = snap.now + 0.25
   local route = plan(snap, value, false)
   if route then
     -- The retry timestamp guards failed planning, not this valid launch.
     retryAt = snap.now
     if Pearl.launch(snap, route) then
-      rangeState.sent = true
       shot.chosen, shot.automatic = value, true
       shot.equipDeadline = snap.now + 0.4
       advance(snap)
@@ -297,27 +296,51 @@ plan = function(snap, value, pursuing)
   if scene.inWeb(value.root.Position) then
     return nil
   end
-  local origin = units.toBlocks(snap.eye)
+  local origin, own = units.toBlocks(snap.eye), units.toBlocks(snap.root.Position)
   local body = units.toBlocks(value.root.Position)
   local separation = body - origin
   if separation.Magnitude < 0.01 then
     return nil
   end
-  -- Cheap local estimate. Aim near the feet even if exact body contact
-  -- cannot be proven. A low throw naturally lands short instead of flying
-  -- far past the opponent when the target changes direction.
-  local travel = math.clamp(separation.Magnitude / math.max(speed, 1), 0.05, tuning.pearlMaxFlight)
+  local weapon = shot and shot.previous or snap.tool
+  local reach = geometry.stats(weapon).reach or 3
+  local maxFlight = tuning.pearlMaxFlight
   local velocity = units.toBlocks(value.root.AssemblyLinearVelocity)
   local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
-  local lead = horizontal * math.min(travel, 0.25)
   local inherited = units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance
-  local compensation = math.min(0.45, 0.5 * gravity * travel * travel)
-  local feet = body + lead - Vector3.new(0, 1.15, 0)
-  local delta = feet - origin + Vector3.new(0, compensation, 0) - inherited * travel
-  if delta.Magnitude < 0.01 then
-    return nil
+  local latency = math.clamp(measuredLatency or 0.05, 0, 0.2)
+  local flat = Vector3.new(separation.X, 0, separation.Z)
+  local away = flat.Magnitude > 0.001 and horizontal:Dot(flat.Unit) or 0
+  local travel = math.clamp(separation.Magnitude / math.max(speed * 0.25, speed - away), 0.05, maxFlight)
+  local ray = params(snap)
+  -- Solve toward the floor at the predicted opponent position, rather than
+  -- pointing the launch directly at their feet and hoping gravity is harmless.
+  -- At most two candidates; a failed plan never sends a short throw.
+  for attempt = 1, 2 do
+    local predicted = body + horizontal * (travel + latency)
+    local floor = workspace:Raycast(units.toWorld(predicted + Vector3.new(0, 0.5, 0)), units.offset(0, -5, 0), ray)
+    if not floor or floor.Normal.Y < 0.65 then
+      return nil
+    end
+    local landing = units.toBlocks(floor.Position)
+    local landingRoot = landing + Vector3.new(0, 1.25 + 3 / 64, 0)
+    if (landingRoot - own).Magnitude < 1 then
+      return nil
+    end
+    local direction, duration = ballistics.solve(origin, landing, speed, gravity, ray, maxFlight, drag, inherited)
+    if not direction then
+      return nil
+    end
+    -- The solver proves the floor impact. Compare against the opponent at
+    -- actual flight time, not at the time we started planning.
+    local expected = body + horizontal * (duration + latency)
+    local gap = landingRoot - expected
+    if gap:Dot(gap) <= math.max(0.25, reach - 0.25) ^ 2 then
+      return { direction = direction, origin = origin, duration = duration, landing = landing, floor = true }
+    end
+    travel = duration
   end
-  return { direction = delta.Unit, origin = origin, duration = travel, lowAim = true }
+  return nil
 end
 eligible = function(snap)
   local tool = native.find(snap, "Pearl", true)
@@ -382,7 +405,9 @@ advance = function(snap)
   if shot.manual then
     shot.plan.direction, shot.plan.origin = manualDirection(snap), units.toBlocks(snap.eye)
   end
-  local checked = ballistics.trace(
+  -- Automatic plans have already validated the complete arc and landing
+  -- on this snapshot. Do not simulate the same trajectory twice.
+  local checked = shot.automatic and shot.plan or ballistics.trace(
     units.toBlocks(snap.eye),
     shot.plan.direction,
     speed,
@@ -397,14 +422,17 @@ advance = function(snap)
     reject(snap, "unsafe_web_path")
     return
   end
-  if shot.automatic then
-    -- Keep actual flight confirmation timing, not a body-intercept deadline.
-    shot.plan.duration = checked.duration or shot.plan.duration
+  if shot.automatic and (not checked.floor or not checked.landing) then
+    reject(snap, "landing_unverified")
+    return
   end
   shot.requestVelocity = units.toBlocks(snap.root.AssemblyLinearVelocity)
   shot.teleport, shot.serverRequestAt = snap.character:GetAttribute("PearlTeleportAt"), workspace:GetServerTimeNow()
   if native.beginUse(snap, shot, shot.plan.direction) then
     shot.phase = "confirm"
+    if shot.automatic and rangeState and rangeState.id == shot.chosen.id then
+      rangeState.sent = true
+    end
     if shot.chosen then
       target.beginTransit(snap, shot.chosen, snap.now + shot.plan.duration + 1)
     end
