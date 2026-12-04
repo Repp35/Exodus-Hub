@@ -1,10 +1,11 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope, mace, apple, bridge
+local modules, scope, mace, apple, bridge, mining
 function Input.setup(deps)
   mace, apple = deps.Mace, deps.Apple
   bridge = deps.Bridge
+  mining = deps.Mining
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -35,7 +36,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
   local nextInputScan = 0
   local input = game:GetService("UserInputService")
   local function gate(snap, direction)
-    if apple.busy() then
+    if apple.busy() or mining.busy() then
       return false
     end
     if not modules.utils.isActive() then
@@ -144,6 +145,20 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     controller, inputScope = value, scope.child()
     if controller then
       local current, lifetime = controller, inputScope
+      -- Stop only repeated native attacks; controller menus and navigation keep ticking.
+      local originalMatches = current.Matches
+      local function matches(event, action)
+        if lifetime.alive and modules.utils.isActive() and action == "Attack" and type(event) == "table" and event.RepeatedAttack then
+          return false
+        end
+        return originalMatches(event, action)
+      end
+      current.Matches = matches
+      lifetime.add(function()
+        if current.Matches == matches then
+          current.Matches = originalMatches
+        end
+      end)
       local original = current.BeginTouch
       local function begin(action)
         if
@@ -224,11 +239,13 @@ Input.__contract = {
     Mace = "mcpmace",
     Apple = "mcpapple",
     Bridge = "mcpbridge",
+    Mining = "mcpmining",
   },
   requiresMethods = {
     Mace = { "inRange" },
     Apple = { "busy" },
     Bridge = { "suspendAuto" },
+    Mining = { "busy" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "realAim", "isDispatching", "gate", "attack" },
     Geometry = { "melee", "hit", "swordMode", "inWeb" },

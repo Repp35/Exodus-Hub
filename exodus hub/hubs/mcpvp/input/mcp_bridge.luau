@@ -5,8 +5,10 @@ local utils, owner, nextScan = nil, nil, 0
 local functions, probes = {}, {}
 local scanDelay = 1
 local suspended = {}
+local suppressed = {}
 local names = {
-  VoxelCombatClient = { performAttack = "attack" },
+  VoxelCombatClient = { performAttack = "attack", autoSmashTarget = "autoSmash" },
+  BlockBreakClient = { target = "blockTarget" },
   ItemClient = { use = "use" },
   VoxelPackHUD = { refreshTools = "refresh", setOpen = "open", selectSlot = "select" },
 }
@@ -133,7 +135,8 @@ function Bridge.get(key)
 end
 function Bridge.upvalues(fn)
   local env = type(getgenv) == "function" and getgenv() or _G
-  local getter = env.getupvalues or env.debug and env.debug.getupvalues
+  local executorDebug = env.debug or debug
+  local getter = env.getupvalues or executorDebug and executorDebug.getupvalues
   if not fn or type(getter) ~= "function" then
     return nil
   end
@@ -142,16 +145,31 @@ function Bridge.upvalues(fn)
 end
 function Bridge.suspendAuto(scope)
   local env = type(getgenv) == "function" and getgenv() or _G
+  local attack = Bridge.get("attack")
+  local smash = Bridge.get("autoSmash")
+  if smash and not suppressed[smash] and type(env.hookfunction) == "function" then
+    local ok, original = pcall(env.hookfunction, smash, function() return nil end)
+    if ok and type(original) == "function" then
+      suppressed[smash] = original
+      scope.add(function()
+        if suppressed[smash] == original then
+          suppressed[smash] = nil
+          pcall(env.hookfunction, smash, original)
+        end
+      end)
+    end
+  end
   if type(env.getconnections) ~= "function" then
-    return false
+    return next(suppressed) ~= nil
   end
   local ok, connections = pcall(env.getconnections, game:GetService("RunService").Heartbeat)
   if not ok or type(connections) ~= "table" then
-    return false
+    return next(suppressed) ~= nil
   end
   for _, connection in pairs(connections) do
-    local readable, fn, enabled = pcall(function() return connection.Function, connection.Enabled end)
-    if not readable or type(fn) ~= "function" or enabled ~= true or suspended[fn] then
+    local readable, fn = pcall(function() return connection.Function end)
+    local hasEnabled, enabled = pcall(function() return connection.Enabled end)
+    if not readable or type(fn) ~= "function" or hasEnabled and enabled == false or suspended[fn] then
       continue
     end
     local scoped, environment = pcall(getfenv, fn)
@@ -160,16 +178,16 @@ function Bridge.suspendAuto(scope)
       continue
     end
     local combat = source.Name == "VoxelCombatClient" and source.Parent == utils.getLocalPlayer():FindFirstChild("PlayerScripts")
-    local repeated = source.Name == "ControllerInput" and source.Parent == game:GetService("ReplicatedStorage")
-    if not combat and not repeated then
+    if not combat then
       continue
     end
-    local identified = repeated
+    local identified = false
     if combat then
       for _, value in pairs(Bridge.upvalues(fn) or {}) do
         if type(value) == "function" then
           local named, name = pcall(debug.info, value, "n")
-          if named and (name == "performAttack" or name == "autoSmashTarget") then
+          -- Hooked closures may lose their debug name; their identity remains stable.
+          if value == attack or value == smash or named and (name == "performAttack" or name == "autoSmashTarget") then
             identified = true
             break
           end
@@ -189,7 +207,7 @@ function Bridge.suspendAuto(scope)
       end
     end
   end
-  return next(suspended) ~= nil
+  return next(suspended) ~= nil or next(suppressed) ~= nil
 end
 function Bridge.teardown()
   owner, functions, probes, nextScan, scanDelay = nil, {}, {}, 0, 1

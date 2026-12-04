@@ -3,6 +3,7 @@
 local Options = {}
 Options.__config = {
   legacy = {
+    "MCMaceWindSwap",
     "MCAimStrength",
     "MCAimSide",
     "MCCritJump",
@@ -28,7 +29,6 @@ Options.__config = {
     MCAutoCrit = true,
     MCAutoSword = true,
     MCAutoMace = false,
-    MCMaceWindSwap = true,
     MCAutoPearl = true,
     MCAutoRefill = true,
     MCAutoTotem = true,
@@ -43,7 +43,6 @@ Options.__config = {
     MCAutoCrit = "boolean",
     MCAutoSword = "boolean",
     MCAutoMace = "boolean",
-    MCMaceWindSwap = "boolean",
     MCAutoPearl = "boolean",
     MCAutoRefill = "boolean",
     MCAutoTotem = "boolean",
@@ -67,6 +66,7 @@ function Options.setup() return true end
 function Options.migrateConfig(data)
   local changed = false
   for _, key in ipairs({
+    "MCMaceWindSwap",
     "MCAimStrength",
     "MCAimSide",
     "MCCritJump",

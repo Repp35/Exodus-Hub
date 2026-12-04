@@ -143,14 +143,19 @@ assert(not Native.attackPending(snap))
         from runtime_api import smoke
         smoke(runtime, hub_id='mcpvp', assertions="""
 local controls = loaded.hubapi.getControls()
-for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue", "onSpearLunge" }) do
+for _, name in ipairs({ "onStopPvP", "onWindFeet", "onThrowPearl", "onPursue", "onSpearLunge", "onBreakBlock" }) do
   assert(type(controls[name]) == "function", name)
 end
-for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols", "mcpspear" }) do
+for _, name in ipairs({ "mcpaction", "mcpitemcycle", "mcpinput", "mcpcontrols", "mcpspear", "mcpmining" }) do
   assert(type(loaded[name].setup) == "function", name)
 end
 assert(loaded.config.defaults().MCAutoSword == true)
 assert(loaded.config.describe("MCAutoApple") == nil)
+assert(loaded.config.describe("MCMaceWindSwap") == nil)
+assert(loaded.config.defaults().MCBreakBlockBallVisible == false)
+assert(type(loaded.permissions.resolve("mcpcombat", loaded).Mining.step) == "function")
+assert(type(loaded.permissions.resolve("mcpinput", loaded).Mining.busy) == "function")
+assert(type(loaded.permissions.resolve("mcpmining", loaded).Bridge.get) == "function")
 assert(loaded.config.defaults().MCSpearReturnMace == true)
 assert(loaded.config.validatePatch({ MCSpearReturnMace = false, MCSpearMaceKind = "Breach" }))
 assert(type(loaded.permissions.resolve("mcpspear", loaded).Native.lunge) == "function")
@@ -179,6 +184,8 @@ end
                         'inventory': 'Inventory', 'units': 'Units', 'utils': 'Utils', 'cycle': 'Cycle'},
             'mcpspear': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',
                          'inventory': 'Inventory', 'actions': 'Actions', 'utils': 'Utils'},
+            'mcpmining': {'native': 'Native', 'bridge': 'Bridge', 'inventory': 'Inventory',
+                          'actions': 'Actions', 'cycle': 'Cycle', 'utils': 'Utils'},
         }
         for name, aliases in bindings.items():
             module = self.contracts[name]

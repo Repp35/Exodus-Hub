@@ -178,7 +178,10 @@ function Target.mace(snap, tool, immediateOnly, approachTime)
   approachTime = math.clamp(approachTime or 0, 0, 0.35)
   local travel = units.toBlocks(snap.root.AssemblyLinearVelocity.Magnitude) * approachTime
   local best, bestDistance, approach
-  for _, player in ipairs(players:GetPlayers()) do
+  local current = Target.current(snap)
+  -- Changing weapons keeps the opponent, even when another player is closer.
+  local candidates = current and { current.player } or players:GetPlayers()
+  for _, player in ipairs(candidates) do
     local value = candidate(player, snap, reach + lead + travel + 2)
     if value then
       local direction, _, distance = geometry.maceDirection(snap, value, tool)
@@ -307,6 +310,12 @@ function Target.observe(snap)
     end
   end
   Target.observeView(snap)
+  if fight then
+    local kind = geometry.stats(snap.tool).type
+    if kind == "mace" or geometry.swordMode(snap) then
+      fight.mode = kind == "mace" and not geometry.swordMode(snap) and "mace" or "melee"
+    end
+  end
   return false
 end
 function Target.hit(now, blocked)

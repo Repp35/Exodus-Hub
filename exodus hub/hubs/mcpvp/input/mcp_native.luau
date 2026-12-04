@@ -267,7 +267,9 @@ function Native.restore(snap, previous, exact, selection)
     or selectable(snap, previous) and previous
   return not tool or Native.equip(snap, tool)
 end
-function Native.manualItem(snap) return inventory.manual() or manualChoice and (preferred == nil or not geometry.melee(preferred)) end
+function Native.manualItem(snap)
+  return inventory.manual() or manualChoice and (preferred == nil or not geometry.melee(preferred) and geometry.stats(preferred).type ~= "mace")
+end
 function Native.keep(tool)
   preferred, manualChoice = tool, true
 end

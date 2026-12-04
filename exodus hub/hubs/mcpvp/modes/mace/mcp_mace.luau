@@ -3,7 +3,6 @@
 local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
-local windTool, windCount, windCharacter, windSelection
 local cycle, spear
 local windAction, visualAim, windVisual
 function Mace.setup(deps)
@@ -12,7 +11,6 @@ function Mace.setup(deps)
   return true
 end
 local function enabled() return utils.getConfigValue("MCAutoMace") == true end
-local function windSwapEnabled() return utils.getConfigValue("MCMaceWindSwap") == true end
 local function clear(snap)
   if action and snap and action.character == snap.character then
     native.restore(snap, action.previous, true, action.selection)
@@ -33,9 +31,6 @@ function Mace.reset(manual)
   cycle.cancel(windAction, snap, "reset")
   windAction, visualAim = nil, nil
   clear(snap)
-  if not snap or not geometry.windCharge(snap.tool) then
-    windTool, windCount, windCharacter, windSelection = nil, nil, nil, nil
-  end
 end
 function Mace.busy() return action ~= nil end
 function Mace.state() return action and action.phase or "idle" end
@@ -113,9 +108,8 @@ function Mace.throwWind(snap)
     return false
   end
   windAction = cycle.create(snap, "wind", tool)
-  if snap.tool and snap.tool:GetAttribute("ClassItem") == "Pearl" then
-    windAction.previous = weapon(snap) or snap.tool
-  end
+  -- Wind is a selected item, not a temporary path back to a mace.
+  windAction.previous = tool
   return true
 end
 function Mace.windBusy() return windAction ~= nil end
@@ -128,11 +122,6 @@ function Mace.windStep(snap)
     local result = native.useState(snap, current)
     if result ~= nil then
       current.confirmed = result
-      -- Restoration can choose a Wind Burst mace only after observed consumption.
-      if result and windSwapEnabled() then
-        current.previous = windMace(snap) or current.previous
-        current.keep = geometry.maceKind(current.previous) == "wind"
-      end
       current.phase, current.restoreAt = "restore", snap.now
     end
   end
@@ -141,9 +130,12 @@ function Mace.windStep(snap)
     return true
   end
   local before = current.phase
+  if current.phase == "restore" and (not current.tool.Parent or (tonumber(current.tool:GetAttribute("Count")) or 1) <= 0) then
+    current.previous = nil
+  end
   local done = cycle.step(current, snap, Vector3.new(0, -1, 0), true)
   if done then
-    if current.confirmed and current.keep and snap.tool == current.previous then
+    if current.confirmed and current.selection == snap.selection and snap.tool == current.previous then
       native.keep(current.previous)
     end
     if not current.confirmed then
@@ -174,28 +166,7 @@ function Mace.observe(snap)
   if not snap then
     return
   end
-  if geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y >= 0 then
-    spent = false
-  end
-  local count = windTool and tonumber(windTool:GetAttribute("Count"))
-  local used = windCharacter == snap.character
-    and windSelection == snap.selection
-    and windCount
-    and (count and count < windCount or not windTool.Parent)
-    and (snap.tool == windTool or snap.tool == nil and (not windTool.Parent or count and count <= 0))
-  if geometry.windCharge(snap.tool) then
-    windTool, windCount, windCharacter, windSelection = snap.tool, tonumber(snap.tool:GetAttribute("Count")), snap.character, snap.selection
-  else
-    windTool, windCount, windCharacter, windSelection = nil, nil, nil, nil
-  end
-  if not used or not windSwapEnabled() or inventory.manual() then
-    return false
-  end
-  local mace = windMace(snap)
-  if mace and native.equip(snap, mace) then
-    native.keep(mace)
-    return true
-  end
+  observeFall(snap)
   return false
 end
 local function opportunity(snap)

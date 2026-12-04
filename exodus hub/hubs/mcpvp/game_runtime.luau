@@ -7,7 +7,7 @@ function Runtime.reset()
   if not modules then
     return
   end
-  for _, name in ipairs({ "mcpcombat", "mcpshield", "autopearl", "mcptarget", "mcpaim", "mcpsurvival", "mcpsupplies", "mcpinventory", "mcpnative" }) do
+  for _, name in ipairs({ "mcpmining", "mcpcombat", "mcpshield", "autopearl", "mcptarget", "mcpaim", "mcpsurvival", "mcpsupplies", "mcpinventory", "mcpnative" }) do
     local ok, reason = pcall(modules[name].reset)
     if not ok then
       modules.utils.recordError("mcpvp.reset." .. name, tostring(reason))
@@ -69,6 +69,7 @@ function Runtime.bind(loaded)
     loaded.mcpshield.reset(true)
     loaded.mcpapple.reset(true)
     loaded.mcpmace.reset(true)
+    loaded.mcpmining.reset(true)
     pearl.reset(true)
   end
   loaded.mcpinput.bind(snapshot, melee, pearl, supplies, survival, target, cancelItems)
@@ -112,6 +113,7 @@ function Runtime.bind(loaded)
         end
       end)
       bindRemote("Remotes", "ItemAction", pearl.projectile)
+      bindRemote("Remotes", "BlockBreak", loaded.mcpmining.feedback)
     end)
     activation.delay(0.5, maintainRemotes)
   end
@@ -141,7 +143,7 @@ function Runtime.bind(loaded)
       if not snap then
         return
       end
-      if loaded.mcpapple.busy() then
+      if loaded.mcpapple.busy() or loaded.mcpmining.busy() then
         return
       end
       pearl.trackRange(snap)
@@ -155,7 +157,7 @@ function Runtime.bind(loaded)
       loaded.mcpinventory.present()
       local snap = snapshot()
       if snap then
-        if loaded.mcpapple.busy() then
+        if loaded.mcpapple.busy() or loaded.mcpmining.busy() then
           aim.observe(snap)
           return
         end
@@ -221,6 +223,7 @@ function Runtime.command(kind)
       return modules.mcpapple.request(snap)
     end
     local previous = snap.tool
+    modules.mcpmining.reset(true)
     modules.mcpspear.reset(true)
     modules.mcpshield.reset(true)
     modules.mcpmace.reset(true)
@@ -232,7 +235,7 @@ function Runtime.command(kind)
     modules.mcpnative.clearAim()
     return modules.mcpapple.request(modules.mcpnative.snapshot() or snap, previous)
   end
-  if modules.mcpapple.busy() then
+  if modules.mcpapple.busy() or modules.mcpmining.busy() then
     return false
   end
   if kind == "pursue" and snap then
@@ -247,12 +250,17 @@ function Runtime.command(kind)
     or modules.mcpsurvival.busy()
     or modules.mcpapple.busy()
     or modules.mcpmace.busy()
+    or modules.mcpmace.windBusy() and kind == "mine"
+    or modules.autopearl.busy() and kind == "mine"
     or kind == "spear" and (modules.mcpmace.windBusy() or modules.autopearl.busy())
   then
     return false
   end
   if kind == "spear" then
     return modules.mcpspear.request(snap)
+  end
+  if kind == "mine" then
+    return modules.mcpmining.request(snap)
   end
   if kind == "wind" then
     return modules.mcpmace.throwWind(snap)
@@ -277,8 +285,9 @@ function Runtime.createAPI(loaded)
       onWindFeet = function() return Runtime.command("wind") end,
       onPursue = function() return Runtime.command("pursue") end,
       onThrowPearl = function() return Runtime.command("pearl") end,
+      onBreakBlock = function() return Runtime.command("mine") end,
     },
-    createActions = function() return { states = { onEatApple = loaded.mcpapple.busy } } end,
+    createActions = function() return { states = { onEatApple = loaded.mcpapple.busy, onBreakBlock = loaded.mcpmining.busy } } end,
     getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history() } end,
     updateBlockers = {
       loaded.mcpspear.busy,
@@ -288,6 +297,7 @@ function Runtime.createAPI(loaded)
       loaded.mcpsurvival.busy,
       loaded.mcpnative.busy,
       loaded.mcpapple.busy,
+      loaded.mcpmining.busy,
       loaded.mcpmace.busy,
       loaded.mcpmace.windBusy,
       loaded.mcpinventory.pending,

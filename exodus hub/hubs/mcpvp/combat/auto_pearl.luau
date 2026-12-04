@@ -394,7 +394,7 @@ function Pearl.launch(snap, route, escaping)
   shot = actions.create(snap, "pearl", {
     phase = "equip",
     tool = native.find(snap, "Pearl", true),
-    previous = geometry.windCharge(snap.tool) and native.weapon(snap, target.current(snap)) or snap.tool,
+    previous = snap.tool,
     plan = route,
     planAt = snap.now,
     equipDeadline = snap.now + 1.5,
@@ -495,6 +495,8 @@ function Pearl.prepare(snap)
     end
     if Pearl.launch(snap, route) then
       shot.chosen, shot.pursuit = value, true
+      -- One press owns one shot, including its confirmation and flight.
+      pursuit = nil
       advance(snap)
     end
     return
@@ -503,7 +505,7 @@ end
 function Pearl.pursuing() return pursuit ~= nil end
 function Pearl.pursue(snap)
   local value = target.recent(snap)
-  if not value or pursuit then
+  if not value or pursuit or shot then
     return false
   end
   rangeState, retryAt = nil, 0

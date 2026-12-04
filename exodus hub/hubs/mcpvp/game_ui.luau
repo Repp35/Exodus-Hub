@@ -28,6 +28,13 @@ local miniBalls = {
   },
   { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
   {
+    title = "Quebrar bloco",
+    label = "QUEBRAR",
+    action = "onBreakBlock",
+    prefix = "MCBreakBlockBall",
+    description = "Quebra um bloco com a picareta e volta ao item anterior.",
+  },
+  {
     title = "Lançar pérola",
     label = "LANÇAR\nPÉROLA",
     action = "onThrowPearl",
@@ -39,7 +46,7 @@ local miniBalls = {
     label = "PERSEGUIR",
     action = "onPursue",
     prefix = "MCPursuitBall",
-    description = "Persegue o último oponente em etapas de até 3 segundos por pérola.",
+    description = "Lança uma única pérola por toque para se aproximar do último oponente.",
   },
   { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
 }
@@ -47,7 +54,13 @@ for _, mini in ipairs(miniBalls) do
   mini.mobileOnly = true
   mini.defaultVisible = false
   mini.textSize = 14
-  if mini.action == "onThrowPearl" or mini.action == "onPursue" or mini.action == "onWindFeet" or mini.action == "onSpearLunge" then
+  if
+    mini.action == "onThrowPearl"
+    or mini.action == "onPursue"
+    or mini.action == "onWindFeet"
+    or mini.action == "onSpearLunge"
+    or mini.action == "onBreakBlock"
+  then
     mini.offColor, mini.pulse = "accent", true
   end
   mini.id = mini.prefix
@@ -120,6 +133,16 @@ GameUI.definition = {
           title = "Controle do combate",
           column = 2,
           components = {
+            {
+              kind = "keybind",
+              title = "Quebrar bloco",
+              action = "onBreakBlock",
+              key = "onBreakBlockKeybind",
+              shortcutKey = "onBreakBlockKeybind",
+              desktopOnly = true,
+              childrenExpanded = true,
+              description = "Quebra um bloco com a picareta e volta ao item anterior.",
+            },
             {
               kind = "keybind",
               title = "Encerrar PvP",
@@ -239,7 +262,7 @@ GameUI.definition = {
               shortcutKey = "onPursueKeybind",
               desktopOnly = true,
               childrenExpanded = true,
-              description = "Persegue o último oponente em etapas de até 3 segundos por pérola.",
+              description = "Lança uma única pérola por toque para se aproximar do último oponente.",
             },
           },
         },
@@ -282,7 +305,6 @@ GameUI.definition = {
               childrenExpanded = true,
               description = "Lança uma Carga de Vento no pé.",
             },
-            { kind = "toggle", title = "Trocar para Wind Burst após vento", key = "MCMaceWindSwap" },
           },
         },
       },
@@ -370,6 +392,9 @@ GameUI.translations = {
     ["REPOR"] = "REFILL",
     ["LANÇA"] = "SPEAR",
     ["VENTO"] = "WIND",
+    ["QUEBRAR"] = "BREAK",
+    ["Quebrar bloco"] = "Break block",
+    ["Quebra um bloco com a picareta e volta ao item anterior."] = "Break one block with the pickaxe and return to the previous item.",
     ["LANÇAR\nPÉROLA"] = "THROW\nPEARL",
     ["PERSEGUIR"] = "PURSUE",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
@@ -401,7 +426,7 @@ GameUI.translations = {
     ["Lança uma Carga de Vento no pé por toque."] = "Use the touch button to throw a Wind Charge at your feet.",
     ["Lança uma Carga de Vento no pé."] = "Throw a Wind Charge at your feet.",
     ["Lança uma pérola na direção da mira."] = "Throw a pearl toward your aim.",
-    ["Persegue o último oponente em etapas de até 3 segundos por pérola."] = "Chase the last opponent in steps of at most 3 seconds per pearl.",
+    ["Lança uma única pérola por toque para se aproximar do último oponente."] = "Throw a single pearl per press to approach the last opponent.",
     ["Lançar pérola"] = "Throw pearl",
     ["Mace após impulso"] = "Mace after lunge",
     ["Mace automática"] = "Auto mace",
@@ -426,7 +451,6 @@ GameUI.translations = {
     ["Tenta críticos nos ataques automáticos e manuais."] = "Attempt criticals on automatic and manual attacks.",
     ["Totem automático"] = "Auto totem",
     ["Trava de mira"] = "Aim lock",
-    ["Trocar para Wind Burst após vento"] = "Switch to Wind Burst after wind",
     ["Uma estocada horizontal com Lunge em direção ao oponente atual; sem oponente, segue sua mira."] = "Lunge horizontally at the current opponent, or toward your aim if no opponent exists.",
     ["Usa Lunge na direção do oponente ou da mira."] = "Lunge toward the opponent or your aim.",
     ["Usa pérola ou caminhada com pouca vida apenas se não houver nenhum totem."] = "Use a pearl or walking to escape at low health only when no totems remain.",

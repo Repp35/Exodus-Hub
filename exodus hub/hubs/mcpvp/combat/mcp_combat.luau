@@ -3,7 +3,7 @@
 -- Observe first; wind and pearl advance independently of their acknowledgements.
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace, geometry
-local shield, spear
+local shield, spear, mining
 local phase, character, revision = "idle", nil, 0
 local function enter(nextPhase)
   if phase ~= nextPhase then
@@ -18,6 +18,7 @@ function Combat.setup(deps)
     deps.Native, deps.Melee, deps.Pearl, deps.Supplies, deps.Survival, deps.Target, deps.Apple, deps.Mace
   geometry = deps.Geometry
   shield, spear = deps.Shield, deps.Spear
+  mining = deps.Mining
   return true
 end
 function Combat.reset()
@@ -29,6 +30,9 @@ function Combat.reset()
   phase, character, revision = "idle", nil, revision + 1
 end
 local function occupied()
+  if mining.busy() then
+    return "mining"
+  end
   if spear.busy() then
     return "spear"
   end
@@ -113,6 +117,10 @@ local function continueTransaction(snap)
 end
 function Combat.prepare(snap)
   character = snap.character
+  if mining.step(snap) then
+    enter("mining")
+    return
+  end
   if apple.busy() then
     apple.step(snap)
     enter("apple")
@@ -220,6 +228,7 @@ function Combat.state()
     survival = survival.state(),
     shield = shield.state(),
     spear = spear.state(),
+    mining = mining.state(),
   }
 end
 Combat.__contract = {
@@ -236,11 +245,13 @@ Combat.__contract = {
     Geometry = "mcpgeometry",
     Shield = "mcpshield",
     Spear = "mcpspear",
+    Mining = "mcpmining",
   },
   requiresMethods = {
     Geometry = { "melee", "swordMode" },
     Shield = { "reset", "busy", "prepare", "state" },
     Spear = { "reset", "busy", "step", "state" },
+    Mining = { "busy", "step", "state" },
     Mace = {
       "reset",
       "busy",
