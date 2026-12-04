@@ -77,7 +77,7 @@ function Runtime.bind(loaded)
     loaded.mcpmining.reset(true)
     pearl.reset(true)
   end
-  loaded.mcpinput.bind(snapshot, melee, pearl, supplies, survival, target, cancelItems)
+  loaded.mcpinput.bind(snapshot, melee, pearl, supplies, survival, target, cancelItems, Runtime.command)
   scope.add(loaded.mcpinput.teardown)
   local remotes = {}
   local function bindRemote(folderName, name, callback)
@@ -141,7 +141,7 @@ function Runtime.bind(loaded)
             queued[kind] = nil
           else
             local remaining = native.commandDelay(snap, kind)
-            if remaining == nil or remaining > request.deadline - snap.now then
+            if remaining == nil then
               queued[kind] = nil
             elseif remaining <= 0 then
               ready[#ready + 1] = { kind = kind, request = request }
@@ -150,8 +150,9 @@ function Runtime.bind(loaded)
         end
         table.sort(ready, function(a, b) return a.request.serial < b.request.serial end)
         for _, entry in ipairs(ready) do
-          queued[entry.kind] = nil
-          dispatch(entry.kind, entry.request.deadline)
+          if dispatch(entry.kind, entry.request.deadline) then
+            queued[entry.kind] = nil
+          end
         end
         snap = snapshot() or snap
       end

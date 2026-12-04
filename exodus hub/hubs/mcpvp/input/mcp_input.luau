@@ -22,7 +22,7 @@ function Input.teardown()
     scope = nil
   end
 end
-function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelItems)
+function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelItems, command)
   Input.teardown()
   scope = modules.lifetime.scope()
   local function run(name, fn, ...)
@@ -125,13 +125,28 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       end
     end)
   end
+  local function utilityUse()
+    if not modules.utils.isActive() or native.isDispatching() or not command then return nil end
+    local snap = snapshot()
+    local class = snap and snap.tool and snap.tool:GetAttribute("ClassItem")
+    local kind = class == "WindCharge" and "wind" or class == "Pearl" and "pearl"
+    if not kind then return nil end
+    return command(kind)
+  end
   local function guardRepeatedInput(current, lifetime)
     local previous = current.Matches
+    local handled = setmetatable({}, { __mode = "k" })
     local function matches(event, action)
       if lifetime.alive and modules.utils.isActive() and action == "Attack" and type(event) == "table" and event.RepeatedAttack then
         return false
       end
-      return previous(event, action)
+      local matched = previous(event, action)
+      if matched and action == "Use" and lifetime.alive and not native.isDispatching() and (type(event) == "table" or typeof(event) == "Instance") then
+        if handled[event] then return false end
+        local accepted = utilityUse()
+        if accepted ~= nil then handled[event] = true; return false end
+      end
+      return matched
     end
     current.Matches = matches
     lifetime.add(function()
@@ -173,6 +188,10 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       matchesGuard = guardRepeatedInput(current, lifetime)
       local original = current.BeginTouch
       local function begin(action)
+        if lifetime.alive and action == "Use" and not native.isDispatching() then
+          local accepted = utilityUse()
+          if accepted ~= nil then return accepted end
+        end
         if
           apple.busy()
           and not native.isDispatching()

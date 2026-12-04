@@ -173,7 +173,7 @@ function Mace.windStep(snap)
       snap.now > current.landDeadline
       or current.character ~= snap.character
       or current.selection ~= snap.selection
-      or not native.canUse(snap, current.tool)
+      or not current.tool.Parent
     then
       cycle.cancel(current, nil, "landing_cancelled")
       windAction = nil
