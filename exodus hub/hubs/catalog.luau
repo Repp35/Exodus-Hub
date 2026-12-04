@@ -38,7 +38,7 @@ return {
       { name = "mcpnative", path = "hubs/mcpvp/input/mcp_native.luau", hash = "32b822f6b94f40947b09c5f32aa9b3dce116184223f97ba7b125a115692b0634" },
       { name = "mcpzoom", path = "hubs/mcpvp/input/mcp_zoom.luau", hash = "83a2f47f5aa1160a506429fe8ac994597b98646fb03f0894cebd2ebb2ed648d9" },
       { name = "mcpinventory", path = "hubs/mcpvp/inventory/mcp_inventory.luau", hash = "9d39c6542de83e10cbb49e2fc3aa36613bc8619d51455a5347f3320e5cc19664" },
-      { name = "mcplayouts", path = "hubs/mcpvp/inventory/mcp_layouts.luau", hash = "fc4cb577b9df836fe9e0ae815283960cf40a3ae822abb61e8d63ff5e167ba78c" },
+      { name = "mcplayouts", path = "hubs/mcpvp/inventory/mcp_layouts.luau", hash = "9e2f1c2de4e0eec00c7918e143de82c3e35fa13a3358451de6743109900c30e9" },
       { name = "mcporganizer", path = "hubs/mcpvp/inventory/mcp_organizer.luau", hash = "a78aaddb74e41ed953b19241cbb2f9396ecc15a482c8004489a98ca230085f30" },
       { name = "mcpsupplies", path = "hubs/mcpvp/inventory/mcp_supplies.luau", hash = "edb82239672959d5ecff57fa56a94f8da701dbd265598838c00da2894a25875a" },
       { name = "mcpoptions", path = "hubs/mcpvp/mcp_options.luau", hash = "8b0f2f8d6c5fd7ad8aacd63b8e7f61e9d60d3fab440498095731e1b861f9f138" },
