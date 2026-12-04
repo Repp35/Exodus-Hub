@@ -7,7 +7,7 @@ local rays, playerScopes = {}, {}
 local surface, nextSurfaceScan = nil, 0
 local EMPTY = {}
 local AXES = { "X", "Y", "Z" }
-function World.webs()
+local function getSurface()
   if not surface and os.clock() >= nextSurfaceScan then
     nextSurfaceScan = os.clock() + 0.5
     local source = game:GetService("ReplicatedStorage"):FindFirstChild("VoxelSurface")
@@ -16,11 +16,15 @@ function World.webs()
       surface, rays = value, {}
     end
   end
-  return surface and surface.CobwebParts() or EMPTY
+  return surface
+end
+function World.webs()
+  local current = getSurface()
+  return current and current.CobwebParts() or EMPTY
 end
 function World.inWeb(position)
-  World.webs()
-  return surface and surface.InCobweb(position) ~= nil or false
+  local current = getSurface()
+  return current and current.InCobweb(position) ~= nil or false
 end
 local function inside(part, position, body)
   local p, half = part.CFrame:PointToObjectSpace(position), part.Size * 0.5
@@ -134,11 +138,14 @@ function World.characters(snap)
 end
 function World.ray(snap, purpose)
   World.characters(snap)
-  local webs = (purpose == "melee" or purpose == "projectile") and World.webs() or nil
+  if purpose == "melee" or purpose == "projectile" then
+    getSurface()
+  end
   local cached = rays[purpose]
   if cached and cached.revision == actorRevision and cached.character == snap.character and cached.camera == snap.camera then
     return cached.params
   end
+  local webs = (purpose == "melee" or purpose == "projectile") and World.webs() or nil
   local ignored = { snap.character, snap.camera }
   if purpose ~= "visibility" then
     for _, character in ipairs(actors) do
