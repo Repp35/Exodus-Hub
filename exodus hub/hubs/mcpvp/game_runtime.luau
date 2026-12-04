@@ -66,6 +66,7 @@ function Runtime.bind(loaded)
     return snap
   end
   local function cancelItems()
+    table.clear(queued)
     if loaded.mcpapple.busy() then
       return
     end
@@ -137,7 +138,7 @@ function Runtime.bind(loaded)
       if next(queued) then
         local ready = {}
         for kind, request in pairs(queued) do
-          if request.character ~= snap.character or request.selection ~= snap.selection or snap.now > request.deadline then
+          if request.character ~= snap.character or request.selection ~= snap.selection or snap.now >= request.deadline or loaded.mcpinventory.manual() then
             queued[kind] = nil
           else
             local remaining = native.commandDelay(snap, kind)
@@ -149,12 +150,14 @@ function Runtime.bind(loaded)
           end
         end
         table.sort(ready, function(a, b) return a.request.serial < b.request.serial end)
-        for _, entry in ipairs(ready) do
-          if dispatch(entry.kind, entry.request.deadline) then
-            queued[entry.kind] = nil
-          end
+        local entry = ready[1]
+        if entry and not native.blocked(snap) then
+          -- A ready press owns a single dispatch attempt. A second queued
+          -- press must not cancel it in the same physics phase.
+          queued[entry.kind] = nil
+          dispatch(entry.kind, entry.request.deadline)
+          snap = snapshot() or snap
         end
-        snap = snapshot() or snap
       end
       if target.observe(snap) then
         native.clearAim()
