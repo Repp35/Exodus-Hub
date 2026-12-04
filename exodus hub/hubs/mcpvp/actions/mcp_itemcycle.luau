@@ -42,7 +42,12 @@ function Cycle.renderAim(snap, dt)
   if not current then
     return false
   end
-  if current.character ~= snap.character or current.camera ~= snap.camera or current.action.selection ~= snap.selection or (snap.player and snap.player:GetAttribute("CameraViewMode")) ~= current.mode then
+  if
+    current.character ~= snap.character
+    or current.camera ~= snap.camera
+    or current.action.selection ~= snap.selection
+    or (snap.player and snap.player:GetAttribute("CameraViewMode")) ~= current.mode
+  then
     visual = nil
     return false
   end
