@@ -1,45 +1,107 @@
 -- [[ mcpzoom ]]
 --!optimize 2
 local Zoom = {}
-local scope, activation, player, options, bridge, utils, cameraModule
-local originalMin, wasThird, zoomed, enteredAt
+local scope, activation, player, options, bridge, utils, cameraModule, nativeInput
+local originalMin, originalMax, previousMode, previousController, previousDistance
+local pendingDistance, pinchDistance, transitionRequested
 local nextCameraScan = 0
-local frontDistance, pinchDistance
+local MAX_ZOOM, FIRST_PERSON = 1000000, 1.25
 local ACTION = "ExodusMCPZoom"
-local function third() return player:GetAttribute("ThirdPersonCamera") == true end
+local function third()
+  return player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic
+end
 local function cameraController()
   if not cameraModule and os.clock() >= nextCameraScan then
     nextCameraScan = os.clock() + 0.5
     local scripts = player:FindFirstChild("PlayerScripts")
-    local module = scripts and scripts:FindFirstChild("PlayerModule")
+    local module = scripts and scripts:FindFirstChild("PlayerModule") or game:GetService("StarterPlayer"):FindFirstChild("PlayerModule")
     local source = module and module:FindFirstChild("CameraModule")
     local ok, value = pcall(function() return source and require(source) end)
-    cameraModule = ok and value or nil
+    cameraModule = ok and type(value) == "table" and value or nil
+    local inputSource = game:GetService("ReplicatedStorage"):FindFirstChild("ControllerInput")
+    local inputOk, input = pcall(function() return inputSource and require(inputSource) end)
+    nativeInput = inputOk and type(input) == "table" and input or nil
   end
   return cameraModule and cameraModule.activeCameraController
 end
 local function available()
-  return utils.isActive()
-    and third()
-    and player:GetAttribute("MenuOpen") ~= true
-    and not game:GetService("GuiService").MenuIsOpen
-    and not game:GetService("UserInputService"):GetFocusedTextBox()
+  if not utils.isActive() or not third() or player:GetAttribute("MenuOpen") == true or game:GetService("GuiService").MenuIsOpen or game:GetService("UserInputService"):GetFocusedTextBox() then
+    return false
+  end
+  if nativeInput and type(nativeInput.IsBlocked) == "function" and nativeInput.IsBlocked() then
+    return false
+  end
+  local camera, character = workspace.CurrentCamera, player.Character
+  local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+  return camera ~= nil and humanoid ~= nil and humanoid.Health > 0 and camera.CameraSubject == humanoid
+end
+local function clearState()
+  previousMode, previousController, previousDistance = nil, nil, nil
+  pendingDistance, pinchDistance, transitionRequested = nil, nil, false
+end
+local function restoreLimits()
+  if player and originalMin ~= nil and third() then
+    -- Restore the game's limits without changing view or recreating its viewmodel.
+    if player.CameraMaxZoomDistance < originalMin then
+      player.CameraMaxZoomDistance = originalMax
+    end
+    player.CameraMinZoomDistance = originalMin
+    player.CameraMaxZoomDistance = originalMax
+  end
+  originalMin, originalMax = nil, nil
+  clearState()
 end
 local function stop()
   if activation then
     activation.destroy()
     activation = nil
   end
-  if player and originalMin ~= nil and third() then
-    local setter = bridge.get("thirdPerson")
-    if setter then
-      pcall(setter, true)
-    elseif player.CameraMinZoomDistance == 0.5 then
-      player.CameraMinZoomDistance = originalMin
-    end
+  restoreLimits()
+end
+local function setLimits()
+  if originalMin == nil then
+    originalMin, originalMax = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
   end
-  originalMin, wasThird, zoomed, enteredAt = nil, false, false, nil
-  frontDistance, pinchDistance = nil, nil
+  if player.CameraMaxZoomDistance ~= MAX_ZOOM then
+    player.CameraMaxZoomDistance = MAX_ZOOM
+  end
+  -- Keep the Roblox controller outside its internal first-person threshold (1).
+  if player.CameraMinZoomDistance ~= FIRST_PERSON then
+    player.CameraMinZoomDistance = FIRST_PERSON
+  end
+end
+local function syncMode(controller)
+  local mode = player:GetAttribute("CameraViewMode")
+  if previousMode ~= mode or previousController ~= controller then
+    clearState()
+    previousMode, previousController = mode, controller
+    previousDistance = controller:GetCameraToSubjectDistance()
+  end
+end
+local function requestDistance(distance)
+  pendingDistance = math.clamp(distance, FIRST_PERSON, MAX_ZOOM)
+  if pendingDistance <= FIRST_PERSON then
+    transitionRequested = true
+  else
+    transitionRequested = false
+  end
+end
+local function enterFirstPerson()
+  local setter = bridge.get("thirdPerson")
+  if not setter then
+    return false
+  end
+  local ok, reason = pcall(setter, false)
+  if not ok then
+    utils.recordError("mcpvp.zoom", tostring(reason))
+    return false
+  end
+  if not third() then
+    originalMin, originalMax = nil, nil
+    clearState()
+    return true
+  end
+  return false
 end
 local function synchronize()
   stop()
@@ -52,114 +114,112 @@ local function synchronize()
   local input = game:GetService("UserInputService")
   local actions = game:GetService("ContextActionService")
   local before, after = "ExodusMCPZoomBefore", "ExodusMCPZoomAfter"
+  local ray = RaycastParams.new()
+  ray.FilterType, ray.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
   current.add(function()
     actions:UnbindAction(ACTION)
     run:UnbindFromRenderStep(before)
     run:UnbindFromRenderStep(after)
   end)
-  actions:BindActionAtPriority(ACTION, function(_, _, event)
-    if not available() then
+  actions:BindActionAtPriority(ACTION, function(_, state, event)
+    if not available() or state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel or event.Position.Z == 0 then
       return Enum.ContextActionResult.Pass
     end
     local controller = cameraController()
-    if not controller or type(controller.SetCameraToSubjectDistance) ~= "function" then
+    if not controller then
       return Enum.ContextActionResult.Pass
     end
-    local front = player:GetAttribute("CameraViewMode") == 2
-    local distance = front and (frontDistance or controller:GetCameraToSubjectDistance()) or controller:GetCameraToSubjectDistance()
-    local desired = math.clamp(distance - event.Position.Z * math.max(1, distance * 0.18), 0.5, 1000000)
-    if front then
-      frontDistance = desired
-    end
-    controller:SetCameraToSubjectDistance(desired)
-    zoomed = true
+    syncMode(controller)
+    local distance = pendingDistance or controller:GetCameraToSubjectDistance()
+    requestDistance(distance - event.Position.Z * math.max(1, distance * 0.18))
     return Enum.ContextActionResult.Sink
   end, false, 3100, Enum.UserInputType.MouseWheel)
-  current.connect(input.TouchPinch, function(_, scale, _, state)
-    if not available() then
+  current.connect(input.TouchPinch, function(_, scale, _, state, processed)
+    if not available() or processed or state == Enum.UserInputState.Cancel then
       pinchDistance = nil
       return
     end
-    if player:GetAttribute("CameraViewMode") == 2 then
-      local controller = cameraController()
-      if not controller then
-        return
-      end
-      if state == Enum.UserInputState.Begin or not pinchDistance then
-        pinchDistance = frontDistance or controller:GetCameraToSubjectDistance()
-      end
-      if type(scale) == "number" and scale > 0 then
-        frontDistance = math.clamp(pinchDistance / scale, 0.5, 1000000)
-        controller:SetCameraToSubjectDistance(frontDistance)
-      end
+    local controller = cameraController()
+    if not controller then
+      return
+    end
+    syncMode(controller)
+    if state == Enum.UserInputState.Begin or not pinchDistance then
+      pinchDistance = pendingDistance or controller:GetCameraToSubjectDistance()
+    end
+    if type(scale) == "number" and scale > 0 then
+      requestDistance(pinchDistance / scale)
     end
     if state == Enum.UserInputState.End then
       pinchDistance = nil
-    else
-      zoomed = true
     end
   end)
   run:BindToRenderStep(before, Enum.RenderPriority.Camera.Value - 1, function()
     if not current.alive then
       return
     end
-    if not utils.isActive() then
-      if wasThird and third() then
-        local setter = bridge.get("thirdPerson")
-        if setter then
-          pcall(setter, true)
-        end
-      end
-      wasThird, zoomed = false, false
-      return
-    end
-    if not third() then
-      wasThird, zoomed, originalMin = false, false, nil
-      frontDistance, pinchDistance = nil, nil
+    if not utils.isActive() or not third() then
+      restoreLimits()
       return
     end
     local controller = cameraController()
-    if not wasThird then
-      originalMin, enteredAt, zoomed = player.CameraMinZoomDistance, os.clock(), false
-      wasThird = true
-      if controller and controller:GetCameraToSubjectDistance() < 1 then
-        controller:SetCameraToSubjectDistance(math.max(2, originalMin))
-      end
+    if not controller then
+      return
     end
-    player.CameraMinZoomDistance, player.CameraMaxZoomDistance = 0.5, 1000000
-    local front = player:GetAttribute("CameraViewMode") == 2
-    if not front then
-      frontDistance = nil
+    syncMode(controller)
+    setLimits()
+    if not available() then
+      pendingDistance, pinchDistance, transitionRequested = nil, nil, false
+      previousDistance = controller:GetCameraToSubjectDistance()
+      return
     end
-    local distance = front and frontDistance or controller and controller:GetCameraToSubjectDistance()
-    if zoomed and available() and distance and os.clock() - enteredAt >= 0.15 and distance <= 1 then
-      local setter = bridge.get("thirdPerson")
-      if setter then
-        local ok, reason = pcall(setter, false)
-        if not ok then
-          utils.recordError("mcpvp.zoom", tostring(reason))
-        end
-      end
+    if transitionRequested and enterFirstPerson() then
+      return
+    end
+    if pendingDistance then
+      controller:SetCameraToSubjectDistance(pendingDistance)
+      pendingDistance = nil
     end
   end)
   run:BindToRenderStep(after, Enum.RenderPriority.Camera.Value + 3, function()
-    if not current.alive or not utils.isActive() or not third() or player:GetAttribute("CameraViewMode") ~= 2 then
+    if not current.alive or not utils.isActive() or not third() then
       return
     end
     local camera, controller = workspace.CurrentCamera, cameraController()
-    local aim = player:GetAttribute("FrontCameraAimCFrame")
-    if not camera or not controller or typeof(aim) ~= "CFrame" then
+    if not camera or not controller then
       return
     end
-    local distance = frontDistance or controller:GetCameraToSubjectDistance()
-    frontDistance = distance
+    local distance = controller:GetCameraToSubjectDistance()
+    -- Native zoom inputs that are not handled above (e.g. gamepad) use the same transition.
+    if available() and previousDistance and distance < previousDistance and distance <= FIRST_PERSON then
+      transitionRequested = true
+    end
+    previousDistance = distance
+    if player:GetAttribute("CameraViewMode") ~= 2 then
+      return
+    end
+    local aim = player:GetAttribute("FrontCameraAimCFrame")
+    local character = player.Character
+    if not character or camera.CameraSubject ~= character:FindFirstChildOfClass("Humanoid") or typeof(aim) ~= "CFrame" then
+      return
+    end
     local focus, direction = camera.Focus.Position, aim.LookVector
-    local ray = RaycastParams.new()
-    ray.FilterType, ray.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
-    ray.FilterDescendantsInstances = { player.Character, camera }
-    local hit = workspace:Raycast(focus, direction * distance, ray)
-    distance = hit and math.max(0.5, hit.Distance - 0.3) or distance
-    camera.CFrame = CFrame.lookAt(focus + direction * distance, focus)
+    -- Same exclusions and orientation as MinecraftFrontViewRender in the dump.
+    local exclusions = { character, camera }
+    local spawn = workspace:FindFirstChild("SkySpawn")
+    local structure = spawn and spawn:FindFirstChild("Structure")
+    local walls = structure and structure:FindFirstChild("Walls")
+    local barriers = walls and walls:FindFirstChild("Barriers")
+    if barriers then
+      table.insert(exclusions, barriers)
+    end
+    ray.FilterDescendantsInstances = exclusions
+    -- Roblox limits a single ray to 15,000 studs; do not limit clear-air zoom.
+    local hit = workspace:Raycast(focus, direction * math.min(distance, 15000), ray)
+    if hit then
+      distance = math.max(0.5, hit.Distance - 0.3)
+    end
+    camera.CFrame = CFrame.lookAt(focus + direction * distance, focus, Vector3.new(0, 1, 0))
   end)
 end
 function Zoom.teardown()
@@ -168,7 +228,7 @@ function Zoom.teardown()
     scope.destroy()
     scope = nil
   end
-  cameraModule, nextCameraScan = nil, 0
+  cameraModule, nativeInput, nextCameraScan = nil, nil, 0
 end
 function Zoom.setup(deps)
   Zoom.teardown()
