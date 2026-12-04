@@ -123,11 +123,12 @@ local function observeImpulse(probe, impulse)
   if key <= 0 then
     return
   end
+  local delay = math.clamp(os.clock() - probe.at, 0, 0.5)
   local previous = calibration[key]
   if previous and math.abs(previous.horizontal - strength) <= math.max(2, strength * 0.15) then
-    calibration[key] = { horizontal = (previous.horizontal + strength) * 0.5, vertical = (previous.vertical + impulse.Y) * 0.5 }
+    calibration[key] = { horizontal = (previous.horizontal + strength) * 0.5, vertical = (previous.vertical + impulse.Y) * 0.5, delay = math.max(delay, previous.delay * 0.75 + delay * 0.25) }
   else
-    calibration[key] = { horizontal = strength, vertical = impulse.Y }
+    calibration[key] = { horizontal = strength, vertical = impulse.Y, delay = delay }
   end
 end
 local function eligible(snap)
@@ -150,8 +151,11 @@ local function predict(snap, tool, base, rawAim)
     return nil
   end
   local impulse = calibration[rank(tool)]
+  if not impulse then
+    return nil
+  end
   local maceTool = returnTool(snap, { submitted = true, previous = snap.tool, tool = tool })
-  if not impulse or not maceTool or geometry.stats(maceTool).type ~= "mace" then
+  if not maceTool or geometry.stats(maceTool).type ~= "mace" then
     return nil
   end
   local reach = geometry.worldReach(maceTool)
@@ -198,13 +202,17 @@ local function predict(snap, tool, base, rawAim)
   local theirPosition, theirVelocity = chosen.root.Position, chosen.root.AssemblyLinearVelocity
   local theirGround = chosen.character:GetAttribute("VoxelGrounded") == true
   local ownPosition = own
-  local velocity = ownVelocity + Vector3.new(0, impulse.vertical, 0)
+  local velocity = ownVelocity
+  local delayTicks = math.ceil(impulse.delay / STEP)
   local fall = velocity.Y > 0 and 0 or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
   local impulseTravel, attenuation = 0, 1
   local basePath = { own }
   local travelPath = { 0 }
-  local ray
+  local ray, checked = nil, 0
   for tick = 1, math.floor(maxTime / STEP) do
+    if tick == delayTicks + 1 then
+      velocity += Vector3.new(0, impulse.vertical, 0)
+    end
     velocity += control
     local step = velocity * STEP
     ownPosition += step
@@ -213,46 +221,55 @@ local function predict(snap, tool, base, rawAim)
     else
       fall -= step.Y
     end
-    impulseTravel += STEP * impulse.horizontal * attenuation
-    attenuation *= 0.91
+    if tick > delayTicks then
+      impulseTravel += STEP * impulse.horizontal * attenuation
+      attenuation *= 0.91
+    end
     velocity = Vector3.new(velocity.X * 0.91, (velocity.Y - 5.12) * 0.98, velocity.Z * 0.91)
     basePath[tick + 1], travelPath[tick + 1] = ownPosition, impulseTravel
     theirPosition += theirVelocity * STEP
     if not theirGround then
       theirVelocity = Vector3.new(theirVelocity.X * 0.91, (theirVelocity.Y - 5.12) * 0.98, theirVelocity.Z * 0.91)
     end
-    if velocity.Y >= 0 or fall < 5.6 or tick < 2 then
+    if velocity.Y >= 0 or fall < 5.6 or tick <= delayTicks + 1 then
       continue
     end
     local desired = horizontal(theirPosition - ownPosition)
     if not desired or base:Dot(desired) < 0.866 then
       continue
     end
-    local destination = ownPosition + desired * impulseTravel
-    local gap = theirPosition - destination
-    if gap.Magnitude > reach + 3 or destination.Y < theirPosition.Y - 2 then
-      continue
-    end
-    local future, opponent = table.clone(snap), table.clone(chosen)
-    future.eye = geometry.eye({ Position = destination }, snap.character)
-    opponent.root = { Position = theirPosition, CFrame = chosen.root.CFrame, Parent = chosen.root.Parent }
-    if not geometry.maceDirection(future, opponent, maceTool) then
-      continue
-    end
-    -- Only validate terrain for a candidate that passes the cheap distance test.
-    ray = ray or scene.ray(snap, "landing")
-    local blocked = false
-    for index = 1, tick do
-      local before = basePath[index] + desired * travelPath[index]
-      local after = basePath[index + 1] + desired * travelPath[index + 1]
-      local movement = after - before
-      if movement.Magnitude > 0.001 and workspace:Blockcast(CFrame.new(before + Vector3.new(0, -1, 0)), Vector3.new(1.85, 5.5, 1.85), movement, ray) then
-        blocked = true
-        break
+    -- Keep the user's heading when it is already a valid trajectory.
+    for _, heading in ipairs({ base, desired }) do
+      local destination = ownPosition + heading * impulseTravel
+      local gap = theirPosition - destination
+      if gap.Magnitude > reach + 3 or destination.Y < theirPosition.Y - 2 then
+        continue
       end
-    end
-    if not blocked then
-      return desired
+      local future, opponent = table.clone(snap), table.clone(chosen)
+      future.eye = geometry.eye({ Position = destination }, snap.character)
+      opponent.root = { Position = theirPosition, CFrame = chosen.root.CFrame, Parent = chosen.root.Parent }
+      if not geometry.maceDirection(future, opponent, maceTool) then
+        continue
+      end
+      -- Bound expensive path checks, and use the dump's native body dimensions.
+      checked += 1
+      if checked > 3 then
+        return nil
+      end
+      ray = ray or scene.ray(snap, "landing")
+      local blocked = false
+      for index = 1, tick do
+        local before = basePath[index] + heading * travelPath[index]
+        local after = basePath[index + 1] + heading * travelPath[index + 1]
+        local movement = after - before
+        if movement.Magnitude > 0.001 and workspace:Blockcast(CFrame.new(before + Vector3.new(0, -1.12, 0)), Vector3.new(1.92, 5.76, 1.92), movement, ray) then
+          blocked = true
+          break
+        end
+      end
+      if not blocked then
+        return heading
+      end
     end
   end
   return nil
@@ -273,14 +290,14 @@ function Spear.noteManual(snap, original)
     manualProbe = { character = snap.character, tool = snap.tool, direction = base, at = snap.now }
   end
 end
-function Spear.autoStep(snap)
+function Spear.autoStep(snap, occupied)
   if not utils.getConfigValue("MCSpearAuto") then
     return false
   end
   if autoOwner ~= snap.character or geometry.grounded(snap) then
     autoOwner, autoUsed = snap.character, false
   end
-  if autoUsed or action or snap.now < nextAuto then
+  if autoUsed or action or snap.now < nextAuto or occupied() then
     return false
   end
   nextAuto = snap.now + 0.05
@@ -343,10 +360,12 @@ function Spear.feedback(kind, impulse, character)
     return
   end
   local current = action and action.phase == "confirm" and action or manualProbe
-  if not current or character ~= nil and character ~= current.character or os.clock() - current.at > 0.75 or flat:Dot(current.direction) < 0.98 then
+  if not current or character ~= nil and character ~= current.character or os.clock() - current.at > (current == action and 2 or 0.75) or flat:Dot(current.direction) < 0.98 then
     return
   end
-  observeImpulse(current, impulse)
+  if os.clock() - current.at <= 0.75 then
+    observeImpulse(current, impulse)
+  end
   if current == action then
     action.impulse = true
   else

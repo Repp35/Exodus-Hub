@@ -200,7 +200,7 @@ function Combat.prepare(snap)
     enter("supplies")
     return
   end
-  if not occupied() and spear.autoStep(snap) then
+  if spear.autoStep(snap, occupied) then
     enter("spear")
     return
   end
