@@ -239,14 +239,19 @@ function Inventory.move(snap, tool, from, to)
     return false
   end
   local previous = slots[to]
+  local refresh = cachedFn
   -- An exhausted/destroyed stack is a vacancy, not an item to swap into storage.
   slots[from], slots[to] = nil, tool
-  if not pcall(cachedFn) then
-    slots[from], slots[to] = tool, previous
-    return false
-  end
+  local ok = pcall(refresh)
   local observed = Inventory.slots()
-  return observed ~= nil and observed[to] == tool and not owned(observed[from])
+  if ok and observed and observed[to] == tool and not owned(observed[from]) then
+    return true
+  end
+  if observed == slots and cachedFn == refresh and slots[to] == tool and not owned(slots[from]) then
+    slots[from], slots[to] = owned(tool) and tool or nil, owned(previous) and previous or nil
+    pcall(refresh)
+  end
+  return false
 end
 function Inventory.arrange(snap, order)
   local slots = Inventory.slots()
@@ -271,24 +276,30 @@ function Inventory.arrange(snap, order)
       return false
     end
   end
-  local held = snap.tool
+  local held, refresh = snap.tool, cachedFn
   for slot = 1, 36 do
     slots[slot] = order[slot]
   end
-  local ok, reason = pcall(cachedFn)
-  if not ok then
-    for slot = 1, 36 do
-      slots[slot] = previous[slot]
-    end
-    pcall(cachedFn)
-    utils.recordError("mcpvp.inventory.arrange", tostring(reason))
-    return false
-  end
+  local ok, reason = pcall(refresh)
   local observed = Inventory.slots()
+  local confirmed = ok and observed == slots
   for slot = 1, 36 do
-    if not observed or observed[slot] ~= order[slot] then
-      return false
+    if not confirmed or observed[slot] ~= order[slot] then
+      confirmed = false
+      break
     end
+  end
+  if not confirmed then
+    -- Only roll back our own table, never a replacement inventory or a
+    -- tool consumed during the native refresh.
+    if observed == slots and cachedFn == refresh and not Inventory.manual() then
+      for slot = 1, 36 do
+        slots[slot] = owned(previous[slot]) and previous[slot] or nil
+      end
+      pcall(refresh)
+    end
+    utils.recordError("mcpvp.inventory.arrange", tostring(reason or "Layout não confirmado"))
+    return false
   end
   for slot = 1, 9 do
     if held and order[slot] == held then
