@@ -68,16 +68,23 @@ local function synchronize()
     local front = player:GetAttribute("CameraViewMode") == 2
     local distance = front and (frontDistance or controller:GetCameraToSubjectDistance()) or controller:GetCameraToSubjectDistance()
     local desired = math.clamp(distance - event.Position.Z * math.max(1, distance * 0.18), 0.5, 1000000)
-    if front then frontDistance = desired end
+    if front then
+      frontDistance = desired
+    end
     controller:SetCameraToSubjectDistance(desired)
     zoomed = true
     return Enum.ContextActionResult.Sink
   end, false, 3100, Enum.UserInputType.MouseWheel)
   current.connect(input.TouchPinch, function(_, scale, _, state)
-    if not available() then pinchDistance = nil; return end
+    if not available() then
+      pinchDistance = nil
+      return
+    end
     if player:GetAttribute("CameraViewMode") == 2 then
       local controller = cameraController()
-      if not controller then return end
+      if not controller then
+        return
+      end
       if state == Enum.UserInputState.Begin or not pinchDistance then
         pinchDistance = frontDistance or controller:GetCameraToSubjectDistance()
       end
@@ -86,7 +93,11 @@ local function synchronize()
         controller:SetCameraToSubjectDistance(frontDistance)
       end
     end
-    if state == Enum.UserInputState.End then pinchDistance = nil else zoomed = true end
+    if state == Enum.UserInputState.End then
+      pinchDistance = nil
+    else
+      zoomed = true
+    end
   end)
   run:BindToRenderStep(before, Enum.RenderPriority.Camera.Value - 1, function()
     if not current.alive then
@@ -117,7 +128,9 @@ local function synchronize()
     end
     player.CameraMinZoomDistance, player.CameraMaxZoomDistance = 0.5, 1000000
     local front = player:GetAttribute("CameraViewMode") == 2
-    if not front then frontDistance = nil end
+    if not front then
+      frontDistance = nil
+    end
     local distance = front and frontDistance or controller and controller:GetCameraToSubjectDistance()
     if zoomed and available() and distance and os.clock() - enteredAt >= 0.15 and distance <= 1 then
       local setter = bridge.get("thirdPerson")
