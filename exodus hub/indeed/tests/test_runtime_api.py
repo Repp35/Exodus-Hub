@@ -73,6 +73,66 @@ assert(response.StatusCode == 403 and table.concat(calls, ",") == "first")
             result = subprocess.run([binary, str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_runtime_only_network(self):
+        import tempfile
+        binary = self.binary('LUAU_BIN', 'luau')
+        source = (ROOT / 'loader.luau').read_text()
+        start = source.index('local function validRevision(')
+        end = source.index('-- registry', start)
+        harness = r"""
+local CONFIG = {
+  DEFAULT_BRANCH = "main", REPOSITORY_NAME = "Repp35/Exodus-Hub",
+  BUNDLE_PATH = "dist/runtime.json", FALLBACK_TIMEOUT = 100,
+  REGISTRY_PATH = "hubs/registry.luau", ACCESS_PATH = "hubs/access.luau",
+  CATALOG_PATH = "hubs/catalog.luau", MANIFEST_PATH = "core/catalog.luau",
+}
+local PROJECT_PATH = "exodus%20hub/"
+local BASE_URL = "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY_NAME .. "/"
+local HttpService = {}
+function HttpService:UrlEncode(segment) return segment end
+function HttpService:JSONDecode(body)
+  if body ~= "runtime" then error("invalid JSON") end
+  return { version = 1, sources = {
+    ["hubs/registry.luau"] = "registry", ["hubs/access.luau"] = "access",
+    ["hubs/catalog.luau"] = "catalog", ["core/catalog.luau"] = "manifest",
+  } }
+end
+local calls, scenario = {}, "success"
+local requestState = { cooldowns = {} }
+local function host(url) return url:match("^https://([^/]+)") end
+local function clearPersistent() end
+local function requestSingle(url)
+  calls[#calls + 1] = url
+  assert(url:find("/dist/runtime.json", 1, true))
+  assert(not url:find("api.github.com", 1, true))
+  if scenario == "all_missing" then return nil, "HTTP 404" end
+  if scenario == "fallback" and #calls == 1 then return nil, "HTTP 404" end
+  if scenario == "invalid" and #calls == 1 then return "invalid" end
+  return "runtime"
+end
+"""
+        assertions = r"""
+local bundle = fetchRuntime()
+assert(bundle.sources["core/catalog.luau"] == "manifest" and #calls == 1)
+calls, scenario = {}, "fallback"
+bundle = fetchRuntime()
+assert(bundle and #calls == 2)
+calls, scenario = {}, "invalid"
+bundle = fetchRuntime()
+assert(bundle and #calls == 2)
+calls, scenario = {}, "all_missing"
+local missing, reason = fetchRuntime()
+assert(not missing and reason:find("HTTP 404", 1, true) and #calls == #runtimeURLs())
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'runtime_transport.luau'
+            path.write_text(harness + source[start:end] + assertions)
+            result = subprocess.run([binary, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        module_loader = source[source.index('local function loadModule('):source.index('local function selectHub(')]
+        self.assertIn('bundledSource(relativePath, url)', module_loader)
+        self.assertNotRegex(module_loader, r'\b(?:request|requestSingle|requestOnce|fetchRuntime)\s*\(')
+
     def test_actual_luau_compilation(self):
         binary = self.binary('LUAU_COMPILE_BIN', 'luau-compile')
         for path in [ROOT / 'loader.luau', *sorted((ROOT / 'hubs').glob('*.luau')), *[p for folder in ('core','universal','ui') for p in sorted((ROOT / folder).rglob('*.luau'))], *sorted((ROOT / 'indeed/checks').glob('*.luau')), *sorted((ROOT / 'indeed/diagnostics').glob('*.luau'))]:
