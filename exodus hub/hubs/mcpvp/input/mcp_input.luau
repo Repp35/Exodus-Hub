@@ -145,14 +145,22 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
         return false
       end
       local matched = previous(event, action)
-      if matched and action == "Use" and lifetime.alive and not native.isDispatching() and (type(event) == "table" or typeof(event) == "Instance") then
-        if handled[event] then
-          return false
+      -- Matches is also used by native InputEnded handlers. Never submit
+      -- a command during release, and let release clear the native held state.
+      if matched and action == "Use" and lifetime.alive and not native.isDispatching() and typeof(event) == "Instance" then
+        if event.UserInputState ~= Enum.UserInputState.Begin then
+          handled[event] = nil
+          return matched
+        end
+        if handled[event] ~= nil then
+          return not handled[event]
         end
         local accepted = utilityUse()
         if accepted ~= nil then
-          handled[event] = true
-          return false
+          handled[event] = accepted == true
+          if accepted then
+            return false
+          end
         end
       end
       return matched
@@ -199,8 +207,8 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       local function begin(action)
         if lifetime.alive and action == "Use" and not native.isDispatching() then
           local accepted = utilityUse()
-          if accepted ~= nil then
-            return accepted
+          if accepted == true then
+            return true
           end
         end
         if
