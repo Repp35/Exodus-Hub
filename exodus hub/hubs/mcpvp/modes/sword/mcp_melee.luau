@@ -6,6 +6,7 @@ local cycle
 local function enabled(key) return utils.getConfigValue(key) == true end
 -- Grounded Breach uses normal Sword attacks; it must not jump itself into the aerial mode.
 local function critical(snap) return enabled("MCAutoCrit") and geometry.maceKind(snap.tool) ~= "breach" end
+local function cycleTimeout(tool) return math.max(2, 1 / math.max(0.05, geometry.stats(tool).speed or 1.6) + 1) end
 function Melee.setup(deps)
   native, geometry, target, utils = deps.Native, deps.Geometry, deps.Target, deps.Utils
   return true
@@ -25,7 +26,7 @@ function Melee.request(snap, chosen)
     return false
   end
   if cycle and cycle.character == snap.character and cycle.tool == snap.tool and cycle.selection == snap.selection then
-    if snap.now - cycle.at >= 2 then
+    if snap.now - cycle.at >= cycleTimeout(snap.tool) then
       Melee.reset()
       return false
     end
@@ -65,7 +66,7 @@ local function chosen(snap)
       or cycle.selection ~= snap.selection
       or not critical(snap)
       or not cycle.manual and not enabled("MCAutoSword")
-      or snap.now - cycle.at > 2
+      or snap.now - cycle.at > cycleTimeout(snap.tool)
     )
   then
     Melee.reset()
@@ -92,10 +93,11 @@ local function updateFlight(snap)
     if native.jumpState(snap) == true then
       cycle.phase = "air"
     elseif snap.now - cycle.jumpAt > 0.6 then
-      cycle.phase = "ground"
+      cycle.phase, cycle.jumpAt = "ready", nil
     end
   elseif cycle.phase == "air" and geometry.grounded(snap) then
-    cycle.phase = cycle.jumpAt and "ground" or "ready"
+    -- A missed descent is not a ground critical. Schedule the next charged jump.
+    cycle.phase, cycle.jumpAt = "ready", nil
   end
 end
 function Melee.prepare(snap)
@@ -130,10 +132,9 @@ function Melee.prepare(snap)
     end
     return
   end
-  local speed = geometry.stats(tool).speed or 1.6
   local window = geometry.criticalWindow(snap)
   if not cycle then
-    if native.charge(snap) + speed * (window or 0) < 1 then
+    if native.charge(snap, window or 0) < 1 then
       return
     end
     cycle = {
@@ -151,7 +152,7 @@ function Melee.prepare(snap)
   end
   cycle.tool = tool
   if cycle.phase == "ready" then
-    if native.charge(snap) + speed * (window or 0) < 1 then
+    if native.charge(snap, window or 0) < 1 then
       return
     end
     if window == nil then

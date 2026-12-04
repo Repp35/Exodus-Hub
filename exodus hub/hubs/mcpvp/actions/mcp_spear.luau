@@ -104,7 +104,7 @@ function Spear.mace(snap)
 end
 function Spear.request(snap)
   local tool, aim = spear(snap), direction(snap)
-  if action or not tool or not aim or native.blocked(snap) or inventory.manual() then
+  if action or not tool or not aim or inventory.manual() then
     return false
   end
   action = actions.create(snap, "spear_lunge", { tool = tool, previous = snap.tool, direction = aim, phase = "queued", equipDeadline = snap.now + 4 })

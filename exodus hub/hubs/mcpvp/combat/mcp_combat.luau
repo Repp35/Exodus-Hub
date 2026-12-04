@@ -87,6 +87,11 @@ local function continueTransaction(snap)
   if windWasBusy then
     mace.windStep(snap)
   end
+  -- A queued lunge takes the native swap window immediately after Wind.Use,
+  -- rather than waiting for network consumption feedback and losing its charge.
+  if spear.busy() and spear.step(snap) then
+    return "spear"
+  end
   -- A pending wind acknowledgement never holds back a pearl submission.
   if pearl.busy() or pearl.pursuing() or windWasBusy then
     pearl.prepare(snap)
@@ -109,9 +114,6 @@ local function continueTransaction(snap)
     if supplies.busy() then
       return "supplies"
     end
-  end
-  if spear.busy() and spear.step(snap) then
-    return "spear"
   end
   return nil
 end

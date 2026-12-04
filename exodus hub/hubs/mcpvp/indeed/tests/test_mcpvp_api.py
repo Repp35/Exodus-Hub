@@ -77,6 +77,7 @@ local pendingAttacks = {}
 local geometry = {swordMode = function() return false end, stats = function() return {type = "mace"} end}
 local lastAttack = -math.huge
 local dispatchAccepted = true
+local attackClock = {attack = function() end}
 local call = function() return dispatchAccepted end
 local actions = assert(loadstring(actionSource))()
 local workspace = {GetServerTimeNow = function() return 100 end}
@@ -308,6 +309,53 @@ Bridge.teardown(); partial.destroy()
             result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_weapon_charge_clock_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/input/mcp_attackclock.luau').read_text()
+        script = 'local source = ' + json.dumps(source) + '\n' + r"""
+local clock = assert(loadstring(source))()
+clock.setup({Geometry = {stats = function(tool) return {speed = tool and tool.speed or 4} end}})
+local sword, axe, spear, wind = {speed = 1.6}, {speed = 0.8}, {speed = 1 / 1.05}, {}
+local snap = {character = {}, tool = sword, now = 0}
+assert(clock.value(snap) == 1)
+clock.attack(snap)
+assert(clock.value(snap) == 0)
+snap.now = 0.5
+assert(math.abs(clock.value(snap) - 0.8) < 1e-9)
+snap.now, snap.tool = 2, axe
+assert(clock.value(snap) == 1) -- native swap grace carries the charged previous weapon
+assert(math.abs(clock.value(snap, 0.3) - 0.24) < 1e-9) -- jump planning must account for grace expiring
+snap.now = 3.25
+assert(clock.value(snap) == 1)
+clock.attack(snap)
+snap.now = 3.75
+assert(math.abs(clock.value(snap) - 0.4) < 1e-9)
+axe.speed = 1
+assert(math.abs(clock.value(snap) - 0.5) < 1e-9) -- live attack-speed changes
+snap.now, snap.tool = 5, wind
+clock.observe(snap)
+snap.now, snap.tool = 5.02, spear
+assert(clock.value(snap) == 1) -- a use animation is not a weapon attack
+clock.attack(snap)
+assert(clock.value(snap) == 0)
+snap.now = 6.07
+assert(clock.value(snap) > 0.999999)
+snap.now, snap.tool = 8, wind
+clock.observe(snap)
+snap.now, snap.tool = 8.1, spear
+assert(math.abs(clock.value(snap) - 0.4) < 1e-9) -- the expired earlier swap cannot borrow the sword's old full charge
+assert(clock.value(snap, 0.1) < 0.1) -- after this swap's grace only the spear's own clock applies
+clock.reset(); clock.reset()
+assert(clock.value({character = {}, now = 0, tool = sword}) == 1)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'weapon_charge_api.luau'
+            path.write_text(script)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_shared_runtime_and_game_api(self):
         runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
         if not runtime:
@@ -342,6 +390,16 @@ for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
   assert(loaded.config.defaults()[lockKey] == false)
   assert(loaded.config.validatePatch({ [lockKey] = true }))
 end
+local miniKeys = {}
+for _, mini in ipairs(loaded.hubapi.getUIConfig().miniBalls) do
+  assert(type(mini.title) == "string" and mini.title:match("%S"))
+  assert(type(mini.label) == "string" and mini.label:match("%S"))
+  assert(type(mini.description) == "string" and mini.description:match("%S"), mini.id)
+  assert(mini.ability == (mini.key or mini.action))
+  assert(type(loaded.hubapi.getAbilityAvailability(mini.ability)) == "boolean")
+  miniKeys[mini.visibleKey] = true
+end
+assert(type(loaded.permissions.resolve("mcpnative", loaded).AttackClock.value) == "function")
 local nativeDependencies = loaded.permissions.resolve("mcpnative", loaded)
 assert(type(nativeDependencies.Geometry.point) == "function")
 for _, name in ipairs({ "mcpnative", "mcpmelee", "mcpmace", "mcpcombat", "mcptarget", "autopearl", "mcpinput" }) do
@@ -352,7 +410,7 @@ end
     def test_native_and_mace_consumed_apis_are_declared(self):
         bindings = {
             'mcpnative': {'geometry': 'Geometry', 'inventory': 'Inventory', 'bridge': 'Bridge',
-                          'utils': 'Utils', 'actions': 'Actions'},
+                          'utils': 'Utils', 'actions': 'Actions', 'attackClock': 'AttackClock'},
             'mcpmace': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',
                         'inventory': 'Inventory', 'units': 'Units', 'utils': 'Utils', 'cycle': 'Cycle'},
             'mcpspear': {'native': 'Native', 'geometry': 'Geometry', 'target': 'Target',

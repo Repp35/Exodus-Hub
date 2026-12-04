@@ -48,10 +48,17 @@ local miniBalls = {
     prefix = "MCPursuitBall",
     description = "Lança uma única pérola por toque para se aproximar do último oponente.",
   },
-  { title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP", prefix = "MCStopPvPBall" },
+  {
+    title = "Encerrar PvP",
+    label = "ENCERRAR\nPVP",
+    action = "onStopPvP",
+    prefix = "MCStopPvPBall",
+    description = "Encerra o combate e cancela as ações automáticas em andamento.",
+  },
 }
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly = true
+  mini.ability = mini.key or mini.action
   mini.defaultVisible = false
   mini.textSize = 14
   if
@@ -354,19 +361,21 @@ for _, page in ipairs(GameUI.definition.pages) do
       for _, ball in ipairs(miniBalls) do
         local visibilityControl = control.key == ball.visibleKey
         if visibilityControl or control.key and control.key == ball.key or control.action and control.action == ball.action then
+          ball.description = ball.description or control.description or ("Controla a função " .. ball.title .. ".")
           if not visibilityControl then
             components[#components + 1] = {
               kind = "toggle",
-              title = ball.key and "Mini UI" or "Mini UI " .. ball.title,
+              title = "Mini UI " .. ball.title,
               key = ball.visibleKey,
               parentKey = ball.key,
               mobileOnly = true,
-              description = "Mostra o botão flutuante desta função.",
+              description = ball.description,
             }
           end
           components[#components + 1] = {
             kind = "slider",
             title = "Tamanho",
+            description = "Ajusta o tamanho desta Mini UI.",
             key = ball.scaleKey,
             parentKey = ball.visibleKey,
             visibleWhen = ball.visibleKey,
@@ -376,8 +385,15 @@ for _, page in ipairs(GameUI.definition.pages) do
             increment = 0.05,
             valueName = "x",
           }
-          components[#components + 1] =
-            { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = ball.visibleKey, visibleWhen = ball.visibleKey, mobileOnly = true }
+          components[#components + 1] = {
+            kind = "toggle",
+            title = "Formato quadrado",
+            description = "Alterna esta Mini UI entre redonda e quadrada.",
+            key = ball.squareKey,
+            parentKey = ball.visibleKey,
+            visibleWhen = ball.visibleKey,
+            mobileOnly = true,
+          }
           components[#components + 1] = {
             kind = "toggle",
             title = "Travar posição",
@@ -397,6 +413,9 @@ function GameUI.setup() return true end
 GameUI.translations = {
   ["en-US"] = {
     ["Tamanho"] = "Size",
+    ["Ajusta o tamanho desta Mini UI."] = "Adjust the size of this Mini UI.",
+    ["Alterna esta Mini UI entre redonda e quadrada."] = "Switch this Mini UI between round and square.",
+    ["Encerra o combate e cancela as ações automáticas em andamento."] = "End combat and cancel ongoing automatic actions.",
     ["Picareta"] = "Pickaxe",
     ["PICARETA"] = "PICKAXE",
     ["Mini UI Picareta"] = "Pickaxe Mini UI",
@@ -484,5 +503,9 @@ GameUI.translations = {
 GameUI.translations["pt-BR"] = {
   ["MCPvP"] = "Combate",
 }
+for _, ball in ipairs(miniBalls) do
+  local english = GameUI.translations["en-US"]
+  english["Mini UI " .. ball.title] = "Mini UI: " .. (english[ball.title] or ball.title)
+end
 GameUI.__contract = { provides = { "setup" }, data = { "definition", "translations" }, requires = {} }
 return GameUI

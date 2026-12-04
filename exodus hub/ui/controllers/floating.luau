@@ -56,12 +56,22 @@ function Controller.create(context)
     local id = assert(d.id or d.prefix, "Mini UI id required")
     assert(not entries[id], "Duplicate Mini UI: " .. id)
     local function color(value) return type(value) == "string" and context.theme.COLORS[value] or value end
-    local caption = d.text or d.label or d.title
+    local function nonempty(...)
+      for _, value in ipairs({ ... }) do
+        if type(value) == "string" and value:match("%S") then
+          return value
+        end
+      end
+      return "Mini UI"
+    end
+    d.title = nonempty(d.title or "", d.label or "", d.text or "", id)
+    local caption = nonempty(d.text or "", d.label or "", d.title)
     local action = d.action and not d.key and not d.read
     local handle, entry
     handle = context.kit.Components.mini(context.refs.screenGui, {
       name = "Mini_" .. id,
-      text = d.text or d.label or d.title,
+      text = caption,
+      description = d.description,
       value = d.value,
       color = color(d.color),
       onColor = color(d.onColor),

@@ -1,17 +1,17 @@
 -- [[ mcpnative ]]
 --!optimize 2
 local Native = {}
-local utils, bridge, geometry, inventory, player, storage, controller, charge
+local utils, bridge, geometry, inventory, player, storage, controller
 local dispatching, callback, hooked, original, hooker, restoreAim
 local lastAttack, lastUse, nextHook = -math.huge, {}, 0
-local observed, heldTool, equippedAt = nil, nil, -math.huge
+local observed, heldTool = nil, nil
 local preferred, expected
 local selectionRevision, manualChoice = 0, false
 local inventorySelection = 0
 local sprintOwner, sprintWasOn, sprintAt
 local nextLibraryScan = 0
 local dispatchUntil = 0
-local actions
+local actions, attackClock
 local jumpAction, sprintAction, resumeAction
 local holdingUse, itemLock
 local pendingAttacks, visualHits = {}, {}
@@ -59,8 +59,9 @@ local function withoutWebCollision(snap, fn)
 end
 function Native.setup(deps)
   utils, bridge, geometry, inventory, actions = deps.Utils, deps.Bridge, deps.Geometry, deps.Inventory, deps.Actions
+  attackClock = deps.AttackClock
   player, storage = utils.getLocalPlayer(), game:GetService("ReplicatedStorage")
-  controller, charge = library("ControllerInput"), library("HeldItemFov")
+  controller = library("ControllerInput")
   nextLibraryScan = 0
   return true
 end
@@ -68,7 +69,7 @@ function Native.snapshot(now)
   releaseStaleInput()
   if os.clock() >= nextLibraryScan then
     nextLibraryScan = os.clock() + 0.5
-    controller, charge = controller or library("ControllerInput"), charge or library("HeldItemFov")
+    controller = controller or library("ControllerInput")
   end
   if not geometry.ready() then
     return nil
@@ -94,7 +95,7 @@ function Native.snapshot(now)
   now = now or os.clock()
   local automaticSerial, automaticCharacter, automaticTool, automaticEmpty = inventory.selection()
   if observed ~= character then
-    observed, heldTool, equippedAt = character, tool, -math.huge
+    observed, heldTool = character, tool
     preferred, expected = tool, nil
     selectionRevision, manualChoice = 0, tool ~= nil and not geometry.melee(tool)
   elseif heldTool ~= tool then
@@ -109,7 +110,7 @@ function Native.snapshot(now)
       manualChoice = true
       selectionRevision += 1
     end
-    heldTool, equippedAt, expected = tool, now, nil
+    heldTool, expected = tool, nil
   end
   inventorySelection = automaticSerial
   local snap = {
@@ -123,6 +124,7 @@ function Native.snapshot(now)
     now = now,
     selection = selectionRevision,
   }
+  attackClock.observe(snap)
   if jumpAction then
     Native.jumpState(snap)
   end
@@ -206,6 +208,7 @@ function Native.equip(snap, tool)
   end
   if snap.character:FindFirstChildOfClass("Tool") == tool then
     snap.tool = tool
+    attackClock.observe(snap)
     return true
   end
   expected = tool
@@ -216,6 +219,8 @@ function Native.equip(snap, tool)
         local selected = inventory.select(snap, slot)
         if not selected then
           expected = nil
+        else
+          attackClock.observe(snap)
         end
         return selected
       end
@@ -332,18 +337,7 @@ function Native.appleDuration(tool)
   local config = library("GameConfig")
   return config and config.Items and config.Items.GoldenApple and tonumber(config.Items.GoldenApple.eat) or 1.6
 end
-function Native.charge(snap)
-  local speed = geometry.stats(snap.tool).speed or 1.6
-  local at = math.max(lastAttack, equippedAt, tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge)
-  local current = math.clamp((snap.now - at) * speed, 0, 1)
-  if charge and type(charge.Charge) == "function" then
-    local ok, value = pcall(charge.Charge)
-    if ok and type(value) == "number" then
-      current = math.min(current, math.clamp(value, 0, 1))
-    end
-  end
-  return current >= 1 - 1e-6 and 1 or current
-end
+function Native.charge(snap, ahead) return attackClock.value(snap, ahead) end
 function Native.realAim(snap)
   local direction = player:GetAttribute("FrontCameraAimDirection")
   return typeof(direction) == "Vector3" and direction.Magnitude > 0.001 and direction.Unit or snap.camera.CFrame.LookVector
@@ -617,6 +611,7 @@ local function submitAttack(snap, value, direction, mode)
     lastAttack = previousAttack
     return false
   end
+  attackClock.attack(snap)
   Native.face(snap, value, mode)
   return true, operation
 end
@@ -665,8 +660,12 @@ function Native.lunge(snap, direction)
   then
     return false, false
   end
-  lastAttack = snap.now
-  return call("Attack", snap, direction), true
+  local sent = call("Attack", snap, direction)
+  if sent then
+    lastAttack = snap.now
+    attackClock.attack(snap)
+  end
+  return sent, sent
 end
 function Native.stopGlide(snap)
   if Native.blocked(snap) then
@@ -837,6 +836,7 @@ function Native.gate(fn)
         lastAttack = os.clock()
         local current = Native.snapshot()
         if current then
+          attackClock.attack(current)
           local notified, reason = pcall(callback, current, direction, true)
           if not notified then
             utils.recordError("mcpvp.manual.confirm", tostring(reason))
@@ -882,7 +882,10 @@ function Native.reset()
     Native.sprint(snap, false)
   end
   sprintOwner, sprintWasOn, sprintAt = nil, nil, nil
-  lastAttack, lastUse, observed, heldTool, equippedAt = -math.huge, {}, nil, nil, -math.huge
+  lastAttack, lastUse, observed, heldTool = -math.huge, {}, nil, nil
+  if attackClock then
+    attackClock.reset()
+  end
 end
 function Native.teardown()
   callback = nil
@@ -933,9 +936,17 @@ Native.__contract = {
     "reset",
     "teardown",
   },
-  requires = { Utils = "utils", Bridge = "mcpbridge", Geometry = "mcpgeometry", Inventory = "mcpinventory", Actions = "mcpaction" },
+  requires = {
+    Utils = "utils",
+    Bridge = "mcpbridge",
+    Geometry = "mcpgeometry",
+    Inventory = "mcpinventory",
+    Actions = "mcpaction",
+    AttackClock = "mcpattackclock",
+  },
   requiresMethods = {
     Actions = { "create", "submit", "resolve", "cancel" },
+    AttackClock = { "observe", "attack", "value", "reset" },
     Utils = { "getLocalPlayer", "recordError" },
     Bridge = { "get", "upvalues", "isAutomaticAttack" },
     Geometry = {

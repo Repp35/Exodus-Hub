@@ -154,10 +154,10 @@ function Runtime.bind(loaded)
   -- VoxelAirMovement integrates position/fall distance on Heartbeat. Inspect
   -- that updated pose as well as the physics phases, before the next camera frame.
   scope.connect(service.Heartbeat, function()
-    run("mace", function()
+    run("combat", function()
       local snap = snapshot()
       if snap then
-        melee.contact(snap)
+        melee.strike(snap)
       end
     end)
   end)
@@ -238,6 +238,12 @@ function Runtime.command(kind)
   if modules.mcpapple.busy() or modules.mcpmining.busy() then
     return false
   end
+  if kind == "spear" and snap then
+    if modules.mcpshield.busy() or modules.mcpsupplies.busy() or modules.mcpsurvival.busy() or modules.mcpmace.busy() or modules.autopearl.busy() then
+      return false
+    end
+    return modules.mcpspear.request(snap)
+  end
   if kind == "pursue" and snap then
     return modules.autopearl.pursue(snap)
   end
@@ -252,12 +258,8 @@ function Runtime.command(kind)
     or modules.mcpmace.busy()
     or modules.mcpmace.windBusy() and kind == "mine"
     or modules.autopearl.busy() and kind == "mine"
-    or kind == "spear" and (modules.mcpmace.windBusy() or modules.autopearl.busy())
   then
     return false
-  end
-  if kind == "spear" then
-    return modules.mcpspear.request(snap)
   end
   if kind == "mine" then
     return modules.mcpmining.request(snap)
@@ -271,8 +273,63 @@ function Runtime.command(kind)
   return false
 end
 function Runtime.createAPI(loaded)
+  local loadoutAt, loadout = -math.huge, {}
+  local function availability(name)
+    local now = os.clock()
+    if now - loadoutAt >= 0.05 then
+      loadoutAt = now
+      local player = loaded.utils.getLocalPlayer()
+      local character, backpack = player.Character, player:FindFirstChild("Backpack")
+      local flags = {}
+      for slot, tool in pairs(loaded.mcpinventory.slots() or {}) do
+        if tool and (tool.Parent == character or tool.Parent == backpack) and (tonumber(tool:GetAttribute("Count")) or 1) > 0 then
+          flags.inventory = true
+          local class = tool:GetAttribute("ClassItem")
+          if class == "Totem" then
+            flags.totem = true
+          end
+          if slot <= 9 then
+            local kind = loaded.mcpgeometry.stats(tool).type
+            flags.melee = flags.melee or kind == "sword" or kind == "axe" or loaded.mcpgeometry.maceKind(tool) == "breach"
+            flags.critical = flags.critical or kind == "sword" or kind == "axe"
+            flags.weapon = flags.weapon or kind == "sword" or kind == "axe" or kind == "mace" or kind == "spear"
+            flags.mace = flags.mace or kind == "mace"
+            flags.spear = flags.spear or kind == "spear" and (tonumber(tool:GetAttribute("Lunge")) or 0) > 0
+            flags.pickaxe = flags.pickaxe or kind == "pickaxe"
+            flags.wind = flags.wind or class == "WindCharge"
+            flags.pearl = flags.pearl or class == "Pearl"
+            flags.apple = flags.apple or class == "GoldenApple" or tool.Name == "Gold Apple"
+            flags.potion = flags.potion or class == "StrengthPotion" or class == "SpeedPotion"
+          end
+        end
+      end
+      flags.totem = flags.totem
+        or character and character:GetAttribute("OffhandItem") == "totem" and (tonumber(character:GetAttribute("OffhandCount")) or 0) > 0
+      loadout = {
+        MCAutoMace = flags.mace,
+        MCAutoSword = flags.melee,
+        MCAutoCrit = flags.critical,
+        MCAimLock = flags.weapon,
+        MCAimAssist = flags.weapon,
+        MCAutoPotion = flags.potion,
+        MCAutoPearl = flags.pearl,
+        MCAutoTotem = flags.totem,
+        MCAutoRefill = flags.inventory,
+        MCAutoEscape = true,
+        onStopPvP = true,
+        onEatApple = flags.apple,
+        onSpearLunge = flags.spear,
+        onWindFeet = flags.wind,
+        onThrowPearl = flags.pearl,
+        onPursue = flags.pearl,
+        onBreakBlock = flags.pickaxe,
+      }
+    end
+    return loadout[name] == true, "O item necessário não está disponível na hotbar."
+  end
   return {
     getUIConfig = function() return loaded.gameui.definition end,
+    getAbilityAvailability = availability,
     resetState = Runtime.reset,
     controls = {
       onStopPvP = function()
