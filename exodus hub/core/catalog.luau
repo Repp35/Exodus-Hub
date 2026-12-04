@@ -76,7 +76,7 @@ return {
   { name = "fov", path = "universal/fov.luau", hash = "a99d0d340be9bbfa6ed92925144a0a9391cff869a88feb8116533fd43dcaa33b" },
   { name = "fullbright", path = "universal/fullbright.luau", hash = "95e76f5bcf106c107ce25552c0ce008e75b4c59e59a20ec178588226e0232bef" },
   { name = "gravity", path = "universal/gravity.luau", hash = "63be7813603c97055a834e05b76633dea71ec104297477c49317ed7704d426f7" },
-  { name = "infinitezoom", path = "universal/infinite_zoom.luau", hash = "833993ee71ad980d8dd9358e32a3a588075076625f4d79cf0a2e477a5dc1e970" },
+  { name = "infinitezoom", path = "universal/infinite_zoom.luau", hash = "c16212c56cbf08f16451f3584a6a3c267b3eb6301352e0c33a6115d02a256e89" },
   { name = "infinitejump", path = "universal/infinitejump.luau", hash = "05e687dbf5d7d13dff260026e819111f356edd7d6b3643782f167ed54ba4ac16" },
   { name = "invisicam", path = "universal/invisicam.luau", hash = "f88ac2a53d43feb8698a5f4698b1f87ee005ec8fd156f28e475706109e1425b5" },
   { name = "jumppower", path = "universal/jump_power.luau", hash = "7aab7f6e5ed84acb2b2bd1b0ecc6bae78dfa1cd80d1664e62de8d36d6c081e4f" },

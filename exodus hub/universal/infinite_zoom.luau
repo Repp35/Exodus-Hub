@@ -19,13 +19,18 @@ local function findKitCamera()
   end
   local okCamera, camera = pcall(require, cameraModule)
   local okInput, input = pcall(require, inputModule)
-  if okCamera and type(camera) == "table" and okInput and type(input) == "table" and type(input.BeginTouch) == "function" and type(input.EndTouch) == "function" then
+  if
+    okCamera
+    and type(camera) == "table"
+    and okInput
+    and type(input) == "table"
+    and type(input.BeginTouch) == "function"
+    and type(input.EndTouch) == "function"
+  then
     kitCamera, kitInput = camera, input
   end
 end
-local function isThirdPerson()
-  return player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic
-end
+local function isThirdPerson() return player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic end
 local function updateLimits()
   if not isThirdPerson() then
     return
