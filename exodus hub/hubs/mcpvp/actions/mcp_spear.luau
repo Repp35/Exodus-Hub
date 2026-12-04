@@ -126,7 +126,11 @@ local function observeImpulse(probe, impulse)
   local delay = math.clamp(os.clock() - probe.at, 0, 0.5)
   local previous = calibration[key]
   if previous and math.abs(previous.horizontal - strength) <= math.max(2, strength * 0.15) then
-    calibration[key] = { horizontal = (previous.horizontal + strength) * 0.5, vertical = (previous.vertical + impulse.Y) * 0.5, delay = math.max(delay, previous.delay * 0.75 + delay * 0.25) }
+    calibration[key] = {
+      horizontal = (previous.horizontal + strength) * 0.5,
+      vertical = (previous.vertical + impulse.Y) * 0.5,
+      delay = math.max(delay, previous.delay * 0.75 + delay * 0.25),
+    }
   else
     calibration[key] = { horizontal = strength, vertical = impulse.Y, delay = delay }
   end
@@ -360,7 +364,12 @@ function Spear.feedback(kind, impulse, character)
     return
   end
   local current = action and action.phase == "confirm" and action or manualProbe
-  if not current or character ~= nil and character ~= current.character or os.clock() - current.at > (current == action and 2 or 0.75) or flat:Dot(current.direction) < 0.98 then
+  if
+    not current
+    or character ~= nil and character ~= current.character
+    or os.clock() - current.at > (current == action and 2 or 0.75)
+    or flat:Dot(current.direction) < 0.98
+  then
     return
   end
   if os.clock() - current.at <= 0.75 then
