@@ -45,11 +45,11 @@ local function windMace(snap)
   return nil
 end
 local function weapon(snap)
-  if geometry.swordMode(snap) then
-    return nil
-  end -- held melee weapons retain their own input mode
   if geometry.stats(snap.tool).type == "spear" then
-    return spear.mace(snap)
+    local preferred = spear.mace(snap)
+    if preferred then
+      return preferred
+    end
   end
   if snap.tool and geometry.stats(snap.tool).type == "mace" then
     return snap.tool
@@ -179,13 +179,13 @@ local function opportunity(snap)
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
 function Mace.totemBlocked(snap)
+  if action and action.phase == "recover" and action.character == snap.character and action.selection == snap.selection then
+    return true
+  end
   if not Mace.canUse(snap) then
     return false
   end
   if action and action.selection == snap.selection then
-    if action.phase == "recover" then
-      return false
-    end
     return target.mace(snap, action.tool, true) ~= nil
   end
   if opportunity(snap) then
@@ -196,9 +196,8 @@ function Mace.totemBlocked(snap)
 end
 function Mace.confirmHit(snap, blocked, value, operation)
   if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
-    -- Early native clicks may still be awaiting feedback when the legal-contact
-    -- retry is submitted. Accept feedback from this approach, not a previous one.
-    if operation and operation.at < (action.startedAt or action.at) then
+    -- Only feedback attributed to this submitted click can confirm the smash.
+    if operation ~= action.operation then
       return false
     end
     if value and action.chosen.character ~= value.character then
@@ -206,33 +205,28 @@ function Mace.confirmHit(snap, blocked, value, operation)
     end
     action.confirmed = not blocked
     action.rejected = blocked == true
+    spent = not blocked
     return true
   end
   return false
 end
 function Mace.prepare(snap)
   observeFall(snap)
-  if action and snap.now - action.at >= 3 then
-    clear(snap)
-    return false
-  end
-  if not Mace.canUse(snap) then
-    clear(snap)
-    return false
-  end
-  if action and action.selection ~= snap.selection then
+  if not enabled() or inventory.manual() or action and (action.character ~= snap.character or action.selection ~= snap.selection) then
     clear(snap)
     return false
   end
   if action and action.phase == "recover" then
-    if action.confirmed then
-      clear(snap)
-      return false
-    end
-    -- Only wait for hit feedback; a missed swing is not a successful smash.
-    if snap.now - action.at < 1 / 15 then
+    -- Landing or leaving reach does not acknowledge the submitted click.
+    native.attackPending(snap)
+    if action.operation.status == "pending" then
       return true
     end
+    spent = action.operation.status == "confirmed"
+    clear(snap)
+    return false
+  end
+  if not Mace.canUse(snap) or action and snap.now - action.startedAt >= 3 then
     clear(snap)
     return false
   end
@@ -310,7 +304,6 @@ function Mace.strike(snap)
     sent, operation = native.smash(snap, chosen, direction)
   end
   if operation then
-    spent = true
     local engaged = target.engage(snap, chosen, "mace")
     if engaged then
       chosen = engaged

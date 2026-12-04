@@ -184,8 +184,7 @@ function Runtime.bind(loaded)
           return
         end
         local swordMode = loaded.mcpgeometry.swordMode(snap)
-        if swordMode then
-          loaded.mcpmace.releaseAttack()
+        if swordMode and not loaded.mcpmace.busy() and not loaded.mcpmace.inRange(snap) then
           native.renderAim(snap, dt, "melee")
         else
           native.clearAim("melee")

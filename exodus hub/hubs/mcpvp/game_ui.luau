@@ -28,8 +28,8 @@ local miniBalls = {
   },
   { title = "Vento no pé", label = "VENTO", action = "onWindFeet", prefix = "MCWindFeetBall", description = "Lança uma Carga de Vento no pé por toque." },
   {
-    title = "Quebrar bloco",
-    label = "QUEBRAR",
+    title = "Picareta",
+    label = "PICARETA",
     action = "onBreakBlock",
     prefix = "MCBreakBlockBall",
     description = "Quebra um bloco com a picareta e volta ao item anterior.",
@@ -134,13 +134,10 @@ GameUI.definition = {
           column = 2,
           components = {
             {
-              kind = "keybind",
-              title = "Quebrar bloco",
-              action = "onBreakBlock",
-              key = "onBreakBlockKeybind",
-              shortcutKey = "onBreakBlockKeybind",
-              desktopOnly = true,
-              childrenExpanded = true,
+              kind = "toggle",
+              title = "Mini UI Picareta",
+              key = "MCBreakBlockBallVisible",
+              mobileOnly = true,
               description = "Quebra um bloco com a picareta e volta ao item anterior.",
             },
             {
@@ -324,6 +321,7 @@ GameUI.__config = {
     "MCAppleBallY",
     "MCEatAppleBallVisible",
     "MCSpearBallVisible",
+    "onBreakBlockKeybind",
   },
 }
 for _, ball in ipairs(miniBalls) do
@@ -340,7 +338,12 @@ for _, page in ipairs(GameUI.definition.pages) do
     local components = {}
     for _, control in ipairs(section.components) do
       components[#components + 1] = control
-      if not control.parentKey and not control.parentAction and (control.kind == "toggle" or control.kind == "keybind") then
+      if
+        control.key ~= "MCBreakBlockBallVisible"
+        and not control.parentKey
+        and not control.parentAction
+        and (control.kind == "toggle" or control.kind == "keybind")
+      then
         local key = control.shortcutKey or (control.key or control.action) .. "Keybind"
         control.shortcutKey = key
         GameUI.__config.schema[key], GameUI.__config.defaults[key] = "keyCode", Enum.KeyCode.Unknown
@@ -349,27 +352,41 @@ for _, page in ipairs(GameUI.definition.pages) do
         end
       end
       for _, ball in ipairs(miniBalls) do
-        if control.key and control.key == ball.key or control.action and control.action == ball.action then
-          components[#components + 1] = {
-            kind = "toggle",
-            title = ball.key and "Mostrar botão na tela" or ball.title,
-            key = ball.visibleKey,
-            parentKey = ball.key,
-            mobileOnly = true,
-            description = "Mostra o botão flutuante desta função.",
-          }
+        local visibilityControl = control.key == ball.visibleKey
+        if visibilityControl or control.key and control.key == ball.key or control.action and control.action == ball.action then
+          if not visibilityControl then
+            components[#components + 1] = {
+              kind = "toggle",
+              title = ball.key and "Mini UI" or "Mini UI " .. ball.title,
+              key = ball.visibleKey,
+              parentKey = ball.key,
+              mobileOnly = true,
+              description = "Mostra o botão flutuante desta função.",
+            }
+          end
           components[#components + 1] = {
             kind = "slider",
             title = "Tamanho",
             key = ball.scaleKey,
             parentKey = ball.visibleKey,
+            visibleWhen = ball.visibleKey,
             mobileOnly = true,
             min = 0.5,
             max = 2,
             increment = 0.05,
             valueName = "x",
           }
-          components[#components + 1] = { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = ball.visibleKey, mobileOnly = true }
+          components[#components + 1] =
+            { kind = "toggle", title = "Formato quadrado", key = ball.squareKey, parentKey = ball.visibleKey, visibleWhen = ball.visibleKey, mobileOnly = true }
+          components[#components + 1] = {
+            kind = "toggle",
+            title = "Travar posição",
+            description = "Fixa a posição sem desativar o botão.",
+            key = ball.scaleKey .. "Locked",
+            parentKey = ball.visibleKey,
+            visibleWhen = ball.visibleKey,
+            mobileOnly = true,
+          }
         end
       end
     end
@@ -380,6 +397,9 @@ function GameUI.setup() return true end
 GameUI.translations = {
   ["en-US"] = {
     ["Tamanho"] = "Size",
+    ["Picareta"] = "Pickaxe",
+    ["PICARETA"] = "PICKAXE",
+    ["Mini UI Picareta"] = "Pickaxe Mini UI",
     ["Mostra o botão flutuante desta função."] = "Show the floating button for this feature.",
     ["MAÇÃ"] = "APPLE",
     ["TRAVA"] = "LOCK",

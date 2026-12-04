@@ -126,14 +126,15 @@ function Combat.prepare(snap)
     enter("apple")
     return
   end
-  if geometry.swordMode(snap) and not shield.busy() then
-    mace.releaseAttack()
-  end
   -- Observers run even while another action owns input. Nothing advances twice per frame.
   supplies.observe(snap)
   apple.observe(snap)
   pearl.observe(snap)
   native.attackPending(snap) -- service acknowledgements without stalling another feature
+  if mace.state() == "recover" and mace.prepare(snap) then
+    enter("mace")
+    return
+  end
   if shield.busy() and shield.prepare(snap) then
     enter("shield")
     return
@@ -151,9 +152,7 @@ function Combat.prepare(snap)
     enter("supplies")
     return
   end
-  if not geometry.swordMode(snap) then
-    mace.observe(snap)
-  end
+  mace.observe(snap)
   if pearl.pursuing() or not native.manualItem(snap) then
     pearl.prepare(snap)
     if pearl.busy() then
@@ -170,7 +169,7 @@ function Combat.prepare(snap)
     return
   end
   -- A valid mace contact is more urgent than inventory maintenance.
-  if not geometry.swordMode(snap) and mace.canUse(snap) and mace.prepare(snap) then
+  if mace.canUse(snap) and mace.prepare(snap) then
     enter("mace")
     -- Submit an already legal contact before simulation; PostSimulation catches new contacts.
     mace.strike(snap)
@@ -207,7 +206,7 @@ function Combat.strike(snap)
   if snap.character ~= character or native.blocked(snap) then
     return
   end
-  if not geometry.swordMode(snap) and (phase == "mace" or mace.canUse(snap)) then
+  if phase == "mace" or mace.canUse(snap) then
     if not spear.busy() and not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not mace.windBusy() then
       mace.strike(snap)
     end
