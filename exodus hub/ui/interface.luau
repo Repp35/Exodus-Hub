@@ -22,6 +22,7 @@ local function mount(options, preview)
   deps.BeforePresent, deps.Information = options.beforePresent, options.information
   deps.MiniScale = options.miniScale
   deps.MiniLocked = options.miniLocked
+  deps.MiniAllowed = options.miniAllowed
   if active then
     active.destroy()
     active = nil
@@ -43,6 +44,7 @@ local function mount(options, preview)
   context.inputDefinition = hubUI.input or {}
   context.abilityKeys = hubUI.abilityKeys or {}
   context.miniBalls = hubUI.miniBalls or {}
+  context.miniOccluder = hubUI.miniOccluder
   context.notifications = deps.Notifications.create(context)
   context.notifications.layer()
   context.cornerNotifications = deps.CornerNotifications.create(context)

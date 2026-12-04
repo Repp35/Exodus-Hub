@@ -5,6 +5,8 @@ import json
 import re
 import hashlib
 import math
+import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_AUTHOR = 'deltapolinha_2915'
@@ -77,10 +79,39 @@ def render(profiles):
 def tokens(text):
     return [part for part in re.findall(r'--[^\n]*|"(?:\\.|[^"\\])*"|[^\s]', text) if (not part.startswith('--') or part.startswith('--!')) and part != ',']
 
+def data_literal(value):
+    if isinstance(value, dict):
+        return '{ ' + ', '.join(f'[{json.dumps(key, ensure_ascii=False)}] = {data_literal(item)}' for key, item in value.items()) + ' }'
+    if isinstance(value, list):
+        return '{ ' + ', '.join(data_literal(item) for item in value) + ' }'
+    return literal(value)
+
+def generate_data(check):
+    # JSON data travels through the same verified module/package path as code.
+    changed = []
+    for path in sorted((ROOT / 'hubs').rglob('*.data.json')):
+        if 'indeed' in path.relative_to(ROOT).parts:
+            continue
+        output = path.with_name(path.name.removesuffix('.data.json') + '.luau')
+        payload = json.loads(path.read_text())
+        expected = ('--!optimize 2\n-- Generated from ' + path.name + '.\n'
+                    'local Data = {}\nData.value = ' + data_literal(payload) + '\n'
+                    'function Data.setup() return true end\n'
+                    'Data.__contract = { provides = { "setup" }, data = { "value" }, requires = {} }\nreturn Data\n')
+        if check:
+            if not output.exists() or tokens(output.read_text()) != tokens(expected):
+                raise SystemExit(f'{output.name} is stale. Run build_hub_catalog.py.')
+        elif not output.exists() or tokens(output.read_text()) != tokens(expected):
+            output.write_text(expected)
+            changed.append(output)
+    if changed:
+        subprocess.run([sys.executable, str(ROOT / 'indeed/formatter.py'), '--in-place', *map(str, changed)], check=True)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
+    generate_data(args.check)
     import sys
     sys.path.insert(0, str(ROOT / 'indeed/checks'))
     from ui_boundary import violations

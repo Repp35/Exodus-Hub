@@ -16,6 +16,7 @@ local jumpAction, sprintAction, resumeAction
 local holdingUse, itemLock
 local pendingAttacks, visualHits = {}, {}
 local libraries = {}
+local useFunction, useTables
 local function releaseStaleInput()
   if dispatching and os.clock() >= dispatchUntil then
     if restoreAim then
@@ -246,6 +247,40 @@ local function selectable(snap, tool)
     end
   end
   return false
+end
+function Native.equipStoredPotion(snap, tool)
+  local class = tool and tool:GetAttribute("ClassItem")
+  if (class ~= "StrengthPotion" and class ~= "SpeedPotion") or not Native.canUse(snap, tool) or inventory.manual() or itemLock then
+    return false
+  end
+  if snap.character:FindFirstChildOfClass("Tool") == tool then
+    snap.tool = tool
+    return true
+  end
+  if tool.Parent ~= player:FindFirstChild("Backpack") then
+    return false
+  end
+  local slots, stored = inventory.slots(), false
+  for slot = 10, 36 do
+    if slots and slots[slot] == tool then
+      stored = true
+      break
+    end
+  end
+  if not stored then
+    return false
+  end
+  -- ItemClient.use reads the held Tool, not its hotbar slot. Preserve the
+  -- native slot table and inventory visibility; server effect confirms Use.
+  expected = tool
+  local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
+  if not ok or snap.character:FindFirstChildOfClass("Tool") ~= tool then
+    expected = nil
+    return false
+  end
+  snap.tool = tool
+  attackClock.observe(snap)
+  return true
 end
 function Native.restore(snap, previous, exact, selection)
   if inventory.manual() then
@@ -709,26 +744,64 @@ function Native.smash(snap, value, _direction)
   end
   return submitAttack(live, value, direction, "mace")
 end
-function Native.canUse(snap, tool)
-  local class = tool and tool:GetAttribute("ClassItem")
-  if type(class) ~= "string" or not tool.Parent or not potionAllowed(snap, tool) or (tonumber(tool:GetAttribute("Count")) or 0) < 1 or Native.blocked(snap) then
-    return false
+local function itemDelay(snap, tool)
+  if not tool or not tool.Parent or (tonumber(tool:GetAttribute("Count")) or 1) < 1 then
+    return nil
+  end
+  local class = tool:GetAttribute("ClassItem")
+  if class == nil and tool.Name == "Gold Apple" then
+    class = "GoldenApple"
+  end
+  if type(class) ~= "string" then
+    return nil
   end
   local config = library("GameConfig")
   local item = config and config.Items and config.Items[class]
   local cooldown = math.max((tonumber(item and item.useDelay) or 0.35) + 0.01, (tonumber(item and item.cooldown) or 0) - 0.02)
   local usedAt = lastUse[class] or -math.huge
-  -- ItemClient also sees manual uses. Its per-class timestamps are shared with
-  -- the native input path, so a hub command cannot outlive a manual cooldown.
-  for _, value in pairs(bridge.upvalues(bridge.get("use")) or {}) do
-    if type(value) == "table" and type(value[class]) == "number" then
+  local fn = bridge.get("use")
+  if fn ~= useFunction or not useTables then
+    useFunction, useTables = fn, {}
+    for _, value in pairs(bridge.upvalues(fn) or {}) do
+      if type(value) == "table" then
+        useTables[#useTables + 1] = value
+      end
+    end
+  end
+  -- Keep the native timestamp tables by reference; no executor upvalue scan per frame.
+  for _, value in ipairs(useTables) do
+    if type(value[class]) == "number" then
       usedAt = math.max(usedAt, value[class])
     end
   end
-  if snap.now - usedAt < cooldown then
-    return false
+  return math.max(0, usedAt + cooldown - snap.now, (tonumber(player:GetAttribute("ItemCooldown_" .. class)) or 0) - workspace:GetServerTimeNow())
+end
+function Native.canUse(snap, tool)
+  local remaining = itemDelay(snap, tool)
+  return remaining ~= nil and remaining <= 0 and potionAllowed(snap, tool) and not Native.blocked(snap)
+end
+function Native.commandDelay(snap, kind)
+  if kind == "spear" then
+    local tool = Native.find(snap, "spear", true)
+    if not tool or (tonumber(tool:GetAttribute("Lunge")) or 0) <= 0 then
+      return nil
+    end
+    local speed = math.max(0.05, geometry.stats(snap.tool).speed or 4)
+    return math.max(0, (1 - Native.charge(snap)) / speed, lastAttack + 1 / 15 - snap.now)
   end
-  return (tonumber(player:GetAttribute("ItemCooldown_" .. class)) or 0) <= workspace:GetServerTimeNow()
+  local class = kind == "wind" and "WindCharge" or (kind == "pearl" or kind == "pursue") and "Pearl"
+  if class then
+    return itemDelay(snap, Native.find(snap, class, true))
+  end
+  if kind == "apple" then
+    for slot, tool in pairs(inventory.slots() or {}) do
+      if slot <= 9 and tool.Name == "Gold Apple" then
+        return itemDelay(snap, tool)
+      end
+    end
+    return nil
+  end
+  return kind == "mine" and 0 or nil
 end
 function Native.use(snap, tool, direction)
   if not Native.canUse(snap, tool) or not Native.equip(snap, tool) then
@@ -901,6 +974,7 @@ function Native.teardown()
   end
   hooked, original, hooker = nil, nil, nil
   Native.reset()
+  useFunction, useTables = nil, nil
   table.clear(libraries)
 end
 Native.__contract = {
@@ -911,6 +985,7 @@ Native.__contract = {
     "find",
     "hasTotem",
     "equip",
+    "equipStoredPotion",
     "lockItem",
     "unlockItem",
     "charge",
@@ -931,6 +1006,7 @@ Native.__contract = {
     "breakShield",
     "lunge",
     "canUse",
+    "commandDelay",
     "use",
     "useState",
     "beginUse",

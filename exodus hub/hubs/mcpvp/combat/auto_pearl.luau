@@ -52,6 +52,15 @@ function Pearl.cancelPrepared(snap)
     discard(snap, "cancelled")
   end
 end
+function Pearl.releaseInput(snap)
+  if shot and shot.phase == "equip" then
+    discard(snap, "manual_action")
+  elseif shot then
+    -- Keep observing an already thrown pearl without restoring over a new item.
+    shot.restored = true
+  end
+  pursuit = nil
+end
 function Pearl.cancelEscape(snap)
   if shot and shot.escape and shot.phase == "equip" then
     restore(snap)
@@ -62,7 +71,14 @@ local function abandon(snap, value) target.abandon(snap, value) end
 local function chaseWeapon(snap) return geometry.melee(snap.tool) and not geometry.gliding(snap) and not geometry.inWeb(snap) and not native.manualItem(snap) end
 function Pearl.trackRange(snap)
   local value = target.current(snap)
-  if not utils.getConfigValue("MCAutoPearl") or not value or not target.initiated(snap, value) or not chaseWeapon(snap) or shot or pursuit then
+  if
+    not utils.getConfigValue("MCAutoPearl")
+    or not value
+    or not target.initiated(snap, value)
+    or not chaseWeapon(snap)
+    or shot and shot.phase ~= "flight"
+    or pursuit
+  then
     rangeState = nil
     return
   end
@@ -137,7 +153,10 @@ function Pearl.observe(snap)
   -- Observe landing while restoring as well: close pearls can arrive before equip replication.
   if shot.landing then
     local teleport = snap.character:GetAttribute("PearlTeleportAt")
-    local arrived = type(teleport) == "number" and teleport ~= shot.teleport and teleport >= shot.serverRequestAt - 0.1
+    local arrived = type(teleport) == "number"
+      and teleport ~= shot.teleport
+      and teleport >= shot.serverRequestAt - 0.1
+      and (not shot.projectileId or shot.projectileEnded == true)
     local result = actions.resolve(shot.landing, snap, arrived and true or nil)
     if result ~= nil then
       shot.arrived, shot.landed = result, true
@@ -178,7 +197,13 @@ function Pearl.observe(snap)
     retryAt = snap.now + (arrived and 0 or 0.1)
   end
 end
-function Pearl.projectile(action, _id, kind, position, velocity, acceleration, resistance)
+function Pearl.projectile(action, id, kind, position, velocity, acceleration, resistance)
+  if action == "ProjectileEnd" then
+    if shot and shot.projectileId == id then
+      shot.projectileEnded = true
+    end
+    return
+  end
   if
     action ~= "Projectile"
     or kind ~= "Pearl"
@@ -201,7 +226,7 @@ function Pearl.projectile(action, _id, kind, position, velocity, acceleration, r
   if elapsed > 0 and elapsed < 1 then
     measuredLatency = elapsed
   end
-  shot.calibrated = true
+  shot.calibrated, shot.projectileId = true, id
   local movement, direction = shot.requestVelocity, shot.plan.direction
   local perpendicular = movement - direction * movement:Dot(direction)
   if perpendicular.Magnitude > 0.15 then
@@ -393,8 +418,11 @@ function Pearl.launch(snap, route, escaping)
   if escaping and (native.hasTotem(snap) or not target.initiated(snap)) then
     return false
   end
-  if shot or not route or snap.now < retryAt or not eligible(snap) then
+  if shot and shot.phase ~= "flight" or not route or snap.now < retryAt or not eligible(snap) then
     return false
+  end
+  if shot then
+    discard(snap, "new_throw")
   end
   shot = actions.create(snap, "pearl", {
     phase = "equip",
@@ -407,8 +435,8 @@ function Pearl.launch(snap, route, escaping)
   })
   return true
 end
-function Pearl.throw(snap)
-  if shot then
+function Pearl.throw(snap, deadline)
+  if shot and shot.phase ~= "flight" then
     return false
   end
   local route = { direction = snap.camera.CFrame.LookVector, origin = units.toBlocks(snap.eye), duration = 6 }
@@ -416,6 +444,7 @@ function Pearl.throw(snap)
     return false
   end
   shot.manual = true
+  shot.equipDeadline = deadline or snap.now + 0.4
   advance(snap)
   return true
 end
@@ -471,7 +500,7 @@ function Pearl.prepare(snap)
     return
   end
   if pursuit then
-    if pursuit.character ~= snap.character or pursuit.selection ~= snap.selection then
+    if pursuit.character ~= snap.character or pursuit.selection ~= snap.selection or snap.now > pursuit.deadline then
       pursuit = nil
       return
     end
@@ -501,6 +530,7 @@ function Pearl.prepare(snap)
     end
     if Pearl.launch(snap, route) then
       shot.chosen, shot.pursuit = value, true
+      shot.equipDeadline = pursuit.deadline
       -- One press owns one shot, including its confirmation and flight.
       pursuit = nil
       advance(snap)
@@ -509,14 +539,23 @@ function Pearl.prepare(snap)
   end
 end
 function Pearl.pursuing() return pursuit ~= nil end
-function Pearl.pursue(snap)
+function Pearl.pursue(snap, deadline)
   local value = target.recent(snap)
-  if not value or pursuit or shot or snap.now < retryAt or not eligible(snap) then
+  if not value or pursuit or shot and shot.phase ~= "flight" or snap.now < retryAt or not eligible(snap) then
     return false
+  end
+  if shot then
+    discard(snap, "new_pursuit")
   end
   rangeState, retryAt = nil, 0
   target.pursue(snap, value)
-  pursuit = { value = value, character = snap.character, selection = snap.selection, weapon = native.weapon(snap, value) or snap.tool }
+  pursuit = {
+    value = value,
+    character = snap.character,
+    selection = snap.selection,
+    weapon = native.weapon(snap, value) or snap.tool,
+    deadline = deadline or snap.now + 0.4,
+  }
   Pearl.prepare(snap)
   return true
 end
@@ -537,6 +576,7 @@ Pearl.__contract = {
     "advance",
     "escaping",
     "cancelPrepared",
+    "releaseInput",
     "cancelEscape",
     "aim",
     "throw",

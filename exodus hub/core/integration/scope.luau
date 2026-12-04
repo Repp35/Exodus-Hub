@@ -183,6 +183,7 @@ function GameScope.create(loaded, profile, bindings)
             options = table.clone(options or {})
             options.miniScale = bindings and bindings.miniScale or options.miniScale
             options.miniLocked = bindings and bindings.miniLocked or options.miniLocked
+            options.miniAllowed = bindings and bindings.miniAllowed or options.miniAllowed
             return callback(ability, options)
           end
         elseif source == "ui" and method == "createMini" then
@@ -315,9 +316,28 @@ function GameScope.create(loaded, profile, bindings)
     local result = copy(definition)
     for field in pairs(result) do
       assert(
-        ({ pages = true, pageOrder = true, miniBalls = true, additions = true, createActions = true, input = true, abilityKeys = true, combatUI = true })[field],
+        ({
+          pages = true,
+          pageOrder = true,
+          miniBalls = true,
+          additions = true,
+          createActions = true,
+          input = true,
+          abilityKeys = true,
+          combatUI = true,
+          miniOccluder = true,
+        })[field],
         "Unknown game UI field: " .. tostring(field)
       )
+    end
+    if result.miniOccluder then
+      assert(
+        type(result.miniOccluder) == "table" and type(result.miniOccluder.screen) == "string" and type(result.miniOccluder.panel) == "string",
+        "Invalid Mini UI occluder"
+      )
+      for key in pairs(result.miniOccluder) do
+        assert(key == "screen" or key == "panel", "Unknown Mini UI occluder field")
+      end
     end
     local ownPages = {}
     for _, page in ipairs(result.pages or {}) do

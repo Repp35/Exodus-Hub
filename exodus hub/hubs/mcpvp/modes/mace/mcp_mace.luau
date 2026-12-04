@@ -38,6 +38,15 @@ function Mace.reset(manual)
   windAction, visualAim = nil, nil
   clear(snap)
 end
+function Mace.interrupt()
+  finishWindAim()
+  if windAction and windAction.phase ~= "landing" then
+    cycle.cancel(windAction, nil, "manual_override")
+    windAction = nil
+  end
+  visualAim = nil
+  clear(nil)
+end
 function Mace.busy() return action ~= nil end
 function Mace.state() return action and action.phase or "idle" end
 local function windMace(snap)
@@ -129,7 +138,7 @@ function Mace.canUse(snap)
     and snap.character:GetAttribute("InWater") ~= true
     and snap.character:GetAttribute("InLava") ~= true
 end
-function Mace.throwWind(snap)
+function Mace.throwWind(snap, deadline)
   if windAction or action or inventory.manual() or native.blocked(snap) then
     return false
   end
@@ -137,17 +146,50 @@ function Mace.throwWind(snap)
   if not tool or not native.canUse(snap, tool) then
     return false
   end
+  local window = math.min(0.4, math.max(0, (deadline or snap.now + 0.4) - snap.now))
+  local landing = geometry.windLanding(snap, window)
+  if landing == nil then
+    return false
+  end
   windAction = cycle.create(snap, "wind", tool)
   -- Wind is a selected item, not a temporary path back to a mace.
   windAction.previous = tool
+  windAction.equipDeadline = snap.now + window
+  if landing > 0 then
+    windAction.phase, windAction.landDeadline = "landing", snap.now + window
+  end
   Mace.windStep(snap)
   return true
 end
 function Mace.windBusy() return windAction ~= nil end
+function Mace.windWaiting() return windAction ~= nil and windAction.phase == "landing" end
 function Mace.windStep(snap)
   local current = windAction
   if not current then
     return false
+  end
+  if current.phase == "landing" then
+    if
+      snap.now > current.landDeadline
+      or current.character ~= snap.character
+      or current.selection ~= snap.selection
+      or not native.canUse(snap, current.tool)
+    then
+      cycle.cancel(current, nil, "landing_cancelled")
+      windAction = nil
+      return false
+    end
+    if geometry.windLanding(snap, 0) ~= 0 then
+      if snap.now >= (current.recheckAt or 0) then
+        current.recheckAt = snap.now + 0.05
+        if geometry.windLanding(snap, current.landDeadline - snap.now) == nil then
+          cycle.cancel(current, nil, "landing_lost")
+          windAction = nil
+        end
+      end
+      return false
+    end
+    current.phase = "equip"
   end
   if current.phase == "confirm" then
     local result = native.useState(snap, current)
@@ -297,7 +339,7 @@ function Mace.prepare(snap)
     return true
   end
   snap.tool = action.tool
-  if windAction and not windAction.requestAt then
+  if windAction and not windAction.requestAt and windAction.phase ~= "landing" then
     -- A queued wind must not run after the contact that took its place.
     cycle.cancel(windAction, nil, "mace_contact")
     windAction = nil
@@ -436,6 +478,8 @@ Mace.__contract = {
     "noteAttack",
     "throwWind",
     "windBusy",
+    "windWaiting",
+    "interrupt",
     "windStep",
     "inRange",
     "totemBlocked",
@@ -476,7 +520,7 @@ Mace.__contract = {
       "renderAim",
       "clearAim",
     },
-    Geometry = { "inWeb", "grounded", "gliding", "maceKind", "stats", "melee", "windCharge", "maceDirection", "point", "swordMode", "blocking" },
+    Geometry = { "inWeb", "grounded", "gliding", "maceKind", "stats", "melee", "windCharge", "windLanding", "maceDirection", "point", "swordMode", "blocking" },
     Target = { "mace", "engage" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },

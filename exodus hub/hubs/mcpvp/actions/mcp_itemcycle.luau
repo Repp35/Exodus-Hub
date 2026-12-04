@@ -3,6 +3,53 @@
 -- Shared equip -> submit once -> confirm -> restore machine for consumables.
 local Cycle = {}
 local native, inventory, actions, utils
+local visual
+local function clearVisual()
+  local current = visual
+  visual = nil
+  if current and workspace.CurrentCamera == current.camera then
+    current.camera.CFrame = CFrame.new(current.camera.CFrame.Position) * current.original
+  end
+end
+local function lookDown(action, snap)
+  clearVisual()
+  local original, direction = snap.camera.CFrame.Rotation, Vector3.new(0, -1, 0)
+  local axis = original.LookVector:Cross(direction)
+  if axis.Magnitude < 1e-6 then
+    axis = original.UpVector
+  end
+  local angle = math.acos(math.clamp(original.LookVector:Dot(direction), -1, 1))
+  visual = {
+    action = action,
+    camera = snap.camera,
+    character = snap.character,
+    original = original,
+    down = CFrame.fromAxisAngle(axis.Unit, angle) * original,
+    elapsed = 0,
+    deadline = snap.now + 0.4,
+  }
+end
+function Cycle.renderAim(snap, dt)
+  local current = visual
+  if not current then
+    return false
+  end
+  if current.character ~= snap.character or current.camera ~= snap.camera or snap.now >= current.deadline then
+    clearVisual()
+    return false
+  end
+  current.elapsed += math.clamp(dt or 1 / 60, 0, 0.05)
+  local elapsed = current.elapsed
+  local returning = elapsed >= 0.08
+  local alpha = math.clamp(returning and (elapsed - 0.08) / 0.1 or elapsed / 0.08, 0, 1)
+  local eased = alpha * alpha * (3 - 2 * alpha)
+  local rotation = returning and current.down:Lerp(current.original, eased) or current.original:Lerp(current.down, eased)
+  snap.camera.CFrame = CFrame.new(snap.camera.CFrame.Position) * rotation
+  if returning and alpha >= 1 then
+    clearVisual()
+  end
+  return true
+end
 function Cycle.setup(deps)
   native, inventory, actions, utils = deps.Native, deps.Inventory, deps.Actions, deps.Utils
   return true
@@ -14,6 +61,9 @@ function Cycle.create(snap, kind, tool, fields)
   return action
 end
 function Cycle.cancel(action, snap, reason)
+  if visual and visual.action == action then
+    clearVisual()
+  end
   if not action then
     return
   end
@@ -76,7 +126,12 @@ function Cycle.step(action, snap, direction, allowed)
   if not inventory.close() or native.blocked(snap) then
     return false
   end
-  if not native.equip(snap, action.tool) then
+  if action.stored then
+    if not native.equipStoredPotion(snap, action.tool) then
+      actions.cancel(action, snap.now, "stored_item_unavailable")
+      return Cycle.restore(action, snap)
+    end
+  elseif not native.equip(snap, action.tool) then
     return false
   end
   -- Native.equip confirms the actual held Tool; no arbitrary one-frame delay.
@@ -90,6 +145,9 @@ function Cycle.step(action, snap, direction, allowed)
       actions.resolve(action, snap, false, "input_rejected")
     end
   elseif native.beginUse(snap, action, direction, action.effect) then
+    if action.effect then
+      lookDown(action, snap)
+    end
     action.phase = "confirm"
   else
     actions.cancel(action, snap.now, "use_unavailable")
@@ -98,10 +156,10 @@ function Cycle.step(action, snap, direction, allowed)
   return false
 end
 Cycle.__contract = {
-  provides = { "setup", "create", "step", "restore", "cancel" },
+  provides = { "setup", "create", "step", "restore", "cancel", "renderAim" },
   requires = { Native = "mcpnative", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils" },
   requiresMethods = {
-    Native = { "holdUse", "restore", "useState", "equip", "blocked", "beginUse", "appleDuration" },
+    Native = { "holdUse", "restore", "useState", "equip", "equipStoredPotion", "blocked", "beginUse", "appleDuration" },
     Inventory = { "manual", "close" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "recordError" },

@@ -2,9 +2,13 @@
 --!optimize 2
 local Geometry = {}
 local units, world, players, weapons, boxes, shields, rules, gameConfig, collision
-local scene
+local scene, prediction
 local storage, nextScan = nil, 0
 local statCache = setmetatable({}, { __mode = "k" })
+local statScopes = setmetatable({}, { __mode = "k" })
+local statLifetime
+local statAttributes =
+  { VoxelWeapon = true, WeaponType = true, WeaponMaterial = true, SwordTier = true, AttackDamage = true, AttackSpeed = true, ReachBlocks = true }
 local EMPTY = {}
 local function library(name, methods)
   local source = storage:FindFirstChild(name)
@@ -39,27 +43,52 @@ function Geometry.ready()
   return weapons ~= nil and boxes ~= nil
 end
 function Geometry.setup(deps)
+  Geometry.teardown()
+  statLifetime = deps.Lifetime.scope()
   units, world, players = deps.Units, deps.Utils.getWorkspace(), game:GetService("Players")
   scene = deps.World
+  prediction = deps.Prediction
   storage, nextScan = game:GetService("ReplicatedStorage"), 0
   weapons, boxes, shields, rules, gameConfig, collision = nil, nil, nil, nil, nil, nil
   Geometry.ready()
   return true
 end
+function Geometry.teardown()
+  if statLifetime then
+    statLifetime.destroy()
+    statLifetime = nil
+  end
+  table.clear(statCache)
+  table.clear(statScopes)
+end
 function Geometry.stats(tool)
   if not tool or not Geometry.ready() then
     return EMPTY
+  end
+  local cached = statCache[tool]
+  if cached then
+    return cached
+  end
+  if statLifetime and not statScopes[tool] then
+    local child = statLifetime.child()
+    statScopes[tool] = child
+    child.connect(tool.AttributeChanged, function(attribute)
+      if statAttributes[attribute] then
+        statCache[tool] = nil
+      end
+    end)
+    child.connect(tool.Destroying, child.destroy)
+    child.add(function()
+      statScopes[tool], statCache[tool] = nil, nil
+    end)
   end
   local value = weapons.Stats(tool)
   if value == nil then
     return EMPTY
   end
   local reach = value.reachBlocks or units.toBlocks(value.reach)
-  local cached = statCache[tool]
-  if not cached or cached.type ~= value.type or cached.speed ~= value.speed or cached.reach ~= reach or cached.damage ~= value.damage then
-    cached = { type = value.type, speed = value.speed, reach = reach, damage = value.damage }
-    statCache[tool] = cached
-  end
+  cached = { type = value.type, speed = value.speed, reach = reach, damage = value.damage }
+  statCache[tool] = cached
   return cached
 end
 function Geometry.maceKind(tool)
@@ -116,6 +145,9 @@ function Geometry.webs() return scene.webs() end
 function Geometry.worldReach(tool) return units.toWorld(Geometry.stats(tool).reach or 3) end
 -- Potions require current physical support, not a possibly stale grounded attribute.
 function Geometry.potionGrounded(snap)
+  if snap.potionSupport ~= nil then
+    return snap.potionSupport
+  end
   if
     not Geometry.grounded(snap)
     or math.abs(snap.root.AssemblyLinearVelocity.Y) > units.toWorld(1 / 32)
@@ -128,10 +160,12 @@ function Geometry.potionGrounded(snap)
     or snap.character:GetAttribute("InWater") == true
     or snap.character:GetAttribute("InLava") == true
   then
+    snap.potionSupport = false
     return false
   end
   Geometry.ready()
   if not collision or type(collision.Collect) ~= "function" or type(collision.Support) ~= "function" then
+    snap.potionSupport = false
     return false
   end
   local ignored = table.clone(scene.characters(snap))
@@ -145,7 +179,45 @@ function Geometry.potionGrounded(snap)
   overlap.RespectCanCollide = true
   local position = snap.root.Position
   local surfaces = collision.Collect(world, position, Vector3.zero, overlap)
-  return collision.Support(position, surfaces, 0.001) ~= nil
+  snap.potionSupport = collision.Support(position, surfaces, 0.001) ~= nil
+  return snap.potionSupport
+end
+function Geometry.windLanding(snap, window)
+  if Geometry.potionGrounded(snap) then
+    return 0
+  end
+  if
+    not window
+    or window <= 0
+    or not collision
+    or type(collision.Support) ~= "function"
+    or type(collision.Collect) ~= "function"
+    or Geometry.gliding(snap)
+    or snap.root.AssemblyLinearVelocity.Y > 0
+    or snap.humanoid.Jump
+    or snap.humanoid.Sit
+    or snap.humanoid.PlatformStand
+    or snap.character:GetAttribute("LocalInWater") == true
+    or snap.character:GetAttribute("InWater") == true
+    or snap.character:GetAttribute("InLava") == true
+  then
+    return nil
+  end
+  local ray = scene.ray(snap, "landing")
+  local overlap = OverlapParams.new()
+  overlap.FilterType, overlap.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
+  overlap.FilterDescendantsInstances = ray.FilterDescendantsInstances
+  local actor = prediction.actor(snap.root, snap.character, nil, 0, ray, true)
+  local limit = math.min(window, 0.4)
+  for step = 1, math.ceil(limit / 0.025) do
+    local time = math.min(step * 0.025, limit)
+    local position = units.toWorld(actor.predict(time))
+    local surfaces = collision.Collect(world, position, Vector3.zero, overlap)
+    if collision.Support(position, surfaces, 0.001) ~= nil then
+      return time
+    end
+  end
+  return nil
 end
 function Geometry.falling(snap)
   return not Geometry.grounded(snap)
@@ -560,6 +632,7 @@ end
 Geometry.__contract = {
   provides = {
     "setup",
+    "teardown",
     "ready",
     "stats",
     "maceKind",
@@ -572,6 +645,7 @@ Geometry.__contract = {
     "webs",
     "worldReach",
     "potionGrounded",
+    "windLanding",
     "falling",
     "visible",
     "point",
@@ -590,7 +664,13 @@ Geometry.__contract = {
     "swordMode",
     "blocking",
   },
-  requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld" },
-  requiresMethods = { World = { "ray", "characters", "inWeb", "webs" }, Units = { "toWorld", "toBlocks", "offset" }, Utils = { "getWorkspace" } },
+  requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld", Prediction = "mcpmotion", Lifetime = "lifetime" },
+  requiresMethods = {
+    World = { "ray", "characters", "inWeb", "webs" },
+    Lifetime = { "scope" },
+    Prediction = { "actor" },
+    Units = { "toWorld", "toBlocks", "offset" },
+    Utils = { "getWorkspace" },
+  },
 }
 return Geometry

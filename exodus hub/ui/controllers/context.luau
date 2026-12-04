@@ -285,6 +285,7 @@ function Context.create(deps, deviceDesktop)
     observe = Utils.observeConfig,
     miniScale = deps.MiniScale,
     miniLocked = deps.MiniLocked,
+    miniAllowed = deps.MiniAllowed,
     notify = function(...) return context.notifications.toast(...) end,
     choices = deps.Model.getChoices,
     validateShortcut = function(key, binding) return context.actions.validateShortcut(key, binding) end,

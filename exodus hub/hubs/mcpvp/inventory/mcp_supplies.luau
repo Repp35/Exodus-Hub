@@ -5,6 +5,7 @@ local inventory, native, utils, cycle, geometry
 local owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
 local totemActive = false
 local depleted, ignored, editing, settleUntil = {}, {}, false, 0
+local storedRejected = {}
 local effects = { { key = "MCAutoStrength", class = "StrengthPotion", effect = "strength" }, { key = "MCAutoSpeed", class = "SpeedPotion", effect = "speed" } }
 local function enabled(key) return utils.getConfigValue(key) == true end
 local function alive(tool) return tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 end
@@ -34,6 +35,7 @@ function Supplies.setup(deps)
   return true
 end
 function Supplies.reset()
+  storedRejected = {}
   local snap = native.snapshot()
   cycle.cancel(potion, snap, "reset")
   owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
@@ -49,6 +51,12 @@ function Supplies.release()
   inventory.release()
 end
 function Supplies.busy() return inventory.busy() or potion ~= nil end
+function Supplies.rebase(snap)
+  layout, seen, depleted, ignored = {}, {}, {}, {}
+  editing, settleUntil = false, 0
+  snap.suppliesObserved = nil
+  Supplies.observe(snap)
+end
 local function servicePotion(snap)
   if not geometry.potionGrounded(snap) and potion.phase == "equip" then
     cycle.cancel(potion, snap, "airborne")
@@ -56,6 +64,9 @@ local function servicePotion(snap)
     return
   end
   if cycle.step(potion, snap, Vector3.new(0, -1, 0), utils.getConfigValue("MCAutoPotion") == true) then
+    if potion.stored and not potion.confirmed then
+      storedRejected[potion.effect] = true
+    end
     awaiting[potion.effect] = snap.now + (potion.confirmed and 0.5 or 1)
     potion = nil
   end
@@ -76,13 +87,14 @@ local function refill(snap, slots)
   end
   return false
 end
-local function beginPotion(snap, slots, effect, tool)
-  potion = cycle.create(snap, "potion", tool, { effect = effect.effect })
+local function beginPotion(snap, effect, tool, from)
+  potion = cycle.create(snap, "potion", tool, { effect = effect.effect, stored = from > 9 })
   servicePotion(snap)
   return true
 end
 local function synchronize(snap)
   if owner ~= snap.character then
+    storedRejected = {}
     owner, layout, seen, potion, awaiting = snap.character, {}, {}, nil, {}
     depleted, ignored, editing, settleUntil = {}, {}, false, 0
     totemActive = false
@@ -242,8 +254,11 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
         and snap.now >= (awaiting[effect.effect] or 0)
         and (tonumber(snap.character:GetAttribute("Effect_" .. effect.effect)) or 0) <= workspace:GetServerTimeNow()
       then
-        local tool = inventory.find(effect.class, 1, 9)
-        if tool and geometry.potionGrounded(snap) and beginPotion(snap, slots, effect, tool) then
+        local tool, from = inventory.find(effect.class, 1, 9)
+        if not tool and not storedRejected[effect.effect] then
+          tool, from = inventory.find(effect.class, 10, 36)
+        end
+        if tool and geometry.potionGrounded(snap) and beginPotion(snap, effect, tool, from) then
           return
         end
       end
@@ -258,13 +273,14 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   end
   inventory.close()
 end
+function Supplies.renderAim(snap, dt) return cycle.renderAim(snap, dt) end
 function Supplies.state() return potion and potion.phase or inventory.state() end
 Supplies.__contract = {
-  provides = { "state", "setup", "reset", "step", "observe", "manualEdit", "refillStep", "totemStep", "busy", "release" },
+  provides = { "renderAim", "state", "setup", "reset", "step", "observe", "rebase", "manualEdit", "refillStep", "totemStep", "busy", "release" },
   requires = { Inventory = "mcpinventory", Native = "mcpnative", Utils = "utils", Cycle = "mcpitemcycle", Geometry = "mcpgeometry" },
   requiresMethods = {
     Geometry = { "potionGrounded" },
-    Cycle = { "create", "step", "cancel" },
+    Cycle = { "create", "step", "cancel", "renderAim" },
     Inventory = { "manual", "slots", "find", "move", "close", "totem", "step", "busy", "reset", "release", "state" },
     Native = { "snapshot", "equip", "restore", "beginUse", "useState", "blocked", "manualItem" },
     Utils = { "getConfigValue", "recordError" },

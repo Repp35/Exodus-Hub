@@ -555,7 +555,7 @@ for _, mini in ipairs(GameUI.definition.miniBalls) do
   GameUI.__config.schema[mini.scaleKey] = "miniScale"
   GameUI.__config.schema[mini.squareKey] = "boolean"
   GameUI.__config.defaults[mini.scaleKey] = GameUI.__config.defaults[mini.scaleKey] or 1
-  GameUI.__config.defaults[mini.squareKey] = false
+  GameUI.__config.defaults[mini.squareKey] = true
 end
 
 for _, mini in ipairs(GameUI.definition.miniBalls) do

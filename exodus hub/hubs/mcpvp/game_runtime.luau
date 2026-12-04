@@ -2,8 +2,11 @@
 --!optimize 2
 local Runtime = {}
 local modules, scope, owner
+local dispatch
+local queued, commandSerial = {}, 0
 function Runtime.setup() return true end
 function Runtime.reset()
+  table.clear(queued)
   if not modules then
     return
   end
@@ -66,6 +69,7 @@ function Runtime.bind(loaded)
     if loaded.mcpapple.busy() then
       return
     end
+    loaded.mcporganizer.reset()
     loaded.mcpspear.reset(true)
     loaded.mcpshield.reset(true)
     loaded.mcpapple.reset(true)
@@ -130,6 +134,27 @@ function Runtime.bind(loaded)
         end
         return
       end
+      if next(queued) then
+        local ready = {}
+        for kind, request in pairs(queued) do
+          if request.character ~= snap.character or request.selection ~= snap.selection or snap.now > request.deadline then
+            queued[kind] = nil
+          else
+            local remaining = native.commandDelay(snap, kind)
+            if remaining == nil or remaining > request.deadline - snap.now then
+              queued[kind] = nil
+            elseif remaining <= 0 then
+              ready[#ready + 1] = { kind = kind, request = request }
+            end
+          end
+        end
+        table.sort(ready, function(a, b) return a.request.serial < b.request.serial end)
+        for _, entry in ipairs(ready) do
+          queued[entry.kind] = nil
+          dispatch(entry.kind, entry.request.deadline)
+        end
+        snap = snapshot() or snap
+      end
       if target.observe(snap) then
         native.clearAim()
         loaded.mcpmelee.reset()
@@ -144,7 +169,7 @@ function Runtime.bind(loaded)
       if not snap then
         return
       end
-      if loaded.mcpapple.busy() or loaded.mcpmining.busy() then
+      if loaded.mcpapple.busy() or loaded.mcpmining.busy() or loaded.mcporganizer.busy() then
         return
       end
       pearl.trackRange(snap)
@@ -169,7 +194,11 @@ function Runtime.bind(loaded)
       local snap = snapshot()
       if snap then
         melee.contact(snap)
-        if loaded.mcpapple.busy() or loaded.mcpmining.busy() then
+        if loaded.mcpapple.busy() or loaded.mcpmining.busy() or loaded.mcporganizer.busy() then
+          aim.observe(snap)
+          return
+        end
+        if supplies.renderAim(snap, dt) then
           aim.observe(snap)
           return
         end
@@ -213,11 +242,47 @@ function Runtime.bind(loaded)
   end)
   return { mode = "mcpvp" }
 end
-function Runtime.command(kind)
+dispatch = function(kind, deadline)
   if not modules or not modules.utils.isActive() then
     return false
   end
   local snap = modules.mcpnative.snapshot()
+  if snap and (kind == "wind" or kind == "pearl" or kind == "pursue" or kind == "spear") then
+    if modules.mcpapple.busy() or modules.mcpinventory.manual() then
+      return false
+    end
+    -- A manual utility claims input now. Old acknowledgements never queue it
+    -- or restore another item over it after their delayed feedback arrives.
+    modules.mcporganizer.reset()
+    modules.mcpmining.reset(true)
+    modules.mcpshield.reset(true)
+    modules.mcpspear.reset(true)
+    if kind == "wind" then
+      modules.mcpmace.reset(true)
+    else
+      modules.mcpmace.interrupt()
+    end
+    modules.autopearl.releaseInput(snap)
+    modules.mcpinventory.close(true)
+    modules.mcpsupplies.release()
+    modules.mcpsurvival.reset()
+    modules.mcpmelee.reset()
+    modules.mcpnative.clearAim()
+    snap = modules.mcpnative.snapshot() or snap
+    if kind == "wind" then
+      return modules.mcpmace.throwWind(snap, deadline)
+    elseif kind == "spear" then
+      return modules.mcpspear.request(snap)
+    end
+    modules.autopearl.reset(true)
+    if kind == "pursue" then
+      return modules.autopearl.pursue(snap, deadline)
+    end
+    return modules.autopearl.throw(snap, deadline)
+  end
+  if modules.mcporganizer.busy() then
+    return false
+  end
   if kind == "apple" and snap then
     if modules.mcpapple.busy() then
       return modules.mcpapple.request(snap)
@@ -238,15 +303,6 @@ function Runtime.command(kind)
   if modules.mcpapple.busy() or modules.mcpmining.busy() then
     return false
   end
-  if kind == "spear" and snap then
-    if modules.mcpshield.busy() or modules.mcpsupplies.busy() or modules.mcpsurvival.busy() or modules.mcpmace.busy() or modules.autopearl.busy() then
-      return false
-    end
-    return modules.mcpspear.request(snap)
-  end
-  if kind == "pursue" and snap then
-    return modules.autopearl.pursue(snap)
-  end
   if
     not snap
     or modules.mcpnative.blocked(snap)
@@ -264,13 +320,31 @@ function Runtime.command(kind)
   if kind == "mine" then
     return modules.mcpmining.request(snap)
   end
-  if kind == "wind" then
-    return modules.mcpmace.throwWind(snap)
-  end
-  if kind == "pearl" then
-    return modules.autopearl.throw(snap)
-  end
   return false
+end
+function Runtime.command(kind)
+  if not modules or not modules.utils.isActive() then
+    return false
+  end
+  local snap = modules.mcpnative.snapshot()
+  if not snap then
+    return false
+  end
+  if kind == "apple" and modules.mcpapple.busy() then
+    queued[kind] = nil
+    return dispatch(kind)
+  end
+  local remaining = modules.mcpnative.commandDelay(snap, kind)
+  queued[kind] = nil
+  if remaining == nil or remaining > 0.4 then
+    return false
+  end
+  if remaining > 0 then
+    commandSerial += 1
+    queued[kind] = { character = snap.character, selection = snap.selection, at = snap.now, deadline = snap.now + 0.4, serial = commandSerial }
+    return true
+  end
+  return dispatch(kind, snap.now + 0.4)
 end
 function Runtime.createAPI(loaded)
   local loadoutAt, loadout = -math.huge, {}
@@ -288,6 +362,7 @@ function Runtime.createAPI(loaded)
           if class == "Totem" then
             flags.totem = true
           end
+          flags.potion = flags.potion or class == "StrengthPotion" or class == "SpeedPotion"
           if slot <= 9 then
             local kind = loaded.mcpgeometry.stats(tool).type
             flags.melee = flags.melee or kind == "sword" or kind == "axe" or loaded.mcpgeometry.maceKind(tool) == "breach"
@@ -299,7 +374,6 @@ function Runtime.createAPI(loaded)
             flags.wind = flags.wind or class == "WindCharge"
             flags.pearl = flags.pearl or class == "Pearl"
             flags.apple = flags.apple or class == "GoldenApple" or tool.Name == "Gold Apple"
-            flags.potion = flags.potion or class == "StrengthPotion" or class == "SpeedPotion"
           end
         end
       end
@@ -315,6 +389,7 @@ function Runtime.createAPI(loaded)
         MCAutoPearl = flags.pearl,
         MCAutoTotem = flags.totem,
         MCAutoRefill = flags.inventory,
+        MCAutoOrganize = loaded.mcporganizer.available(character),
         MCAutoEscape = true,
         onStopPvP = true,
         onEatApple = flags.apple,
@@ -347,10 +422,12 @@ function Runtime.createAPI(loaded)
     createActions = function() return { states = { onEatApple = loaded.mcpapple.busy, onBreakBlock = loaded.mcpmining.busy } } end,
     getGameContext = function() return { state = loaded.mcpcombat.state(), actions = loaded.mcpaction.history(), nativeAuto = loaded.mcpbridge.autoState() } end,
     updateBlockers = {
+      function() return next(queued) ~= nil end,
       loaded.mcpspear.busy,
       loaded.mcpshield.busy,
       loaded.autopearl.pending,
       loaded.mcpsupplies.busy,
+      loaded.mcporganizer.busy,
       loaded.mcpsurvival.busy,
       loaded.mcpnative.busy,
       loaded.mcpapple.busy,

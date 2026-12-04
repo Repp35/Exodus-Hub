@@ -8,6 +8,102 @@ function Controller.create(context)
   local utils, controls = context.deps.State, context.deps.Controls
   local entries, order, automatic = {}, {}, {}
   local controller = {}
+  local miniParent = context.refs.screenGui
+  local occludingPanel, occludingScreen
+  local function panelVisible()
+    if not occludingPanel or not occludingScreen or not occludingScreen.Enabled then
+      return false
+    end
+    local ancestor = occludingPanel
+    while ancestor and ancestor ~= occludingScreen do
+      if ancestor:IsA("GuiObject") and not ancestor.Visible then
+        return false
+      end
+      ancestor = ancestor.Parent
+    end
+    if not ancestor then
+      return false
+    end
+    return true
+  end
+  local function occluded(position)
+    if not panelVisible() then
+      return false
+    end
+    local origin, size = occludingPanel.AbsolutePosition, occludingPanel.AbsoluteSize
+    return position.X >= origin.X and position.Y >= origin.Y and position.X < origin.X + size.X and position.Y < origin.Y + size.Y
+  end
+  if context.miniOccluder then
+    local definition = context.miniOccluder
+    miniParent = context.inst("ScreenGui", {
+      Name = "ExodusMiniLayer",
+      ResetOnSpawn = false,
+      IgnoreGuiInset = true,
+      ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+      Enabled = context.refs.screenGui.Enabled,
+      DisplayOrder = context.theme.DISPLAY_ORDER - 1,
+    })
+    miniParent:SetAttribute("ExodusLayer", true)
+    miniParent.Parent = context.playerGui
+    local layerScope = context.scope.child()
+    local scale = context.inst("UIScale", { Scale = context.refs.responsiveScale.Scale, Parent = miniParent })
+    layerScope.connect(context.refs.responsiveScale:GetPropertyChangedSignal("Scale"), function() scale.Scale = context.refs.responsiveScale.Scale end)
+    local watched
+    local function refreshLayer()
+      if not layerScope.alive then
+        return
+      end
+      miniParent.Enabled = context.refs.screenGui.Enabled
+      local covered = panelVisible()
+      miniParent.DisplayOrder = covered and math.max(-2147483648, occludingScreen.DisplayOrder - 1) or context.theme.DISPLAY_ORDER - 1
+    end
+    local function bindScreen()
+      if watched then
+        watched.destroy()
+        watched = nil
+      end
+      occludingScreen = context.playerGui:FindFirstChild(definition.screen)
+      occludingPanel = occludingScreen and occludingScreen:FindFirstChild(definition.panel, true)
+      if occludingScreen and occludingScreen:IsA("ScreenGui") then
+        watched = layerScope.child()
+        watched.connect(occludingScreen:GetPropertyChangedSignal("Enabled"), refreshLayer)
+        watched.connect(occludingScreen:GetPropertyChangedSignal("DisplayOrder"), refreshLayer)
+        watched.connect(occludingScreen.DescendantAdded, function(child)
+          if child.Name == definition.panel then
+            task.defer(bindScreen)
+          end
+        end)
+        watched.connect(occludingScreen.DescendantRemoving, function(child)
+          if child == occludingPanel then
+            task.defer(bindScreen)
+          end
+        end)
+        local ancestor = occludingPanel
+        while ancestor and ancestor ~= occludingScreen do
+          if ancestor:IsA("GuiObject") then
+            watched.connect(ancestor:GetPropertyChangedSignal("Visible"), refreshLayer)
+          end
+          ancestor = ancestor.Parent
+        end
+      else
+        occludingPanel, occludingScreen = nil, nil
+      end
+      refreshLayer()
+    end
+    layerScope.connect(context.refs.screenGui:GetPropertyChangedSignal("Enabled"), refreshLayer)
+    layerScope.connect(context.playerGui.ChildAdded, function(child)
+      if child.Name == definition.screen then
+        bindScreen()
+      end
+    end)
+    layerScope.connect(context.playerGui.ChildRemoved, function(child)
+      if child == occludingScreen then
+        bindScreen()
+      end
+    end)
+    layerScope.add(function() miniParent:Destroy() end)
+    bindScreen()
+  end
   local function call(name, ...)
     local callback = type(name) == "function" and name or name and controls[name]
     if callback then
@@ -35,7 +131,7 @@ function Controller.create(context)
     if d.scaleKey or d.squareKey then
       handle.setAppearance(
         d.scaleKey and utils.getConfigValue(d.scaleKey) or 1,
-        d.squareKey and utils.getConfigValue(d.squareKey) == true or not d.squareKey and d.shape == "square"
+        d.squareKey and utils.getConfigValue(d.squareKey) ~= false or not d.squareKey and d.shape ~= "round"
       )
     end
     local visible = (not d.visibleKey and d.visible ~= false) or utils.getConfigValue(d.visibleKey) == true or automatic[d.visibleKey] == true
@@ -68,7 +164,8 @@ function Controller.create(context)
     local caption = nonempty(d.text or "", d.label or "", d.title)
     local action = d.action and not d.key and not d.read
     local handle, entry
-    handle = context.kit.Components.mini(context.refs.screenGui, {
+    handle = context.kit.Components.mini(miniParent, {
+      isBlocked = occluded,
       name = "Mini_" .. id,
       text = caption,
       description = d.description,
@@ -155,11 +252,20 @@ function Controller.create(context)
     end)
     context.refs[id] = handle.Root
     context.miniBallRefs[#context.miniBallRefs + 1] = id
-    handle.isDragging = context.makeDraggable(handle.Header, handle.Root, function()
-      if d.xKey and d.yKey then
-        utils.setConfig({ [d.xKey] = handle.Root.Position.X.Offset, [d.yKey] = handle.Root.Position.Y.Offset })
-      end
-    end, false, nil, nil, handle.scope, function() return not handle.isLocked() end)
+    handle.isDragging = context.makeDraggable(
+      handle.Header,
+      handle.Root,
+      function()
+        if d.xKey and d.yKey then
+          utils.setConfig({ [d.xKey] = handle.Root.Position.X.Offset, [d.yKey] = handle.Root.Position.Y.Offset })
+        end
+      end,
+      false,
+      nil,
+      nil,
+      handle.scope,
+      function(input) return not handle.isLocked() and not occluded(input and input.Position or handle.Root.AbsolutePosition + handle.Root.AbsoluteSize / 2) end
+    )
     function entry.layout()
       local factor = math.clamp(d.scaleKey and tonumber(utils.getConfigValue(d.scaleKey)) or 1, 0.5, 2)
       local multiplier = handle.getScale()

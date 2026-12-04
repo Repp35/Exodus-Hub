@@ -80,6 +80,7 @@ for _, mini in ipairs(miniBalls) do
   mini.scaleKey, mini.squareKey = mini.prefix .. "Scale", mini.prefix .. "Square"
 end
 GameUI.definition = {
+  miniOccluder = { screen = "VoxelPackHUD", panel = "Inventory" },
   miniBalls = miniBalls,
   pageOrder = { "mcpvp", "mcpvp-survival", "mcpvp-mobility" },
   pages = {
@@ -207,10 +208,28 @@ GameUI.definition = {
           components = {
             {
               kind = "toggle",
+              title = "Auto organizar",
+              key = "MCAutoOrganize",
+              description = "Aplica o padrão do kit uma vez por sessão. Desligue e ligue para repetir.",
+            },
+            {
+              kind = "dropdown",
+              title = "Mace na hotbar",
+              key = "MCOrganizeMace",
+              parentKey = "MCAutoOrganize",
+              options = {
+                { value = "Wind Burst", label = "Wind Burst" },
+                { value = "Breach", label = "Invasão (Breach)" },
+              },
+              description = "Escolhe a mace principal e troca a outra para a reserva.",
+            },
+            {
+              kind = "toggle",
               title = "Totem automático",
               key = "MCAutoTotem",
               description = "Mantém um totem na segunda mão.",
             },
+            { kind = "toggle", title = "Trocar sem abrir inventário", key = "MCTotemNoInventory", parentKey = "MCAutoTotem" },
             {
               kind = "toggle",
               title = "Reposição automática",
@@ -338,7 +357,7 @@ for _, ball in ipairs(miniBalls) do
   GameUI.__config.schema[ball.scaleKey] = "miniScale"
   GameUI.__config.schema[ball.xKey], GameUI.__config.schema[ball.yKey] = "position", "position"
   GameUI.__config.defaults[ball.visibleKey] = false
-  GameUI.__config.defaults[ball.scaleKey], GameUI.__config.defaults[ball.squareKey] = 1, false
+  GameUI.__config.defaults[ball.scaleKey], GameUI.__config.defaults[ball.squareKey] = 1, true
 end
 for _, page in ipairs(GameUI.definition.pages) do
   for _, section in ipairs(page.sections) do
@@ -484,6 +503,12 @@ GameUI.translations = {
     ["Reaplica as poções escolhidas quando o efeito acaba."] = "Reapply selected potions when their effects expire.",
     ["Recuperação e efeitos"] = "Recovery and effects",
     ["Reposição automática"] = "Auto refill",
+    ["Auto organizar"] = "Auto organize",
+    ["Trocar sem abrir inventário"] = "Swap without opening inventory",
+    ["Mace na hotbar"] = "Hotbar mace",
+    ["Invasão (Breach)"] = "Breach",
+    ["Escolhe a mace principal e troca a outra para a reserva."] = "Choose the primary mace and move the other to storage.",
+    ["Aplica o padrão do kit uma vez por sessão. Desligue e ligue para repetir."] = "Apply the kit layout once per session. Toggle off and on to repeat.",
     ["Repõe itens na mesma posição da barra rápida."] = "Refill items in the same hotbar slot.",
     ["Sobrevivência"] = "Survival",
     ["Tamanho do botão"] = "Button size",

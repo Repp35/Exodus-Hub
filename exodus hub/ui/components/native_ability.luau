@@ -109,8 +109,18 @@ function Ability.create(ability, options)
       end
     end)
   end
+  local requestedMobile = false
+  local allowed = options.miniAllowed
+  local function refreshVisibility() clone.Visible = requestedMobile and (not allowed or not allowed.read or allowed.read() ~= false) end
+  if allowed and allowed.observe then
+    connections[#connections + 1] = allowed.observe(refreshVisibility)
+  end
   if options.onPress then
-    connect(button.InputBegan, options.onPress)
+    connect(button.InputBegan, function(input)
+      if clone.Visible then
+        options.onPress(input)
+      end
+    end)
   end
   local handle = { original = original, clone = clone }
   local destroyed = false
@@ -119,7 +129,8 @@ function Ability.create(ability, options)
       return
     end
     original.Visible = false
-    clone.Visible = mobile
+    requestedMobile = mobile == true
+    refreshVisibility()
     state.Text = active and "ON" or "OFF"
     state.TextColor3 = Color3.new(1, 1, 1)
     image.Image, image.Visible = "", false

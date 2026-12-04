@@ -11,7 +11,7 @@ local automatic = setmetatable({}, { __mode = "k" })
 local nextAutoScan = 0
 local autoState = { mace = false, charged = false, repeated = false, ready = false }
 local names = {
-  VoxelCombatClient = { performAttack = "attack", autoSmashTarget = "autoSmash" },
+  VoxelCombatClient = { performAttack = "attack", autoSmashTarget = "autoSmash", setThirdPerson = "thirdPerson" },
   BlockBreakClient = { target = "blockTarget" },
   ItemClient = { use = "use" },
   VoxelPackHUD = { refreshTools = "refresh", setOpen = "open", selectSlot = "select" },

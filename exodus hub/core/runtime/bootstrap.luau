@@ -44,7 +44,17 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
       end)
     end,
   }
-  local boundary = loaded.gamescope.create(loaded, profile, { miniScale = miniScale, miniLocked = miniLocked })
+  local miniAllowed = {
+    read = function() return utils.getConfigValue("MiniUIsAllowed") ~= false end,
+    observe = function(callback)
+      return utils.observeConfig(function(changes)
+        if changes.MiniUIsAllowed ~= nil then
+          callback()
+        end
+      end)
+    end,
+  }
+  local boundary = loaded.gamescope.create(loaded, profile, { miniScale = miniScale, miniLocked = miniLocked, miniAllowed = miniAllowed })
   boundary.validateDefaults(profile.defaults)
   loaded.hubapi.configure(loaded, boundary)
   utils.configure(loaded.permissions.resolve("utils", loaded))
@@ -200,6 +210,7 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
     state = utils,
     miniScale = miniScale,
     miniLocked = miniLocked,
+    miniAllowed = miniAllowed,
     effectsEnabled = function() return utils.getConfigValue("AntiLagEnabled") ~= true end,
     headerButtons = { { id = "information", page = "information", icon = "information" }, { id = "config", page = "config", icon = "settings" } },
     controls = controls,

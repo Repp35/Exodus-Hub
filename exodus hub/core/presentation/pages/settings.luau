@@ -44,6 +44,7 @@ UIPage.definition = {
           touchOnly = true,
         },
         { kind = "toggle", title = "Mini UI", key = "MiniUISettings", mobileOnly = true, description = "Configura os botões flutuantes de todos os jogos." },
+        { kind = "toggle", title = "Mini UIs permitidas", key = "MiniUIsAllowed", description = "Oculta todas as Mini UIs sem alterar suas configurações." },
         {
           kind = "toggle",
           title = "Travar posição",

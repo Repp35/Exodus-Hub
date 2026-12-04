@@ -139,6 +139,7 @@ function Mini.install(context)
       clickScale = button == root and groupScale or context.inst("UIScale", { Scale = 1 }, button)
     end
     local current, shown, invisible, revision = nil, false, false, 0
+    local requestedVisible = false
     local shape
     local width = definition.panel and context.Theme.MINI_W or (definition.size or context.Theme.CLASH_SIZE)
     local height = definition.panel and context.Theme.MINI_H or width
@@ -290,7 +291,9 @@ function Mini.install(context)
       end
     end
     function handle.setVisible(value)
-      value = value == true
+      requestedVisible = value == true
+      local allowed = context.options.miniAllowed
+      value = requestedVisible and (not allowed or not allowed.read or allowed.read() ~= false)
       if shown == value then
         return
       end
@@ -354,7 +357,12 @@ function Mini.install(context)
         target = root.Position
       end, function() return available() and not locked end)
     end
+    local blockedPress = false
     scope.connect(button.InputBegan, function(input)
+      blockedPress = definition.isBlocked and definition.isBlocked(input.Position) or false
+      if blockedPress then
+        return
+      end
       if available() and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
         held = input
         if definition.onPress then
@@ -378,7 +386,10 @@ function Mini.install(context)
     end
     scope.connect(context.UIS.InputEnded, release)
     scope.connect(context.UIS.WindowFocusReleased, function() release(nil) end)
-    scope.connect(button.Activated, function()
+    scope.connect(button.Activated, function(input)
+      if blockedPress or definition.isBlocked and definition.isBlocked(input and input.Position or root.AbsolutePosition + root.AbsoluteSize / 2) then
+        return
+      end
       if not available() or handle.isDragging() then
         return
       end
@@ -403,7 +414,11 @@ function Mini.install(context)
       scope.destroy()
       root:Destroy()
     end
-    handle.setShape(definition.shape or "round")
+    handle.setShape(definition.shape or "square")
+    local allowed = context.options.miniAllowed
+    if allowed and allowed.observe then
+      scope.add(allowed.observe(function() handle.setVisible(requestedVisible) end))
+    end
     if definition.key then
       handle.setValue(context.read(definition.key, definition.value))
       context.bind(handle, definition.key, handle.setValue)
@@ -411,7 +426,7 @@ function Mini.install(context)
       handle.setValue(definition.value)
     end
     if definition.scaleKey or definition.squareKey then
-      local function appearance() handle.setAppearance(context.read(definition.scaleKey, 1), context.read(definition.squareKey, false)) end
+      local function appearance() handle.setAppearance(context.read(definition.scaleKey, 1), context.read(definition.squareKey, true)) end
       if definition.scaleKey then
         context.bind(handle, definition.scaleKey, appearance)
       end

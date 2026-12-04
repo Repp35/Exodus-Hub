@@ -32,6 +32,7 @@ Options.__config = {
     MCAutoPearl = true,
     MCAutoRefill = true,
     MCAutoTotem = true,
+    MCTotemNoInventory = false,
   },
   schema = {
     MCAimLock = "boolean",
@@ -46,6 +47,7 @@ Options.__config = {
     MCAutoPearl = "boolean",
     MCAutoRefill = "boolean",
     MCAutoTotem = "boolean",
+    MCTotemNoInventory = "boolean",
   },
 }
 Options.tuning = {

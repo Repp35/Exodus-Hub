@@ -54,6 +54,8 @@ Translations.translations = {
     ["Username"] = "Nome de usuário",
   },
   ["en-US"] = {
+    ["Mini UIs permitidas"] = "Allow Mini UIs",
+    ["Oculta todas as Mini UIs sem alterar suas configurações."] = "Hide all Mini UIs without changing their settings.",
     ["Movimento"] = "Movement",
     ["Ferramentas"] = "Tools",
     ["Anti lag"] = "Anti Lag",

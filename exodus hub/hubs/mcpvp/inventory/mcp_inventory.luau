@@ -248,9 +248,61 @@ function Inventory.move(snap, tool, from, to)
   local observed = Inventory.slots()
   return observed ~= nil and observed[to] == tool and not owned(observed[from])
 end
+function Inventory.arrange(snap, order)
+  local slots = Inventory.slots()
+  if not slots or type(order) ~= "table" or pending or not Inventory.open(snap) then
+    return false
+  end
+  local available, used, previous = {}, {}, table.clone(slots)
+  for slot = 1, 36 do
+    local tool = slots[slot]
+    if owned(tool) then
+      available[tool] = true
+    end
+  end
+  for slot, tool in pairs(order) do
+    if type(slot) ~= "number" or slot % 1 ~= 0 or slot < 1 or slot > 36 or not available[tool] or used[tool] then
+      return false
+    end
+    used[tool] = true
+  end
+  for tool in pairs(available) do
+    if not used[tool] then
+      return false
+    end
+  end
+  local held = snap.tool
+  for slot = 1, 36 do
+    slots[slot] = order[slot]
+  end
+  local ok, reason = pcall(cachedFn)
+  if not ok then
+    for slot = 1, 36 do
+      slots[slot] = previous[slot]
+    end
+    pcall(cachedFn)
+    utils.recordError("mcpvp.inventory.arrange", tostring(reason))
+    return false
+  end
+  local observed = Inventory.slots()
+  for slot = 1, 36 do
+    if not observed or observed[slot] ~= order[slot] then
+      return false
+    end
+  end
+  for slot = 1, 9 do
+    if held and order[slot] == held then
+      Inventory.select(snap, slot)
+      break
+    end
+  end
+  snap.tool = snap.character:FindFirstChildOfClass("Tool")
+  selected(snap, snap.tool)
+  return true
+end
 -- One InventoryAction RPC may be outstanding. Timeout releases game control,
 -- but never permits resubmitting an RPC that could still succeed on the server.
-local function dispatch(snap, kind, tool, hand)
+local function dispatch(snap, kind, tool, hand, silent)
   if pending then
     return nil
   end
@@ -263,8 +315,10 @@ local function dispatch(snap, kind, tool, hand)
     tool = tool,
     previous = snap.tool,
     hand = hand,
+    silent = silent == true,
     count = tonumber(tool:GetAttribute("Count")) or 1,
     pop = snap.character:GetAttribute("TotemPoppedAt"),
+    offhand = string.lower(tostring(tool:GetAttribute("ClassItem"))),
   })
   actions.submit(operation, snap, 3)
   pending = operation
@@ -273,7 +327,7 @@ local function dispatch(snap, kind, tool, hand)
       operation.status ~= "pending"
       or utils.getLocalPlayer().Character ~= operation.character
       or not owned(tool)
-      or kind == "EquipOffhand" and not hand and not visible()
+      or kind == "EquipOffhand" and not hand and not operation.silent and not visible()
     then
       operation.done, operation.accepted = true, false
       return
@@ -289,8 +343,9 @@ end
 local function evidence(operation, snap)
   local consumed = not owned(operation.tool) or (tonumber(operation.tool:GetAttribute("Count")) or 0) < operation.count
   local popped = snap.character:GetAttribute("TotemPoppedAt")
-  return consumed and (snap.character:GetAttribute("OffhandItem") == "totem" or popped ~= nil and popped ~= operation.pop)
-    or operation.done and operation.accepted and snap.character:GetAttribute("OffhandItem") == "totem"
+  local expected = operation.offhand or "totem"
+  return consumed and (snap.character:GetAttribute("OffhandItem") == expected or expected == "totem" and popped ~= nil and popped ~= operation.pop)
+    or operation.done and operation.accepted and snap.character:GetAttribute("OffhandItem") == expected
 end
 local function restoreHand(snap, operation)
   if not operation.hand or not operation.previous or snap.tool and snap.tool ~= operation.tool then
@@ -345,32 +400,38 @@ function Inventory.step(snap)
     retryAt = result and 0 or snap.now + 1
   end
 end
-function Inventory.totem(snap)
+function Inventory.offhand(snap, class)
   Inventory.step(snap)
-  if snap.character:GetAttribute("OffhandItem") == "totem" then
+  if class ~= "Totem" and class ~= "Shield" then
+    return false
+  end
+  if snap.character:GetAttribute("OffhandItem") == string.lower(class) then
     return true
   end
   if pending or Inventory.manual() or snap.now < retryAt then
     return false
   end
-  local tool, slot = Inventory.find("Totem")
+  local tool, slot = Inventory.find(class)
   if not tool then
     return false
   end
   local previous = snap.tool
-  if slot <= 9 then
+  local silent = class == "Totem" and utils.getConfigValue("MCTotemNoInventory") == true
+  if not silent and not Inventory.open(snap) then
+    return false
+  end
+  if silent and slot <= 9 then
     if not Inventory.select(snap, slot) then
       return false
     end
-  elseif not Inventory.open(snap) then
-    return false
   end
-  local operation = dispatch(snap, "EquipOffhand", tool, slot <= 9)
+  local operation = dispatch(snap, "EquipOffhand", tool, silent and slot <= 9, silent)
   if operation then
     operation.previous = previous
   end
-  return false
+  return false, operation
 end
+function Inventory.totem(snap) return Inventory.offhand(snap, "Totem") end
 function Inventory.pending() return pending ~= nil end
 function Inventory.busy() return lease ~= nil or pending ~= nil and pending.kind == "EquipOffhand" and (pending.hand or not pending.expired) end
 function Inventory.reset()
@@ -423,8 +484,10 @@ Inventory.__contract = {
     "present",
     "close",
     "move",
+    "arrange",
     "step",
     "totem",
+    "offhand",
     "busy",
     "pending",
     "reset",
@@ -432,7 +495,7 @@ Inventory.__contract = {
   },
   requires = { Utils = "utils", Bridge = "mcpbridge", Actions = "mcpaction", Lifetime = "lifetime" },
   requiresMethods = {
-    Utils = { "getLocalPlayer", "recordError" },
+    Utils = { "getLocalPlayer", "getConfigValue", "recordError" },
     Bridge = { "get", "upvalues" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Lifetime = { "scope" },

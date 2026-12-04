@@ -3,7 +3,7 @@
 -- Observe first; wind and pearl advance independently of their acknowledgements.
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace, geometry
-local shield, spear, mining
+local shield, spear, mining, organizer
 local phase, character, revision = "idle", nil, 0
 local function enter(nextPhase)
   if phase ~= nextPhase then
@@ -19,9 +19,11 @@ function Combat.setup(deps)
   geometry = deps.Geometry
   shield, spear = deps.Shield, deps.Spear
   mining = deps.Mining
+  organizer = deps.Organizer
   return true
 end
 function Combat.reset()
+  organizer.reset()
   spear.reset()
   shield.reset()
   mace.reset()
@@ -30,6 +32,9 @@ function Combat.reset()
   phase, character, revision = "idle", nil, revision + 1
 end
 local function occupied()
+  if organizer.busy() then
+    return "organizer"
+  end
   if mining.busy() then
     return "mining"
   end
@@ -39,7 +44,7 @@ local function occupied()
   if shield.busy() then
     return "shield"
   end
-  if mace.windBusy() then
+  if mace.windBusy() and not mace.windWaiting() then
     return "wind"
   end
   if apple.busy() then
@@ -95,7 +100,7 @@ local function continueTransaction(snap)
   if pearl.busy() or pearl.pursuing() or windWasBusy then
     pearl.prepare(snap)
   end
-  if mace.windBusy() then
+  if mace.windBusy() and not mace.windWaiting() then
     return "wind"
   end
   if pearl.busy() then
@@ -119,6 +124,9 @@ end
 -- All frame phases use the same contact path. Pending consumable feedback and
 -- background movement do not own a legal mace click.
 function Combat.contact(snap)
+  if organizer.busy() then
+    return false
+  end
   mace.observe(snap)
   if mace.state() == "recover" and mace.prepare(snap) then
     enter("mace")
@@ -150,6 +158,11 @@ end
 function Combat.prepare(snap)
   character = snap.character
   supplies.observe(snap)
+  if organizer.busy() then
+    organizer.step(snap, true)
+    enter("organizer")
+    return
+  end
   if Combat.contact(snap) then
     return
   end
@@ -179,6 +192,10 @@ function Combat.prepare(snap)
     enter("shield")
     return
   end
+  if organizer.step(snap, not native.blocked(snap) and not occupied()) then
+    enter("organizer")
+    return
+  end
   if Combat.serviceTotem(snap) then
     enter("supplies")
     return
@@ -196,7 +213,8 @@ function Combat.prepare(snap)
     enter("supplies")
     return
   end
-  if native.manualItem(snap) and not mace.canUse(snap) then
+  local heldType = geometry.stats(snap.tool).type
+  if native.manualItem(snap) and not mace.canUse(snap) and heldType ~= "mace" and heldType ~= "sword" then
     mace.reset()
     survival.reset()
     pearl.cancelPrepared(snap)
@@ -252,6 +270,7 @@ function Combat.state()
     shield = shield.state(),
     spear = spear.state(),
     mining = mining.state(),
+    organizer = organizer.state(),
   }
 end
 Combat.__contract = {
@@ -269,12 +288,14 @@ Combat.__contract = {
     Shield = "mcpshield",
     Spear = "mcpspear",
     Mining = "mcpmining",
+    Organizer = "mcporganizer",
   },
   requiresMethods = {
-    Geometry = { "melee", "swordMode" },
+    Geometry = { "melee", "swordMode", "stats" },
     Shield = { "reset", "busy", "prepare", "state" },
     Spear = { "reset", "busy", "step", "state" },
     Mining = { "busy", "step", "state", "reset" },
+    Organizer = { "busy", "step", "state", "reset" },
     Mace = {
       "reset",
       "busy",
@@ -284,6 +305,7 @@ Combat.__contract = {
       "observe",
       "windStep",
       "windBusy",
+      "windWaiting",
       "totemBlocked",
       "prepare",
       "strike",
