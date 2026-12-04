@@ -58,6 +58,9 @@ function Controller.create(context)
       miniParent.DisplayOrder = covered and math.max(-2147483648, occludingScreen.DisplayOrder - 1) or context.theme.DISPLAY_ORDER - 1
     end
     local function bindScreen()
+      if not layerScope.alive then
+        return
+      end
       if watched then
         watched.destroy()
         watched = nil
