@@ -4,6 +4,7 @@ local Zoom = {}
 local scope, activation, player, options, bridge, utils, cameraModule
 local originalMin, wasThird, zoomed, enteredAt
 local nextCameraScan = 0
+local frontDistance, pinchDistance
 local ACTION = "ExodusMCPZoom"
 local function third() return player:GetAttribute("ThirdPersonCamera") == true end
 local function cameraController()
@@ -38,6 +39,7 @@ local function stop()
     end
   end
   originalMin, wasThird, zoomed, enteredAt = nil, false, false, nil
+  frontDistance, pinchDistance = nil, nil
 end
 local function synchronize()
   stop()
@@ -63,15 +65,28 @@ local function synchronize()
     if not controller or type(controller.SetCameraToSubjectDistance) ~= "function" then
       return Enum.ContextActionResult.Pass
     end
-    local distance = controller:GetCameraToSubjectDistance()
-    controller:SetCameraToSubjectDistance(math.clamp(distance - event.Position.Z * math.max(1, distance * 0.18), 0.5, 1000000))
+    local front = player:GetAttribute("CameraViewMode") == 2
+    local distance = front and (frontDistance or controller:GetCameraToSubjectDistance()) or controller:GetCameraToSubjectDistance()
+    local desired = math.clamp(distance - event.Position.Z * math.max(1, distance * 0.18), 0.5, 1000000)
+    if front then frontDistance = desired end
+    controller:SetCameraToSubjectDistance(desired)
     zoomed = true
     return Enum.ContextActionResult.Sink
   end, false, 3100, Enum.UserInputType.MouseWheel)
-  current.connect(input.TouchPinch, function(_, _, _, state)
-    if available() and state ~= Enum.UserInputState.End then
-      zoomed = true
+  current.connect(input.TouchPinch, function(_, scale, _, state)
+    if not available() then pinchDistance = nil; return end
+    if player:GetAttribute("CameraViewMode") == 2 then
+      local controller = cameraController()
+      if not controller then return end
+      if state == Enum.UserInputState.Begin or not pinchDistance then
+        pinchDistance = frontDistance or controller:GetCameraToSubjectDistance()
+      end
+      if type(scale) == "number" and scale > 0 then
+        frontDistance = math.clamp(pinchDistance / scale, 0.5, 1000000)
+        controller:SetCameraToSubjectDistance(frontDistance)
+      end
     end
+    if state == Enum.UserInputState.End then pinchDistance = nil else zoomed = true end
   end)
   run:BindToRenderStep(before, Enum.RenderPriority.Camera.Value - 1, function()
     if not current.alive then
@@ -89,6 +104,7 @@ local function synchronize()
     end
     if not third() then
       wasThird, zoomed, originalMin = false, false, nil
+      frontDistance, pinchDistance = nil, nil
       return
     end
     local controller = cameraController()
@@ -100,7 +116,10 @@ local function synchronize()
       end
     end
     player.CameraMinZoomDistance, player.CameraMaxZoomDistance = 0.5, 1000000
-    if zoomed and available() and controller and os.clock() - enteredAt >= 0.15 and controller:GetCameraToSubjectDistance() <= 1 then
+    local front = player:GetAttribute("CameraViewMode") == 2
+    if not front then frontDistance = nil end
+    local distance = front and frontDistance or controller and controller:GetCameraToSubjectDistance()
+    if zoomed and available() and distance and os.clock() - enteredAt >= 0.15 and distance <= 1 then
       local setter = bridge.get("thirdPerson")
       if setter then
         local ok, reason = pcall(setter, false)
@@ -119,7 +138,8 @@ local function synchronize()
     if not camera or not controller or typeof(aim) ~= "CFrame" then
       return
     end
-    local distance = controller:GetCameraToSubjectDistance()
+    local distance = frontDistance or controller:GetCameraToSubjectDistance()
+    frontDistance = distance
     local focus, direction = camera.Focus.Position, aim.LookVector
     local ray = RaycastParams.new()
     ray.FilterType, ray.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
