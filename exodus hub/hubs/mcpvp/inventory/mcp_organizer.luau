@@ -2,8 +2,8 @@
 --!optimize 2
 local Organizer = {}
 local inventory, supplies, options, utils, layouts, scope
-local active, candidate
-local used = {}
+local active, candidate, owner
+local used, retryAt = {}, {}
 Organizer.__config = {
   schema = { MCAutoOrganize = "boolean", MCOrganizeMace = "text" },
   defaults = { MCAutoOrganize = false, MCOrganizeMace = "Wind Burst" },
@@ -16,7 +16,7 @@ end
 local function matches(tool, filter)
   for key, value in pairs(filter) do
     local actual = key == "name" and tool.Name or tool:GetAttribute(key)
-    if actual ~= value then
+    if actual ~= value and not (key == "ClassItem" and value == "SwapChestplate" and actual == "SwapElytra") then
       return false
     end
   end
@@ -28,12 +28,15 @@ local function plan(snap, preset, slots)
     local destination, best, distance = entry.slot + 1, nil, math.huge
     local selector = entry.selector and layouts.selectors[entry.selector]
     local filter = selector and selector.choices[options.get(selector.option)] or entry.match
+    if not filter then
+      return nil
+    end
     reserved[destination] = true
     for slot = 1, 36 do
       local tool = slots[slot]
       if owned(snap, tool) and not taken[tool] and matches(tool, filter) then
         local delta = math.abs((tonumber(tool:GetAttribute("Count")) or 1) - (entry.count or 1))
-        if delta < distance then
+        if delta < distance or delta == distance and slot == destination then
           best, distance = tool, delta
         end
       end
@@ -53,6 +56,16 @@ local function plan(snap, preset, slots)
         if not order[slot + 1] and not reserved[slot + 1] then
           destination = slot + 1
           break
+        end
+      end
+      -- Optional or absent preset entries must not make a full inventory
+      -- impossible to organize. Keep all remaining tools, preferring overflow.
+      if not destination then
+        for slot = 1, 36 do
+          if not order[slot] then
+            destination = slot
+            break
+          end
         end
       end
       if not destination then
@@ -85,11 +98,24 @@ end
 function Organizer.reset()
   if active then
     inventory.close(true)
+    -- A manual interruption must not immediately reopen the inventory.
+    retryAt[active.kit] = os.clock() + 2
   end
   active, candidate = nil, nil
 end
+local function fail(snap, reason)
+  local id = active and active.kit
+  utils.recordError("mcpvp.organizer", reason)
+  Organizer.reset()
+  if id then
+    retryAt[id] = snap.now + 3
+  end
+end
 function Organizer.teardown()
   Organizer.reset()
+  owner = nil
+  table.clear(used)
+  table.clear(retryAt)
   if scope then
     scope.destroy()
     scope = nil
@@ -141,12 +167,13 @@ function Organizer.setup(deps)
     if not options.get("MCAutoOrganize") then
       Organizer.reset()
       table.clear(used)
+      table.clear(retryAt)
     else
       for id, preset in pairs(layouts.kits) do
         for _, entry in ipairs(preset.slots) do
           local selector = entry.selector and layouts.selectors[entry.selector]
           if selector and changes[selector.option] ~= nil then
-            used[id], candidate = nil, nil
+            used[id], retryAt[id], candidate = nil, nil, nil
             if active and active.kit == id then
               Organizer.reset()
             end
@@ -166,6 +193,12 @@ function Organizer.step(snap, allowed)
     return false
   end
   local id = kit(snap.character)
+  if owner ~= snap.character then
+    Organizer.reset()
+    owner = snap.character
+    table.clear(used)
+    table.clear(retryAt)
+  end
   if active then
     if active.character ~= snap.character or active.kit ~= id or active.selection ~= snap.selection or inventory.manual() then
       Organizer.reset()
@@ -173,12 +206,12 @@ function Organizer.step(snap, allowed)
     end
     inventory.step(snap)
     if snap.now >= active.deadline then
-      utils.recordError("mcpvp.organizer", "Organização não confirmada; desligue e ligue a opção para tentar novamente")
-      Organizer.reset()
+      fail(snap, "Organização não confirmada")
       return false
     end
     if active.phase == "close" then
       if inventory.close() then
+        used[id], retryAt[id] = true, nil
         active = nil
         supplies.rebase(snap)
         return false
@@ -189,8 +222,7 @@ function Organizer.step(snap, allowed)
     if preset.offhand and snap.character:GetAttribute("OffhandItem") ~= string.lower(preset.offhand) then
       if active.offhandRequested then
         if not inventory.pending() then
-          utils.recordError("mcpvp.organizer", "Segunda mão não confirmada")
-          Organizer.reset()
+          fail(snap, "Segunda mão não confirmada")
           return false
         end
       else
@@ -219,14 +251,14 @@ function Organizer.step(snap, allowed)
     return true
   end
   local preset = layouts.kits[id]
-  if not preset or used[id] or not allowed or inventory.manual() then
+  if not preset or used[id] or snap.now < (retryAt[id] or 0) or not allowed or inventory.manual() then
+    candidate = nil
     return false
   end
   local slots = inventory.slots()
-  if not slots or not plan(snap, preset, slots) or not stable(snap, id, slots) then
+  if not slots or not stable(snap, id, slots) or not plan(snap, preset, slots) then
     return false
   end
-  used[id] = true
   active = { character = snap.character, kit = id, selection = snap.selection, phase = "offhand", deadline = snap.now + 6 }
   candidate = nil
   return true
