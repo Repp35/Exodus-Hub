@@ -303,8 +303,18 @@ GameUI.definition = {
               childrenExpanded = true,
               description = "Usa Lunge na direção horizontal da sua mira.",
             },
-            { kind = "toggle", title = "Ajuste de lança", key = "MCSpearAdjust", description = "Corrige somente um impulso que permite alcançar o oponente durante a queda; mantém a mira quando não houver correção válida." },
-            { kind = "toggle", title = "Lança automática", key = "MCSpearAuto", description = "Impulsiona no ar apenas quando há contato previsto com a mace, sem elytra." },
+            {
+              kind = "toggle",
+              title = "Ajuste de lança",
+              key = "MCSpearAdjust",
+              description = "Corrige somente um impulso que permite alcançar o oponente durante a queda; mantém a mira quando não houver correção válida.",
+            },
+            {
+              kind = "toggle",
+              title = "Lança automática",
+              key = "MCSpearAuto",
+              description = "Impulsiona no ar apenas quando há contato previsto com a mace, sem elytra.",
+            },
             { kind = "toggle", title = "Voltar para mace após impulso", key = "MCSpearReturnMace" },
             {
               kind = "dropdown",

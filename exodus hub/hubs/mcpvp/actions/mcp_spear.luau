@@ -133,11 +133,17 @@ end
 local function eligible(snap)
   local c = snap.character
   return c:GetAttribute("ArmorChest") ~= "Elytra"
-    and not geometry.gliding(snap) and not geometry.grounded(snap)
+    and not geometry.gliding(snap)
+    and not geometry.grounded(snap)
     and not geometry.inWeb(snap)
-    and not snap.root.Anchored and not snap.humanoid.Sit and not snap.humanoid.PlatformStand
-    and not c:GetAttribute("LocalInWater") and not c:GetAttribute("InWater") and not c:GetAttribute("InLava")
-    and not inventory.manual() and not native.blocked(snap)
+    and not snap.root.Anchored
+    and not snap.humanoid.Sit
+    and not snap.humanoid.PlatformStand
+    and not c:GetAttribute("LocalInWater")
+    and not c:GetAttribute("InWater")
+    and not c:GetAttribute("InLava")
+    and not inventory.manual()
+    and not native.blocked(snap)
 end
 local function predict(snap, tool, base, rawAim)
   if not base or not tool or not eligible(snap) then
