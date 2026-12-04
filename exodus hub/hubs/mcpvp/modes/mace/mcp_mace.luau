@@ -3,6 +3,7 @@
 local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
+local ascent
 local cycle, spear
 local windAction, visualAim, windVisual
 function Mace.setup(deps)
@@ -77,22 +78,44 @@ function Mace.releaseAim()
 end
 local function observeFall(snap)
   if owner ~= snap.character then
-    owner, spent = snap.character, false
-  elseif spent and not geometry.inWeb(snap) then
-    local velocity = snap.root.AssemblyLinearVelocity.Y
-    -- A web's zero velocity/fall-distance reset is not another fall.
-    if geometry.grounded(snap) and math.abs(velocity) < 0.1 or velocity > 0.1 and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) <= 0 then
-      spent = false
-    end
+    owner, spent, ascent = snap.character, false, nil
+    return
   end
+  if not spent then
+    return
+  end
+  if geometry.inWeb(snap) or geometry.grounded(snap) or snap.humanoid.Sit or snap.humanoid.PlatformStand then
+    ascent = nil
+    return
+  end
+  local velocity, height = snap.root.AssemblyLinearVelocity.Y, snap.root.Position.Y
+  local margin = units.toWorld(1 / 32)
+  if velocity > margin then
+    ascent = ascent or { base = height, peak = height }
+    ascent.peak = math.max(ascent.peak, height)
+  elseif velocity < -margin and ascent and ascent.peak - ascent.base >= margin and ascent.peak - height >= margin then
+    -- Only an observed rise followed by descent starts another attempt.
+    spent, ascent = false, nil
+  end
+end
+function Mace.noteAttack(snap)
+  observeFall(snap)
+  if native.blocked(snap) or geometry.stats(snap.tool).type ~= "mace" or geometry.grounded(snap) or snap.root.AssemblyLinearVelocity.Y >= 0 then
+    return false
+  end
+  spent, ascent = true, nil
+  return true
 end
 function Mace.canUse(snap)
   observeFall(snap)
   return enabled()
+    and not spent
     and not inventory.manual()
     and weapon(snap) ~= nil
     and not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
+    -- Same minimum fall used by VoxelCombatClient's native auto-smash.
+    and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(1.75)
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand
     and snap.character:GetAttribute("LocalInWater") ~= true
@@ -205,7 +228,6 @@ function Mace.confirmHit(snap, blocked, value, operation)
     end
     action.confirmed = not blocked
     action.rejected = blocked == true
-    spent = not blocked
     return true
   end
   return false
@@ -222,7 +244,6 @@ function Mace.prepare(snap)
     if action.operation.status == "pending" then
       return true
     end
-    spent = action.operation.status == "confirmed"
     clear(snap)
     return false
   end
@@ -315,6 +336,8 @@ function Mace.strike(snap)
     sent, operation = native.smash(snap, chosen, direction)
   end
   if operation then
+    -- Submission spends this fall even when feedback rejects or times out.
+    spent, ascent = true, nil
     local engaged = target.engage(snap, chosen, "mace")
     if engaged then
       chosen = engaged
@@ -413,6 +436,7 @@ Mace.__contract = {
     "releaseAttack",
     "releaseAim",
     "observe",
+    "noteAttack",
     "throwWind",
     "windBusy",
     "windStep",

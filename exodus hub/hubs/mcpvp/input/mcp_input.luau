@@ -45,7 +45,8 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     if mace.inRange(snap) then
       return false
     end -- one owner for native mobile auto-smash and hub strikes
-    if not modules.mcpgeometry.swordMode(snap) then
+    -- A native mace click outside the automatic contact window also spends the fall.
+    if mace.noteAttack(snap) or not modules.mcpgeometry.swordMode(snap) then
       return true
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
@@ -242,7 +243,7 @@ Input.__contract = {
     Mining = "mcpmining",
   },
   requiresMethods = {
-    Mace = { "inRange" },
+    Mace = { "inRange", "noteAttack" },
     Apple = { "busy" },
     Bridge = { "suspendAuto" },
     Mining = { "busy" },
