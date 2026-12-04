@@ -126,7 +126,7 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     end)
   end
   local function utilityUse()
-    if not modules.utils.isActive() or native.isDispatching() or not command then
+    if not modules.utils.isActive() or native.isDispatching() or not command or apple.busy() or (controller and type(controller.IsBlocked) == "function" and controller.IsBlocked()) then
       return nil
     end
     local snap = snapshot()
@@ -204,10 +204,18 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       local current, lifetime = controller, inputScope
       matchesGuard = guardRepeatedInput(current, lifetime)
       local original = current.BeginTouch
+      local claimedTouch = false
+      if current.Cancelled then
+        lifetime.connect(current.Cancelled, function() claimedTouch = false end)
+      end
       local function begin(action)
         if lifetime.alive and action == "Use" and not native.isDispatching() then
+          if claimedTouch then
+            return false
+          end
           local accepted = utilityUse()
           if accepted == true then
+            claimedTouch = true
             return true
           end
         end
@@ -237,6 +245,10 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       end
       local originalEnd = current.EndTouch
       local function finish(action)
+        if action == "Use" and claimedTouch and not native.isDispatching() then
+          claimedTouch = false
+          return
+        end
         if action == "Use" and apple.busy() and not native.isDispatching() then
           return
         end
