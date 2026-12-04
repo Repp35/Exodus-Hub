@@ -898,15 +898,21 @@ function Native.gate(fn)
     if bridge.isAutomaticAttack() then
       return
     end
-    local success, allow = pcall(function()
+    local success, allow, corrected = pcall(function()
       local snap = Native.snapshot()
-      return not snap or callback(snap, direction)
+      if not snap then
+        return true
+      end
+      return callback(snap, direction)
     end)
     if not success then
       utils.recordError("mcpvp.manual", tostring(allow))
       return previous(direction)
     end
     if allow then
+      if typeof(corrected) == "Vector3" and corrected.Magnitude > 0.001 then
+        direction = corrected.Unit
+      end
       local before = attackValues(previous)
       local snap = Native.snapshot()
       local marker = snap and snap.character:GetAttribute("LocalAttackSwing")

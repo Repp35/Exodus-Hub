@@ -200,6 +200,10 @@ function Combat.prepare(snap)
     enter("supplies")
     return
   end
+  if not occupied() and spear.autoStep(snap) then
+    enter("spear")
+    return
+  end
   mace.observe(snap)
   if pearl.pursuing() or not native.manualItem(snap) then
     pearl.prepare(snap)
@@ -293,7 +297,7 @@ Combat.__contract = {
   requiresMethods = {
     Geometry = { "melee", "swordMode", "stats" },
     Shield = { "reset", "busy", "prepare", "state" },
-    Spear = { "reset", "busy", "step", "state" },
+    Spear = { "reset", "busy", "step", "state", "autoStep" },
     Mining = { "busy", "step", "state", "reset" },
     Organizer = { "busy", "step", "state", "reset" },
     Mace = {

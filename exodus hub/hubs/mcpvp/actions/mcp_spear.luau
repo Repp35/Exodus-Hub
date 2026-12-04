@@ -1,15 +1,17 @@
 -- [[ mcpspear ]]
 --!optimize 2
 local Spear = {}
-local native, geometry, inventory, actions, utils
-local action, followup
+local native, geometry, inventory, actions, utils, scene
+local action, followup, manualProbe
+local calibration, nextAuto, autoOwner, autoUsed = {}, 0, nil, false
 Spear.__config = {
-  schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text" },
-  defaults = { MCSpearReturnMace = true, MCSpearMaceKind = "Anterior" },
+  schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text", MCSpearAdjust = "boolean", MCSpearAuto = "boolean" },
+  defaults = { MCSpearReturnMace = true, MCSpearMaceKind = "Anterior", MCSpearAdjust = true, MCSpearAuto = false },
   constraints = { MCSpearMaceKind = { choices = { "Anterior", "Wind Burst", "Breach" } } },
 }
 function Spear.setup(deps)
-  native, geometry, inventory, actions, utils = deps.Native, deps.Geometry, deps.Inventory, deps.Actions, deps.Utils
+  native, geometry, inventory, actions, utils, scene = deps.Native, deps.Geometry, deps.Inventory, deps.Actions, deps.Utils, deps.World
+  calibration, nextAuto, autoOwner, autoUsed, manualProbe = {}, 0, nil, false, nil
   return true
 end
 local function horizontal(vector)
@@ -76,7 +78,7 @@ local function restore(snap)
   return true
 end
 function Spear.reset(manual)
-  followup = nil
+  followup, manualProbe = nil, nil
   if not action then
     return
   end
@@ -87,7 +89,11 @@ function Spear.reset(manual)
   end
   action = nil
 end
-function Spear.teardown() Spear.reset() end
+function Spear.teardown()
+  Spear.reset()
+  table.clear(calibration)
+  autoOwner, autoUsed, nextAuto = nil, false, 0
+end
 function Spear.busy() return action ~= nil end
 function Spear.active() return action ~= nil end
 function Spear.state() return action and action.phase or "idle" end
@@ -101,8 +107,207 @@ function Spear.mace(snap)
   local tool = returnTool(snap, followup or { submitted = true, tool = snap.tool })
   return tool and tool.Parent and geometry.stats(tool).type == "mace" and tool or nil
 end
-function Spear.request(snap)
+-- VoxelAirMovement uses a 50 ms tick: horizontal drag .91, vertical
+-- (vy - 5.12) * .98, with a 1.2544 stud/s air-control increment.
+-- The server's impulse strength is not present in the client dump. Use
+-- only confirmed ApplyImpulse measurements, never an invented multiplier.
+local FLAT = Vector3.new(1, 0, 1)
+local STEP = 0.05
+local function rank(tool) return tonumber(tool and tool:GetAttribute("Lunge")) or 0 end
+local function observeImpulse(probe, impulse)
+  local strength = (impulse * FLAT).Magnitude
+  if strength < 1 or strength > 512 or math.abs(impulse.Y) > 256 then
+    return
+  end
+  local key = rank(probe.tool)
+  if key <= 0 then
+    return
+  end
+  local previous = calibration[key]
+  if previous and math.abs(previous.horizontal - strength) <= math.max(2, strength * 0.15) then
+    calibration[key] = { horizontal = (previous.horizontal + strength) * 0.5, vertical = (previous.vertical + impulse.Y) * 0.5 }
+  else
+    calibration[key] = { horizontal = strength, vertical = impulse.Y }
+  end
+end
+local function eligible(snap)
+  local c = snap.character
+  return c:GetAttribute("ArmorChest") ~= "Elytra"
+    and not geometry.gliding(snap) and not geometry.grounded(snap)
+    and not geometry.inWeb(snap)
+    and not snap.root.Anchored and not snap.humanoid.Sit and not snap.humanoid.PlatformStand
+    and not c:GetAttribute("LocalInWater") and not c:GetAttribute("InWater") and not c:GetAttribute("InLava")
+    and not inventory.manual() and not native.blocked(snap)
+end
+local function predict(snap, tool, base, rawAim)
+  if not base or not tool or not eligible(snap) then
+    return nil
+  end
+  local impulse = calibration[rank(tool)]
+  local maceTool = returnTool(snap, { submitted = true, previous = snap.tool, tool = tool })
+  if not impulse or not maceTool or geometry.stats(maceTool).type ~= "mace" then
+    return nil
+  end
+  local reach = geometry.worldReach(maceTool)
+  local own, ownVelocity = snap.root.Position, snap.root.AssemblyLinearVelocity
+  local control = snap.humanoid.MoveDirection * FLAT * (snap.character:GetAttribute("Sprinting") == true and 1.63072 or 1.2544)
+  local maxTime = 1.5
+  local maxGap = reach + (ownVelocity.Magnitude + impulse.horizontal) * maxTime + 40
+  local cameraAim = typeof(rawAim) == "Vector3" and rawAim.Magnitude > 0.001 and rawAim.Unit or native.realAim(snap)
+  local chosen, score
+  for _, character in ipairs(scene.characters(snap)) do
+    if character == snap.character then
+      continue
+    end
+    local root = character:FindFirstChild("HumanoidRootPart")
+    local human = character:FindFirstChildOfClass("Humanoid")
+    if not root or not human or human.Health <= 0 then
+      continue
+    end
+    local delta = root.Position - own
+    local distance = delta.Magnitude
+    if distance > maxGap or not geometry.allowed(character) or character:FindFirstChildOfClass("ForceField") then
+      continue
+    end
+    local value = { character = character, root = root, humanoid = human }
+    -- Never spend a lunge when any legal mace contact is already available.
+    if distance <= reach + 6 and geometry.maceDirection(snap, value, maceTool) then
+      return nil
+    end
+    local toward = root.Position - snap.eye
+    local dot = toward.Magnitude > 0.001 and cameraAim:Dot(toward.Unit) or -1
+    local flat = horizontal(delta)
+    if dot >= 0.87 and flat and base:Dot(flat) >= 0.87 then
+      local priority = dot * 2 - distance / math.max(1, maxGap)
+      if not score or priority > score then
+        chosen, score = value, priority
+      end
+    end
+  end
+  if not chosen then
+    return nil
+  end
+  -- Advance the opponent and our unboosted motion once, then solve the
+  -- horizontal impulse needed at each possible descending contact tick.
+  local theirPosition, theirVelocity = chosen.root.Position, chosen.root.AssemblyLinearVelocity
+  local theirGround = chosen.character:GetAttribute("VoxelGrounded") == true
+  local ownPosition = own
+  local velocity = ownVelocity + Vector3.new(0, impulse.vertical, 0)
+  local fall = velocity.Y > 0 and 0 or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
+  local impulseTravel, attenuation = 0, 1
+  local basePath = { own }
+  local travelPath = { 0 }
+  local ray
+  for tick = 1, math.floor(maxTime / STEP) do
+    velocity += control
+    local step = velocity * STEP
+    ownPosition += step
+    if step.Y > 0 then
+      fall = 0
+    else
+      fall -= step.Y
+    end
+    impulseTravel += STEP * impulse.horizontal * attenuation
+    attenuation *= 0.91
+    velocity = Vector3.new(velocity.X * 0.91, (velocity.Y - 5.12) * 0.98, velocity.Z * 0.91)
+    basePath[tick + 1], travelPath[tick + 1] = ownPosition, impulseTravel
+    theirPosition += theirVelocity * STEP
+    if not theirGround then
+      theirVelocity = Vector3.new(theirVelocity.X * 0.91, (theirVelocity.Y - 5.12) * 0.98, theirVelocity.Z * 0.91)
+    end
+    if velocity.Y >= 0 or fall < 5.6 or tick < 2 then
+      continue
+    end
+    local desired = horizontal(theirPosition - ownPosition)
+    if not desired or base:Dot(desired) < 0.866 then
+      continue
+    end
+    local destination = ownPosition + desired * impulseTravel
+    local gap = theirPosition - destination
+    if gap.Magnitude > reach + 3 or destination.Y < theirPosition.Y - 2 then
+      continue
+    end
+    local future, opponent = table.clone(snap), table.clone(chosen)
+    future.eye = geometry.eye({ Position = destination }, snap.character)
+    opponent.root = { Position = theirPosition, CFrame = chosen.root.CFrame, Parent = chosen.root.Parent }
+    if not geometry.maceDirection(future, opponent, maceTool) then
+      continue
+    end
+    -- Only validate terrain for a candidate that passes the cheap distance test.
+    ray = ray or scene.ray(snap, "landing")
+    local blocked = false
+    for index = 1, tick do
+      local before = basePath[index] + desired * travelPath[index]
+      local after = basePath[index + 1] + desired * travelPath[index + 1]
+      local movement = after - before
+      if movement.Magnitude > 0.001 and workspace:Blockcast(CFrame.new(before + Vector3.new(0, -1, 0)), Vector3.new(1.85, 5.5, 1.85), movement, ray) then
+        blocked = true
+        break
+      end
+    end
+    if not blocked then
+      return desired
+    end
+  end
+  return nil
+end
+function Spear.adjust(snap, original)
+  if not utils.getConfigValue("MCSpearAdjust") or geometry.stats(snap.tool).type ~= "spear" then
+    return nil
+  end
+  local base = typeof(original) == "Vector3" and horizontal(original) or direction(snap)
+  return predict(snap, snap.tool, base, original)
+end
+function Spear.noteManual(snap, original)
+  if geometry.stats(snap.tool).type ~= "spear" or rank(snap.tool) <= 0 then
+    return
+  end
+  local base = typeof(original) == "Vector3" and horizontal(original) or direction(snap)
+  if base then
+    manualProbe = { character = snap.character, tool = snap.tool, direction = base, at = snap.now }
+  end
+end
+function Spear.autoStep(snap)
+  if not utils.getConfigValue("MCSpearAuto") then
+    return false
+  end
+  if autoOwner ~= snap.character or geometry.grounded(snap) then
+    autoOwner, autoUsed = snap.character, false
+  end
+  if autoUsed or action or snap.now < nextAuto then
+    return false
+  end
+  nextAuto = snap.now + 0.05
+  if not utils.getConfigValue("MCAutoMace") or not utils.getConfigValue("MCSpearReturnMace") or not eligible(snap) or native.charge(snap) < 1 then
+    return false
+  end
+  local kind = geometry.stats(snap.tool).type
+  if kind ~= "mace" and kind ~= "spear" and not geometry.windCharge(snap.tool) then
+    return false
+  end
+  local tool, base = spear(snap), direction(snap)
+  local corrected = predict(snap, tool, base, native.realAim(snap))
+  if not corrected then
+    return false
+  end
+  local sent = Spear.request(snap, corrected)
+  if sent then
+    autoUsed = true
+  end
+  return sent
+end
+function Spear.request(snap, automaticAim)
   local tool, aim = spear(snap), direction(snap)
+  if tool and aim then
+    if automaticAim then
+      if not eligible(snap) then
+        return false
+      end
+      aim = automaticAim
+    elseif utils.getConfigValue("MCSpearAdjust") then
+      aim = predict(snap, tool, aim, native.realAim(snap)) or aim
+    end
+  end
   if action or not tool or not aim or inventory.manual() or native.blocked(snap) or native.charge(snap) < 1 then
     return false
   end
@@ -124,18 +329,22 @@ function Spear.request(snap)
   return true
 end
 function Spear.feedback(kind, impulse, character)
-  if
-    kind ~= "ApplyImpulse"
-    or not action
-    or action.phase ~= "confirm"
-    or typeof(impulse) ~= "Vector3"
-    or character ~= nil and character ~= action.character
-  then
+  if kind ~= "ApplyImpulse" or typeof(impulse) ~= "Vector3" then
     return
   end
   local flat = horizontal(impulse)
-  if flat and flat:Dot(action.direction) >= 0.98 then
+  if not flat then
+    return
+  end
+  local current = action and action.phase == "confirm" and action or manualProbe
+  if not current or character ~= nil and character ~= current.character or os.clock() - current.at > 0.75 or flat:Dot(current.direction) < 0.98 then
+    return
+  end
+  observeImpulse(current, impulse)
+  if current == action then
     action.impulse = true
+  else
+    manualProbe = nil
   end
 end
 function Spear.step(snap)
@@ -161,11 +370,12 @@ function Spear.step(snap)
   return restore(snap)
 end
 Spear.__contract = {
-  provides = { "setup", "teardown", "reset", "busy", "active", "state", "mace", "request", "feedback", "step" },
-  requires = { Native = "mcpnative", Geometry = "mcpgeometry", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils" },
+  provides = { "setup", "teardown", "reset", "busy", "active", "state", "mace", "request", "feedback", "step", "adjust", "noteManual", "autoStep" },
+  requires = { Native = "mcpnative", Geometry = "mcpgeometry", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils", World = "mcpworld" },
   requiresMethods = {
     Native = { "snapshot", "restore", "keep", "realAim", "blocked", "equip", "charge", "lunge" },
-    Geometry = { "stats", "maceKind" },
+    Geometry = { "stats", "maceKind", "gliding", "grounded", "inWeb", "worldReach", "allowed", "maceDirection", "eye", "windCharge" },
+    World = { "characters", "ray" },
     Inventory = { "slots", "manual" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getConfigValue", "recordError" },

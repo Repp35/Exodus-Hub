@@ -1,11 +1,12 @@
 -- [[ mcpinput ]]
 --!optimize 2
 local Input = {}
-local modules, scope, mace, apple, bridge, mining
+local modules, scope, mace, apple, bridge, mining, spear
 function Input.setup(deps)
   mace, apple = deps.Mace, deps.Apple
   bridge = deps.Bridge
   mining = deps.Mining
+  spear = deps.Spear
   modules = {
     utils = deps.Utils,
     mcpnative = deps.Native,
@@ -37,7 +38,11 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
   local input = game:GetService("UserInputService")
   local function gate(snap, direction, submitted)
     if submitted then
-      mace.noteAttack(snap)
+      if modules.mcpgeometry.stats(snap.tool).type == "spear" then
+        spear.noteManual(snap, direction)
+      else
+        mace.noteAttack(snap)
+      end
       return true
     end
     if apple.busy() or mining.busy() then
@@ -45,6 +50,9 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     end
     if not modules.utils.isActive() then
       return true
+    end
+    if modules.mcpgeometry.stats(snap.tool).type == "spear" then
+      return true, spear.adjust(snap, direction)
     end
     if mace.inRange(snap) then
       return false
@@ -318,15 +326,17 @@ Input.__contract = {
     Apple = "mcpapple",
     Bridge = "mcpbridge",
     Mining = "mcpmining",
+    Spear = "mcpspear",
   },
   requiresMethods = {
     Mace = { "inRange", "noteAttack" },
     Apple = { "busy" },
     Bridge = { "suspendAuto" },
     Mining = { "busy" },
+    Spear = { "adjust", "noteManual" },
     Utils = { "isActive", "getConfigValue", "recordError" },
     Native = { "blocked", "charge", "realAim", "isDispatching", "gate", "attack" },
-    Geometry = { "melee", "hit", "swordMode", "inWeb", "direction" },
+    Geometry = { "melee", "hit", "swordMode", "inWeb", "direction", "stats" },
     Inventory = { "release", "isDispatching" },
     Supplies = { "release" },
     Lifetime = { "scope" },
