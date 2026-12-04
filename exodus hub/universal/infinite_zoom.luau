@@ -3,126 +3,94 @@
 -- @modules infinitezoom
 local InfiniteZoom = {}
 local controller, binding, player, originalMin, originalMax
-local kit
-local MAX_ZOOM, KIT_DISTANCE, KIT_MIN = 1000000, 12.8, 1
+local kitCamera, kitInput, raycast, requestedMode, requestedAt
+local MAX_ZOOM = 1000000
 local CONFIG = { schema = { UniversalInfiniteZoom = "boolean" }, defaults = { UniversalInfiniteZoom = false } }
-local function nativeLibrary(source)
-  if not source then
-    return nil
-  end
-  local ok, result = pcall(require, source)
-  return ok and type(result) == "table" and result or nil
-end
-local function kitCamera()
-  if not player.FindFirstChild then
-    return nil
-  end
-  local scripts = player:FindFirstChild("PlayerScripts")
+local function findKitCamera()
+  local scripts = player.FindFirstChild and player:FindFirstChild("PlayerScripts")
   if not scripts or not scripts:FindFirstChild("VoxelThirdPersonMouseLook") or not scripts:FindFirstChild("VoxelCombatClient") then
-    return nil
+    return
   end
   local module = scripts:FindFirstChild("PlayerModule") or game:GetService("StarterPlayer"):FindFirstChild("PlayerModule")
-  local camera = module and nativeLibrary(module:FindFirstChild("CameraModule"))
-  local input = nativeLibrary(game:GetService("ReplicatedStorage"):FindFirstChild("ControllerInput"))
-  if not camera or not input or type(input.BeginTouch) ~= "function" or type(input.EndTouch) ~= "function" then
-    return nil
-  end
-  return { camera = camera, input = input, nextCycle = 0, pending = false }
-end
-local function updateKitLimits()
-  if player:GetAttribute("ThirdPersonCamera") ~= true or player.CameraMode ~= Enum.CameraMode.Classic then
-    kit.pending = false
+  local cameraModule = module and module:FindFirstChild("CameraModule")
+  local inputModule = game:GetService("ReplicatedStorage"):FindFirstChild("ControllerInput")
+  if not cameraModule or not inputModule then
     return
   end
-  if player.CameraMaxZoomDistance ~= MAX_ZOOM then
-    player.CameraMaxZoomDistance = MAX_ZOOM
-  end
-  if player.CameraMinZoomDistance ~= KIT_MIN then
-    player.CameraMinZoomDistance = KIT_MIN
+  local okCamera, camera = pcall(require, cameraModule)
+  local okInput, input = pcall(require, inputModule)
+  if okCamera and type(camera) == "table" and okInput and type(input) == "table" and type(input.BeginTouch) == "function" and type(input.EndTouch) == "function" then
+    kitCamera, kitInput = camera, input
   end
 end
-local function cycleNativeCamera()
-  if os.clock() < kit.nextCycle then
+local function isThirdPerson()
+  return player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic
+end
+local function updateLimits()
+  if not isThirdPerson() then
     return
   end
-  kit.nextCycle = os.clock() + 0.25
-  if kit.input.BeginTouch("Camera") then
-    kit.input.EndTouch("Camera")
-  end
+  player.CameraMaxZoomDistance = MAX_ZOOM
+  player.CameraMinZoomDistance = 0.5
 end
 local function renderKit()
-  if player:GetAttribute("ThirdPersonCamera") ~= true or player.CameraMode ~= Enum.CameraMode.Classic then
-    kit.pending = false
+  if not isThirdPerson() then
+    requestedMode = nil
     return
   end
   local camera = workspace.CurrentCamera
   local character = player.Character
-  local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-  local active = kit.camera.activeCameraController
-  if not camera or not humanoid or camera.CameraSubject ~= humanoid or not active or type(active.GetCameraToSubjectDistance) ~= "function" then
-    kit.pending = false
-    return
-  end
+  local active = kitCamera.activeCameraController
   local mode = player:GetAttribute("CameraViewMode")
-  if mode ~= 1 and mode ~= 2 then
-    kit.pending = false
+  if not camera or not character or camera.CameraSubject ~= character:FindFirstChildOfClass("Humanoid") or not active or (mode ~= 1 and mode ~= 2) then
+    requestedMode = nil
     return
   end
-  -- The Roblox controller's requested distance is independent of wall occlusion.
   local distance = active:GetCameraToSubjectDistance()
-  if type(distance) ~= "number" then
+  local finishRearTransition = requestedMode == 1 and mode == 2
+  if requestedMode and not finishRearTransition and (requestedMode ~= mode or os.clock() - requestedAt > 0.5) then
+    requestedMode = nil
+  end
+  -- Native camera action: rear -> front -> first person.
+  -- Complete the second step even though the game resets zoom between views.
+  if finishRearTransition or (not requestedMode and distance <= 0.5) then
+    if kitInput.BeginTouch("Camera") then
+      kitInput.EndTouch("Camera")
+      requestedMode, requestedAt = mode, os.clock()
+    end
     return
   end
-  if kit.pending and mode == 1 and distance > KIT_MIN + 0.05 then
-    kit.pending = false
-  end
-  if kit.pending or distance <= KIT_MIN + 0.05 then
-    -- The native camera action cycles rear -> front -> first person.
-    -- Keep the request through the intermediate mode, which resets zoom to 12.8.
-    kit.pending = true
-    cycleNativeCamera()
+  if requestedMode or mode ~= 2 then
     return
   end
-  if mode ~= 2 then
-    return
-  end
-  -- MinecraftFrontViewRender has already run at Camera + 2. Its native
-  -- restore callback retains the unflipped pose for the next frame.
+  -- Replace only the fixed 12.8 distance in the game's front-view calculation.
   local aim = player:GetAttribute("FrontCameraAimCFrame")
   if typeof(aim) ~= "CFrame" then
     return
   end
   local focus, direction = camera.Focus.Position, aim.LookVector
-  local params = kit.raycast
-  if not params then
-    params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.RespectCanCollide = true
-    kit.raycast = params
-  end
-  local exclusions = { character, camera }
   local spawn = workspace:FindFirstChild("SkySpawn")
   local structure = spawn and spawn:FindFirstChild("Structure")
   local walls = structure and structure:FindFirstChild("Walls")
   local barriers = walls and walls:FindFirstChild("Barriers")
+  local exclusions = { character, camera }
   if barriers then
     table.insert(exclusions, barriers)
   end
-  params.FilterDescendantsInstances = exclusions
-  -- Keep casts within Roblox's ray length limit, without capping clear-air zoom.
-  local hit = workspace:Raycast(focus, direction * math.min(distance, 15000), params)
+  raycast.FilterDescendantsInstances = exclusions
+  local hit = workspace:Raycast(focus, direction * math.min(distance, 15000), raycast)
   if hit then
     distance = math.max(0.5, hit.Distance - 0.3)
   end
   camera.CFrame = CFrame.lookAt(focus + direction * distance, focus, Vector3.new(0, 1, 0))
 end
 local function restore()
-  if kit and player then
-    if player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic then
-      player.CameraMinZoomDistance = KIT_DISTANCE
-      player.CameraMaxZoomDistance = KIT_DISTANCE
+  if kitCamera then
+    if player and isThirdPerson() then
+      player.CameraMinZoomDistance = 12.8
+      player.CameraMaxZoomDistance = 12.8
     end
-    kit = nil
+    kitCamera, kitInput, raycast, requestedMode, requestedAt = nil, nil, nil, nil, nil
     player, originalMin, originalMax = nil, nil, nil
     return
   end
@@ -159,11 +127,14 @@ function InfiniteZoom.setup(deps)
     start = function(scope)
       player = assert(deps.Utils.getLocalPlayer(), "LocalPlayer indisponível")
       originalMin, originalMax = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
-      kit = kitCamera()
-      if kit then
-        deps.Controller.connectPhysics(scope, updateKitLimits)
+      findKitCamera()
+      if kitCamera then
+        raycast = RaycastParams.new()
+        raycast.FilterType = Enum.RaycastFilterType.Exclude
+        raycast.RespectCanCollide = true
+        deps.Controller.connectPhysics(scope, updateLimits)
         deps.Controller.connectRender(scope, renderKit)
-        updateKitLimits()
+        updateLimits()
       else
         deps.Controller.connectPhysics(scope, binding.update)
         binding.update()
