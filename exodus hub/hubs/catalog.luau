@@ -9,7 +9,7 @@ return {
     title = "MCPvP",
     placeIds = { 75260404327641 },
     universeIds = { 10774244015 },
-    version = "3.2.5",
+    version = "3.2.6",
     author = "deltapolinha_2915",
     notification = "Exodus Hub · MCPvP carregado.",
     modules = {
@@ -38,7 +38,7 @@ return {
       { name = "mcpinventory", path = "hubs/mcpvp/inventory/mcp_inventory.luau", hash = "beefa61bc9a627eb32c8ad220823fe1de02d5887a4aff780ede02223df012c16" },
       { name = "mcpsupplies", path = "hubs/mcpvp/inventory/mcp_supplies.luau", hash = "a6a66e6062e6c9f3f9e9ce49b2e546cd0a8f97ddb860773dfca9a9d43f7eff9f" },
       { name = "mcpoptions", path = "hubs/mcpvp/mcp_options.luau", hash = "5961522a08a033570a7eed343f3c250651216ec2a90a98a07bc9f6b8f49ed260" },
-      { name = "mcpmace", path = "hubs/mcpvp/modes/mace/mcp_mace.luau", hash = "73198728ae32c0eb0091bbdcc3df724c3b13b3ab34e75e5015fede763ee19fee" },
+      { name = "mcpmace", path = "hubs/mcpvp/modes/mace/mcp_mace.luau", hash = "fe1401e6e4046272fb187445fdfbbea0db3aec437858e4a16fe8aa56bcefeae9" },
       { name = "mcpmelee", path = "hubs/mcpvp/modes/sword/mcp_melee.luau", hash = "8ee162de2234a20527b6738700a09957bf6e50cca8ab91dbb93afa96238ba9d1" },
       { name = "noclipadapter", path = "hubs/mcpvp/noclip_adapter.luau", hash = "76c5a68d132de196f0ae213b8f7850dc0de303efb4e183a5bb16bfee2c6800a6" },
       { name = "mcpapple", path = "hubs/mcpvp/survival/mcp_apple.luau", hash = "e9df37b517bb24e16eb0278bac690a06725823138df605d01024aa630f7244d5" },

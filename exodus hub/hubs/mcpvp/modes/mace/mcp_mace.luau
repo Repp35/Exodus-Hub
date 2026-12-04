@@ -6,6 +6,11 @@ local action, owner, spent = nil, nil, false
 local ascent, lastHeight
 local cycle, spear
 local windAction, visualAim, windVisual
+-- Source: SrcDump__Kit_PVP_FFA_1, VoxelCombatClient__LocalScript_0176.lua:1495
+-- rejects LocalFallDistance < 5.6000000000000005; VoxelWeapons.Block = 3.2.
+-- This is the client-known smash threshold (1.75 blocks), not server validation.
+-- Gate the equip as well as the click so ordinary sword critical jumps stay sword attacks.
+local MIN_SMASH_FALL_BLOCKS = 1.75
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
   cycle, spear = deps.Cycle, deps.Spear
@@ -117,9 +122,7 @@ function Mace.canUse(snap)
     and weapon(snap) ~= nil
     and not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
-    -- performAttack accepts any positive fall; the native auto-smash's height
-    -- threshold is an automation preference, not an attack prerequisite.
-    and ((tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) > 0 or geometry.gliding(snap))
+    and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(MIN_SMASH_FALL_BLOCKS)
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand
     and snap.character:GetAttribute("LocalInWater") ~= true
