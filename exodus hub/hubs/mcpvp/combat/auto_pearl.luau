@@ -407,17 +407,18 @@ advance = function(snap)
   end
   -- Automatic plans have already validated the complete arc and landing
   -- on this snapshot. Do not simulate the same trajectory twice.
-  local checked = shot.automatic and shot.plan or ballistics.trace(
-    units.toBlocks(snap.eye),
-    shot.plan.direction,
-    speed,
-    gravity,
-    drag,
-    units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance,
-    params(snap),
-    tuning.pearlMaxFlight,
-    shot.webEscape and snap.root.Position or nil
-  )
+  local checked = shot.automatic and shot.plan
+    or ballistics.trace(
+      units.toBlocks(snap.eye),
+      shot.plan.direction,
+      speed,
+      gravity,
+      drag,
+      units.toBlocks(snap.root.AssemblyLinearVelocity) * inheritance,
+      params(snap),
+      tuning.pearlMaxFlight,
+      shot.webEscape and snap.root.Position or nil
+    )
   if not checked or shot.webEscape and (not checked.floor or not checked.landing or not geometry.pearlSafe(snap, units.toWorld(checked.landing))) then
     reject(snap, "unsafe_web_path")
     return
