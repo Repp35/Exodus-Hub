@@ -52,12 +52,23 @@ function Pearl.cancelPrepared(snap)
     discard(snap, "cancelled")
   end
 end
+local function detachInput()
+  shot.restored, shot.selection = true, nil
+  if shot.landing then
+    shot.landing.selection = nil
+  end
+end
+local function manualDirection(snap)
+  -- ItemClient uses the unflipped aim direction in front third-person view.
+  local aim = snap.player:GetAttribute("FrontCameraAimDirection")
+  return typeof(aim) == "Vector3" and aim.Magnitude > 0 and aim.Unit or snap.camera.CFrame.LookVector
+end
 function Pearl.releaseInput(snap)
   if shot and shot.phase == "equip" then
     discard(snap, "manual_action")
   elseif shot then
     -- Keep observing an already thrown pearl without restoring over a new item.
-    shot.restored = true
+    detachInput()
   end
   pursuit = nil
 end
@@ -124,12 +135,19 @@ function Pearl.observe(snap)
   if not shot then
     return
   end
-  if shot.character ~= snap.character or shot.selection ~= snap.selection then
+  if shot.character ~= snap.character then
     if shot.pursuit then
       pursuit = nil
     end
     discard(snap, "ownership_changed")
     return
+  end
+  if shot.selection ~= nil and shot.selection ~= snap.selection then
+    if shot.phase == "equip" then
+      discard(snap, "ownership_changed")
+      return
+    end
+    detachInput()
   end
   if shot.chosen and not shot.pursuit and not target.isCurrent(snap, shot.chosen) and shot.phase == "equip" then
     restore(snap)
@@ -147,6 +165,8 @@ function Pearl.observe(snap)
         target.pursuing(snap, shot.chosen)
       end
       shot.landing = actions.create(snap, "pearl_landing")
+      -- Landing acknowledgement belongs to the projectile, not the held item.
+      shot.landing.selection = nil
       actions.submit(shot.landing, snap, math.max(0.3, shot.requestAt + shot.plan.duration + 0.7 - snap.now))
     end
   end
@@ -386,7 +406,7 @@ advance = function(snap)
     return
   end
   if shot.manual then
-    shot.plan.direction, shot.plan.origin = snap.camera.CFrame.LookVector, units.toBlocks(snap.eye)
+    shot.plan.direction, shot.plan.origin = manualDirection(snap), units.toBlocks(snap.eye)
   end
   local checked = ballistics.trace(
     units.toBlocks(snap.eye),
@@ -439,7 +459,7 @@ function Pearl.throw(snap, deadline)
   if shot and shot.phase ~= "flight" then
     return false
   end
-  local route = { direction = snap.camera.CFrame.LookVector, origin = units.toBlocks(snap.eye), duration = 6 }
+  local route = { direction = manualDirection(snap), origin = units.toBlocks(snap.eye), duration = 6 }
   if not Pearl.launch(snap, route) then
     return false
   end
