@@ -49,7 +49,7 @@ local function safeFloor(hit, destination, params)
 end
 local function clear(origin, velocity, gravity, drag, duration, destination, params, exitFrom)
   local position = origin
-  for _ = 1, math.ceil((duration + STEP) / STEP) do
+  for tick = 1, math.ceil((duration + STEP) / STEP) do
     local offset = velocity * STEP
     local hit = workspace:Raycast(units.toWorld(position), units.toWorld(offset), params)
     local web = scene.webHit(units.toWorld(position), units.toWorld(offset), exitFrom)
@@ -57,7 +57,11 @@ local function clear(origin, velocity, gravity, drag, duration, destination, par
       return false
     end
     if hit then
-      return safeFloor(hit, destination, params)
+      if not safeFloor(hit, destination, params) then
+        return false
+      end
+      local at = (tick - 1) * STEP + STEP * hit.Distance / math.max(0.001, units.toWorld(offset.Magnitude))
+      return true, units.toBlocks(hit.Position), at
     end
     position += offset
     velocity = velocity * drag - Vector3.new(0, gravity * STEP, 0)
@@ -95,8 +99,11 @@ function Ballistics.solve(origin, destination, speed, gravity, params, maxFlight
       local duration = (left + right) * 0.5
       local _, velocity = required(duration)
       local direction = velocity.Unit
-      if clear(origin, direction * speed + inherited, gravity, drag, duration, destination, params, exitFrom) then
-        return direction, duration
+      local valid, landing, impactTime = clear(origin, direction * speed + inherited, gravity, drag, duration, destination, params, exitFrom)
+      if valid and impactTime <= maxFlight then
+        -- Existing callers can keep using the first two returns. The third
+        -- contains the actual collision point, not just the requested destination.
+        return direction, impactTime, landing
       end
     end
     low, lowError = high, highError
