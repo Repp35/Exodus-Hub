@@ -339,7 +339,9 @@ plan = function(snap, value, pursuing)
   local maxFlight = tuning.pearlMaxFlight
   local velocity = units.toBlocks(value.root.AssemblyLinearVelocity) * FLAT
   local state = rangeState
-  local consistent = state and state.id == value.id and (state.stable or 0) >= 2
+  local consistent = state
+    and state.id == value.id
+    and (state.stable or 0) >= 2
     and snap.now - state.sampleAt <= 0.2
     and (velocity - state.reported).Magnitude <= math.max(1, velocity.Magnitude * 0.35)
   local alternate = consistent and state.observed or Vector3.zero
@@ -350,8 +352,7 @@ plan = function(snap, value, pursuing)
   local away = flat.Magnitude > 0.001 and forecast:Dot(flat.Unit) or 0
   local travel = math.clamp(separation.Magnitude / math.max(speed * 0.25, speed - away), 0.05, maxFlight)
   local ray = params(snap)
-  local ahead = consistent and away > 0.5 and forecast.Magnitude > 0.5
-    and forecast.Unit * math.min(0.6, usableReach * 0.25) or Vector3.zero
+  local ahead = consistent and away > 0.5 and forecast.Magnitude > 0.5 and forecast.Unit * math.min(0.6, usableReach * 0.25) or Vector3.zero
   -- Evaluate a small uncertainty envelope, not the opponent's body. Both
   -- motion estimates must still be inside weapon reach at actual impact.
   for attempt = 1, 3 do
@@ -367,8 +368,10 @@ plan = function(snap, value, pursuing)
         local first, second = landingRoot - fast, landingRoot - slow
         local limit = usableReach * usableReach
         local expected = (fast + slow) * 0.5
-        if (landingRoot - own).Magnitude >= 1
-          and first:Dot(first) <= limit and second:Dot(second) <= limit
+        if
+          (landingRoot - own).Magnitude >= 1
+          and first:Dot(first) <= limit
+          and second:Dot(second) <= limit
           and geometry.reachableFrom(snap, value, weapon, units.toWorld(landing), units.toWorld(expected))
         then
           return { direction = direction, origin = origin, duration = duration, landing = landing, floor = true }
