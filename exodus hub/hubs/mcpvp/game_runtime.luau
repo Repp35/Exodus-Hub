@@ -194,7 +194,6 @@ function Runtime.bind(loaded)
             and not pearl.busy()
             and not loaded.mcpapple.busy()
             and not survival.busy()
-            and not loaded.mcpmace.windBusy()
             and not native.blocked(snap)
           then
             loaded.mcpmace.strike(snap)

@@ -262,6 +262,17 @@ function Mace.prepare(snap)
       swing = snap.character:GetAttribute("LocalAttackSwing"),
     }
   end
+  -- A legal contact claims the mace before glide shutdown or native input.
+  action.phase = "equip"
+  if not native.equip(snap, action.tool) or snap.character:FindFirstChildOfClass("Tool") ~= action.tool then
+    return true
+  end
+  snap.tool = action.tool
+  if windAction and not windAction.requestAt then
+    -- A queued wind must not run after the contact that took its place.
+    cycle.cancel(windAction, nil, "mace_contact")
+    windAction = nil
+  end
   if geometry.gliding(snap) then
     action.phase = "glide"
     if not action.glideStopAt and native.stopGlide(snap) then

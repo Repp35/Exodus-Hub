@@ -649,7 +649,13 @@ function Native.stopGlide(snap)
   return ok
 end
 function Native.smash(snap, value, direction)
-  if Native.blocked(snap) or geometry.gliding(snap) or geometry.stats(snap.tool).type ~= "mace" or snap.now - lastAttack < 1 / 15 then
+  if
+    Native.blocked(snap)
+    or geometry.gliding(snap)
+    or snap.character:FindFirstChildOfClass("Tool") ~= snap.tool
+    or geometry.stats(snap.tool).type ~= "mace"
+    or snap.now - lastAttack < 1 / 15
+  then
     return false
   end
   if not geometry.hit(snap, value, snap.tool, direction) then

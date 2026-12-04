@@ -139,6 +139,19 @@ function Combat.prepare(snap)
     enter("shield")
     return
   end
+  -- A submitted wind is waiting for evidence, not holding the attack input.
+  -- Resolve the mace contact before servicing or restoring that consumable.
+  if not spear.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and mace.inRange(snap) then
+    if shield.prepare(snap) then
+      enter("shield")
+      return
+    end
+    if mace.prepare(snap) then
+      enter("mace")
+      mace.strike(snap)
+      return
+    end
+  end
   local continuing = continueTransaction(snap)
   if continuing then
     enter(continuing)
@@ -207,7 +220,7 @@ function Combat.strike(snap)
     return
   end
   if phase == "mace" or mace.canUse(snap) then
-    if not spear.busy() and not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not mace.windBusy() then
+    if not spear.busy() and not apple.busy() and not supplies.busy() and not pearl.busy() and not survival.busy() and not shield.busy() then
       mace.strike(snap)
     end
   elseif phase == "melee" and not occupied() then
