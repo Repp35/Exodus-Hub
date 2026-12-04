@@ -106,25 +106,35 @@ function Melee.prepare(snap)
     return
   end
   updateFlight(snap)
-  local risk = critical(snap) and (geometry.inWeb(snap) or geometry.jumpRisk(snap))
-  if risk then
-    blockCritical(snap)
-  end
   local tool
   if cycle and cycle.manual then
     tool = snap.tool
   else
     tool = native.weapon(snap, value)
   end
-  if not tool and not (cycle and cycle.manual) or not geometry.direction(snap, value, tool) then
+  if not tool then
     return
   end
   if snap.tool ~= tool then
-    native.equip(snap, tool)
+    if geometry.direction(snap, value, tool) then
+      native.equip(snap, tool)
+    end
     return
   end
   if not critical(snap) then
     return
+  end
+  -- A new jump cannot use a weapon that will still be charging at its apex.
+  -- Skip expensive terrain and visibility queries until preparation is useful.
+  if not cycle and native.charge(snap, 0.3) < 1 then
+    return
+  end
+  if not geometry.direction(snap, value, tool) then
+    return
+  end
+  local risk = geometry.inWeb(snap) or geometry.jumpRisk(snap)
+  if risk then
+    blockCritical(snap)
   end
   if risk then
     if not cycle then
@@ -132,7 +142,7 @@ function Melee.prepare(snap)
     end
     return
   end
-  local window = geometry.criticalWindow(snap)
+  local window = (not cycle or cycle.phase == "ready") and geometry.criticalWindow(snap) or nil
   if not cycle then
     if native.charge(snap, window or 0) < 1 then
       return
@@ -173,8 +183,8 @@ function Melee.strike(snap)
   if not value or native.blocked(snap) then
     return
   end
-  if cycle and critical(snap) and (geometry.inWeb(snap) or geometry.jumpRisk(snap)) then
-    blockCritical(snap)
+  if native.charge(snap) < 1 then
+    return
   end
   local tool
   if cycle then
@@ -189,12 +199,12 @@ function Melee.strike(snap)
   if not direction then
     return
   end
-  if native.charge(snap) < 1 then
-    return
-  end
   if critical(snap) then
     if not cycle then
       return
+    end
+    if geometry.inWeb(snap) or geometry.jumpRisk(snap) then
+      blockCritical(snap)
     end
     if cycle.phase == "jump" and not geometry.grounded(snap) then
       cycle.phase = "air"
