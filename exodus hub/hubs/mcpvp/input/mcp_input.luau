@@ -126,7 +126,13 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     end)
   end
   local function utilityUse()
-    if not modules.utils.isActive() or native.isDispatching() or not command or apple.busy() or (controller and type(controller.IsBlocked) == "function" and controller.IsBlocked()) then
+    if
+      not modules.utils.isActive()
+      or native.isDispatching()
+      or not command
+      or apple.busy()
+      or (controller and type(controller.IsBlocked) == "function" and controller.IsBlocked())
+    then
       return nil
     end
     local snap = snapshot()
