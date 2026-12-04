@@ -23,6 +23,89 @@ class MCPvPContracts(contracts.InternalAPIContracts):
         finally:
             contracts.MANIFEST = original
 
+    def test_organizer_confirms_before_marking_kit_used(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/inventory/mcp_organizer.luau').read_text()
+        script = 'local source = ' + json.dumps(source, ensure_ascii=False) + '\n' + r"""
+local organizer = assert(loadstring(source))()
+local backpack = {}
+local function character()
+  return {GetAttribute = function(_, key) if key == "EquippedClass" then return "sword" end end}
+end
+local char = character()
+local function tool(name)
+  return {Name = name, Parent = backpack, GetAttribute = function() return nil end}
+end
+local sword, extra = tool("Sword"), tool("Extra")
+local slots = {[1] = extra, [2] = sword}
+local observer, enabled, arranged, errors = nil, true, 0, 0
+local inv = {
+  slots = function() return slots end,
+  manual = function() return false end,
+  open = function() return true end,
+  close = function() return true end,
+  pending = function() return false end,
+  step = function() end,
+  arrange = function(_, order)
+    assert(order[1] == sword and order[2] == extra, "optional/overflow slot must preserve every item")
+    arranged += 1
+    slots = table.clone(order)
+    return true
+  end,
+  offhand = function() error("unexpected offhand request") end,
+}
+local options = {
+  get = function(key) if key == "MCAutoOrganize" then return enabled end end,
+  observe = function(_, callback) observer = callback; return {} end,
+}
+local deps = {
+  Inventory = inv, Supplies = {rebase = function() end}, Options = options,
+  Utils = {recordError = function() errors += 1 end},
+  Lifetime = {scope = function() return {add = function() end, destroy = function() end} end},
+  Layouts = {value = {version = 1, slotBase = 0, slotCount = 36, kits = {sword = {
+    slots = {{slot = 0, match = {name = "Sword"}}, {slot = 1, match = {name = "Optional"}, optional = true}},
+    overflow = {},
+  }}}},
+}
+assert(organizer.setup(deps))
+local snap = {character = char, player = {FindFirstChild = function() return backpack end}, selection = 0, now = 0}
+local function step(now) snap.now = now; return organizer.step(snap, true) end
+assert(not step(0))
+assert(step(0.31) and organizer.busy())
+-- The attempt expires before arrangement, but must not permanently consume the kit.
+assert(not step(7) and errors == 1 and arranged == 0)
+assert(not step(10.1))
+assert(step(10.5))
+assert(step(10.6) and arranged == 1)
+assert(not step(10.7) and not organizer.busy())
+-- A confirmed kit remains one-shot per session, even after a respawn.
+snap.character = character()
+assert(not step(11) and not step(12) and arranged == 1)
+enabled = false; observer({MCAutoOrganize = false})
+enabled = true; observer({MCAutoOrganize = true})
+assert(not step(13) and step(13.4))
+assert(step(13.5) and arranged == 2)
+assert(not step(13.6))
+organizer.teardown()
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'organizer.luau'
+            path.write_text(script, encoding='utf-8')
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_kit_layout_identifiers_match_native_items(self):
+        data = json.loads((ROOT / 'hubs/mcpvp/inventory/mcp_layouts.data.json').read_text())
+        self.assertEqual(set(data['kits']), {'sword', 'mace', 'spearmace', 'archer', 'crystal', 'tnt', 'elytra'})
+        for preset in data['kits'].values():
+            slots = [entry['slot'] for entry in preset['slots']] + preset['overflow']
+            self.assertEqual(len(slots), len(set(slots)))
+            self.assertTrue(all(0 <= slot < 36 for slot in slots))
+        self.assertIn({'name': 'Bow'}, [entry.get('match') for entry in data['kits']['archer']['slots']])
+        self.assertIn({'ClassItem': 'SwapChestplate'}, [entry.get('match') for entry in data['kits']['elytra']['slots']])
+
     def test_collision_adapter_cleanup_api(self):
         runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
         if not runtime:
