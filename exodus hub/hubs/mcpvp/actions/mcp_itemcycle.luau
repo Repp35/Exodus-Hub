@@ -7,10 +7,17 @@ local visual
 local function clearVisual()
   local current = visual
   visual = nil
-  if current and workspace.CurrentCamera == current.camera then
-    current.camera.CFrame = CFrame.new(current.camera.CFrame.Position) * current.original
+  if current and current.applied and workspace.CurrentCamera == current.camera then
+    local rotation = current.camera.CFrame.Rotation
+    -- Restore only a pose still owned by this animation, not a new camera
+    -- view, another controller, or the user's latest camera movement.
+    if rotation.LookVector:Dot(current.applied.LookVector) > 0.9999 and rotation.UpVector:Dot(current.applied.UpVector) > 0.9999 then
+      current.camera.CFrame = CFrame.new(current.camera.CFrame.Position) * current.original
+    end
   end
 end
+function Cycle.clearAim() clearVisual() end
+function Cycle.teardown() clearVisual() end
 local function lookDown(action, snap)
   clearVisual()
   local original, direction = snap.camera.CFrame.Rotation, Vector3.new(0, -1, 0)
@@ -23,6 +30,7 @@ local function lookDown(action, snap)
     action = action,
     camera = snap.camera,
     character = snap.character,
+    mode = snap.player and snap.player:GetAttribute("CameraViewMode"),
     original = original,
     down = CFrame.fromAxisAngle(axis.Unit, angle) * original,
     elapsed = 0,
@@ -34,7 +42,11 @@ function Cycle.renderAim(snap, dt)
   if not current then
     return false
   end
-  if current.character ~= snap.character or current.camera ~= snap.camera or snap.now >= current.deadline then
+  if current.character ~= snap.character or current.camera ~= snap.camera or current.action.selection ~= snap.selection or (snap.player and snap.player:GetAttribute("CameraViewMode")) ~= current.mode then
+    visual = nil
+    return false
+  end
+  if snap.now >= current.deadline then
     clearVisual()
     return false
   end
@@ -45,6 +57,7 @@ function Cycle.renderAim(snap, dt)
   local eased = alpha * alpha * (3 - 2 * alpha)
   local rotation = returning and current.down:Lerp(current.original, eased) or current.original:Lerp(current.down, eased)
   snap.camera.CFrame = CFrame.new(snap.camera.CFrame.Position) * rotation
+  current.applied = rotation
   if returning and alpha >= 1 then
     clearVisual()
   end
@@ -156,7 +169,7 @@ function Cycle.step(action, snap, direction, allowed)
   return false
 end
 Cycle.__contract = {
-  provides = { "setup", "create", "step", "restore", "cancel", "renderAim" },
+  provides = { "setup", "teardown", "create", "step", "restore", "cancel", "renderAim", "clearAim" },
   requires = { Native = "mcpnative", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils" },
   requiresMethods = {
     Native = { "holdUse", "restore", "useState", "equip", "equipStoredPotion", "blocked", "beginUse", "appleDuration" },
