@@ -3,7 +3,7 @@
 local Organizer = {}
 local inventory, supplies, options, utils, layouts, scope
 local active, candidate, owner
-local used, retryAt = {}, {}
+local used, retryAt, attempts = {}, {}, {}
 Organizer.__config = {
   schema = { MCAutoOrganize = "boolean", MCOrganizeMace = "text" },
   defaults = { MCAutoOrganize = false, MCOrganizeMace = "Wind Burst" },
@@ -108,7 +108,8 @@ local function fail(snap, reason)
   utils.recordError("mcpvp.organizer", reason)
   Organizer.reset()
   if id then
-    retryAt[id] = snap.now + 3
+    attempts[id] = (attempts[id] or 0) + 1
+    retryAt[id] = attempts[id] >= 2 and math.huge or snap.now + 3
   end
 end
 function Organizer.teardown()
@@ -116,6 +117,7 @@ function Organizer.teardown()
   owner = nil
   table.clear(used)
   table.clear(retryAt)
+  table.clear(attempts)
   if scope then
     scope.destroy()
     scope = nil
@@ -168,12 +170,13 @@ function Organizer.setup(deps)
       Organizer.reset()
       table.clear(used)
       table.clear(retryAt)
+      table.clear(attempts)
     else
       for id, preset in pairs(layouts.kits) do
         for _, entry in ipairs(preset.slots) do
           local selector = entry.selector and layouts.selectors[entry.selector]
           if selector and changes[selector.option] ~= nil then
-            used[id], retryAt[id], candidate = nil, nil, nil
+            used[id], retryAt[id], attempts[id], candidate = nil, nil, nil, nil
             if active and active.kit == id then
               Organizer.reset()
             end
@@ -196,8 +199,10 @@ function Organizer.step(snap, allowed)
   if owner ~= snap.character then
     Organizer.reset()
     owner = snap.character
-    table.clear(used)
+    -- The configured behavior is once per kit per session. Retry only
+    -- incomplete work after respawn; keep confirmed kits untouched.
     table.clear(retryAt)
+    table.clear(attempts)
   end
   if active then
     if active.character ~= snap.character or active.kit ~= id or active.selection ~= snap.selection or inventory.manual() then
@@ -211,7 +216,7 @@ function Organizer.step(snap, allowed)
     end
     if active.phase == "close" then
       if inventory.close() then
-        used[id], retryAt[id] = true, nil
+        used[id], retryAt[id], attempts[id] = true, nil, nil
         active = nil
         supplies.rebase(snap)
         return false
@@ -241,7 +246,7 @@ function Organizer.step(snap, allowed)
     local slots = inventory.slots()
     local order = slots and plan(snap, preset, slots)
     if not order then
-      Organizer.reset()
+      fail(snap, "Inventário mudou durante a organização")
       return false
     end
     if inventory.arrange(snap, order) then
