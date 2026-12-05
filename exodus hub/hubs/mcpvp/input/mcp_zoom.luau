@@ -3,7 +3,6 @@
 local Zoom = {}
 local scope, player, options, bridge, utils, cameraModule
 local originalMin, originalMax, previousController, previousDistance
-local nativeFrame, nativeCamera
 local nextCameraScan = 0
 local FIRST_PERSON, MAX_ZOOM = 0.5, 1000000
 local function third() return player:GetAttribute("ThirdPersonCamera") == true and player.CameraMode == Enum.CameraMode.Classic end
@@ -20,7 +19,6 @@ local function cameraController()
 end
 local function clearState()
   previousController, previousDistance = nil, nil
-  nativeFrame, nativeCamera = nil, nil
 end
 local function restoreLimits()
   if player and originalMin ~= nil and third() then
@@ -57,14 +55,13 @@ function Zoom.setup(deps)
   scope = deps.Lifetime.scope()
   local current = scope
   local run = game:GetService("RunService")
-  local before, capture, after = "ExodusMCPZoomBefore", "ExodusMCPZoomCapture", "ExodusMCPZoomAfter"
+  local before, after = "ExodusMCPZoomBefore", "ExodusMCPZoomAfter"
+  local ray
   current.add(function()
     run:UnbindFromRenderStep(before)
-    run:UnbindFromRenderStep(capture)
     run:UnbindFromRenderStep(after)
   end)
   run:BindToRenderStep(before, Enum.RenderPriority.Camera.Value - 1, function()
-    nativeFrame, nativeCamera = nil, nil
     if not current.alive or not utils.isActive() or not third() then
       restoreLimits()
       return
@@ -72,12 +69,6 @@ function Zoom.setup(deps)
     -- Roblox owns wheel, pinch, gamepad, zoom speed and camera collision.
     -- Only lift the game's fixed 12.8-stud distance constraint.
     setLimits()
-  end)
-  run:BindToRenderStep(capture, Enum.RenderPriority.Camera.Value + 1, function()
-    if current.alive and utils.isActive() and third() then
-      nativeCamera = workspace.CurrentCamera
-      nativeFrame = nativeCamera and nativeCamera.CFrame
-    end
   end)
   run:BindToRenderStep(after, Enum.RenderPriority.Camera.Value + 3, function()
     if not current.alive or not utils.isActive() or not third() then
@@ -90,17 +81,36 @@ function Zoom.setup(deps)
       clearState()
       return
     end
-    -- The game's front view applies another fixed-distance camera after Roblox.
-    -- Keep the Roblox result in both third-person modes, without a second zoom.
-    if player:GetAttribute("CameraViewMode") == 2 and camera == nativeCamera and nativeFrame then
-      camera.CFrame = nativeFrame
-      player:SetAttribute("FrontCameraAimDirection", nil)
-      player:SetAttribute("FrontCameraAimCFrame", nil)
+    local distance = controller and controller:GetCameraToSubjectDistance()
+    local frontAim = player:GetAttribute("FrontCameraAimCFrame")
+    if player:GetAttribute("CameraViewMode") == 2 and typeof(frontAim) == "CFrame" then
+      -- The game publishes the unmirrored aim before its front-view render.
+      -- Keep that front orientation and aim; only replace its fixed 12.8-stud
+      -- distance with the zoom chosen by the native Roblox controller.
+      local focus, direction = camera.Focus.Position, frontAim.LookVector
+      local frontDistance = distance or (frontAim.Position - focus).Magnitude
+      local ignored = { character, camera }
+      local spawn = workspace:FindFirstChild("SkySpawn")
+      local structure = spawn and spawn:FindFirstChild("Structure")
+      local walls = structure and structure:FindFirstChild("Walls")
+      local barriers = walls and walls:FindFirstChild("Barriers")
+      if barriers then
+        ignored[#ignored + 1] = barriers
+      end
+      if not ray then
+        ray = RaycastParams.new()
+        ray.FilterType, ray.RespectCanCollide = Enum.RaycastFilterType.Exclude, true
+      end
+      ray.FilterDescendantsInstances = ignored
+      local hit = workspace:Raycast(focus, direction * math.min(frontDistance, 15000), ray)
+      if hit then
+        frontDistance = math.max(FIRST_PERSON, hit.Distance - 0.3)
+      end
+      camera.CFrame = CFrame.lookAt(focus + direction * frontDistance, focus, frontAim.UpVector)
     end
     if not controller then
       return
     end
-    local distance = controller:GetCameraToSubjectDistance()
     local wasThird = previousController == controller and previousDistance and previousDistance > 1
     previousController, previousDistance = controller, distance
     if wasThird and distance <= 1 then
