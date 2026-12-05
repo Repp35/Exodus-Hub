@@ -45,14 +45,14 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
       end
       return true
     end
+    if modules.mcpgeometry.stats(snap.tool).type == "spear" then
+      return true, spear.adjust(snap, direction)
+    end
     if apple.busy() or mining.busy() then
       return false
     end
     if not modules.utils.isActive() then
       return true
-    end
-    if modules.mcpgeometry.stats(snap.tool).type == "spear" then
-      return true, spear.adjust(snap, direction)
     end
     if mace.inRange(snap) then
       return false

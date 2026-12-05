@@ -687,9 +687,6 @@ function Native.lunge(snap, direction)
     Native.blocked(snap)
     or geometry.stats(snap.tool).type ~= "spear"
     or (tonumber(snap.tool:GetAttribute("Lunge")) or 0) <= 0
-    or snap.player:GetAttribute("SpearCharging") ~= nil
-    or snap.character:GetAttribute("SpearCharging") ~= nil
-    or Native.charge(snap) < 1
     or snap.now - lastAttack < 1 / 15
     or typeof(direction) ~= "Vector3"
     or direction.Y ~= 0
