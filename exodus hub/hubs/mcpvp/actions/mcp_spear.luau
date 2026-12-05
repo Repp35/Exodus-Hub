@@ -1,9 +1,9 @@
 -- [[ mcpspear ]]
 --!optimize 2
 local Spear = {}
-local native, geometry, inventory, actions, utils, scene
-local action, followup, manualProbe
-local calibration, nextAuto, autoOwner, autoUsed = {}, 0, nil, false
+local native, geometry, inventory, actions, utils, scene, units, motion
+local action, followup, manualProbe, flight, autoCandidate
+local calibration, nextAuto, autoUsed = {}, 0, false
 Spear.__config = {
   schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text", MCSpearAdjust = "boolean", MCSpearAuto = "boolean" },
   defaults = { MCSpearReturnMace = true, MCSpearMaceKind = "Anterior", MCSpearAdjust = true, MCSpearAuto = false },
@@ -11,7 +11,8 @@ Spear.__config = {
 }
 function Spear.setup(deps)
   native, geometry, inventory, actions, utils, scene = deps.Native, deps.Geometry, deps.Inventory, deps.Actions, deps.Utils, deps.World
-  calibration, nextAuto, autoOwner, autoUsed, manualProbe = {}, 0, nil, false, nil
+  units, motion = deps.Units, deps.Motion
+  calibration, nextAuto, autoUsed, manualProbe, flight, autoCandidate = {}, 0, false, nil, nil, nil
   return true
 end
 local function horizontal(vector)
@@ -92,7 +93,7 @@ end
 function Spear.teardown()
   Spear.reset()
   table.clear(calibration)
-  autoOwner, autoUsed, nextAuto = nil, false, 0
+  autoUsed, nextAuto, flight, autoCandidate = false, 0, nil, nil
 end
 function Spear.busy() return action ~= nil end
 function Spear.active() return action ~= nil end
@@ -109,8 +110,9 @@ function Spear.mace(snap)
 end
 -- VoxelAirMovement uses a 50 ms tick: horizontal drag .91, vertical
 -- (vy - 5.12) * .98, with a 1.2544 stud/s air-control increment.
--- The server's impulse strength is not present in the client dump. Use
--- only confirmed ApplyImpulse measurements, never an invented multiplier.
+-- The server impulse is not included in the dump. Automatic planning uses
+-- a conservative envelope around the shared .458/level coefficient until
+-- confirmed ApplyImpulse feedback supplies the actual strength and delay.
 local FLAT = Vector3.new(1, 0, 1)
 local STEP = 0.05
 local function rank(tool) return tonumber(tool and tool:GetAttribute("Lunge")) or 0 end
@@ -135,10 +137,64 @@ local function observeImpulse(probe, impulse)
     calibration[key] = { horizontal = strength, vertical = impulse.Y, delay = delay }
   end
 end
+local function footCast(snap, distance)
+  -- VoxelBlockCollision: the root is 1.25 blocks above the feet. A wide
+  -- physical cast also catches support when VoxelGrounded is one tick late.
+  local feet = snap.root.Position + units.offset(0, -1.21, 0)
+  return workspace:Blockcast(CFrame.new(feet), units.offset(0.55, 0.04, 0.55), Vector3.new(0, -distance, 0), scene.ray(snap, "landing"))
+end
+local function supported(snap)
+  if geometry.grounded(snap) or snap.humanoid.FloorMaterial ~= Enum.Material.Air then
+    return true
+  end
+  local hit = footCast(snap, units.toWorld(0.12))
+  return hit ~= nil and hit.Normal.Y > 0.65
+end
+function Spear.observe(snap)
+  if not utils.getConfigValue("MCSpearAuto") then
+    flight, autoCandidate = nil, nil
+    return
+  end
+  local position, velocity = snap.root.Position, snap.root.AssemblyLinearVelocity
+  if not flight or flight.character ~= snap.character then
+    flight = { character = snap.character, base = position.Y, peak = position.Y }
+    autoUsed, autoCandidate = false, nil
+  end
+  if supported(snap) then
+    flight.base, flight.peak, flight.started, flight.rose = position.Y, position.Y, nil, false
+    autoUsed, autoCandidate = false, nil
+    return
+  end
+  flight.started = flight.started or snap.now
+  flight.peak = math.max(flight.peak, position.Y)
+  flight.rose = flight.rose or velocity.Y > units.toWorld(3)
+end
 local function eligible(snap)
-  -- The lunge is horizontal and works on ascent, at the apex and on descent.
-  -- Armor and unmeasured impulse strength must not disable it.
-  return not geometry.grounded(snap) and not inventory.manual() and not native.blocked(snap)
+  if
+    not flight
+    or flight.character ~= snap.character
+    or not flight.started
+    or not flight.rose
+    or snap.now - flight.started < 0.2
+    or flight.peak - flight.base < units.toWorld(5)
+    or inventory.manual()
+    or native.blocked(snap)
+    or supported(snap)
+    or snap.root.Anchored
+    or snap.humanoid.Sit
+    or snap.humanoid.PlatformStand
+    or geometry.gliding(snap)
+    or geometry.inWeb(snap)
+    or snap.character:GetAttribute("LocalInWater") == true
+    or snap.character:GetAttribute("InWater") == true
+    or snap.character:GetAttribute("InLava") == true
+  then
+    return false
+  end
+  local vertical = snap.root.AssemblyLinearVelocity.Y
+  -- Wait for the last part of ascent / the apex, and reject a late falling
+  -- request. Low jumps and walking off a ledge cannot open this window.
+  return vertical <= units.toWorld(3) and vertical >= -units.toWorld(6) and footCast(snap, units.toWorld(5)) == nil
 end
 local function maceTool(snap, tool)
   local chosen = returnTool(snap, { submitted = true, previous = snap.tool, tool = tool })
@@ -153,6 +209,102 @@ local function maceTool(snap, tool)
     end
   end
   return nil
+end
+local function impulseModel(tool)
+  local measured = calibration[rank(tool)]
+  if measured then
+    return { low = measured.horizontal * 0.95, high = measured.horizontal * 1.05, vertical = measured.vertical, delay = measured.delay }
+  end
+  -- Estimate from the shared VoxelWeapons.Spear.lunge coefficient (.458)
+  -- and level, in world units per tick. The server formula is not dumped:
+  -- both conservative bounds must allow a hit before passing the target.
+  local estimate = units.toWorld(rank(tool) * 0.458) / STEP
+  return { low = estimate, high = estimate * 1.2, vertical = 0, delay = 0.1 }
+end
+local function automaticHeading(snap, tool, base, chosen, mace, ray)
+  local model = impulseModel(tool)
+  local reach, own = geometry.worldReach(mace), snap.root.Position
+  local gap = chosen.root.Position - own
+  local closing = math.max(0, (snap.root.AssemblyLinearVelocity - chosen.root.AssemblyLinearVelocity):Dot(horizontal(gap) or base))
+  -- A lunge covers far more than melee reach. Do not spend it just outside
+  -- the mace radius, or when current momentum will already reach the target.
+  local minimum = math.max(reach * 3, model.high * 0.25 + closing * (model.delay + 1 / 15))
+  if (gap * FLAT).Magnitude < minimum or -gap.Y < units.toWorld(5) then
+    return nil
+  end
+  local opponent = motion.actor(chosen.root, chosen.character, nil, 0, ray, true)
+  local position, velocity = own, snap.root.AssemblyLinearVelocity
+  local control = snap.humanoid.MoveDirection * FLAT * (snap.character:GetAttribute("Sprinting") == true and 1.63072 or 1.2544)
+  local path, travelPath = { own }, { 0 }
+  local travel, attenuation = 0, 1
+  local delayTicks = math.ceil(model.delay / STEP)
+  local fall = velocity.Y > 0 and 0 or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0)
+  local heading, contact
+  for tick = 1, 30 do
+    if tick == delayTicks + 1 then
+      velocity += Vector3.new(0, model.vertical, 0)
+    end
+    velocity += control
+    local movement = velocity * STEP
+    position += movement
+    fall = movement.Y > 0 and 0 or fall - movement.Y
+    if tick > delayTicks then
+      travel += STEP * attenuation
+      attenuation *= 0.91
+    end
+    path[tick + 1], travelPath[tick + 1] = position, travel
+    velocity = Vector3.new(velocity.X * 0.91, (velocity.Y - 5.12) * 0.98, velocity.Z * 0.91)
+    local theirPosition = units.toWorld(opponent.predict(tick * STEP))
+    if velocity.Y >= 0 or fall < units.toWorld(1.75) then
+      continue
+    end
+    local target = table.clone(chosen)
+    target.root = { Position = theirPosition, CFrame = chosen.root.CFrame, Parent = chosen.root.Parent }
+    local future = table.clone(snap)
+    future.eye = geometry.eye({ Position = position }, snap.character)
+    if geometry.maceDirection(future, target, mace) then
+      return nil -- There is already an unboosted descending mace contact.
+    end
+    if heading or tick * STEP < model.delay + 0.25 or position.Y < theirPosition.Y + units.toWorld(0.75) then
+      continue
+    end
+    local desired = horizontal(theirPosition - position)
+    if not desired or base:Dot(desired) < 0.9 then
+      continue
+    end
+    local valid = true
+    for _, strength in ipairs({ model.low, model.high }) do
+      local destination = position + desired * (travel * strength)
+      if desired:Dot(theirPosition - destination) < units.toWorld(0.25) or (theirPosition - destination).Magnitude > reach + units.toWorld(0.5) then
+        valid = false
+        break
+      end
+      future.eye = geometry.eye({ Position = destination }, snap.character)
+      if not geometry.maceDirection(future, target, mace) then
+        valid = false
+        break
+      end
+    end
+    if valid then
+      heading, contact = desired, tick
+    end
+  end
+  if not heading then
+    return nil
+  end
+  -- Reject a trajectory that reaches terrain before its descending contact,
+  -- including the stronger impulse bound that would overshoot a nearby target.
+  for _, strength in ipairs({ model.low, model.high }) do
+    for index = 1, contact do
+      local before = path[index] + heading * (travelPath[index] * strength)
+      local after = path[index + 1] + heading * (travelPath[index + 1] * strength)
+      local movement = after - before
+      if movement.Magnitude > 0.001 and workspace:Blockcast(CFrame.new(before + units.offset(0, -0.35, 0)), units.offset(0.6, 1.8, 0.6), movement, ray) then
+        return nil
+      end
+    end
+  end
+  return heading
 end
 local function predict(snap, tool, base, rawAim, automatic)
   if not base or not tool then
@@ -180,7 +332,7 @@ local function predict(snap, tool, base, rawAim, automatic)
     local value = { character = character, root = root, humanoid = human }
     if automatic and mace then
       -- Preserve a target below us for the smash instead of lunging past it.
-      local below = delta.Y < 0 and (delta * FLAT).Magnitude <= reach + 3
+      local below = delta.Y < 0 and (delta * FLAT).Magnitude <= reach * 2
       if below or geometry.maceDirection(snap, value, mace) then
         return nil
       end
@@ -202,6 +354,9 @@ local function predict(snap, tool, base, rawAim, automatic)
   end
   if not chosen then
     return nil
+  end
+  if automatic then
+    return automaticHeading(snap, tool, base, chosen, mace, ray), chosen.character
   end
   local velocity = snap.root.AssemblyLinearVelocity
   local delta = chosen.root.Position - own
@@ -259,22 +414,28 @@ function Spear.autoStep(snap, occupied)
   if not utils.getConfigValue("MCSpearAuto") then
     return false
   end
-  if autoOwner ~= snap.character or geometry.grounded(snap) then
-    autoOwner, autoUsed = snap.character, false
-  end
   if autoUsed or action or snap.now < nextAuto or occupied() then
     return false
   end
   nextAuto = snap.now + 0.05
-  if not eligible(snap) then
+  if not eligible(snap) or native.charge(snap) < 1 then
+    autoCandidate = nil
     return false
   end
   local tool, base = spear(snap), direction(snap)
-  local corrected = predict(snap, tool, base, native.realAim(snap), true)
+  local corrected, chosen = predict(snap, tool, base, native.realAim(snap), true)
   if not corrected then
+    autoCandidate = nil
     return false
   end
-  local sent = Spear.request(snap, corrected)
+  if not autoCandidate or autoCandidate.character ~= chosen or autoCandidate.direction:Dot(corrected) < 0.99 then
+    autoCandidate = { character = chosen, direction = corrected, at = snap.now }
+    return false
+  end
+  if snap.now - autoCandidate.at < 0.075 then
+    return false
+  end
+  local sent = Spear.request(snap, corrected, chosen)
   if sent then
     autoUsed = true
   end
@@ -282,7 +443,7 @@ function Spear.autoStep(snap, occupied)
 end
 local function dispatch(snap)
   local current = action
-  if snap.now >= current.equipDeadline or not current.tool.Parent or current.automatic and geometry.grounded(snap) then
+  if snap.now >= current.equipDeadline or not current.tool.Parent or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap)) then
     actions.cancel(current, snap.now, "lunge_unavailable")
     current.confirmed = false
     if current.automatic then
@@ -295,8 +456,8 @@ local function dispatch(snap)
     return true
   end
   if current.automatic or utils.getConfigValue("MCSpearAdjust") then
-    local corrected = predict(snap, current.tool, direction(snap), native.realAim(snap), current.automatic)
-    if current.automatic and not corrected then
+    local corrected, chosen = predict(snap, current.tool, direction(snap), native.realAim(snap), current.automatic)
+    if current.automatic and (not corrected or chosen ~= current.target) then
       actions.cancel(current, snap.now, "target_unavailable")
       current.confirmed, autoUsed = false, false
       return restore(snap)
@@ -314,7 +475,7 @@ local function dispatch(snap)
   current.submitted = true
   return true
 end
-function Spear.request(snap, automaticAim)
+function Spear.request(snap, automaticAim, automaticTarget)
   local tool, aim = spear(snap), direction(snap)
   if action or not tool or not aim or inventory.manual() then
     return false
@@ -333,7 +494,8 @@ function Spear.request(snap, automaticAim)
     direction = aim,
     phase = "equip",
     automatic = automaticAim ~= nil,
-    equipDeadline = snap.now + 1.5,
+    target = automaticTarget,
+    equipDeadline = snap.now + (automaticAim and 0.2 or 1.5),
   })
   dispatch(snap)
   return action ~= nil
@@ -394,12 +556,23 @@ function Spear.step(snap)
   return restore(snap)
 end
 Spear.__contract = {
-  provides = { "setup", "teardown", "reset", "busy", "active", "state", "mace", "request", "feedback", "step", "adjust", "noteManual", "autoStep" },
-  requires = { Native = "mcpnative", Geometry = "mcpgeometry", Inventory = "mcpinventory", Actions = "mcpaction", Utils = "utils", World = "mcpworld" },
+  provides = { "setup", "teardown", "reset", "busy", "active", "state", "mace", "request", "feedback", "step", "adjust", "noteManual", "autoStep", "observe" },
+  requires = {
+    Native = "mcpnative",
+    Geometry = "mcpgeometry",
+    Inventory = "mcpinventory",
+    Actions = "mcpaction",
+    Utils = "utils",
+    World = "mcpworld",
+    Units = "mcpunits",
+    Motion = "mcpmotion",
+  },
   requiresMethods = {
-    Native = { "snapshot", "restore", "keep", "realAim", "blocked", "equip", "lunge" },
-    Geometry = { "stats", "maceKind", "grounded", "worldReach", "allowed", "maceDirection" },
+    Native = { "snapshot", "restore", "keep", "realAim", "blocked", "equip", "lunge", "charge" },
+    Geometry = { "stats", "maceKind", "grounded", "worldReach", "allowed", "maceDirection", "gliding", "inWeb", "eye" },
     World = { "characters", "ray" },
+    Units = { "toWorld", "offset" },
+    Motion = { "actor" },
     Inventory = { "slots", "manual" },
     Actions = { "create", "submit", "resolve", "cancel" },
     Utils = { "getConfigValue", "recordError" },

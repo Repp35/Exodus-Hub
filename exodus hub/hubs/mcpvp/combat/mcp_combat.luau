@@ -156,6 +156,7 @@ function Combat.contact(snap)
   return false
 end
 function Combat.prepare(snap)
+  spear.observe(snap)
   character = snap.character
   supplies.observe(snap)
   if organizer.busy() then
@@ -297,7 +298,7 @@ Combat.__contract = {
   requiresMethods = {
     Geometry = { "melee", "swordMode", "stats" },
     Shield = { "reset", "busy", "prepare", "state" },
-    Spear = { "reset", "busy", "step", "state", "autoStep" },
+    Spear = { "reset", "busy", "step", "state", "autoStep", "observe" },
     Mining = { "busy", "step", "state", "reset" },
     Organizer = { "busy", "step", "state", "reset" },
     Mace = {
