@@ -84,9 +84,11 @@ function Actions.create(context)
       onStatus = function(message) persistent(tostring(message), "info") end,
       onProgress = function(processed, total) persistent(("Dumping... %d/%d"):format(processed, total), "info") end,
       onComplete = function(result)
-        local message = ("Dump completed: %d bytecodes, %d errors, %d without bytecode."):format(result.saved, result.failed, result.unavailable or 0)
+        local message
         if result.decompileLocal then
-          message ..= (" %d sources, %d decompilation errors."):format(result.decompiled or 0, result.decompileFailed or 0)
+          message = ("Dump completed: %d sources, %d decompilation errors."):format(result.decompiled or 0, result.decompileFailed or 0)
+        else
+          message = ("Dump completed: %d bytecodes, %d errors, %d without bytecode."):format(result.saved, result.failed, result.unavailable or 0)
         end
         persistent(message, (result.failed > 0 or (result.unavailable or 0) > 0 or (result.decompileFailed or 0) > 0) and "warning" or "success", 5)
       end,
