@@ -341,6 +341,17 @@ local function clearPath(points, aim, last, fraction, ray, budget)
   end
   return true
 end
+local function crossesTarget(value, points, aim, untilTick)
+  local origin, velocity = value.root.Position, value.root.AssemblyLinearVelocity
+  for index = 1, untilTick do
+    local point = points[index]
+    local opponent = origin + velocity * ((index - 1) * STEP)
+    if (opponent - point.position):Dot(aim) <= point.travel then
+      return true
+    end
+  end
+  return false
+end
 local function arrival(snap, value, mace, points, base, ray, budget, boosted)
   local reach = geometry.worldReach(mace)
   local eye = geometry.eye({ Position = Vector3.zero }, snap.character)
@@ -377,8 +388,11 @@ local function arrival(snap, value, mace, points, base, ray, budget, boosted)
     local own0, own1 = before.position + aim * before.travel, after.position + aim * after.travel
     local relative = own0 + eye - target0 - Vector3.new(0, -0.85, 0)
     local change = own1 - own0 - (target1 - target0)
+    -- Allow the Mace phase one native movement tick before crossing the
+    -- opponent's leading edge. Fast approaches need more space.
+    local approachClearance = units.toWorld(0.4) + math.max(0, change:Dot(aim))
     local closest = change:Dot(change) > 1e-8 and math.clamp(-relative:Dot(change) / change:Dot(change), 0, 1) or 1
-    for _, fraction in ipairs({ closest, 1, 0.5 }) do
+    for _, fraction in ipairs({ closest, 1, 0.5, 0 }) do
       local time = (tick - 1 + fraction) * STEP
       if boosted and time < 1 / 15 then
         continue
@@ -388,7 +402,7 @@ local function arrival(snap, value, mace, points, base, ray, budget, boosted)
       end
       local position, opponent = own0:Lerp(own1, fraction), target0:Lerp(target1, fraction)
       -- The attack moment must be on the fall toward this opponent.
-      if boosted and (position.Y < opponent.Y or own1.Y - own0.Y > target1.Y - target0.Y) then
+      if boosted and (position.Y < opponent.Y or own1.Y - own0.Y > target1.Y - target0.Y or (opponent - position):Dot(aim) < approachClearance) then
         continue
       end
       local delta = position + eye - opponent
@@ -398,6 +412,9 @@ local function arrival(snap, value, mace, points, base, ray, budget, boosted)
       end
       if budget.queries <= 0 then
         return nil
+      end
+      if boosted and crossesTarget(value, points, aim, tick) then
+        continue
       end
       budget.queries -= 1
       local future, other = table.clone(snap), table.clone(value)
@@ -448,11 +465,15 @@ local function automaticPlan(snap, tool, onlyCharacter)
     end
     return a.distance < b.distance
   end)
+  local reach = geometry.worldReach(mace)
+  -- Measured in the horizontal plane: height alone does not make a nearby
+  -- target a good lunge candidate. Leave at least two Mace reaches.
+  local minimumGap = reach * 2
   local path = basePath(snap)
   local walking = trajectory(snap, path, { horizontal = 0, vertical = 0, delay = 0 })
   local boosted = trajectory(snap, path, impulseModel(tool))
   for _, value in ipairs(candidates) do
-    if value.distance <= geometry.worldReach(mace) + units.toWorld(2) and geometry.maceDirection(snap, value, mace) then
+    if value.distance <= reach + units.toWorld(2) and geometry.maceDirection(snap, value, mace) then
       return nil
     end
     value.predict = targetPath(value, ray)
@@ -460,6 +481,10 @@ local function automaticPlan(snap, tool, onlyCharacter)
     -- Keep the current flight whenever it already gives the Mace a hit.
     if arrival(snap, value, mace, walking, base, ray, { queries = 32 }, false) then
       return nil
+    end
+    local horizontalGap = ((value.root.Position - snap.root.Position) * FLAT).Magnitude
+    if horizontalGap < minimumGap then
+      continue
     end
     local aim, time = arrival(snap, value, mace, boosted, base, ray, { queries = 32 }, true)
     if aim then

@@ -188,7 +188,7 @@ function Mace.canUse(snap)
   return enabled()
     and (not spent or followupReady)
     and not inventory.manual()
-    and weapon(snap) ~= nil
+    and (followupReady and action.tool.Parent ~= nil or not followupReady and weapon(snap) ~= nil)
     and not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
     and (followupReady or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(MIN_SMASH_FALL_BLOCKS))
@@ -338,7 +338,14 @@ function Mace.totemBlocked(snap)
   return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true, nil, spear.target(snap)) ~= nil
 end
 function Mace.confirmHit(snap, blocked, value, operation)
-  if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
+  if action and snap and action.character == snap.character and action.selection == snap.selection then
+    if operation and operation == action.firstOperation then
+      action.firstAcknowledged = true
+      return true
+    end
+    if action.phase ~= "recover" then
+      return false
+    end
     -- Only feedback attributed to this submitted click can confirm the smash.
     if operation ~= action.operation then
       return false
@@ -361,22 +368,23 @@ function Mace.prepare(snap)
   if action and action.firstOperation then
     if
       utils.getConfigValue("MCMaceCombo") ~= true and action.firstKind == "mace"
-      or snap.now - action.firstAt > 0.3
-      or not Mace.canUse(snap)
+      or geometry.grounded(snap)
       or not action.tool.Parent
       or not action.chosen.character.Parent
-      or action.chosen.humanoid.Health <= 0
-      or not geometry.allowed(action.chosen.character)
+      or not action.chosen.root.Parent
+      or snap.humanoid.Sit
+      or snap.humanoid.PlatformStand
     then
       return recoverFirst(snap)
     end
     if native.blocked(snap) then
       return true
     end
-    -- Give the first weapon time in hand, then start the swap one frame
-    -- before the attack interval ends. Strike still uses the native throttle.
-    if not action.followupEquipped and snap.now >= action.firstAt + ATTACK_INTERVAL - 1 / 60 then
-      action.followupEquipped = native.equipCombat(snap, action.tool)
+    -- A brief slowdown or gap in reach can happen after Breach. Keep the
+    -- follow-up pending through the fall and recheck live contact at strike.
+    local readyToSwap = action.firstAcknowledged or snap.now >= action.firstAt + ATTACK_INTERVAL - 1 / 60
+    if readyToSwap and snap.tool ~= action.tool then
+      native.equipCombat(snap, action.tool)
     end
     action.phase = "fall"
     return true
