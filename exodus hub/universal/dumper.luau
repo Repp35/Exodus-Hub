@@ -8,7 +8,6 @@ local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0 }
 local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 16, DECOMPILE_WORKERS = 4, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
-local REMOTE_CLASSES = { RemoteEvent = true, RemoteFunction = true, UnreliableRemoteEvent = true, BindableEvent = true, BindableFunction = true }
 
 local function emit(callbacks, name, ...)
   local callback = callbacks and callbacks[name]
@@ -302,11 +301,13 @@ local function run(token)
     checkpoint(token)
   end
   local readers, usedReaders = {}, {}
-  for _, name in ipairs({ "getscriptbytecode", "dumpstring" }) do
-    local fn = lookup(name)
-    if fn and not usedReaders[fn] then
-      usedReaders[fn] = true
-      readers[#readers + 1] = { name = name, fn = fn }
+  if not token.decompileLocal then
+    for _, name in ipairs({ "getscriptbytecode", "dumpstring" }) do
+      local fn = lookup(name)
+      if fn and not usedReaders[fn] then
+        usedReaders[fn] = true
+        readers[#readers + 1] = { name = name, fn = fn }
+      end
     end
   end
   local folders, usedNames = { [game] = "" }, {}
@@ -336,7 +337,7 @@ local function run(token)
     return folder
   end
   local processed, saved, failed, unavailable = 0, 0, 0, 0
-  local manifest, errors = {}, {}
+  local errors = {}
   local function extract(index)
     local item = candidates[index]
     local attempts, bytes, method, apiFailed = {}, nil, nil, false
@@ -379,7 +380,6 @@ local function run(token)
     end
     bytes = nil
     item.bytecodeStatus = entry.status
-    manifest[index] = entry
     processed += 1
     token.status.total, token.status.processed = #candidates, processed
     token.status.saved, token.status.failed = saved, failed
@@ -417,19 +417,15 @@ local function run(token)
     end
   end
   token.status.total = #candidates
-  emit(callbacks, "onStatus", "Saving raw bytecode...")
-  local scriptsStartedAt = os.clock()
   local initial = #candidates
-  extractRange(1, initial)
-  local scriptCaptureSeconds = os.clock() - scriptsStartedAt
   local capturedAt = os.time()
-  emit(callbacks, "onProgress", processed, #candidates)
+  local scriptCaptureSeconds = 0
   local decompiled, decompileFailed, sourceAttempts, decompileSeconds = 0, 0, 0, 0
   if token.decompileLocal then
     emit(callbacks, "onStatus", "Decompiling with executor...")
     local startedAt = os.clock()
     extractRange(1, initial, function(index)
-      local item, entry = candidates[index], manifest[index]
+      local item = candidates[index]
       sourceAttempts += 1
       local ok, source = timedCall(token, token.decompiler, item.instance)
       checkpoint(token)
@@ -462,89 +458,71 @@ local function run(token)
         local written, reason = save(base .. "/" .. relative, source)
         if written then
           decompiled += 1
-          entry.source = { status = "saved", file = relative, method = "decompile(instance)" }
         else
           problem = "Cannot save source: " .. tostring(reason)
         end
       end
       if problem then
         decompileFailed += 1
-        entry.source = { status = "error", error = problem, method = "decompile(instance)" }
         errors[#errors + 1] = "[DECOMPILE_ERROR] " .. line(item.path) .. " | " .. line(problem)
       end
       token.status.decompiled, token.status.decompileFailed = decompiled, decompileFailed
       local completed = decompiled + decompileFailed
+      token.status.processed = completed
+      token.status.saved, token.status.failed = decompiled, decompileFailed
       if completed == 1 or completed % CONFIG.PROGRESS_EVERY == 0 or completed == initial then
-        emit(callbacks, "onStatus", ("Decompiling with executor... %d/%d"):format(completed, initial))
+        emit(callbacks, "onProgress", completed, initial, item.path)
       end
     end, CONFIG.DECOMPILE_WORKERS)
     decompileSeconds = os.clock() - startedAt
+  else
+    emit(callbacks, "onStatus", "Saving raw bytecode...")
+    local startedAt = os.clock()
+    extractRange(1, initial)
+    scriptCaptureSeconds = os.clock() - startedAt
+    emit(callbacks, "onProgress", processed, initial)
+    -- Raw mode has one small game metadata file; no source files or inventories.
+    local http = game:GetService("HttpService")
+    requiredSave(base .. "/game.json", http:JSONEncode({
+      gameName = gameName,
+      placeId = game.PlaceId,
+      gameId = game.GameId,
+      placeVersion = game.PlaceVersion,
+      capturedAt = capturedAt,
+      total = initial,
+      saved = saved,
+      failed = failed,
+      unavailable = unavailable,
+    }))
   end
-  local http = game:GetService("HttpService")
-  requiredSave(base .. "/scripts.json", http:JSONEncode(manifest))
-  requiredSave(base .. "/errors.txt", #errors > 0 and table.concat(errors, "\n") .. "\n" or "No extraction or write errors.\n")
-  emit(callbacks, "onStatus", "Saving script inventory...")
-  local tree, remotes = {}, {}
-  for _, item in ipairs(catalog) do
-    local detail = ("[%s] %s | id=%d | parent=%s | discovered=%s"):format(item.class, line(item.path), item.id, tostring(ids[item.parent]), item.origin)
-    tree[#tree + 1] = detail
-    if REMOTE_CLASSES[item.class] then
-      remotes[#remotes + 1] = detail
-    end
-    checkpoint(token)
+  -- Source mode only writes the .lua files. Diagnostics stay in memory/console.
+  for index = 1, math.min(#errors, 5) do
+    warn("[Exodus Dumper] " .. errors[index])
   end
-  requiredSave(base .. "/tree.txt", table.concat(tree, "\n") .. "\n")
-  requiredSave(base .. "/remotes/remotes.txt", table.concat(remotes, "\n") .. "\n")
   local result = {
-    format = 2,
+    format = 3,
     folder = base,
     gameName = gameName,
     placeId = game.PlaceId,
     gameId = game.GameId,
-    jobId = game.JobId,
     placeVersion = game.PlaceVersion,
     capturedAt = capturedAt,
-    total = #candidates,
-    saved = saved,
+    total = initial,
+    saved = token.decompileLocal and decompiled or saved,
     bytecode = saved,
-    failed = failed,
+    failed = token.decompileLocal and decompileFailed or failed,
     unavailable = unavailable,
-    instances = #catalog,
-    remotes = #remotes,
     elapsedSeconds = os.clock() - token.status.startedAt,
     scriptCaptureSeconds = scriptCaptureSeconds,
     decompileLocal = token.decompileLocal,
     decompiled = decompiled,
     decompileFailed = decompileFailed,
     decompileSeconds = decompileSeconds,
-    extraction = "raw_bytecode",
+    extraction = token.decompileLocal and "decompiled_source" or "raw_bytecode",
     sourceAttempts = sourceAttempts,
     retries = 0,
     discoveryErrors = discoveryErrors,
-    scope = "Game client scripts and instance/remote inventory; Roblox internals excluded. No models or geometry exported.",
   }
-  requiredSave(base .. "/summary.json", http:JSONEncode(result))
-  requiredSave(
-    base .. "/summary.txt",
-    table.concat({
-      "SrcDump - client scripts",
-      "folder=" .. base,
-      "total_found=" .. #candidates,
-      "bytecode_saved=" .. saved,
-      "failed=" .. failed,
-      "no_bytecode_returned=" .. unavailable,
-      "decompilation=" .. tostring(token.decompileLocal),
-      "decompiled_and_saved=" .. decompiled,
-      "decompile_failed=" .. decompileFailed,
-      "retry_rounds=0",
-      "instances=" .. #catalog,
-      "remotes=" .. #remotes,
-      "elapsed_seconds=" .. result.elapsedSeconds,
-      "all_discovered_scripts_saved=" .. tostring(saved == #candidates),
-      "note=Only data returned by client APIs is captured; bytecode files are unchanged binary API results.",
-      "",
-    }, "\n")
-  )
   return result
 end
 
