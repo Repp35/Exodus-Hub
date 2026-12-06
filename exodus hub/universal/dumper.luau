@@ -453,7 +453,7 @@ local function run(token)
       end
       if not problem then
         local folder = folderFor(item)
-        local name = ("%s__%s_%06d.lua"):format(filename(item.name), item.class, item.id)
+        local name = ("%s__%s_%06d.luau"):format(filename(item.name), item.class, item.id)
         local relative = "scripts/" .. (folder == "" and name or folder .. "/" .. name)
         local written, reason = save(base .. "/" .. relative, source)
         if written then
@@ -498,7 +498,7 @@ local function run(token)
       })
     )
   end
-  -- Source mode only writes the .lua files. Diagnostics stay in memory/console.
+  -- Source mode only writes the .luau files. Diagnostics stay in memory/console.
   for index = 1, math.min(#errors, 5) do
     warn("[Exodus Dumper] " .. errors[index])
   end
