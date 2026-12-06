@@ -120,8 +120,7 @@ local STEP = 0.05
 -- VoxelCombatClient autoSmashTarget: 1.75 blocks of fall to smash;
 -- its native rearm threshold is one block. Stop starting lunges by then.
 local function earlyLaunch(snap)
-  return snap.root.AssemblyLinearVelocity.Y >= 0
-    or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1)
+  return snap.root.AssemblyLinearVelocity.Y >= 0 or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1)
 end
 local function rank(tool) return tonumber(tool and tool:GetAttribute("Lunge")) or 0 end
 local function observeImpulse(probe, impulse)
@@ -460,7 +459,11 @@ function Spear.autoStep(snap, occupied)
 end
 local function dispatch(snap)
   local current = action
-  if snap.now >= current.equipDeadline or not current.tool.Parent or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap) or not earlyLaunch(snap)) then
+  if
+    snap.now >= current.equipDeadline
+    or not current.tool.Parent
+    or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap) or not earlyLaunch(snap))
+  then
     actions.cancel(current, snap.now, "lunge_unavailable")
     current.confirmed = false
     if current.automatic then
