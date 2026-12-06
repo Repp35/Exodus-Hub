@@ -440,15 +440,17 @@ function Spear.autoStep(snap, occupied)
     return false
   end
   local tool, base = spear(snap), direction(snap)
-  local corrected, chosen = predict(snap, tool, base, native.realAim(snap), true)
-  if not corrected then
+  local remaining = native.commandDelay(snap, "spear")
+  if remaining == nil or remaining > 0 then
     return false
   end
-  local sent = Spear.request(snap, corrected, chosen)
-  if sent then
-    autoUsed = true
+  local corrected, chosen, wait = predict(snap, tool, base, native.realAim(snap), true)
+  -- Planning must finish before touching the hotbar. A future launch is
+  -- not a request to equip; the next auto step will evaluate it again.
+  if not corrected or wait == nil or wait > 0 then
+    return false
   end
-  return sent
+  return Spear.request(snap, corrected, chosen)
 end
 local function dispatch(snap)
   local current = action
@@ -461,37 +463,59 @@ local function dispatch(snap)
     end
     return restore(snap)
   end
-  if not native.equip(snap, current.tool) then
-    return true
-  end
-  if snap.now < (current.nextPlan or 0) then
-    return true
-  end
-  current.nextPlan = snap.now + STEP
-  if current.automatic or utils.getConfigValue("MCSpearAdjust") then
-    local corrected, chosen, wait = predict(snap, current.tool, direction(snap), native.realAim(snap), current.automatic)
-    if current.automatic and (not corrected or chosen ~= current.target) then
-      actions.cancel(current, snap.now, "target_unavailable")
-      current.confirmed, autoUsed, nextAuto = false, false, snap.now + 0.15
+  if current.automatic then
+    local remaining = native.commandDelay(snap, "spear")
+    if remaining == nil or remaining > 0 then
+      actions.cancel(current, snap.now, "lunge_not_ready")
+      current.confirmed = false
       return restore(snap)
     end
-    current.direction = corrected or current.direction
-    if current.automatic and wait > 0 then
+  end
+  if not native.equip(snap, current.tool) then
+    if current.automatic then
+      actions.cancel(current, snap.now, "equip_failed")
+      current.confirmed, nextAuto = false, snap.now + 0.15
+      return restore(snap)
+    end
+    return true
+  end
+  -- Auto already validated the complete trajectory before equipping.
+  -- Do not run the planner inside the native 50 ms swap grace period.
+  if not current.automatic then
+    if snap.now < (current.nextPlan or 0) then
       return true
+    end
+    current.nextPlan = snap.now + STEP
+    if utils.getConfigValue("MCSpearAdjust") then
+      current.direction = predict(snap, current.tool, direction(snap), native.realAim(snap)) or current.direction
     end
   end
   if native.charge(snap) < 1 then
+    if current.automatic then
+      actions.cancel(current, snap.now, "lunge_not_ready_after_equip")
+      current.confirmed, nextAuto = false, snap.now + 0.15
+      return restore(snap)
+    end
     return true
   end
   -- Try immediately after equipping, including the game's native swap grace.
-  -- A native cooldown rejection keeps this one request alive, not a lost click.
+  -- Both entry points use this same native lunge. A rejected automatic
+  -- click restores the prior item instead of leaving a spear selected.
   current.phase, current.sentAt = "confirm", snap.now
   if not native.lunge(snap, current.direction) then
+    if current.automatic then
+      actions.cancel(current, snap.now, "lunge_rejected")
+      current.confirmed, nextAuto = false, snap.now + 0.15
+      return restore(snap)
+    end
     current.phase, current.sentAt = "equip", nil
     return true
   end
   actions.submit(current, snap, 2)
   current.submitted = true
+  if current.automatic then
+    autoUsed = true
+  end
   return true
 end
 function Spear.request(snap, automaticAim, automaticTarget)
@@ -589,7 +613,7 @@ Spear.__contract = {
     Motion = "mcpmotion",
   },
   requiresMethods = {
-    Native = { "snapshot", "restore", "keep", "realAim", "blocked", "equip", "lunge", "charge" },
+    Native = { "snapshot", "restore", "keep", "realAim", "blocked", "equip", "lunge", "charge", "commandDelay" },
     Geometry = { "stats", "maceKind", "grounded", "worldReach", "allowed", "maceDirection", "gliding", "inWeb", "eye" },
     World = { "characters", "ray" },
     Units = { "toWorld", "offset" },
