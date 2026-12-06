@@ -22,14 +22,14 @@ Section.definition = {
     {
       kind = "toggle",
       title = "Decompilar pelo executor",
-      description = "Inclui o código decompilado pelo executor.",
+      description = "Ativado: salva apenas código decompilado, sem bytecode.",
       key = "DumperDecompileLocal",
       parentKey = "DumperSettingsExpanded",
     },
     {
       kind = "click",
       title = "Iniciar dump",
-      description = "Salva bytecode e, se ativado, código decompilado.",
+      description = "Salva somente o formato selecionado.",
       action = "dumper",
       parentKey = "DumperSettingsExpanded",
     },
