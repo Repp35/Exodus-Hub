@@ -141,6 +141,20 @@ local function recoverFirst(snap)
   spent, ascent = true, nil
   return true
 end
+local function firstSucceeded()
+  if not action or not action.firstOperation then
+    return false
+  end
+  local status = action.firstOperation.status
+  if status == "confirmed" then
+    action.firstSucceeded = true
+  elseif status == "pending" and action.firstHealth and action.chosen.humanoid.Health < action.firstHealth then
+    -- Health replication can precede HitConfirm. Keep its pending operation
+    -- in the native feedback queue so that late feedback cannot confirm Wind.
+    action.firstSucceeded = true
+  end
+  return action.firstSucceeded == true
+end
 function Mace.releaseAttack()
   action, visualAim, windVisual = nil, nil, nil
   native.clearAim("mace")
@@ -365,6 +379,13 @@ function Mace.prepare(snap)
     return false
   end
   if action and action.firstOperation then
+    native.attackPending(snap)
+    local succeeded = action.firstKind == "mace" and firstSucceeded()
+    -- Equipping the confirmed follow-up does not require another falling
+    -- frame, contact ray or cooldown. Only the next strike has those gates.
+    if succeeded and not native.blocked(snap) and snap.tool ~= action.tool then
+      native.equipCombat(snap, action.tool)
+    end
     if
       utils.getConfigValue("MCMaceCombo") ~= true and action.firstKind == "mace"
       or geometry.grounded(snap)
@@ -381,12 +402,11 @@ function Mace.prepare(snap)
     end
     local readyToSwap
     if action.firstKind == "mace" then
-      native.attackPending(snap)
       local status = action.firstOperation.status
-      if status == "pending" then
+      if not succeeded and status == "pending" then
         return true
       end
-      if status ~= "confirmed" then
+      if not succeeded then
         return recoverFirst(snap)
       end
       readyToSwap = true
@@ -503,6 +523,7 @@ function Mace.strike(snap)
         return
       end
       local sent, first
+      local healthBefore = chosen.humanoid.Health
       if action.firstKind == "shield" then
         sent, first = native.breakShield(snap, chosen)
       else
@@ -510,6 +531,7 @@ function Mace.strike(snap)
       end
       if first then
         action.firstOperation, action.firstAt, action.firstTool = first, first.requestAt or snap.now, nil
+        action.firstHealth = healthBefore
         action.chosen = target.engage(snap, chosen, "mace") or chosen
         spent, ascent = true, nil
       end
@@ -518,7 +540,7 @@ function Mace.strike(snap)
   end
   if action.firstOperation then
     if action.firstKind == "mace" then
-      if action.firstOperation.status ~= "confirmed" then
+      if not firstSucceeded() then
         return
       end
     elseif snap.now - action.firstAt < ATTACK_INTERVAL then
