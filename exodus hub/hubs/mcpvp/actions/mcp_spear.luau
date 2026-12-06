@@ -4,7 +4,8 @@ local Spear = {}
 local native, geometry, inventory, actions, utils, scene, units, motion, target
 local action, followup, manualProbe, autoCharacter, autoTarget
 local samples = {}
-local calibration, nextAuto = {}, 0
+local responses, responseCount = {}, 0
+local calibration, nextAuto, nextObservation = {}, 0, 0
 Spear.__config = {
   schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text", MCSpearAdjust = "boolean", MCSpearAuto = "boolean" },
   defaults = { MCSpearReturnMace = true, MCSpearMaceKind = "Anterior", MCSpearAdjust = true, MCSpearAuto = false },
@@ -14,6 +15,7 @@ function Spear.setup(deps)
   native, geometry, inventory, actions, utils, scene = deps.Native, deps.Geometry, deps.Inventory, deps.Actions, deps.Utils, deps.World
   units, motion, target = deps.Units, deps.Motion, deps.Target
   calibration, nextAuto, manualProbe, autoCharacter, autoTarget = {}, 0, nil, nil, nil
+  nextObservation, responses, responseCount = 0, {}, 0
   table.clear(samples)
   return true
 end
@@ -99,6 +101,7 @@ function Spear.teardown()
   Spear.reset()
   table.clear(calibration)
   nextAuto, autoCharacter, autoTarget = 0, nil, nil
+  nextObservation, responses, responseCount = 0, {}, 0
   table.clear(samples)
 end
 function Spear.busy() return action ~= nil end
@@ -149,11 +152,16 @@ local function footCast(snap, distance)
   return workspace:Blockcast(CFrame.new(feet), units.offset(0.55, 0.04, 0.55), Vector3.new(0, -distance, 0), scene.ray(snap, "landing"))
 end
 local function supported(snap)
-  if geometry.grounded(snap) then
-    return true
+  if snap.spearSupported ~= nil then
+    return snap.spearSupported
   end
-  local hit = footCast(snap, units.toWorld(0.12))
-  return hit ~= nil and hit.Normal.Y > 0.65
+  local grounded = geometry.grounded(snap)
+  if not grounded then
+    local hit = footCast(snap, units.toWorld(0.12))
+    grounded = hit ~= nil and hit.Normal.Y > 0.65
+  end
+  snap.spearSupported = grounded
+  return grounded
 end
 function Spear.observe(snap)
   if not utils.getConfigValue("MCSpearAuto") then
@@ -162,9 +170,13 @@ function Spear.observe(snap)
     return
   end
   if autoCharacter ~= snap.character then
-    autoCharacter, autoTarget = snap.character, nil
+    autoCharacter, autoTarget, nextObservation = snap.character, nil, 0
     table.clear(samples)
   end
+  if snap.now < nextObservation then
+    return
+  end
+  nextObservation = snap.now + STEP
   for _, character in ipairs(scene.characters(snap)) do
     local root = character ~= snap.character and character:FindFirstChild("HumanoidRootPart")
     if root then
@@ -183,7 +195,6 @@ end
 local function eligible(snap)
   return not inventory.manual()
     and not native.blocked(snap)
-    and not supported(snap)
     and not snap.root.Anchored
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand
@@ -192,6 +203,7 @@ local function eligible(snap)
     and snap.character:GetAttribute("LocalInWater") ~= true
     and snap.character:GetAttribute("InWater") ~= true
     and snap.character:GetAttribute("InLava") ~= true
+    and not supported(snap)
 end
 local function maceTool(snap, tool)
   local chosen = returnTool(snap, { submitted = true, previous = snap.tool, tool = tool })
@@ -239,37 +251,99 @@ local function impulseTravel(time, delay, drag)
   local ticks = math.floor(elapsed / STEP)
   return STEP * (1 - drag ^ ticks) / (1 - drag) + (elapsed - ticks * STEP) * drag ^ ticks
 end
-local function trajectory(snap, path, model, cooldown, extraLaunches)
-  local fall = tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0
-  local points = { { position = path[1].position, travel = 0, fall = fall }, cooldown = cooldown, lastLaunch = cooldown and extraLaunches * cooldown or 0 }
-  for tick = 1, #path - 1 do
-    local time = tick * STEP
-    local travel, rise = 0, 0
+local function response(model, cooldown, extraLaunches, count)
+  local key = tostring(model.delay) .. ":" .. tostring(cooldown) .. ":" .. tostring(extraLaunches)
+  local cached = responses[key]
+  if cached and #cached >= count then
+    return cached
+  end
+  if responseCount >= 16 then
+    responses, responseCount = {}, 0
+  end
+  cached = {}
+  for tick = 1, count do
+    local time, travel, vertical = tick * STEP, 0, 0
     local launches = cooldown and math.min(extraLaunches, math.max(0, math.floor((time - model.delay) / cooldown))) or 0
     for launch = 0, launches do
       local delay = model.delay + launch * (cooldown or 0)
       travel += impulseTravel(time, delay, 0.91)
-      rise += model.vertical * impulseTravel(time, delay, 0.98)
+      vertical += impulseTravel(time, delay, 0.98)
     end
-    local position = path[tick + 1].position + Vector3.new(0, rise, 0)
+    cached[tick] = { travel = travel, vertical = vertical }
+  end
+  responses[key], responseCount = cached, responseCount + 1
+  return cached
+end
+local function trajectory(snap, path, model, cooldown, extraLaunches)
+  local fall = tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0
+  local points = { { position = path[1].position, travel = 0, fall = fall }, cooldown = cooldown, lastLaunch = cooldown and extraLaunches * cooldown or 0 }
+  local impulse = response(model, cooldown, extraLaunches, #path - 1)
+  for tick = 1, #path - 1 do
+    local position = path[tick + 1].position + Vector3.new(0, model.vertical * impulse[tick].vertical, 0)
     fall += math.max(0, points[tick].position.Y - position.Y)
-    points[tick + 1] = { position = position, travel = travel, fall = fall }
+    points[tick + 1] = { position = position, travel = impulse[tick].travel, fall = fall }
   end
   return points
 end
-local function clearPath(points, direction, strength, last, ray, fraction)
-  for tick = 1, last do
-    local before = points[tick].position + direction * (points[tick].travel * strength)
-    local after = points[tick + 1].position + direction * (points[tick + 1].travel * strength)
-    if tick == last and fraction then
-      after = before:Lerp(after, fraction)
-    end
-    local movement = after - before
-    if movement.Magnitude > 0.001 and workspace:Blockcast(CFrame.new(before + units.offset(0, -0.35, 0)), units.offset(0.6, 1.8, 0.6), movement, ray) then
-      return false
-    end
+-- Bound expensive world queries and CPU time independently of player count.
+-- Candidate motion is arithmetic; terrain is queried only for a proposed hit.
+local function room(budget, query)
+  if not budget then
+    return true
+  end
+  if os.clock() >= budget.deadline or query and budget.queries <= 0 then
+    return false
+  end
+  if query then
+    budget.queries -= 1
   end
   return true
+end
+local function clearPath(points, direction, strength, last, ray, fraction, budget)
+  local stride = math.max(1, math.ceil(last / 10))
+  local body, offset = units.offset(0.6, 1.8, 0.6), units.offset(0, -0.35, 0)
+  local function position(index)
+    local point = points[index]
+    return point.position + direction * (point.travel * strength)
+  end
+  local function blocked(before, after, padding)
+    local movement = after - before
+    if movement.Magnitude <= 0.001 then
+      return false
+    end
+    if not room(budget, true) then
+      return true
+    end
+    return workspace:Blockcast(CFrame.new(before + offset), body + padding * 2, movement, ray) ~= nil
+  end
+  for first = 1, last, stride do
+    local finish = math.min(last, first + stride - 1)
+    local before, after = position(first), position(finish + 1)
+    local width = finish - first + 1
+    if finish == last and fraction then
+      after = position(finish):Lerp(after, fraction)
+      width = finish - first + fraction
+    end
+    local padding = Vector3.zero
+    for tick = first, finish - 1 do
+      local delta = position(tick + 1) - before:Lerp(after, (tick - first + 1) / math.max(1e-8, width))
+      padding = padding:Max(Vector3.new(math.abs(delta.X), math.abs(delta.Y), math.abs(delta.Z)))
+    end
+    -- The enlarged chord contains every native movement segment. Refine
+    -- only obstructed chords, so empty flight needs at most ten casts.
+    if blocked(before, after, padding) then
+      for tick = first, finish do
+        local a, b = position(tick), position(tick + 1)
+        if tick == last and fraction then
+          b = a:Lerp(b, fraction)
+        end
+        if blocked(a, b, Vector3.zero) then
+          return false
+        end
+      end
+    end
+  end
+  return room(budget)
 end
 local function contact(snap, value, mace, position, rootPosition)
   if (rootPosition - position).Magnitude > geometry.worldReach(mace) + units.toWorld(2) then
@@ -315,13 +389,16 @@ local function contactFractions(relative, change, low, high, first)
   table.sort(fractions)
   return fractions
 end
-local function contactWindow(snap, value, mace, points, predicted, aim, strength, ray, boosted)
+local function contactWindow(snap, value, mace, points, predicted, aim, strength, ray, boosted, budget, firstTick, lastTick)
   local reach = geometry.worldReach(mace)
   local broad = reach + units.toWorld(2)
   local eye = geometry.eye({ Position = Vector3.zero }, snap.character)
   local low = Vector3.new(-1.28, -4.32, -1.28)
   local high = Vector3.new(1.28, 2.62 - (value.character:GetAttribute("Sneaking") and 0.96 or 0), 1.28)
-  for tick = 1, #points - 1 do
+  for tick = firstTick or 1, lastTick or #points - 1 do
+    if tick % 8 == 0 and not room(budget) then
+      return nil
+    end
     local before, after = points[tick], points[tick + 1]
     if after.position.Y >= before.position.Y or after.fall < units.toWorld(1.75) or boosted and after.travel <= 0 then
       continue
@@ -357,11 +434,10 @@ local function contactWindow(snap, value, mace, points, predicted, aim, strength
       end
       local position = own0:Lerp(own1, at)
       local other = predicted[tick]:Lerp(predicted[tick + 1], at)
-      if contact(snap, value, mace, position, other) then
-        if not clearPath(points, aim, strength, tick, ray, at) then
-          return nil
-        end
-        return { time = (tick - 1 + at) * STEP, gap = ((other - position) * FLAT).Magnitude }
+      local relativeEye = position + eye - other
+      local offset = relativeEye - relativeEye:Max(low):Min(high)
+      if offset:Dot(offset) <= reach * reach then
+        return { time = time, gap = ((other - position) * FLAT).Magnitude, tick = tick, fraction = at, own = position, target = other }
       end
     end
   end
@@ -376,7 +452,7 @@ local function onScreen(snap, value)
   local visible = false
   for _, offset in ipairs({ Vector3.zero, units.offset(0, 0.6, 0), units.offset(0, -1, 0) }) do
     local point, inside = snap.camera:WorldToViewportPoint(root + offset)
-    if inside and point.Z > 0 and geometry.visible(snap, root + offset, value.character, snap.camera.CFrame.Position) then
+    if inside and point.Z > 0 then
       visible = true
       break
     end
@@ -401,16 +477,64 @@ function Spear.target(snap)
   end
   return nil
 end
-local function planFor(snap, value, mace, points, predicted, model, ray, base)
+local function visibleCandidate(snap, value, budget)
+  if value.visibility ~= nil then
+    return value.visibility
+  end
+  for _, offset in ipairs({ Vector3.zero, units.offset(0, 0.6, 0), units.offset(0, -1, 0) }) do
+    local point = value.root.Position + offset
+    local projected, inside = snap.camera:WorldToViewportPoint(point)
+    if inside and projected.Z > 0 then
+      if not room(budget, true) then
+        return false
+      end
+      if geometry.visible(snap, point, value.character, snap.camera.CFrame.Position) then
+        value.visibility = true
+        return true
+      end
+    end
+  end
+  value.visibility = false
+  return false
+end
+local function validateContact(snap, value, mace, points, aim, strength, pass, ray, budget)
+  if not pass or not room(budget) then
+    return false
+  end
+  -- Exact hit boxes, other actors and terrain are checked after the cheap
+  -- search, never inside its time/direction loops.
+  if not contact(snap, value, mace, pass.own, pass.target) then
+    return false
+  end
+  if not clearPath(points, aim, strength, pass.tick, ray, pass.fraction, budget) then
+    return false
+  end
+  if value.stationary then
+    return true
+  end
+  local path = value.clearance
+  if not path then
+    path = {}
+    value.clearance = path
+  end
+  for tick = #path + 1, pass.tick + 1 do
+    path[tick] = { position = value.predicted[tick], travel = 0 }
+  end
+  return clearPath(path, Vector3.zero, 0, pass.tick, ray, pass.fraction, budget)
+end
+local function planFor(snap, value, mace, points, predicted, model, ray, base, budget)
   local center = (model.low + model.high) * 0.5
   local reach = geometry.worldReach(mace) + units.toWorld(2)
-  local headings, best, bestTime, bestScore = {}, nil, nil, -math.huge
+  local headings, proposals = {}, {}
   for tick = 1, #points - 1 do
-    local point, other = points[tick + 1], predicted[tick + 1]
+    if tick % 8 == 0 and not room(budget) then
+      return nil
+    end
+    local point = points[tick + 1]
     if point.travel <= 0 or point.fall < units.toWorld(1.75) or point.position.Y >= points[tick].position.Y then
       continue
     end
-    local delta = (other - point.position) * FLAT
+    local delta = (predicted[tick + 1] - point.position) * FLAT
     if math.abs(delta.Magnitude - point.travel * center) > reach then
       continue
     end
@@ -418,35 +542,73 @@ local function planFor(snap, value, mace, points, predicted, model, ray, base)
     if not aim or aim:Dot(base) <= 0 then
       continue
     end
-    local duplicate = false
-    for _, heading in ipairs(headings) do
-      if aim:Dot(heading) > 0.99999 then
-        duplicate = true
-        break
-      end
-    end
-    if duplicate then
+    -- Search the arrival segment once, rather than rescanning the full
+    -- six-second path for every heading (linear instead of quadratic).
+    local pass = contactWindow(snap, value, mace, points, predicted, aim, center, ray, true, budget, tick, tick)
+    if not pass then
       continue
     end
-    headings[#headings + 1] = aim
-    local middle = contactWindow(snap, value, mace, points, predicted, aim, center, ray, true)
-    if not middle then
-      continue
-    end
-    -- Calibration uncertainty ranks opportunities; it must not veto a legal
-    -- nominal contact just because every possible strength cannot be perfect.
-    local low = contactWindow(snap, value, mace, points, predicted, aim, model.low, ray, true)
-    local high = contactWindow(snap, value, mace, points, predicted, aim, model.high, ray, true)
-    local robustness = (low and 1 or 0) + (high and 1 or 0)
-    local score = robustness * 10 - middle.gap / reach - middle.time * 0.05
-    if score > bestScore then
-      best, bestTime, bestScore = aim, middle.time, score
-    end
-    if robustness == 2 and middle.gap < geometry.worldReach(mace) * 0.25 then
-      break
+    local key = math.floor(math.atan2(aim.Z, aim.X) * 256)
+    local score = -pass.gap / reach - pass.time * 0.05
+    local previous = headings[key]
+    if not previous or score > previous.score then
+      local proposal = { aim = aim, pass = pass, score = score, key = key }
+      headings[key] = proposal
     end
   end
-  return best, bestTime
+  for _, proposal in pairs(headings) do
+    proposals[#proposals + 1] = proposal
+  end
+  table.sort(proposals, function(a, b) return a.score > b.score end)
+  for _, proposal in ipairs(proposals) do
+    if not room(budget) then
+      return nil
+    end
+    if not visibleCandidate(snap, value, budget) then
+      return nil
+    end
+    if validateContact(snap, value, mace, points, proposal.aim, center, proposal.pass, ray, budget) then
+      return proposal.aim, proposal.pass.time
+    end
+  end
+  return nil
+end
+local function forecast(root, character, sample, ray)
+  -- Closed form of Motion.actor's non-collision ticks: asking for a late
+  -- sample must not allocate/simulate every preceding tick for every player.
+  if
+    sample and sample.mode == "controlled"
+    or character:GetAttribute("Gliding") == true
+    or character:GetAttribute("InCobweb") == true
+    or character:GetAttribute("LocalInWater") == true
+    or character:GetAttribute("InWater") == true
+    or character:GetAttribute("InLava") == true
+  then
+    return motion.actor(root, character, sample, 0, ray, false).predict
+  end
+  local position = root.Position
+  local velocity = sample and units.toWorld(sample.velocity) or root.AssemblyLinearVelocity
+  local control = sample and units.toWorld(sample.control) or (velocity.Magnitude <= units.toWorld(8) and velocity * FLAT or Vector3.zero)
+  local grounded = character:GetAttribute("VoxelGrounded") == true and math.abs(velocity.Y) < units.toWorld(0.5)
+  local drag = grounded and 0.546 or 0.91
+  local drift = velocity * FLAT - control
+  local terminal = units.toWorld(-78.4)
+  return function(time)
+    local ticks = math.floor(time / STEP)
+    local fraction = time - ticks * STEP
+    local damping = drag ^ ticks
+    local travel = STEP * (1 - damping) / (1 - drag) + fraction * damping
+    local flat = control * time + drift * travel
+    local vertical
+    if grounded then
+      vertical = velocity.Y * math.min(time, STEP)
+    else
+      local verticalDrag = 0.98 ^ ticks
+      local gravityTravel = STEP * (1 - verticalDrag) / 0.02 + fraction * verticalDrag
+      vertical = terminal * time + (velocity.Y - terminal) * gravityTravel
+    end
+    return position + flat + Vector3.new(0, vertical, 0)
+  end
 end
 local function automaticPlan(snap, tool, onlyCharacter)
   local mace = tool and maceTool(snap, tool)
@@ -454,12 +616,13 @@ local function automaticPlan(snap, tool, onlyCharacter)
   if not mace or not base then
     return nil
   end
+  local budget = { deadline = os.clock() + 0.004, queries = 48 }
   local ray, path = scene.ray(snap, "landing"), basePath(snap)
   local model = impulseModel(tool)
   local points = trajectory(snap, path, model)
   local chains = {}
   local function launchPlan(value)
-    local aim, time = planFor(snap, value, mace, points, value.predicted, model, ray, base)
+    local aim, time = planFor(snap, value, mace, points, value.predicted, model, ray, base, budget)
     if aim then
       return aim, time
     end
@@ -469,8 +632,11 @@ local function automaticPlan(snap, tool, onlyCharacter)
     local cooldown = math.max(1 / 15, 1 / math.max(0.05, geometry.stats(tool).speed or 1 / 1.05))
     local available = math.max(0, math.floor(((#path - 1) * STEP - model.delay) / cooldown))
     for extra = 1, available do
+      if not room(budget) then
+        return nil
+      end
       chains[extra] = chains[extra] or trajectory(snap, path, model, cooldown, extra)
-      local correction, arrival = planFor(snap, value, mace, chains[extra], value.predicted, model, ray, base)
+      local correction, arrival = planFor(snap, value, mace, chains[extra], value.predicted, model, ray, base, budget)
       if correction then
         return correction, arrival
       end
@@ -481,6 +647,9 @@ local function automaticPlan(snap, tool, onlyCharacter)
   local confirmed = target.confirmed(snap, "mace")
   local candidates = {}
   for _, character in ipairs(scene.characters(snap)) do
+    if not room(budget) then
+      return nil
+    end
     if character == snap.character or not geometry.allowed(character) or character:FindFirstChildOfClass("ForceField") then
       continue
     end
@@ -494,12 +663,13 @@ local function automaticPlan(snap, tool, onlyCharacter)
       and root.AssemblyLinearVelocity.Magnitude < 0.05
       and (not sample or sample.control.Magnitude < 0.05)
     local actor
+    value.stationary = stationary
     value.predicted = setmetatable({}, {
       __index = function(cache, index)
         if not stationary and not actor then
-          actor = motion.actor(root, character, sample, 0, ray, true)
+          actor = forecast(root, character, sample, ray)
         end
-        local position = stationary and root.Position or units.toWorld(actor.predict((index - 1) * STEP))
+        local position = stationary and root.Position or actor((index - 1) * STEP)
         cache[index] = position
         return position
       end,
@@ -527,7 +697,8 @@ local function automaticPlan(snap, tool, onlyCharacter)
   -- natural hit on somebody else only if this priority opponent is unreachable.
   local priority = candidates[1]
   if priority and priority.priority == 0 and priority.visible and (not onlyCharacter or onlyCharacter == priority.character) then
-    if contactWindow(snap, priority, mace, unboosted, priority.predicted, Vector3.zero, 0, ray, false) then
+    local natural = contactWindow(snap, priority, mace, unboosted, priority.predicted, Vector3.zero, 0, ray, false, budget)
+    if validateContact(snap, priority, mace, unboosted, Vector3.zero, 0, natural, ray, budget) then
       return nil
     end
     local aim, time = launchPlan(priority)
@@ -536,11 +707,20 @@ local function automaticPlan(snap, tool, onlyCharacter)
     end
   end
   for _, value in ipairs(candidates) do
-    if contactWindow(snap, value, mace, unboosted, value.predicted, Vector3.zero, 0, ray, false) then
+    if not room(budget) then
+      return nil
+    end
+    -- Protect imminent contacts underneath; distant forecasts must not make
+    -- every off-screen player a six-second terrain simulation.
+    local natural = contactWindow(snap, value, mace, unboosted, value.predicted, Vector3.zero, 0, ray, false, budget, 1, 8)
+    if validateContact(snap, value, mace, unboosted, Vector3.zero, 0, natural, ray, budget) then
       return nil
     end
   end
   for _, value in ipairs(candidates) do
+    if not room(budget) then
+      return nil
+    end
     if not value.visible or value.priority == 0 or onlyCharacter and value.character ~= onlyCharacter then
       continue
     end
@@ -651,12 +831,12 @@ function Spear.autoStep(snap, occupied)
     return false
   end
   nextAuto = snap.now + 0.05
-  if not eligible(snap) then
+  local tool, base = spear(snap), direction(snap)
+  if not tool or not base then
     return false
   end
-  local tool, base = spear(snap), direction(snap)
   local remaining = native.commandDelay(snap, "spear")
-  if remaining == nil or remaining > 0 then
+  if remaining == nil or remaining > 0 or not eligible(snap) then
     return false
   end
   local corrected, chosen, wait, duration = predict(snap, tool, base, native.realAim(snap), true)

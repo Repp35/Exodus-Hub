@@ -129,7 +129,7 @@ function Combat.contact(snap)
   end
   -- A reachable confirmed Mace opponent may outrank a bystander underneath.
   -- The planner preserves natural contacts whenever that priority chase fails.
-  if mace.inRange(snap) and spear.autoStep(snap, occupied) then
+  if spear.autoStep(snap, occupied) then
     enter("spear")
     return true
   end

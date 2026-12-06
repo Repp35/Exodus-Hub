@@ -307,8 +307,13 @@ local function opportunity(snap)
   if not Mace.canUse(snap) or spent and not (action and action.firstOperation) or native.blocked(snap) then
     return nil
   end
-  local tool = weapon(snap)
-  local value = target.mace(snap, tool, true, nil, spear.target(snap))
+  local tool, preferred = weapon(snap), spear.target(snap)
+  local cached = snap.maceOpportunity
+  if cached and cached.tool == tool and cached.preferred == preferred and cached.position == snap.root.Position then
+    return cached.value, tool
+  end
+  local value = target.mace(snap, tool, true, nil, preferred)
+  snap.maceOpportunity = { tool = tool, value = value, preferred = preferred, position = snap.root.Position }
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
