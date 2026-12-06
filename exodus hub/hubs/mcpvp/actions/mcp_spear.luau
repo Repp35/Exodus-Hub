@@ -512,11 +512,7 @@ function Spear.autoStep(snap, occupied)
 end
 local function dispatch(snap)
   local current = action
-  if
-    snap.now >= current.equipDeadline
-    or not current.tool.Parent
-    or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap))
-  then
+  if snap.now >= current.equipDeadline or not current.tool.Parent or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap)) then
     actions.cancel(current, snap.now, "lunge_unavailable")
     current.confirmed = false
     if current.automatic then
