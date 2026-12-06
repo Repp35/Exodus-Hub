@@ -70,7 +70,7 @@ Translations.translations = {
     ["Evita desconexão por inatividade."] = "Prevent disconnection while idle.",
     ["Fixa a posição dos botões de toque."] = "Lock touch button positions.",
     ["Fixa a posição sem desativar o botão."] = "Lock the position without disabling the button.",
-    ["Inclui o código decompilado pelo executor."] = "Include source decompiled by the executor.",
+    ["Ativado: salva apenas código decompilado, sem bytecode."] = "On: save decompiled source only, without bytecode.",
     ["Libera o limite de zoom da câmera."] = "Remove the camera zoom limit.",
     ["Multiplica a sensibilidade. 1 mantém o padrão."] = "Scale sensitivity. 1 keeps the default.",
     ["Multiplica o tamanho sem alterar os ajustes individuais."] = "Scale buttons without changing individual settings.",
@@ -81,7 +81,7 @@ Translations.translations = {
     ["Pula novamente ao tocar o chão."] = "Jump again on landing.",
     ["Remove a neblina do cenário."] = "Remove scene fog.",
     ["Reduz o gráfico ao mínimo e bloqueia efeitos sem remover texturas nem limitar a distância de renderização."] = "Set graphics to minimum and block effects without removing textures or limiting render distance.",
-    ["Salva bytecode e, se ativado, código decompilado."] = "Save bytecode and optionally decompiled source.",
+    ["Salva somente o formato selecionado."] = "Save only the selected format.",
 
     ["Misto (PT + EN)"] = "Mixed (PT + EN)",
     ["Usuário"] = "User",
