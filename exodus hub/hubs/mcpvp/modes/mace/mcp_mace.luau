@@ -4,7 +4,7 @@ local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
 local ascent, lastHeight
-local cycle, spear, motion, scene
+local cycle, spear
 local windAction, visualAim, windVisual
 -- Source: SrcDump__Kit_PVP_FFA_1, VoxelCombatClient__LocalScript_0176.lua:1495
 -- rejects LocalFallDistance < 5.6000000000000005; VoxelWeapons.Block = 3.2.
@@ -18,7 +18,7 @@ Mace.__config = {
 }
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
-  cycle, spear, motion, scene = deps.Cycle, deps.Spear, deps.Motion, deps.World
+  cycle, spear = deps.Cycle, deps.Spear
   return true
 end
 local function enabled() return utils.getConfigValue("MCAutoMace") == true end
@@ -88,10 +88,26 @@ local function weapon(snap)
   return nil
 end
 local function opener(snap, value, final)
-  local slots = inventory.slots() or {}
+  local slots, items, seen = inventory.slots() or {}, {}, {}
+  local function add(item)
+    if item and item.Parent and not seen[item] then
+      items[#items + 1], seen[item] = item, true
+    end
+  end
+  for slot = 1, 36 do
+    add(slots[slot])
+  end
+  -- The native slot cache can omit a reserve tool. Inspect actual owned
+  -- tools as well, instead of silently running Wind-only in that case.
+  for _, parent in ipairs({ snap.character, snap.player:FindFirstChild("Backpack") }) do
+    for _, item in ipairs(parent and parent:GetChildren() or {}) do
+      if item:IsA("Tool") then
+        add(item)
+      end
+    end
+  end
   if geometry.shieldBlocks(snap, value) then
-    for slot = 1, 36 do
-      local item = slots[slot]
+    for _, item in ipairs(items) do
       if item and item.Parent and geometry.stats(item).type == "axe" and geometry.direction(snap, value, item) then
         return item, windMace(snap) or final, "shield"
       end
@@ -102,37 +118,21 @@ local function opener(snap, value, final)
     return nil
   end
   local breach, wind
-  for slot = 1, 36 do
-    local item = slots[slot]
-    if item and item.Parent and (tonumber(item:GetAttribute("Count")) or 1) > 0 then
-      local kind = geometry.maceKind(item)
-      if kind == "breach" then
+  for _, item in ipairs(items) do
+    if item and item.Parent and (tonumber(item:GetAttribute("Count")) or 1) > 0 and geometry.stats(item).type == "mace" then
+      if (tonumber(item:GetAttribute("Breach")) or 0) > 0 then
         breach = breach or item
       end
-      if kind == "wind" then
+      if (tonumber(item:GetAttribute("WindBurst")) or 0) > 0 then
         wind = wind or item
       end
     end
   end
-  if not breach or not wind or breach == wind or not geometry.maceDirection(snap, value, breach) then
+  if not breach or not wind or breach == wind then
     return nil
   end
-  -- Check the second contact against native movement/collision, not height
-  -- alone. The current target stays fixed throughout both submissions.
-  if geometry.windLanding(snap, ATTACK_INTERVAL) ~= nil then
-    return nil
-  end
-  local ray = scene.ray(snap, "landing")
-  local own = motion.actor(snap.root, snap.character, nil, 0, ray, true)
-  local other = motion.actor(value.root, value.character, nil, 0, ray, true)
-  local position = units.toWorld(own.predict(ATTACK_INTERVAL))
-  local rootPosition = units.toWorld(other.predict(ATTACK_INTERVAL))
-  local future, candidate = table.clone(snap), table.clone(value)
-  future.eye = geometry.eye({ Position = position }, snap.character)
-  candidate.root = { Position = rootPosition, CFrame = value.root.CFrame, Parent = value.root.Parent }
-  if not geometry.maceDirection(future, candidate, wind) then
-    return nil
-  end
+  -- Queue the real Breach first. A speculative landing/second-hit forecast
+  -- must never silently replace the enabled combo with one Wind strike.
   return breach, wind, "mace"
 end
 local function recoverFirst(snap)
@@ -362,14 +362,14 @@ function Mace.prepare(snap)
       or not action.chosen.character.Parent
       or action.chosen.humanoid.Health <= 0
       or not geometry.allowed(action.chosen.character)
-      or not geometry.maceDirection(snap, action.chosen, action.tool)
     then
       return recoverFirst(snap)
     end
     if native.blocked(snap) then
       return true
     end
-    native.equipCombat(snap, action.tool)
+    -- Leave Breach/Axe replicated in the hand through the first attack's
+    -- interval. Wind is equipped only when the second click is ready.
     action.phase = "fall"
     return true
   end
@@ -394,8 +394,9 @@ function Mace.prepare(snap)
     return action ~= nil
   end
   if action then
-    local nextTarget = target.mace(snap, action.tool, true, nil, spear.target(snap))
-    if not nextTarget then
+    local nextTarget = action.chosen
+    local held = action.firstTool or action.tool
+    if not nextTarget or not nextTarget.character.Parent or nextTarget.humanoid.Health <= 0 or not geometry.maceDirection(snap, nextTarget, held) then
       clear(snap)
       return false
     end
@@ -458,7 +459,7 @@ function Mace.strike(snap)
   then
     return
   end
-  local chosen = action.firstOperation and action.chosen or target.mace(snap, action.tool, true, nil, spear.target(snap))
+  local chosen = action.chosen
   if not chosen or not geometry.allowed(chosen.character) or chosen.humanoid.Health <= 0 then
     return
   end
@@ -485,7 +486,6 @@ function Mace.strike(snap)
         action.firstOperation, action.firstAt, action.firstTool = first, snap.now, nil
         action.chosen = target.engage(snap, chosen, "mace") or chosen
         spent, ascent = true, nil
-        native.equipCombat(snap, action.tool)
       end
       return
     end
@@ -628,8 +628,6 @@ Mace.__contract = {
     Utils = "utils",
     Cycle = "mcpitemcycle",
     Spear = "mcpspear",
-    Motion = "mcpmotion",
-    World = "mcpworld",
   },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
@@ -675,8 +673,6 @@ Mace.__contract = {
     Target = { "mace", "engage" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },
-    Motion = { "actor" },
-    World = { "ray" },
     Utils = { "getConfigValue" },
   },
 }

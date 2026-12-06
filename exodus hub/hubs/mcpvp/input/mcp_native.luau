@@ -289,37 +289,36 @@ function Native.equipCombat(snap, tool)
   if kind ~= "mace" and kind ~= "axe" then
     return false
   end
+  if
+    inventory.manual()
+    or dispatching
+    or itemLock and itemLock.character == snap.character and itemLock.tool ~= tool
+    or tool.Parent ~= snap.character and tool.Parent ~= player:FindFirstChild("Backpack")
+  then
+    return false
+  end
   local slots = inventory.slots()
-  for slot = 1, 36 do
+  for slot = 1, 9 do
     if slots and slots[slot] == tool then
-      if slot <= 9 then
-        return Native.equip(snap, tool)
-      end
-      if
-        inventory.manual()
-        or dispatching
-        or itemLock and itemLock.character == snap.character and itemLock.tool ~= tool
-        or tool.Parent ~= snap.character and tool.Parent ~= player:FindFirstChild("Backpack")
-      then
-        return false
-      end
-      if snap.character:FindFirstChildOfClass("Tool") == tool then
-        snap.tool = tool
-        attackClock.observe(snap)
-        return true
-      end
-      expected = tool
-      local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
-      if not ok or snap.character:FindFirstChildOfClass("Tool") ~= tool then
-        expected = nil
-        return false
-      end
-      snap.tool = tool
-      attackClock.observe(snap)
-      return true
+      return Native.equip(snap, tool)
     end
   end
-  return false
+  -- An owned reserve Tool remains selectable even when the local slot cache
+  -- has not exposed it. Its actual hand state confirms EquipTool.
+  if snap.character:FindFirstChildOfClass("Tool") == tool then
+    snap.tool = tool
+    attackClock.observe(snap)
+    return true
+  end
+  expected = tool
+  local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
+  if not ok or snap.character:FindFirstChildOfClass("Tool") ~= tool then
+    expected = nil
+    return false
+  end
+  snap.tool = tool
+  attackClock.observe(snap)
+  return true
 end
 function Native.restore(snap, previous, exact, selection)
   if inventory.manual() then

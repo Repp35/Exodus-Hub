@@ -532,6 +532,8 @@ assert(Native.equipCombat(snap, reserve))
 assert(equipped == 1 and hotbar == 0 and snap.tool == reserve and expected == reserve)
 assert(slots[14] == reserve and slots[2] == axe) -- reserve selection does not rearrange the hotbar
 assert(Native.equipCombat(snap, reserve) and equipped == 1)
+slots[14] = nil
+assert(Native.equipCombat(snap, reserve) and equipped == 1) -- actual ownership survives an incomplete slot cache
 assert(Native.equipCombat(snap, axe) and hotbar == 1)
 assert(not Native.equipCombat(snap, unowned))
 manual = true
