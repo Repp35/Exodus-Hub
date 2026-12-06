@@ -117,6 +117,12 @@ end
 -- approximate; ApplyImpulse feedback supplies its actual strength and delay.
 local FLAT = Vector3.new(1, 0, 1)
 local STEP = 0.05
+-- VoxelCombatClient autoSmashTarget: 1.75 blocks of fall to smash;
+-- its native rearm threshold is one block. Stop starting lunges by then.
+local function earlyLaunch(snap)
+  return snap.root.AssemblyLinearVelocity.Y >= 0
+    or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1)
+end
 local function rank(tool) return tonumber(tool and tool:GetAttribute("Lunge")) or 0 end
 local function observeImpulse(probe, impulse)
   local strength = (impulse * FLAT).Magnitude
@@ -219,8 +225,8 @@ local function basePath(snap)
   end
   return path
 end
-local function trajectory(snap, path, model, wait)
-  local delayTicks = wait + math.ceil(model.delay / STEP)
+local function trajectory(snap, path, model)
+  local delayTicks = math.ceil(model.delay / STEP)
   local points = { { position = path[1].position, travel = 0 } }
   local fall = tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0
   for tick = 1, #path - 1 do
@@ -228,8 +234,10 @@ local function trajectory(snap, path, model, wait)
     local vertical = STEP * (1 - 0.98 ^ ticks) / (1 - 0.98)
     local position = path[tick + 1].position + Vector3.new(0, model.vertical * vertical, 0)
     local dy = position.Y - points[tick].position.Y
-    fall = dy > 0 and 0 or fall - dy
-    points[tick + 1] = { position = position, travel = STEP * (1 - 0.91 ^ ticks) / (1 - 0.91), fall = fall, descending = dy < 0 }
+    -- VoxelAirMovement accumulates downward displacement; rising alone
+    -- does not reset LocalFallDistance. clearPath rejects landed paths.
+    fall += math.max(0, -dy)
+    points[tick + 1] = { position = position, travel = STEP * (1 - 0.91 ^ ticks) / (1 - 0.91), fall = fall, descending = dy < 0, impulseTicks = ticks }
   end
   return points
 end
@@ -261,7 +269,7 @@ local function automaticPlan(snap, tool, base, rawAim)
     return nil
   end
   local ray, path = scene.ray(snap, "landing"), basePath(snap)
-  local unboosted = trajectory(snap, path, { delay = 0, vertical = 0 }, 0)
+  local unboosted = trajectory(snap, path, { delay = 0, vertical = 0 })
   local candidates = {}
   for _, character in ipairs(scene.characters(snap)) do
     if character == snap.character or not geometry.allowed(character) or character:FindFirstChildOfClass("ForceField") then
@@ -306,31 +314,29 @@ local function automaticPlan(snap, tool, base, rawAim)
   end
   table.sort(candidates, function(a, b) return a.score > b.score end)
   local model = impulseModel(tool)
-  -- Search from the latest launch backward. At every possible descending
-  -- contact, both travel bounds must fit the native hitbox, even if the
-  -- opponent has moved away. No fixed distance or apex timer replaces a hit.
+  -- Evaluate a launch NOW, not the latest hypothetical launch. Contact
+  -- must occur after the impulse, while descending with a valid fall and
+  -- before either predicted travel bound collides with the ground or a wall.
+  local points = trajectory(snap, path, model)
   for _, candidate in ipairs(candidates) do
     local chosen, predicted = candidate.value, candidate.positions
-    for wait = #path - 2, 0, -1 do
-      local points = trajectory(snap, path, model, wait)
-      for tick = wait + 1, #points - 1 do
-        local point, targetPosition = points[tick + 1], predicted[tick + 1]
-        if not point.descending or point.fall < units.toWorld(1.75) or point.travel <= 0 then
-          continue
-        end
-        local aim = horizontal(targetPosition - point.position)
-        if not aim or base:Dot(aim) < 0.7 then
-          continue
-        end
-        local low, high = point.position + aim * (point.travel * model.low), point.position + aim * (point.travel * model.high)
-        if
-          contact(snap, chosen, mace, low, targetPosition)
-          and contact(snap, chosen, mace, high, targetPosition)
-          and clearPath(points, aim, model.low, tick, ray)
-          and clearPath(points, aim, model.high, tick, ray)
-        then
-          return aim, chosen.character, wait * STEP
-        end
+    for tick = 1, #points - 1 do
+      local point, targetPosition = points[tick + 1], predicted[tick + 1]
+      if not point.descending or point.fall < units.toWorld(1.75) or point.impulseTicks < 2 then
+        continue
+      end
+      local aim = horizontal(targetPosition - point.position)
+      if not aim or base:Dot(aim) < 0.7 then
+        continue
+      end
+      local low, high = point.position + aim * (point.travel * model.low), point.position + aim * (point.travel * model.high)
+      if
+        contact(snap, chosen, mace, low, targetPosition)
+        and contact(snap, chosen, mace, high, targetPosition)
+        and clearPath(points, aim, model.low, tick, ray)
+        and clearPath(points, aim, model.high, tick, ray)
+      then
+        return aim, chosen.character, 0
       end
     end
   end
@@ -436,7 +442,7 @@ function Spear.autoStep(snap, occupied)
     return false
   end
   nextAuto = snap.now + 0.05
-  if not eligible(snap) then
+  if not eligible(snap) or not earlyLaunch(snap) then
     return false
   end
   local tool, base = spear(snap), direction(snap)
@@ -454,7 +460,7 @@ function Spear.autoStep(snap, occupied)
 end
 local function dispatch(snap)
   local current = action
-  if snap.now >= current.equipDeadline or not current.tool.Parent or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap)) then
+  if snap.now >= current.equipDeadline or not current.tool.Parent or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap) or not earlyLaunch(snap)) then
     actions.cancel(current, snap.now, "lunge_unavailable")
     current.confirmed = false
     if current.automatic then
@@ -524,7 +530,7 @@ function Spear.request(snap, automaticAim, automaticTarget)
     return false
   end
   if automaticAim then
-    if not eligible(snap) then
+    if not eligible(snap) or not earlyLaunch(snap) then
       return false
     end
     aim = automaticAim
