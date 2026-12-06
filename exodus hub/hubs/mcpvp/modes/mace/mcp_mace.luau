@@ -258,9 +258,6 @@ function Mace.windStep(snap)
     if result ~= nil then
       current.confirmed = result
       current.phase, current.restoreAt = "restore", snap.now
-      if result then
-        spear.noteWind(snap, current.requestAt)
-      end
     end
   end
   if current.phase == "restore" and snap.tool ~= nil and snap.tool ~= current.tool then
@@ -311,13 +308,13 @@ local function opportunity(snap)
   if not Mace.canUse(snap) or spent and not (action and action.firstOperation) or native.blocked(snap) then
     return nil
   end
-  local tool, preferred = weapon(snap), spear.target(snap)
+  local tool = weapon(snap)
   local cached = snap.maceOpportunity
-  if cached and cached.tool == tool and cached.preferred == preferred and cached.position == snap.root.Position then
+  if cached and cached.tool == tool and cached.position == snap.root.Position then
     return cached.value, tool
   end
-  local value = target.mace(snap, tool, true, nil, preferred)
-  snap.maceOpportunity = { tool = tool, value = value, preferred = preferred, position = snap.root.Position }
+  local value = target.mace(snap, tool, true)
+  snap.maceOpportunity = { tool = tool, value = value, position = snap.root.Position }
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
@@ -329,18 +326,20 @@ function Mace.totemBlocked(snap)
     return false
   end
   if action and action.selection == snap.selection then
-    return target.mace(snap, action.tool, true, nil, spear.target(snap)) ~= nil
+    return target.mace(snap, action.tool, true) ~= nil
   end
   if opportunity(snap) then
     return true
   end
   local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
-  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true, nil, spear.target(snap)) ~= nil
+  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true) ~= nil
 end
 function Mace.confirmHit(snap, blocked, value, operation)
   if action and snap and action.character == snap.character and action.selection == snap.selection then
     if operation and operation == action.firstOperation then
-      action.firstAcknowledged = true
+      if action.firstKind == "mace" and not blocked and operation.status == "confirmed" and Mace.prepare(snap) then
+        Mace.strike(snap)
+      end
       return true
     end
     if action.phase ~= "recover" then
@@ -380,9 +379,20 @@ function Mace.prepare(snap)
     if native.blocked(snap) then
       return true
     end
-    -- A brief slowdown or gap in reach can happen after Breach. Keep the
-    -- follow-up pending through the fall and recheck live contact at strike.
-    local readyToSwap = action.firstAcknowledged or snap.now >= action.firstAt + ATTACK_INTERVAL - 1 / 60
+    local readyToSwap
+    if action.firstKind == "mace" then
+      native.attackPending(snap)
+      local status = action.firstOperation.status
+      if status == "pending" then
+        return true
+      end
+      if status ~= "confirmed" then
+        return recoverFirst(snap)
+      end
+      readyToSwap = true
+    else
+      readyToSwap = snap.now >= action.firstAt + ATTACK_INTERVAL - 1 / 60
+    end
     if readyToSwap and snap.tool ~= action.tool then
       native.equipCombat(snap, action.tool)
     end
@@ -479,8 +489,8 @@ function Mace.strike(snap)
   if not chosen or not geometry.allowed(chosen.character) or chosen.humanoid.Health <= 0 then
     return
   end
-  -- The opener is sent once. Its feedback can arrive after the second strike;
-  -- acknowledgement latency must not keep the final Mace from its contact.
+  -- Send the opener once. The two-mace combo uses the hit confirmation to
+  -- unlock Wind, and the native attack function owns the input cooldown.
   if action.firstTool then
     if action.firstKind == "mace" and utils.getConfigValue("MCMaceCombo") ~= true then
       action.firstTool = nil
@@ -506,8 +516,14 @@ function Mace.strike(snap)
       return
     end
   end
-  if action.firstOperation and snap.now - action.firstAt < ATTACK_INTERVAL then
-    return
+  if action.firstOperation then
+    if action.firstKind == "mace" then
+      if action.firstOperation.status ~= "confirmed" then
+        return
+      end
+    elseif snap.now - action.firstAt < ATTACK_INTERVAL then
+      return
+    end
   end
   local direction = geometry.maceDirection(snap, chosen, action.tool)
   local sent, operation
@@ -537,7 +553,7 @@ function Mace.focus(snap)
   if not Mace.canUse(snap) or spent and not (action and action.firstOperation) or native.blocked(snap) then
     return nil
   end
-  local chosen = target.mace(snap, weapon(snap), true, nil, spear.target(snap))
+  local chosen = target.mace(snap, weapon(snap), true)
   if not chosen then
     return nil
   end
@@ -647,7 +663,7 @@ Mace.__contract = {
   },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
-    Spear = { "mace", "target", "noteWind" },
+    Spear = { "mace" },
     Native = {
       "snapshot",
       "stopGlide",

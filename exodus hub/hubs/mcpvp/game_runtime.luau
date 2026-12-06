@@ -109,11 +109,11 @@ function Runtime.bind(loaded)
           local current = native.snapshot()
           local rejected = kind == "Immune" or blocked == true
           local operation = native.attackFeedback(current, rejected)
-          if operation and operation.mode == "mace" then
-            loaded.mcpmace.confirmHit(current, rejected, operation.target, operation)
-          end
           if operation or current then
             target.hit(os.clock(), rejected, operation)
+          end
+          if operation and operation.mode == "mace" then
+            loaded.mcpmace.confirmHit(current, rejected, operation.target, operation)
           end
         end
       end)

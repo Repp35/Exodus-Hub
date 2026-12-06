@@ -127,12 +127,6 @@ function Combat.contact(snap)
   if organizer.busy() then
     return false
   end
-  -- A reachable confirmed Mace opponent may outrank a bystander underneath.
-  -- The planner preserves natural contacts whenever that priority chase fails.
-  if spear.autoStep(snap, occupied) then
-    enter("spear")
-    return true
-  end
   mace.observe(snap)
   if mace.state() == "recover" and mace.prepare(snap) then
     enter("mace")
@@ -148,7 +142,7 @@ function Combat.contact(snap)
     shield.reset(true)
   end
   if spear.busy() then
-    spear.reset(true, true)
+    spear.reset(true)
   end
   if supplies.busy() then
     supplies.release()
