@@ -282,6 +282,45 @@ function Native.equipStoredPotion(snap, tool)
   attackClock.observe(snap)
   return true
 end
+-- Held() and performAttack read the equipped Tool, including an owned reserve
+-- weapon. Do not open/rearrange the inventory to perform a contact-time swap.
+function Native.equipCombat(snap, tool)
+  local kind = geometry.stats(tool).type
+  if kind ~= "mace" and kind ~= "axe" then
+    return false
+  end
+  local slots = inventory.slots()
+  for slot = 1, 36 do
+    if slots and slots[slot] == tool then
+      if slot <= 9 then
+        return Native.equip(snap, tool)
+      end
+      if
+        inventory.manual()
+        or dispatching
+        or itemLock and itemLock.character == snap.character and itemLock.tool ~= tool
+        or tool.Parent ~= snap.character and tool.Parent ~= player:FindFirstChild("Backpack")
+      then
+        return false
+      end
+      if snap.character:FindFirstChildOfClass("Tool") == tool then
+        snap.tool = tool
+        attackClock.observe(snap)
+        return true
+      end
+      expected = tool
+      local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
+      if not ok or snap.character:FindFirstChildOfClass("Tool") ~= tool then
+        expected = nil
+        return false
+      end
+      snap.tool = tool
+      attackClock.observe(snap)
+      return true
+    end
+  end
+  return false
+end
 function Native.restore(snap, previous, exact, selection)
   if inventory.manual() then
     return true
@@ -988,6 +1027,7 @@ Native.__contract = {
     "find",
     "hasTotem",
     "equip",
+    "equipCombat",
     "equipStoredPotion",
     "lockItem",
     "unlockItem",

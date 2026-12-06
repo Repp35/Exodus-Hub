@@ -54,12 +54,16 @@ function Shield.prepare(snap)
       cycle.phase == "restore"
       or not cycle.chosen.character.Parent
       or cycle.chosen.humanoid.Health <= 0
-      or not geometry.blocking(cycle.chosen.character)
+      or not geometry.shieldBlocks(snap, cycle.chosen)
       or snap.now >= cycle.deadline
     then
       return finish(snap)
     end
   else
+    -- Aerial Axe -> Mace shares the Mace transaction and its exact target.
+    if utils.getConfigValue("MCAutoMace") == true and mace.canUse(snap) then
+      return false
+    end
     if snap.now < retryAt or native.blocked(snap) or inventory.manual() then
       return false
     end
@@ -72,7 +76,7 @@ function Shield.prepare(snap)
     elseif geometry.swordMode(snap) and (utils.getConfigValue("MCAutoSword") == true or utils.getConfigValue("MCAutoCrit") == true) then
       chosen = target.near(snap)
     end
-    local axe = chosen and geometry.blocking(chosen.character) and native.find(snap, "axe", true)
+    local axe = chosen and geometry.shieldBlocks(snap, chosen) and native.find(snap, "axe", false)
     if not axe or not geometry.direction(snap, chosen, axe) then
       return false
     end
@@ -90,18 +94,24 @@ function Shield.prepare(snap)
   if native.blocked(snap) then
     return true
   end
-  if not native.equip(snap, cycle.axe) then
+  if not native.equipCombat(snap, cycle.axe) then
     return true
   end
   cycle.equippedAt = cycle.equippedAt or snap.now
   if not geometry.direction(snap, cycle.chosen, cycle.axe) then
     return finish(snap)
   end
-  local swapGrace = not cycle.attackAt and cycle.swapCharged and snap.now - cycle.equippedAt <= 0.05
-  if not swapGrace and native.charge(snap) < 1 or cycle.attackAt and snap.now - cycle.attackAt < 1 / 15 then
-    return true
+  if cycle.operation then
+    native.attackPending(snap)
+    if cycle.operation.status == "pending" or snap.now - cycle.attackAt < 1 / math.max(0.05, geometry.stats(cycle.axe).speed or 1) then
+      return true
+    end
   end
-  if native.breakShield(snap, cycle.chosen) then
+  -- The native attack accepts an Axe without a full charge. Do not lose the
+  -- shield-breaking window by waiting for damage charge before the first hit.
+  local sent, operation = native.breakShield(snap, cycle.chosen)
+  if operation then
+    cycle.operation = operation
     cycle.attackAt, cycle.phase = snap.now, "confirm"
     cycle.swapCharged = false
   end
@@ -111,8 +121,8 @@ Shield.__contract = {
   provides = { "setup", "teardown", "reset", "busy", "state", "prepare", "renderAim" },
   requires = { Native = "mcpnative", Geometry = "mcpgeometry", Target = "mcptarget", Mace = "mcpmace", Inventory = "mcpinventory", Utils = "utils" },
   requiresMethods = {
-    Native = { "snapshot", "restore", "blocked", "find", "equip", "charge", "breakShield", "face", "renderAim", "clearAim" },
-    Geometry = { "blocking", "stats", "direction", "swordMode" },
+    Native = { "snapshot", "restore", "blocked", "find", "equip", "equipCombat", "charge", "breakShield", "attackPending", "face", "renderAim", "clearAim" },
+    Geometry = { "blocking", "stats", "direction", "swordMode", "shieldBlocks" },
     Target = { "mace", "near" },
     Mace = { "canUse" },
     Inventory = { "manual" },

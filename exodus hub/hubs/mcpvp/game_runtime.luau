@@ -111,10 +111,9 @@ function Runtime.bind(loaded)
           local operation = native.attackFeedback(current, rejected)
           if operation and operation.mode == "mace" then
             loaded.mcpmace.confirmHit(current, rejected, operation.target, operation)
-          elseif operation and operation.mode == "melee" then
-            target.hit(os.clock(), rejected)
-          elseif current and loaded.mcpgeometry.maceKind(current.tool) ~= "wind" then
-            target.hit(os.clock(), rejected)
+          end
+          if operation or current then
+            target.hit(os.clock(), rejected, operation)
           end
         end
       end)

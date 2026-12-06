@@ -4,16 +4,21 @@ local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
 local ascent, lastHeight
-local cycle, spear
+local cycle, spear, motion, scene
 local windAction, visualAim, windVisual
 -- Source: SrcDump__Kit_PVP_FFA_1, VoxelCombatClient__LocalScript_0176.lua:1495
 -- rejects LocalFallDistance < 5.6000000000000005; VoxelWeapons.Block = 3.2.
 -- This is the client-known smash threshold (1.75 blocks), not server validation.
 -- Gate the equip as well as the click so ordinary sword critical jumps stay sword attacks.
 local MIN_SMASH_FALL_BLOCKS = 1.75
+local ATTACK_INTERVAL = 1 / 15
+Mace.__config = {
+  schema = { MCMaceCombo = "boolean" },
+  defaults = { MCMaceCombo = true },
+}
 function Mace.setup(deps)
   native, geometry, target, inventory, units, utils = deps.Native, deps.Geometry, deps.Target, deps.Inventory, deps.Units, deps.Utils
-  cycle, spear = deps.Cycle, deps.Spear
+  cycle, spear, motion, scene = deps.Cycle, deps.Spear, deps.Motion, deps.World
   return true
 end
 local function enabled() return utils.getConfigValue("MCAutoMace") == true end
@@ -51,7 +56,7 @@ function Mace.busy() return action ~= nil end
 function Mace.state() return action and action.phase or "idle" end
 local function windMace(snap)
   local slots = inventory.slots() or {}
-  for slot = 1, 9 do
+  for slot = 1, 36 do
     local tool = slots[slot]
     if tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 and geometry.maceKind(tool) == "wind" then
       return tool
@@ -74,13 +79,67 @@ local function weapon(snap)
     return preferred
   end
   local slots = inventory.slots() or {}
-  for slot = 1, 9 do
+  for slot = 1, 36 do
     local tool = slots[slot]
     if tool and tool.Parent and (tonumber(tool:GetAttribute("Count")) or 1) > 0 and geometry.stats(tool).type == "mace" then
       return tool
     end
   end
   return nil
+end
+local function opener(snap, value, final)
+  local slots = inventory.slots() or {}
+  if geometry.shieldBlocks(snap, value) then
+    for slot = 1, 36 do
+      local item = slots[slot]
+      if item and item.Parent and geometry.stats(item).type == "axe" and geometry.direction(snap, value, item) then
+        return item, windMace(snap) or final, "shield"
+      end
+    end
+    return nil
+  end
+  if utils.getConfigValue("MCMaceCombo") ~= true then
+    return nil
+  end
+  local breach, wind
+  for slot = 1, 36 do
+    local item = slots[slot]
+    if item and item.Parent and (tonumber(item:GetAttribute("Count")) or 1) > 0 then
+      local kind = geometry.maceKind(item)
+      if kind == "breach" then
+        breach = breach or item
+      end
+      if kind == "wind" then
+        wind = wind or item
+      end
+    end
+  end
+  if not breach or not wind or breach == wind or not geometry.maceDirection(snap, value, breach) then
+    return nil
+  end
+  -- Check the second contact against native movement/collision, not height
+  -- alone. The current target stays fixed throughout both submissions.
+  if geometry.windLanding(snap, ATTACK_INTERVAL) ~= nil then
+    return nil
+  end
+  local ray = scene.ray(snap, "landing")
+  local own = motion.actor(snap.root, snap.character, nil, 0, ray, true)
+  local other = motion.actor(value.root, value.character, nil, 0, ray, true)
+  local position = units.toWorld(own.predict(ATTACK_INTERVAL))
+  local rootPosition = units.toWorld(other.predict(ATTACK_INTERVAL))
+  local future, candidate = table.clone(snap), table.clone(value)
+  future.eye = geometry.eye({ Position = position }, snap.character)
+  candidate.root = { Position = rootPosition, CFrame = value.root.CFrame, Parent = value.root.Parent }
+  if not geometry.maceDirection(future, candidate, wind) then
+    return nil
+  end
+  return breach, wind, "mace"
+end
+local function recoverFirst(snap)
+  action.operation, action.phase = action.firstOperation, "recover"
+  action.firstOperation = nil
+  spent, ascent = true, nil
+  return true
 end
 function Mace.releaseAttack()
   action, visualAim, windVisual = nil, nil, nil
@@ -126,7 +185,7 @@ end
 function Mace.canUse(snap)
   observeFall(snap)
   return enabled()
-    and not spent
+    and (not spent or action and action.firstOperation ~= nil and action.operation == nil)
     and not inventory.manual()
     and weapon(snap) ~= nil
     and not geometry.grounded(snap)
@@ -245,11 +304,11 @@ function Mace.observe(snap)
   return false
 end
 local function opportunity(snap)
-  if not Mace.canUse(snap) or spent or native.blocked(snap) then
+  if not Mace.canUse(snap) or spent and not (action and action.firstOperation) or native.blocked(snap) then
     return nil
   end
   local tool = weapon(snap)
-  local value = target.mace(snap, tool, true)
+  local value = target.mace(snap, tool, true, nil, spear.target(snap))
   return value, tool
 end
 function Mace.inRange(snap) return action ~= nil or opportunity(snap) ~= nil end
@@ -261,13 +320,13 @@ function Mace.totemBlocked(snap)
     return false
   end
   if action and action.selection == snap.selection then
-    return target.mace(snap, action.tool, true) ~= nil
+    return target.mace(snap, action.tool, true, nil, spear.target(snap)) ~= nil
   end
   if opportunity(snap) then
     return true
   end
   local swing = tonumber(snap.character:GetAttribute("LocalAttackSwing")) or -math.huge
-  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true) ~= nil
+  return snap.now - swing >= 0.2 and target.mace(snap, weapon(snap), true, nil, spear.target(snap)) ~= nil
 end
 function Mace.confirmHit(snap, blocked, value, operation)
   if action and action.phase == "recover" and snap and action.character == snap.character and action.selection == snap.selection then
@@ -290,6 +349,25 @@ function Mace.prepare(snap)
     clear(snap)
     return false
   end
+  if action and action.firstOperation then
+    if
+      utils.getConfigValue("MCMaceCombo") ~= true and action.firstKind == "mace"
+      or not Mace.canUse(snap)
+      or not action.tool.Parent
+      or not action.chosen.character.Parent
+      or action.chosen.humanoid.Health <= 0
+      or not geometry.allowed(action.chosen.character)
+      or not geometry.maceDirection(snap, action.chosen, action.tool)
+    then
+      return recoverFirst(snap)
+    end
+    if native.blocked(snap) then
+      return true
+    end
+    native.equipCombat(snap, action.tool)
+    action.phase = "fall"
+    return true
+  end
   if action and action.phase == "recover" then
     -- Landing or leaving reach does not acknowledge the submitted click.
     native.attackPending(snap)
@@ -311,7 +389,7 @@ function Mace.prepare(snap)
     return action ~= nil
   end
   if action then
-    local nextTarget = target.mace(snap, action.tool, true)
+    local nextTarget = target.mace(snap, action.tool, true, nil, spear.target(snap))
     if not nextTarget then
       clear(snap)
       return false
@@ -323,10 +401,13 @@ function Mace.prepare(snap)
     if not value then
       return false
     end
+    local first, final, kind = opener(snap, value, tool)
     action = {
+      firstTool = first,
+      firstKind = kind,
       character = snap.character,
       chosen = value,
-      tool = tool,
+      tool = final or tool,
       previous = snap.tool,
       selection = snap.selection,
       at = snap.now,
@@ -337,10 +418,11 @@ function Mace.prepare(snap)
   end
   -- A legal contact claims the mace before glide shutdown or native input.
   action.phase = "equip"
-  if not native.equip(snap, action.tool) or snap.character:FindFirstChildOfClass("Tool") ~= action.tool then
+  local held = action.firstTool or action.tool
+  if not native.equipCombat(snap, held) or snap.character:FindFirstChildOfClass("Tool") ~= held then
     return true
   end
-  snap.tool = action.tool
+  snap.tool = held
   if windAction and not windAction.requestAt and windAction.phase ~= "landing" then
     -- A queued wind must not run after the contact that took its place.
     cycle.cancel(windAction, nil, "mace_contact")
@@ -361,14 +443,54 @@ function Mace.strike(snap)
   if not action and Mace.canUse(snap) and not spent then
     Mace.prepare(snap)
   end
-  if not action or action.phase ~= "fall" or action.character ~= snap.character or action.selection ~= snap.selection or not Mace.canUse(snap) or spent then
+  if
+    not action
+    or action.phase ~= "fall"
+    or action.character ~= snap.character
+    or action.selection ~= snap.selection
+    or not Mace.canUse(snap)
+    or spent and not action.firstOperation
+  then
     return
   end
-  local chosen = target.mace(snap, action.tool, true)
-  local direction = chosen and geometry.maceDirection(snap, chosen, action.tool)
+  local chosen = action.firstOperation and action.chosen or target.mace(snap, action.tool, true, nil, spear.target(snap))
+  if not chosen or not geometry.allowed(chosen.character) or chosen.humanoid.Health <= 0 then
+    return
+  end
+  -- The opener is sent once. Its feedback can arrive after the second strike;
+  -- acknowledgement latency must not keep the final Mace from its contact.
+  if action.firstTool then
+    if action.firstKind == "mace" and utils.getConfigValue("MCMaceCombo") ~= true then
+      action.firstTool = nil
+    elseif action.firstKind == "shield" and not geometry.shieldBlocks(snap, chosen) then
+      action.firstTool = nil
+    else
+      local tool = action.firstTool
+      local direction = action.firstKind == "shield" and geometry.direction(snap, chosen, tool) or geometry.maceDirection(snap, chosen, tool)
+      if not direction or not native.equipCombat(snap, tool) then
+        return
+      end
+      local sent, first
+      if action.firstKind == "shield" then
+        sent, first = native.breakShield(snap, chosen)
+      else
+        sent, first = native.smash(snap, chosen, direction)
+      end
+      if first then
+        action.firstOperation, action.firstAt, action.firstTool = first, snap.now, nil
+        action.chosen = target.engage(snap, chosen, "mace") or chosen
+        spent, ascent = true, nil
+        native.equipCombat(snap, action.tool)
+      end
+      return
+    end
+  end
+  if action.firstOperation and snap.now - action.firstAt < ATTACK_INTERVAL then
+    return
+  end
+  local direction = geometry.maceDirection(snap, chosen, action.tool)
   local sent, operation
-  -- Revalidate contact after the glide stops, then swap immediately before the click.
-  if direction and native.equip(snap, action.tool) and snap.tool == action.tool then
+  if direction and native.equipCombat(snap, action.tool) and snap.tool == action.tool then
     direction = geometry.maceDirection(snap, chosen, action.tool)
   else
     return
@@ -383,7 +505,7 @@ function Mace.strike(snap)
     if engaged then
       chosen = engaged
     end
-    action.operation = operation
+    action.operation, action.firstOperation = operation, nil
     action.chosen, action.phase, action.at = chosen, "recover", snap.now
     action.swing = snap.character:GetAttribute("LocalAttackSwing")
     -- Native.face owns the visible hit pose; the submitted ray remains exact.
@@ -391,10 +513,10 @@ function Mace.strike(snap)
   end
 end
 function Mace.focus(snap)
-  if not Mace.canUse(snap) or spent or native.blocked(snap) then
+  if not Mace.canUse(snap) or spent and not (action and action.firstOperation) or native.blocked(snap) then
     return nil
   end
-  local chosen = target.mace(snap, weapon(snap), true)
+  local chosen = target.mace(snap, weapon(snap), true, nil, spear.target(snap))
   if not chosen then
     return nil
   end
@@ -501,10 +623,12 @@ Mace.__contract = {
     Utils = "utils",
     Cycle = "mcpitemcycle",
     Spear = "mcpspear",
+    Motion = "mcpmotion",
+    World = "mcpworld",
   },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
-    Spear = { "mace" },
+    Spear = { "mace", "target" },
     Native = {
       "snapshot",
       "stopGlide",
@@ -515,6 +639,9 @@ Mace.__contract = {
       "find",
       "canUse",
       "equip",
+      "equipCombat",
+      "charge",
+      "breakShield",
       "beginUse",
       "useState",
       "smash",
@@ -522,10 +649,29 @@ Mace.__contract = {
       "renderAim",
       "clearAim",
     },
-    Geometry = { "inWeb", "grounded", "gliding", "maceKind", "stats", "melee", "windCharge", "windLanding", "maceDirection", "point", "swordMode", "blocking" },
+    Geometry = {
+      "inWeb",
+      "grounded",
+      "gliding",
+      "maceKind",
+      "stats",
+      "melee",
+      "windCharge",
+      "windLanding",
+      "maceDirection",
+      "point",
+      "swordMode",
+      "blocking",
+      "direction",
+      "shieldBlocks",
+      "allowed",
+      "eye",
+    },
     Target = { "mace", "engage" },
     Inventory = { "manual", "slots" },
     Units = { "toWorld" },
+    Motion = { "actor" },
+    World = { "ray" },
     Utils = { "getConfigValue" },
   },
 }

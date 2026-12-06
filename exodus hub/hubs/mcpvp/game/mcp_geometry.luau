@@ -116,6 +116,7 @@ function Geometry.swordMode(snap)
   return kind == "sword" or kind == "axe" or Geometry.maceKind(snap.tool) == "breach" and (Geometry.grounded(snap) or Geometry.inWeb(snap))
 end
 function Geometry.blocking(character) return shields ~= nil and shields.IsBlocking(character) == true end
+function Geometry.shieldBlocks(snap, value) return shields ~= nil and type(shields.Blocks) == "function" and shields.Blocks(value.character, snap.eye) == true end
 function Geometry.allowed(character)
   if rules then
     return rules.CanShoot(character)
@@ -663,6 +664,7 @@ Geometry.__contract = {
     "melee",
     "swordMode",
     "blocking",
+    "shieldBlocks",
   },
   requires = { Units = "mcpunits", Utils = "utils", World = "mcpworld", Prediction = "mcpmotion", Lifetime = "lifetime" },
   requiresMethods = {

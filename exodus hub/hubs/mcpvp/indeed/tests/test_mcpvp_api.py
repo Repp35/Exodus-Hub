@@ -472,6 +472,9 @@ assert(type(loaded.permissions.resolve("mcpcombat", loaded).Mining.step) == "fun
 assert(type(loaded.permissions.resolve("mcpinput", loaded).Mining.busy) == "function")
 assert(type(loaded.permissions.resolve("mcpmining", loaded).Bridge.get) == "function")
 assert(loaded.config.defaults().MCSpearReturnMace == true)
+assert(loaded.config.defaults().MCMaceCombo == true)
+assert(loaded.config.validatePatch({MCMaceCombo = false}))
+assert(type(loaded.permissions.resolve("mcpmace", loaded).Native.equipCombat) == "function")
 assert(loaded.config.validatePatch({ MCSpearReturnMace = false, MCSpearMaceKind = "Breach" }))
 assert(type(loaded.permissions.resolve("mcpspear", loaded).Native.lunge) == "function")
 assert(loaded.config.describe("MCFreeControls") == nil)
@@ -500,6 +503,111 @@ for _, name in ipairs({ "mcpnative", "mcpmelee", "mcpmace", "mcpcombat", "mcptar
   assert(type(loaded.permissions.resolve(name, loaded).Geometry.swordMode) == "function", name)
 end
 """)
+
+    def test_reserve_combat_equip_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/input/mcp_native.luau').read_text()
+        helper = source[source.index('function Native.equipCombat('):source.index('function Native.restore(')]
+        script = r"""
+local Native = {}
+local backpack, char, expected, dispatching, itemLock = {}, {}, nil, false, nil
+local held, manual, equipped, hotbar = nil, false, 0, 0
+local reserve = {Parent = backpack, kind = "mace"}
+local axe = {Parent = backpack, kind = "axe"}
+local unowned = {Parent = {}, kind = "mace"}
+local slots = {[14] = reserve, [2] = axe, [15] = unowned}
+local inventory = {slots = function() return slots end, manual = function() return manual end}
+local geometry = {stats = function(tool) return {type = tool and tool.kind} end}
+local player = {FindFirstChild = function() return backpack end}
+local attackClock = {observe = function() end}
+function char:FindFirstChildOfClass() return held end
+local snap = {character = char, humanoid = {EquipTool = function(_, tool)
+  equipped += 1; held = tool; tool.Parent = char
+end}}
+function Native.equip(_, tool) hotbar += 1; return tool == axe end
+""" + helper + r"""
+assert(Native.equipCombat(snap, reserve))
+assert(equipped == 1 and hotbar == 0 and snap.tool == reserve and expected == reserve)
+assert(slots[14] == reserve and slots[2] == axe) -- reserve selection does not rearrange the hotbar
+assert(Native.equipCombat(snap, reserve) and equipped == 1)
+assert(Native.equipCombat(snap, axe) and hotbar == 1)
+assert(not Native.equipCombat(snap, unowned))
+manual = true
+assert(not Native.equipCombat(snap, reserve))
+manual = false
+itemLock = {character = char, tool = axe}
+assert(not Native.equipCombat(snap, reserve))
+itemLock = nil; dispatching = true
+assert(not Native.equipCombat(snap, reserve))
+assert(not Native.equipCombat(snap, nil))
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'reserve_equip_api.luau'
+            path.write_text(script)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_target_weapon_context_api(self):
+        runtime = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not runtime:
+            self.skipTest('Luau runtime required')
+        source = (ROOT / 'hubs/mcpvp/combat/mcp_target.luau').read_text()
+        script = 'local source = ' + json.dumps(source) + '\n' + r"""
+local players = {}
+local own = {GetAttribute = function() end}
+local human = {Health = 20}
+local root = {Position = 0}
+local other = {Parent = {}, GetAttribute = function() end}
+function other:FindFirstChild(name) return name == "HumanoidRootPart" and root end
+function other:FindFirstChildOfClass(name) return name == "Humanoid" and human end
+local player = {Character = other, Parent = players}
+local snap = {character = own, root = root, humanoid = human, now = 1, tool = "mace"}
+local environment = setmetatable({game = {GetService = function() return players end}}, {__index = getfenv()})
+local chunk = assert(loadstring(source)); setfenv(chunk, environment)
+local target = chunk()
+target.setup({
+  Geometry = {allowed = function() return true end,
+    swordMode = function(current) return current.tool == "sword" or current.tool == "groundBreach" end,
+    stats = function(tool) return {type = tool == "groundBreach" and "mace" or tool} end},
+  Native = {snapshot = function() return snap end}, Units = {distance = function() return 1 end},
+  Options = {tuning = {focusRangeBlocks = 10}},
+  Aim = {reset = function() end, looking = function() return true end},
+})
+local mace = assert(target.engage(snap, {player = player, character = other}, "mace"))
+assert(target.current(snap).mode == "mace")
+assert(target.confirmed(snap, "mace") == nil) -- submission is not a confirmed hit
+snap.tool = "sword"
+target.observe(snap)
+assert(target.current(snap) == nil and target.near(snap) == nil)
+assert(target.state() == "idle") -- equipping a Sword cannot convert the Mace context
+snap.now = 1.1
+target.hit(snap.now, false, {mode = "mace", target = mace})
+assert(target.confirmed(snap, "mace").character == other)
+assert(target.current(snap) == nil) -- delayed Mace feedback still grants no Sword permission
+local sword = assert(target.engage(snap, {player = player, character = other}, "melee"))
+assert(sword.mode == "melee" and sword.id ~= mace.id)
+assert(mace.mode == "mace") -- candidate caching must not alias contexts
+assert(target.current(snap).id == sword.id)
+snap.tool = "mace"
+assert(target.current(snap).id == mace.id)
+assert(target.confirmed(snap, "melee") == nil)
+target.hit(1.2, true, {mode = "melee", target = sword})
+assert(target.confirmed(snap, "melee") == nil) -- rejected feedback cannot confirm a context
+assert(target.confirmed(snap, "mace").id == mace.id)
+snap.tool = "groundBreach"
+assert(target.current(snap).id == sword.id) -- mode follows the combat API, not just the item's type
+snap.tool = "spear"
+assert(target.current(snap).id == mace.id)
+target.reset()
+assert(target.current(snap) == nil and target.confirmed(snap, "mace") == nil)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'target_context_api.luau'
+            path.write_text(script)
+            result = subprocess.run([runtime, str(path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_native_and_mace_consumed_apis_are_declared(self):
         bindings = {
