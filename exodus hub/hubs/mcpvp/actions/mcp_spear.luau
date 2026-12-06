@@ -4,6 +4,7 @@ local Spear = {}
 local native, geometry, inventory, actions, utils, scene, units, target
 local action, followup, manualProbe, autoCharacter, autoTarget
 local calibration, nextAuto = {}, 0
+local windCooldown, windAt, riseAt, windFlight
 Spear.__config = {
   schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text", MCSpearAdjust = "boolean", MCSpearAuto = "boolean" },
   defaults = { MCSpearReturnMace = true, MCSpearMaceKind = "Anterior", MCSpearAdjust = true, MCSpearAuto = false },
@@ -13,6 +14,7 @@ function Spear.setup(deps)
   native, geometry, inventory, actions, utils, scene = deps.Native, deps.Geometry, deps.Inventory, deps.Actions, deps.Utils, deps.World
   units, target = deps.Units, deps.Target
   calibration, nextAuto, manualProbe, autoCharacter, autoTarget = {}, 0, nil, nil, nil
+  windCooldown, windAt, riseAt, windFlight = nil, nil, nil, false
   return true
 end
 local function horizontal(vector)
@@ -80,8 +82,8 @@ local function restore(snap)
 end
 function Spear.reset(manual, contact)
   followup, manualProbe = contact and (action or followup) or nil, nil
-  if manual and not contact then
-    autoTarget = nil
+  if not contact then
+    autoTarget, windAt, riseAt, windFlight = nil, nil, nil, false
   end
   if not action then
     return
@@ -129,13 +131,63 @@ local function observeImpulse(probe, impulse)
     delay = previous and previous.delay * 0.75 + delay * 0.25 or delay,
   }
 end
+local WIND_LIFT_WINDOW = 1.5
+function Spear.noteWind(snap, usedAt)
+  if utils.getConfigValue("MCSpearAuto") and snap.now - usedAt <= WIND_LIFT_WINDOW and not windFlight then
+    windAt = math.max(windAt or usedAt, usedAt)
+  end
+end
 function Spear.observe(snap)
-  if autoCharacter ~= snap.character or not utils.getConfigValue("MCSpearAuto") then
+  local enabled = utils.getConfigValue("MCSpearAuto")
+  local cooldown = tonumber(snap.player:GetAttribute("ItemCooldown_WindCharge")) or 0
+  if autoCharacter ~= snap.character or not enabled then
     autoCharacter, autoTarget = snap.character, nil
+    windCooldown, windAt, riseAt, windFlight = cooldown, nil, nil, false
+  elseif windCooldown and cooldown > windCooldown then
+    -- Native throws also publish their Wind Charge cooldown.
+    Spear.noteWind(snap, snap.now - 2 * STEP)
+  end
+  windCooldown = cooldown
+  if not enabled then
+    return
+  end
+  if geometry.grounded(snap) then
+    if windFlight then
+      windAt, windFlight, autoTarget, followup = nil, false, nil, nil
+    end
+    riseAt = nil
+  elseif snap.root.AssemblyLinearVelocity.Y > units.toWorld(1) then
+    riseAt = snap.now
+  end
+  if windAt and snap.now - windAt > WIND_LIFT_WINDOW then
+    windAt = nil
+  elseif windAt and riseAt and riseAt >= windAt then
+    windAt, windFlight = nil, true
   end
 end
 local function eligible(snap)
-  return not inventory.manual() and not native.blocked(snap) and not snap.root.Anchored and not snap.humanoid.Sit and not snap.humanoid.PlatformStand
+  if
+    not windFlight
+    or inventory.manual()
+    or native.blocked(snap)
+    or geometry.grounded(snap)
+    or snap.root.Anchored
+    or snap.humanoid.Sit
+    or snap.humanoid.PlatformStand
+    or geometry.gliding(snap)
+    or geometry.inWeb(snap)
+  then
+    return false
+  end
+  if snap.root.AssemblyLinearVelocity.Y > 0 then
+    return true
+  end
+  if snap.spearSupport == nil then
+    local feet = snap.root.Position + units.offset(0, -1.21, 0)
+    local hit = workspace:Blockcast(CFrame.new(feet), units.offset(0.55, 0.04, 0.55), units.offset(0, -0.12, 0), scene.ray(snap, "landing"))
+    snap.spearSupport = hit ~= nil and hit.Normal.Y > 0.65
+  end
+  return not snap.spearSupport
 end
 local function maceTool(snap, tool)
   local chosen = returnTool(snap, { submitted = true, previous = snap.tool, tool = tool })
@@ -176,17 +228,13 @@ local function basePath(snap)
   end
   return path
 end
-local function trajectory(snap, path, model, cooldown, extra, previous)
+local function trajectory(snap, path, model)
   local fall = tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0
   local points = { { position = path[1].position, travel = 0, fall = fall }, lift = model.vertical > 0 }
   for tick = 1, #path - 1 do
     local time = tick * STEP
-    local delay = model.delay + (cooldown and extra * cooldown or 0)
-    local forward = (previous and previous[tick + 1].travel or 0) + travel(time, delay, 0.91) * model.horizontal
-    local vertical = 0
-    if model.vertical ~= 0 then
-      vertical = (previous and previous[tick + 1].position.Y - path[tick + 1].position.Y or 0) + travel(time, delay, 0.98) * model.vertical
-    end
+    local forward = travel(time, model.delay, 0.91) * model.horizontal
+    local vertical = model.vertical ~= 0 and travel(time, model.delay, 0.98) * model.vertical or 0
     local position = path[tick + 1].position + Vector3.new(0, vertical, 0)
     fall += math.max(0, points[tick].position.Y - position.Y)
     points[tick + 1] = { position = position, travel = forward, fall = fall }
@@ -293,7 +341,7 @@ local function clearPath(points, aim, last, fraction, ray, budget)
   end
   return true
 end
-local function arrival(snap, value, mace, points, base, ray, budget, boosted, cooldown, extra)
+local function arrival(snap, value, mace, points, base, ray, budget, boosted)
   local reach = geometry.worldReach(mace)
   local eye = geometry.eye({ Position = Vector3.zero }, snap.character)
   local low, high = Vector3.new(-1.28, -4.32, -1.28), Vector3.new(1.28, 2.62 - (value.character:GetAttribute("Sneaking") and 0.96 or 0), 1.28)
@@ -332,14 +380,17 @@ local function arrival(snap, value, mace, points, base, ray, budget, boosted, co
     local closest = change:Dot(change) > 1e-8 and math.clamp(-relative:Dot(change) / change:Dot(change), 0, 1) or 1
     for _, fraction in ipairs({ closest, 1, 0.5 }) do
       local time = (tick - 1 + fraction) * STEP
-      local lastPulse = cooldown and math.min(extra, math.floor(time / cooldown)) * cooldown or 0
-      if boosted and time - lastPulse < 1 / 15 then
+      if boosted and time < 1 / 15 then
         continue
       end
       if before.fall + (after.fall - before.fall) * fraction < units.toWorld(1.75) then
         continue
       end
       local position, opponent = own0:Lerp(own1, fraction), target0:Lerp(target1, fraction)
+      -- The attack moment must be on the fall toward this opponent.
+      if boosted and (position.Y < opponent.Y or own1.Y - own0.Y > target1.Y - target0.Y) then
+        continue
+      end
       local delta = position + eye - opponent
       local gap = delta - delta:Max(low):Min(high)
       if gap:Dot(gap) > reach * reach then
@@ -348,6 +399,7 @@ local function arrival(snap, value, mace, points, base, ray, budget, boosted, co
       if budget.queries <= 0 then
         return nil
       end
+      budget.queries -= 1
       local future, other = table.clone(snap), table.clone(value)
       future.eye = position + eye
       other.root = { Position = opponent, CFrame = value.root.CFrame, Parent = value.root.Parent }
@@ -396,25 +448,22 @@ local function automaticPlan(snap, tool, onlyCharacter)
     end
     return a.distance < b.distance
   end)
-  local model, path = impulseModel(tool), basePath(snap)
-  local single = trajectory(snap, path, model)
-  local cooldown = math.max(1 / 15, 1 / math.max(0.05, geometry.stats(tool).speed or 1 / 1.05))
-  local repeats = math.max(0, math.floor(((#path - 1) * STEP - model.delay) / cooldown))
-  local chains = {}
+  local path = basePath(snap)
+  local walking = trajectory(snap, path, { horizontal = 0, vertical = 0, delay = 0 })
+  local boosted = trajectory(snap, path, impulseModel(tool))
   for _, value in ipairs(candidates) do
+    if value.distance <= geometry.worldReach(mace) + units.toWorld(2) and geometry.maceDirection(snap, value, mace) then
+      return nil
+    end
     value.predict = targetPath(value, ray)
     value.positions = {}
-    local budget = { queries = 32 }
-    local aim, time = arrival(snap, value, mace, single, base, ray, budget, true)
+    -- Keep the current flight whenever it already gives the Mace a hit.
+    if arrival(snap, value, mace, walking, base, ray, { queries = 32 }, false) then
+      return nil
+    end
+    local aim, time = arrival(snap, value, mace, boosted, base, ray, { queries = 32 }, true)
     if aim then
       return aim, value.character, 0, time
-    end
-    for extra = 1, repeats do
-      chains[extra] = chains[extra] or trajectory(snap, path, model, cooldown, extra, chains[extra - 1] or single)
-      aim, time = arrival(snap, value, mace, chains[extra], base, ray, budget, true, cooldown, extra)
-      if aim then
-        return aim, value.character, 0, time
-      end
     end
   end
   return nil
@@ -512,7 +561,7 @@ function Spear.noteManual(snap, original)
   end
 end
 function Spear.autoStep(snap, occupied)
-  if not utils.getConfigValue("MCSpearAuto") then
+  if not utils.getConfigValue("MCSpearAuto") or not windFlight then
     return false
   end
   if action or snap.now < nextAuto or occupied() then
@@ -706,6 +755,7 @@ Spear.__contract = {
     "step",
     "adjust",
     "noteManual",
+    "noteWind",
     "autoStep",
     "observe",
     "target",

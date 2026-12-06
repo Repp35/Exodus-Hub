@@ -319,7 +319,7 @@ GameUI.definition = {
               kind = "toggle",
               title = "Lança automática",
               key = "MCSpearAuto",
-              description = "Prioriza seu oponente de mace e alvos na tela. Prevê movimento, queda e novos impulsos conforme o cooldown.",
+              description = "Após a carga de vento, usa a lança quando ela for necessária para alcançar o alvo durante a queda.",
             },
             { kind = "toggle", title = "Voltar para mace após impulso", key = "MCSpearReturnMace" },
             {
@@ -501,7 +501,7 @@ GameUI.translations = {
     ["Ajuste de lança"] = "Spear adjustment",
     ["Lança automática"] = "Auto spear",
     ["Ajusta o impulso para o alvo na mira, compensando o movimento dos dois, inclusive no auge do vento."] = "Adjust the lunge toward the aimed target, compensating both movements, including at the wind apex.",
-    ["Prioriza seu oponente de mace e alvos na tela. Prevê movimento, queda e novos impulsos conforme o cooldown."] = "Prioritize your Mace opponent and on-screen targets. Predict movement, falling and repeat lunges as cooldown permits.",
+    ["Após a carga de vento, usa a lança quando ela for necessária para alcançar o alvo durante a queda."] = "After a Wind Charge, use the spear when its lunge is needed to reach the target while falling.",
     ["Lança na direção da mira."] = "Throw toward your aim.",
     ["Lança uma Carga de Vento no pé por toque."] = "Use the touch button to throw a Wind Charge at your feet.",
     ["Lança uma Carga de Vento no pé."] = "Throw a Wind Charge at your feet.",

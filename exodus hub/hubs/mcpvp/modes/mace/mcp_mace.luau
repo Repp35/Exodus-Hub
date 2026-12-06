@@ -184,13 +184,14 @@ function Mace.noteAttack(snap)
 end
 function Mace.canUse(snap)
   observeFall(snap)
+  local followupReady = action and action.firstOperation ~= nil and action.operation == nil
   return enabled()
-    and (not spent or action and action.firstOperation ~= nil and action.operation == nil)
+    and (not spent or followupReady)
     and not inventory.manual()
     and weapon(snap) ~= nil
     and not geometry.grounded(snap)
     and snap.root.AssemblyLinearVelocity.Y < 0
-    and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(MIN_SMASH_FALL_BLOCKS)
+    and (followupReady or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) >= units.toWorld(MIN_SMASH_FALL_BLOCKS))
     and not snap.humanoid.Sit
     and not snap.humanoid.PlatformStand
     and snap.character:GetAttribute("LocalInWater") ~= true
@@ -257,6 +258,9 @@ function Mace.windStep(snap)
     if result ~= nil then
       current.confirmed = result
       current.phase, current.restoreAt = "restore", snap.now
+      if result then
+        spear.noteWind(snap, current.requestAt)
+      end
     end
   end
   if current.phase == "restore" and snap.tool ~= nil and snap.tool ~= current.tool then
@@ -357,6 +361,7 @@ function Mace.prepare(snap)
   if action and action.firstOperation then
     if
       utils.getConfigValue("MCMaceCombo") ~= true and action.firstKind == "mace"
+      or snap.now - action.firstAt > 0.3
       or not Mace.canUse(snap)
       or not action.tool.Parent
       or not action.chosen.character.Parent
@@ -368,8 +373,11 @@ function Mace.prepare(snap)
     if native.blocked(snap) then
       return true
     end
-    -- Leave Breach/Axe replicated in the hand through the first attack's
-    -- interval. Wind is equipped only when the second click is ready.
+    -- Give the first weapon time in hand, then start the swap one frame
+    -- before the attack interval ends. Strike still uses the native throttle.
+    if not action.followupEquipped and snap.now >= action.firstAt + ATTACK_INTERVAL - 1 / 60 then
+      action.followupEquipped = native.equipCombat(snap, action.tool)
+    end
     action.phase = "fall"
     return true
   end
@@ -483,7 +491,7 @@ function Mace.strike(snap)
         sent, first = native.smash(snap, chosen, direction)
       end
       if first then
-        action.firstOperation, action.firstAt, action.firstTool = first, snap.now, nil
+        action.firstOperation, action.firstAt, action.firstTool = first, first.requestAt or snap.now, nil
         action.chosen = target.engage(snap, chosen, "mace") or chosen
         spent, ascent = true, nil
       end
@@ -631,7 +639,7 @@ Mace.__contract = {
   },
   requiresMethods = {
     Cycle = { "create", "step", "cancel" },
-    Spear = { "mace", "target" },
+    Spear = { "mace", "target", "noteWind" },
     Native = {
       "snapshot",
       "stopGlide",
