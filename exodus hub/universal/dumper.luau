@@ -6,7 +6,7 @@ local Dumper = {}
 local Options
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0 }
-local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 16, DECOMPILE_WORKERS = 4, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
+local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 500, DECOMPILE_WORKERS = 500, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 
 local function emit(callbacks, name, ...)
