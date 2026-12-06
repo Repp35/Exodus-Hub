@@ -4,7 +4,7 @@ local Spear = {}
 local native, geometry, inventory, actions, utils, scene, units, motion
 local action, followup, manualProbe, autoCharacter
 local samples = {}
-local calibration, nextAuto, autoUsed = {}, 0, false
+local calibration, nextAuto = {}, 0
 Spear.__config = {
   schema = { MCSpearReturnMace = "boolean", MCSpearMaceKind = "text", MCSpearAdjust = "boolean", MCSpearAuto = "boolean" },
   defaults = { MCSpearReturnMace = true, MCSpearMaceKind = "Anterior", MCSpearAdjust = true, MCSpearAuto = false },
@@ -13,7 +13,7 @@ Spear.__config = {
 function Spear.setup(deps)
   native, geometry, inventory, actions, utils, scene = deps.Native, deps.Geometry, deps.Inventory, deps.Actions, deps.Utils, deps.World
   units, motion = deps.Units, deps.Motion
-  calibration, nextAuto, autoUsed, manualProbe, autoCharacter = {}, 0, false, nil, nil
+  calibration, nextAuto, manualProbe, autoCharacter = {}, 0, nil, nil
   table.clear(samples)
   return true
 end
@@ -95,7 +95,7 @@ end
 function Spear.teardown()
   Spear.reset()
   table.clear(calibration)
-  autoUsed, nextAuto, autoCharacter = false, 0, nil
+  nextAuto, autoCharacter = 0, nil
   table.clear(samples)
 end
 function Spear.busy() return action ~= nil end
@@ -117,11 +117,6 @@ end
 -- approximate; ApplyImpulse feedback supplies its actual strength and delay.
 local FLAT = Vector3.new(1, 0, 1)
 local STEP = 0.05
--- VoxelCombatClient autoSmashTarget: 1.75 blocks of fall to smash;
--- its native rearm threshold is one block. Stop starting lunges by then.
-local function earlyLaunch(snap)
-  return snap.root.AssemblyLinearVelocity.Y >= 0 or (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) < units.toWorld(1)
-end
 local function rank(tool) return tonumber(tool and tool:GetAttribute("Lunge")) or 0 end
 local function observeImpulse(probe, impulse)
   local strength = (impulse * FLAT).Magnitude
@@ -159,12 +154,13 @@ local function supported(snap)
 end
 function Spear.observe(snap)
   if not utils.getConfigValue("MCSpearAuto") then
-    autoCharacter, autoUsed = nil, false
+    autoCharacter = nil
     table.clear(samples)
     return
   end
-  if autoCharacter ~= snap.character or supported(snap) then
-    autoCharacter, autoUsed = snap.character, false
+  if autoCharacter ~= snap.character then
+    autoCharacter = snap.character
+    table.clear(samples)
   end
   for character in pairs(samples) do
     if not character.Parent then
@@ -226,8 +222,8 @@ local function basePath(snap)
 end
 local function trajectory(snap, path, model)
   local delayTicks = math.ceil(model.delay / STEP)
-  local points = { { position = path[1].position, travel = 0 } }
   local fall = tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0
+  local points = { { position = path[1].position, travel = 0, fall = fall, descending = snap.root.AssemblyLinearVelocity.Y < 0 } }
   for tick = 1, #path - 1 do
     local ticks = math.max(0, tick - delayTicks)
     local vertical = STEP * (1 - 0.98 ^ ticks) / (1 - 0.98)
@@ -240,10 +236,13 @@ local function trajectory(snap, path, model)
   end
   return points
 end
-local function clearPath(points, direction, strength, last, ray)
+local function clearPath(points, direction, strength, last, ray, fraction)
   for tick = 1, last do
     local before = points[tick].position + direction * (points[tick].travel * strength)
     local after = points[tick + 1].position + direction * (points[tick + 1].travel * strength)
+    if tick == last and fraction then
+      after = before:Lerp(after, fraction)
+    end
     local movement = after - before
     if movement.Magnitude > 0.001 and workspace:Blockcast(CFrame.new(before + units.offset(0, -0.35, 0)), units.offset(0.6, 1.8, 0.6), movement, ray) then
       return false
@@ -262,14 +261,63 @@ local function contact(snap, value, mace, position, rootPosition)
   -- Fall distance enables a smash; it does not enlarge either box or reach.
   return geometry.maceDirection(future, target, mace) ~= nil
 end
-local function automaticPlan(snap, tool, base, rawAim)
+-- Find the FIRST closest horizontal pass along a fixed launch direction,
+-- interpolating inside each native 50 ms tick. Do not pick a later sample
+-- after already passing the opponent too high, too early or on the ground.
+local function firstPass(points, predicted, aim, strength)
+  local approaching = false
+  for tick = 1, #points - 1 do
+    local before, after = points[tick], points[tick + 1]
+    local own0 = before.position + aim * (before.travel * strength)
+    local own1 = after.position + aim * (after.travel * strength)
+    local relative = (predicted[tick] - own0) * FLAT
+    local change = (predicted[tick + 1] - own1) * FLAT - relative
+    local length2 = change:Dot(change)
+    if length2 <= 1e-8 then
+      continue
+    end
+    local closest = -relative:Dot(change) / length2
+    if closest > 0 then
+      approaching = true
+    end
+    if approaching and closest <= 1 then
+      local fraction = math.clamp(closest, 0, 1)
+      local travel = before.travel + (after.travel - before.travel) * fraction
+      local fall = before.fall + (after.fall - before.fall) * fraction
+      local own = own0:Lerp(own1, fraction)
+      local target = predicted[tick]:Lerp(predicted[tick + 1], fraction)
+      return {
+        tick = tick,
+        fraction = fraction,
+        travel = travel,
+        fall = fall,
+        descending = own1.Y < own0.Y,
+        own = own,
+        target = target,
+        gap = ((target - own) * FLAT).Magnitude,
+      }
+    end
+  end
+  return nil
+end
+local function validPass(snap, chosen, mace, pass)
+  return pass ~= nil
+    and pass.travel > 0
+    and pass.descending
+    and pass.fall >= units.toWorld(1.75)
+    and pass.own.Y >= pass.target.Y
+    and contact(snap, chosen, mace, pass.own, pass.target)
+end
+local function automaticPlan(snap, tool)
   local mace = maceTool(snap, tool)
   if not mace then
     return nil
   end
   local ray, path = scene.ray(snap, "landing"), basePath(snap)
   local unboosted = trajectory(snap, path, { delay = 0, vertical = 0 })
-  local candidates = {}
+  local chosen, nearest
+  -- Choose by actual root-to-root distance, not camera alignment. Do not
+  -- bypass a nearer opponent merely because a farther one is easier to hit.
   for _, character in ipairs(scene.characters(snap)) do
     if character == snap.character or not geometry.allowed(character) or character:FindFirstChildOfClass("ForceField") then
       continue
@@ -278,66 +326,71 @@ local function automaticPlan(snap, tool, base, rawAim)
     if not root or not human or human.Health <= 0 then
       continue
     end
-    local value = { character = character, root = root, humanoid = human }
     samples[character] = motion.sample(root, character, snap.now, samples[character])
-    local actor = motion.actor(root, character, samples[character], 0, ray, true)
-    local positions = { root.Position }
-    -- First rule: preserve ANY descending mace contact already reachable
-    -- below us, including one outside the camera cone and one still ahead.
-    for tick = 0, #path - 1 do
-      local position = units.toWorld(actor.predict(tick * STEP))
-      positions[tick + 1] = position
-      local point = unboosted[tick + 1]
-      local falling = tick == 0 and snap.root.AssemblyLinearVelocity.Y < 0 or point.descending
-      local fall = tick == 0 and (tonumber(snap.character:GetAttribute("LocalFallDistance")) or 0) or point.fall
-      if
-        falling
-        and fall >= units.toWorld(1.75)
-        and position.Y <= point.position.Y
-        and contact(snap, value, mace, point.position, position)
-        and clearPath(unboosted, Vector3.zero, 0, tick, ray)
-      then
-        return nil
-      end
+    local distance = (root.Position - snap.root.Position).Magnitude
+    if not nearest or distance < nearest then
+      chosen, nearest = { character = character, root = root, humanoid = human }, distance
     end
-    local toward, flat = root.Position - snap.eye, horizontal(root.Position - snap.root.Position)
-    local dot = toward.Magnitude > 0.001 and rawAim:Dot(toward.Unit) or -1
-    if dot < 0.8 or not flat or base:Dot(flat) < 0.7 then
-      continue
-    end
-    local obstruction = workspace:Raycast(snap.eye, toward, ray)
-    if obstruction and obstruction.Distance < toward.Magnitude - 2 then
-      continue
-    end
-    candidates[#candidates + 1] = { value = value, positions = positions, score = dot }
   end
-  table.sort(candidates, function(a, b) return a.score > b.score end)
-  local model = impulseModel(tool)
-  -- Evaluate a launch NOW, not the latest hypothetical launch. Contact
-  -- must occur after the impulse, while descending with a valid fall and
-  -- before either predicted travel bound collides with the ground or a wall.
-  local points = trajectory(snap, path, model)
-  for _, candidate in ipairs(candidates) do
-    local chosen, predicted = candidate.value, candidate.positions
-    for tick = 1, #points - 1 do
-      local point, targetPosition = points[tick + 1], predicted[tick + 1]
-      if not point.descending or point.fall < units.toWorld(1.75) or point.impulseTicks < 2 then
-        continue
-      end
-      local aim = horizontal(targetPosition - point.position)
-      if not aim or base:Dot(aim) < 0.7 then
-        continue
-      end
-      local low, high = point.position + aim * (point.travel * model.low), point.position + aim * (point.travel * model.high)
-      if
-        contact(snap, chosen, mace, low, targetPosition)
-        and contact(snap, chosen, mace, high, targetPosition)
-        and clearPath(points, aim, model.low, tick, ray)
-        and clearPath(points, aim, model.high, tick, ray)
-      then
-        return aim, chosen.character, 0
-      end
+  if not chosen then
+    return nil
+  end
+  local actor = motion.actor(chosen.root, chosen.character, samples[chosen.character], 0, ray, true)
+  local predicted = {}
+  for tick = 0, #path - 1 do
+    local position = units.toWorld(actor.predict(tick * STEP))
+    predicted[tick + 1] = position
+    local point = unboosted[tick + 1]
+    -- If current motion already reaches this opponent with a legal smash,
+    -- another impulse would risk overshooting; preserve the natural fall.
+    if
+      point.descending
+      and point.fall >= units.toWorld(1.75)
+      and position.Y <= point.position.Y
+      and contact(snap, chosen, mace, point.position, position)
+      and clearPath(unboosted, Vector3.zero, 0, tick, ray)
+    then
+      return nil
     end
+  end
+  local model = impulseModel(tool)
+  local points = trajectory(snap, path, model)
+  local center = (model.low + model.high) * 0.5
+  local best, bestGap
+  -- Test launch NOW at every plausible descending arrival, using the same
+  -- fixed heading for all impulse strengths. The fastest and slowest
+  -- predicted passes must independently satisfy actual Mace geometry.
+  for tick = 1, #points - 1 do
+    local point, target = points[tick + 1], predicted[tick + 1]
+    if not point.descending or point.fall < units.toWorld(1.75) or point.travel <= 0 or point.position.Y < target.Y then
+      continue
+    end
+    local delta = (target - point.position) * FLAT
+    local aim = horizontal(delta)
+    if not aim or math.abs(delta.Magnitude - point.travel * center) > geometry.worldReach(mace) then
+      continue
+    end
+    local middle = firstPass(points, predicted, aim, center)
+    local low = firstPass(points, predicted, aim, model.low)
+    local high = firstPass(points, predicted, aim, model.high)
+    if not validPass(snap, chosen, mace, middle) or not validPass(snap, chosen, mace, low) or not validPass(snap, chosen, mace, high) then
+      continue
+    end
+    -- Prefer a pass over the opponent, not the edge of maximum weapon reach.
+    local gap = math.max(low.gap, high.gap, middle.gap)
+    if bestGap and gap >= bestGap then
+      continue
+    end
+    if
+      clearPath(points, aim, center, middle.tick, ray, middle.fraction)
+      and clearPath(points, aim, model.low, low.tick, ray, low.fraction)
+      and clearPath(points, aim, model.high, high.tick, ray, high.fraction)
+    then
+      best, bestGap = aim, gap
+    end
+  end
+  if best then
+    return best, chosen.character, 0
   end
   return nil
 end
@@ -346,7 +399,7 @@ local function predict(snap, tool, base, rawAim, automatic)
     return nil
   end
   if automatic then
-    return automaticPlan(snap, tool, base, rawAim)
+    return automaticPlan(snap, tool)
   end
   local own = snap.root.Position
   local cameraAim = typeof(rawAim) == "Vector3" and rawAim.Magnitude > 0.001 and rawAim.Unit or native.realAim(snap)
@@ -437,11 +490,11 @@ function Spear.autoStep(snap, occupied)
   if not utils.getConfigValue("MCSpearAuto") then
     return false
   end
-  if autoUsed or action or snap.now < nextAuto or occupied() then
+  if action or snap.now < nextAuto or occupied() then
     return false
   end
   nextAuto = snap.now + 0.05
-  if not eligible(snap) or not earlyLaunch(snap) then
+  if not eligible(snap) then
     return false
   end
   local tool, base = spear(snap), direction(snap)
@@ -462,12 +515,11 @@ local function dispatch(snap)
   if
     snap.now >= current.equipDeadline
     or not current.tool.Parent
-    or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap) or not earlyLaunch(snap))
+    or current.automatic and (not utils.getConfigValue("MCSpearAuto") or not eligible(snap))
   then
     actions.cancel(current, snap.now, "lunge_unavailable")
     current.confirmed = false
     if current.automatic then
-      autoUsed = false
       nextAuto = snap.now + 0.15
     end
     return restore(snap)
@@ -522,9 +574,6 @@ local function dispatch(snap)
   end
   actions.submit(current, snap, 2)
   current.submitted = true
-  if current.automatic then
-    autoUsed = true
-  end
   return true
 end
 function Spear.request(snap, automaticAim, automaticTarget)
@@ -533,7 +582,7 @@ function Spear.request(snap, automaticAim, automaticTarget)
     return false
   end
   if automaticAim then
-    if not eligible(snap) or not earlyLaunch(snap) then
+    if not eligible(snap) then
       return false
     end
     aim = automaticAim
@@ -599,7 +648,6 @@ function Spear.step(snap)
     end
     current.confirmed = result
     if current.automatic and not result then
-      autoUsed = false
       nextAuto = snap.now + 0.15
     end
     return restore(snap)
