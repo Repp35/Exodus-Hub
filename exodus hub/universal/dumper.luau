@@ -483,17 +483,20 @@ local function run(token)
     emit(callbacks, "onProgress", processed, initial)
     -- Raw mode has one small game metadata file; no source files or inventories.
     local http = game:GetService("HttpService")
-    requiredSave(base .. "/game.json", http:JSONEncode({
-      gameName = gameName,
-      placeId = game.PlaceId,
-      gameId = game.GameId,
-      placeVersion = game.PlaceVersion,
-      capturedAt = capturedAt,
-      total = initial,
-      saved = saved,
-      failed = failed,
-      unavailable = unavailable,
-    }))
+    requiredSave(
+      base .. "/game.json",
+      http:JSONEncode({
+        gameName = gameName,
+        placeId = game.PlaceId,
+        gameId = game.GameId,
+        placeVersion = game.PlaceVersion,
+        capturedAt = capturedAt,
+        total = initial,
+        saved = saved,
+        failed = failed,
+        unavailable = unavailable,
+      })
+    )
   end
   -- Source mode only writes the .lua files. Diagnostics stay in memory/console.
   for index = 1, math.min(#errors, 5) do
