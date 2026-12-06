@@ -16,7 +16,7 @@ return {
       { name = "mcpaction", path = "hubs/mcpvp/actions/mcp_action.luau", hash = "5159df599ec4a097aa77910660a0f25a52f50ee7e0affab77e87dcb0db33475e" },
       { name = "mcpitemcycle", path = "hubs/mcpvp/actions/mcp_itemcycle.luau", hash = "39bf9e97c01ac8b13788303a8aa6b036c5aab16effea979a482eb26cd4e404fe" },
       { name = "mcpmining", path = "hubs/mcpvp/actions/mcp_mining.luau", hash = "852dc9b88dc4e8d146b0fecd1cf8b257d3c4ba022681339f9a74723f58f43bf5" },
-      { name = "mcpspear", path = "hubs/mcpvp/actions/mcp_spear.luau", hash = "e2005d201a56b787d9245e70e0f8c7c869057b37dd8356ae9746c2d68baa9deb" },
+      { name = "mcpspear", path = "hubs/mcpvp/actions/mcp_spear.luau", hash = "f31e55a13d52187aef455689a458467a332b7f8cc345f08cc47fb8025e6b7114" },
       { name = "autopearl", path = "hubs/mcpvp/combat/auto_pearl.luau", hash = "69aa8899aab520059b60329a04ac85ca007585db06acb3bee941f8f135224b6a" },
       { name = "mcpaim", path = "hubs/mcpvp/combat/mcp_aim.luau", hash = "1cc655db96f769dc2a9524aa960a4940716c45c7645dfd1ba51069d2f50dc4d8" },
       { name = "mcpcombat", path = "hubs/mcpvp/combat/mcp_combat.luau", hash = "82ec4464661563169087fb82e54f5a17ec1e374c23e9af00a9859d02fb3110da" },
