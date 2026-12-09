@@ -73,6 +73,9 @@ end
 function CombatLoop.pulse(dt) evaluate(nil, dt) end
 function CombatLoop.onBallSync(data) evaluate(data) end
 function CombatLoop.teardown()
+  if autoParry then
+    autoParry.setWakeHandler(nil)
+  end
   if scope then
     scope.destroy()
     scope = nil
@@ -85,6 +88,7 @@ function CombatLoop.setup(deps)
   CombatLoop.teardown()
   utils, gameInfo, profiler = deps.Utils, deps.GameInfo, deps.Profiler
   autoSpam, autoParry, fierce, cooldown, autoDash = deps.AutoSpam, deps.AutoParry, deps.AutoFierce, deps.Cooldown, deps.AutoDash
+  autoParry.setWakeHandler(autoParry.step)
   scope = deps.Lifetime.scope()
   local service = utils.getRunService()
   scope.connect(service.PostSimulation or service.Heartbeat, CombatLoop.pulse)
@@ -118,7 +122,7 @@ CombatLoop.__contract = {
     Profiler = { "begin", "finish" },
     Lifetime = { "scope" },
     AutoSpam = { "step", "onBallSync", "isActive" },
-    AutoParry = { "step", "isDeadlineDue", "onBallSync" },
+    AutoParry = { "setWakeHandler", "step", "isDeadlineDue", "onBallSync" },
     AutoDash = { "onBallSync" },
     AutoFierce = { "onBallSync" },
     Cooldown = { "step", "observeDeflect" },

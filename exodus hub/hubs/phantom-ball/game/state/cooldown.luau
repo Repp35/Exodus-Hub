@@ -13,6 +13,7 @@ local nativeParriedConnection
 local nativeParriedSignal
 local trainingConnection
 local trainingRemote
+local missConnection, missRemote
 local cooldown
 local signalAt
 local heldAt
@@ -81,6 +82,7 @@ local function confirmParry(native)
   if native then
     cooldown.lastNativeParriedAt = now
   end
+  cooldown.serverMissAt = nil
   cooldown.lastParriedAt = now
   cooldown.confirmationVersion = (cooldown.confirmationVersion or 0) + 1
   cooldown.active, cooldown.rawActive, cooldown.endsAt, cooldown.lastEventAt = false, false, nil, now
@@ -217,6 +219,25 @@ function Cooldown.getDeflectCooldownState()
   end
   if time >= signalAt then
     signalAt = time + CONFIG.COOLDOWN_RETRY
+    local endpoint = native.getRemote("game", "BallMiss")
+    if endpoint ~= missRemote or (missConnection and missConnection.Connected == false) then
+      disconnect(missConnection)
+      missConnection, missRemote = nil, endpoint
+    end
+    if endpoint and not missConnection then
+      local owner = epoch
+      missConnection = endpoint.OnClientEvent:Connect(function()
+        if owner ~= epoch or not cooldown then
+          return
+        end
+        cooldown.serverMissAt = os.clock()
+        if deflectAttempt then
+          deflectAttempt.missed = true
+        end
+        notify()
+      end)
+      utils.trackGlobal(missConnection)
+    end
     local signals = Cooldown.getDeflectServerEvents()
     local signal = signals and signals.cooldown
     if cooldownSignal ~= signal then
@@ -301,6 +322,10 @@ function Cooldown.getDeflectCooldownState()
   end
   local localKnown = ability ~= nil and finite(ability.Cooldown)
   local localRemaining = localKnown and math.max(0, ability.Cooldown) or nil
+  local held, heldStamp = ability and ability.HeldServerCooldown, ability and ability.HeldServerCooldownAt
+  if localKnown and finite(held) and finite(heldStamp) then
+    localRemaining = math.max(localRemaining, held - math.max(0, time - heldStamp))
+  end
   local serverRemaining = cooldown.rawActive and finite(cooldown.endsAt) and math.max(0, cooldown.endsAt - time) or 0
   if localKnown then
     cooldown.known = true
@@ -387,10 +412,17 @@ function Cooldown.getDeflectCooldownState()
   cooldown.windowEndsAt, cooldown.windowExpired = windowEndsAt, finite(windowEndsAt) and time >= windowEndsAt
   local ping = missActive and latencyAPI.getAveragePing() or 0
   cooldown.missConfirmed = missActive and finite(windowEndsAt) and time >= windowEndsAt + math.max(0, ping or 0) and not cooldown.predictedReset and not parried
+  local serverMiss = attempt and finite(cooldown.serverMissAt) and cooldown.serverMissAt >= attempt.pressedAt and not parried
+  if serverMiss then
+    cooldown.missConfirmed = true
+  end
   cooldown.pending = pendingOpen
   cooldown.acceptedAt = attempt and attempt.acceptedAt or nil
   cooldown.missThreshold = threshold
   cooldown.miss = not parried and (localBlocked and missActive or (not localBlocked and attempt and attempt.missed == true)) or false
+  if serverMiss then
+    cooldown.miss = true
+  end
   cooldown.outcome = parried and "parried" or (cooldown.miss and "miss" or "pending")
   if parried then
     cooldown.phase = "reverted"
@@ -460,6 +492,8 @@ function Cooldown.setup(deps)
   return true
 end
 function Cooldown.teardown()
+  disconnect(missConnection)
+  missConnection, missRemote = nil, nil
   epoch += 1
   for entry in pairs(observers) do
     entry.Connected = false

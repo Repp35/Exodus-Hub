@@ -33,7 +33,9 @@ local function watchBall(value)
   visualScope = scope.child()
   ball = value
   if ball then
-    visualScope.connect(ball:GetPropertyChangedSignal("Color"), function() emit({ Source = "target" }) end)
+    for _, property in ipairs({ "Color", "Transparency", "LocalTransparencyModifier" }) do
+      visualScope.connect(ball:GetPropertyChangedSignal(property), function() emit({ Source = "target" }) end)
+    end
   end
   emit()
 end

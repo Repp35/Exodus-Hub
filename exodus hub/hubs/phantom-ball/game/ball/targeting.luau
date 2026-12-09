@@ -101,32 +101,26 @@ function Targeting.create(deps)
     local packet = freshSync() and sync and validId(sync.TargetPlayerID) or nil
     local ok, attribute = pcall(function() return context.world:GetAttribute("GameBallTarget") end)
     attribute = ok and validId(attribute) or nil
-    local selected = packet or attribute
     report.conflict = packet ~= nil and attribute ~= nil and packet ~= attribute
     if context.active == false then
-      report.targeted, report.known, report.targetId, report.conflict, report.source = false, false, -1, false, "round_inactive"
+      report.targeted, report.known, report.targetId, report.source = false, false, -1, "round_inactive"
       return report
     end
-    if report.conflict then
-      if finite(context.receivedAt) and finite(context.attributeAt) then
-        selected = context.attributeAt > context.receivedAt and attribute or packet
-      else
-        report.targeted, report.known, report.targetId, report.source = false, false, -1, "target_transition"
+    local rawAttribute = context.world:GetAttribute("GameBallTarget")
+    if finite(rawAttribute) and rawAttribute % 1 == 0 then
+      report.targetId, report.targeted, report.known, report.source = rawAttribute, rawAttribute == me, true, "workspace.GameBallTarget"
+      return report
+    end
+    for _, signal in ipairs(report.signals) do
+      if signal.name == "ball.targetColor" and signal.available then
+        report.targeted, report.known, report.source = signal.targeted, true, signal.name
+        report.targetId = signal.targeted and me or (packet and packet ~= me and packet or -1)
         return report
       end
     end
-    if selected then
-      report.targetId, report.targeted, report.known = selected, selected == me, true
-      report.source = selected == packet and "sync.target" or "workspace.GameBallTarget"
+    if packet then
+      report.targetId, report.targeted, report.known, report.source = packet, packet == me, true, "sync.target"
       return report
-    end
-    if freshProvider() and not packet and not attribute then
-      for _, signal in ipairs(report.signals) do
-        if signal.name == "replicator.IsLocalTarget" and signal.targeted then
-          report.targeted, report.known, report.targetId, report.source = true, true, me, signal.name
-          return report
-        end
-      end
     end
     local highlighted, multiple
     for _, player in ipairs(context.players and context.players:GetPlayers() or {}) do

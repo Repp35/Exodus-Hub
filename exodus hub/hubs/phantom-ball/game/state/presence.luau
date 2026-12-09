@@ -3,34 +3,16 @@
 
 -- code
 local Presence = {}
-function Presence.setup() return true end
+local native
+function Presence.setup(deps)
+  native = deps.Native
+  return true
+end
 function Presence.create(utils, registry)
   local players, world = utils.getPlayers(), utils.getWorkspace()
   local presence, presenceConnections, presenceDeath = {}, {}, nil
   local presenceHumanoid, lobbyRegion, lobbySearchAt
   local function finite(value) return utils.isFiniteNumber(value) end
-  local function child(parent, name) return parent and parent:FindFirstChild(name) end
-  local function inLobby(root)
-    if not root then
-      return true
-    end
-    local time = os.clock()
-    if not lobbyRegion or not lobbyRegion.Parent then
-      if not lobbySearchAt or time >= lobbySearchAt then
-        lobbySearchAt = time + 0.5
-        lobbyRegion = world:FindFirstChild("Lobby Area", true)
-      end
-    end
-    local function inside(region)
-      if not region or not region:IsA("BasePart") then
-        return false
-      end
-      local point = region.CFrame:PointToObjectSpace(root.Position)
-      local half = region.Size * 0.5
-      return math.abs(point.X) <= half.X and math.abs(point.Y) <= half.Y and math.abs(point.Z) <= half.Z
-    end
-    return inside(lobbyRegion) or inside(child(child(child(world, "Training"), "Areas"), "SafeArea"))
-  end
   local function stopPresence()
     if presenceDeath then
       presenceDeath:Disconnect()
@@ -52,6 +34,10 @@ function Presence.create(utils, registry)
     local _, character, humanoid, root = registry.getParts(player and player.UserId)
     local round = world:GetAttribute("MatchStatus") == 6
     local lives = player and player:GetAttribute("Lives")
+    local data = native.load("Core", "GameData", "GameData")
+    if player and data and type(data.GetFallback) == "function" then
+      lives = data:GetFallback(player, "Lives", 0)
+    end
     local playing = player and player:GetAttribute("Playing")
     if humanoid ~= presenceHumanoid then
       if presenceDeath then
@@ -85,14 +71,15 @@ function Presence.create(utils, registry)
     if round and ((humanoid and humanoid.Health <= 0) or (finite(presence.lives) and presence.lives > 0 and finite(lives) and lives <= 0)) then
       presence.eliminated = true
     end
-    local candidate = round and alive and finite(lives) and lives > 0 and playing ~= false and not inLobby(root)
+    local candidate = round and alive and finite(lives) and lives > 0 and playing ~= false
     if presence.entered and not candidate then
       if not alive or playing == false or not finite(lives) or lives <= 0 then
         presence.eliminated = true
       end
       presence.needsTeleport, presence.entryProof = true, false
     end
-    presence.entered = candidate and not presence.eliminated and (not presence.needsTeleport or presence.entryProof == true) or false
+    presence.entered = candidate or false
+    presence.eliminated = round and not candidate and (not alive or not finite(lives) or lives <= 0) or false
     presence.round, presence.character, presence.position, presence.lives = round, character, root and root.Position, lives
   end
   local function startPresence()
@@ -121,6 +108,6 @@ function Presence.create(utils, registry)
   end
   return { start = startPresence, stop = stopPresence, update = updatePresence, get = function() return presence, presenceHumanoid end }
 end
-Presence.__contract = { requires = {}, provides = { "setup", "create" } }
+Presence.__contract = { requires = { Native = "nativeapi" }, requiresMethods = { Native = { "load" } }, provides = { "setup", "create" } }
 
 return Presence

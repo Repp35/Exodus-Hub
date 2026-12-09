@@ -3,8 +3,9 @@
 
 local Latency = {}
 local player
+local jitter = 0
 local pingSamples, pingIndex, pingSum, pingSampleAt, pingRaw = {}, 0, 0, nil, nil
-local CONFIG = { PING_SAMPLE_INTERVAL = 0.25, PING_SAMPLE_COUNT = 8 }
+local CONFIG = { PING_SAMPLE_INTERVAL = 0.1, PING_SAMPLE_COUNT = 8 }
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
 function Latency.getLocalPing() return player and player:GetNetworkPing() or nil end
 function Latency.getAveragePing()
@@ -13,6 +14,7 @@ function Latency.getAveragePing()
     pingSampleAt = time
     local value = Latency.getLocalPing()
     if finite(value) and value >= 0 then
+      jitter = jitter * 0.8 + math.abs(value - (pingRaw or value)) * 0.2
       pingRaw = value
       if #pingSamples < CONFIG.PING_SAMPLE_COUNT then
         pingSamples[#pingSamples + 1] = value
@@ -26,8 +28,12 @@ function Latency.getAveragePing()
   end
   return #pingSamples > 0 and pingSum / #pingSamples or 0, pingRaw, #pingSamples
 end
+function Latency.getJitter()
+  Latency.getAveragePing()
+  return jitter
+end
 function Latency.teardown()
-  player = nil
+  player, jitter = nil, 0
   pingSamples, pingIndex, pingSum, pingSampleAt, pingRaw = {}, 0, 0, nil, nil
 end
 function Latency.setup(deps)
@@ -36,7 +42,10 @@ function Latency.setup(deps)
   return true
 end
 
-Latency.__contract =
-  { provides = { "setup", "teardown", "getLocalPing", "getAveragePing" }, requires = { Utils = "utils" }, requiresMethods = { Utils = { "getLocalPlayer" } } }
+Latency.__contract = {
+  provides = { "setup", "teardown", "getLocalPing", "getAveragePing", "getJitter" },
+  requires = { Utils = "utils" },
+  requiresMethods = { Utils = { "getLocalPlayer" } },
+}
 
 return Latency

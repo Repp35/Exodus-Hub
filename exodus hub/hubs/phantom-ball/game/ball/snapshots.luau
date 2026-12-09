@@ -3,7 +3,11 @@
 
 -- code
 local Snapshots = {}
-function Snapshots.setup() return true end
+local physics
+function Snapshots.setup(deps)
+  physics = deps.Physics
+  return true
+end
 function Snapshots.create(deps)
   local builder = { cachedAt = -math.huge }
   local sampledBall, sampledPosition, sampledAt, measuredVelocity, movedAt
@@ -30,7 +34,16 @@ function Snapshots.create(deps)
       local age = math.clamp(world:GetServerTimeNow() - sample.serverTime, 0, 0.25)
       local target = finite(sample.goal) and sample.goal > 0 and sample.goal or -1
       local result = {
-        schema = 2,
+        schema = 3,
+        motion = {
+          training = true,
+          position = sample.position,
+          velocity = sample.velocity,
+          speed = sample.speed,
+          serverTime = sample.serverTime,
+          seq = sample.sequence,
+        },
+        trainingArea = sample.area,
         mode = "training",
         ball = model,
         position = sample.position + sample.velocity * age,
@@ -90,7 +103,27 @@ function Snapshots.create(deps)
       velocity = measuredVelocity or Vector3.zero
     end
     local result = {
-      schema = 2,
+      schema = 3,
+      motion = sync and {
+        position = sync.RealPosition,
+        direction = sync.ForcedDirection,
+        speed = sync.Speed,
+        accel = sync.Accel,
+        maxSpeed = sync.MaxSpeed,
+        serverTime = sync.ServerTime,
+        seq = sync.Sequence,
+        targetId = sync.TargetPlayerID,
+        curveTime = sync.CurveTime,
+        curveTimeMax = sync.CurveTimeMax,
+        curveAxis = sync.CurveAxis,
+        flightTime = sync.FlightTime,
+        bouncesLeft = sync.BouncesLeft,
+        grace = sync.Grace,
+        oldGrace = sync.OldGrace,
+        possessed = (sync.PossessorId or 0) ~= 0,
+        noSpeedFeel = sync.NoSpeedFeel,
+      } or nil,
+      flightTime = sync and sync.FlightTime,
       generatedAt = time,
       valid = true,
       ball = currentBall,
@@ -122,6 +155,16 @@ function Snapshots.create(deps)
       highlightTargetId = sync and sync.HighlightTargetPlayerID,
     }
 
+    local targetPlayer = players:GetPlayerByUserId(target)
+    local targetRoot = targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if targetRoot and syncFresh and sync.TargetPlayerID == target then
+      local projected, projectedVelocity = physics.project(result, targetRoot.Position)
+      if typeof(projected) == "Vector3" and typeof(projectedVelocity) == "Vector3" then
+        result.visualPosition, result.visualVelocity = result.position, result.velocity
+        result.position, result.velocity, result.speed = projected, projectedVelocity, projectedVelocity.Magnitude
+        result.predictionSource, result.predicted = "shared_native_simulation", true
+      end
+    end
     builder.cached, builder.cachedAt = result, time
     return result
   end
@@ -130,6 +173,6 @@ function Snapshots.create(deps)
   end
   return builder
 end
-Snapshots.__contract = { requires = {}, provides = { "setup", "create" } }
+Snapshots.__contract = { requires = { Physics = "ballphysics" }, requiresMethods = { Physics = { "project" } }, provides = { "setup", "create" } }
 
 return Snapshots

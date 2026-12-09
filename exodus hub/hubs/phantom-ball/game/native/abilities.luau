@@ -3,6 +3,7 @@
 
 local Abilities = {}
 local native, utils, registry, world, constants
+local admitted = setmetatable({}, { __mode = "k" })
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function storage() return utils and utils.getReplicatedStorage() end
@@ -60,7 +61,21 @@ end
 function Abilities.getLastAcceptedDeflectAt()
   local ability = Abilities.getDeflectAbility()
   local stamp = ability and ability.LastDeflectCallAt
-  return finite(stamp) and stamp >= 0 and stamp or nil
+  if not finite(stamp) or stamp < 0 then
+    return nil
+  end
+  if type(ability.ClickInstances) ~= "table" then
+    return stamp
+  end
+  local latest = ability.ClickInstances[#ability.ClickInstances]
+  local record = admitted[ability]
+  if latest and (not record or record.click ~= latest) then
+    local now, remaining = os.clock(), latest.Time
+    local acceptedAt = finite(remaining) and now - math.max(0, 1 - remaining) or stamp
+    record = { click = latest, at = math.abs(stamp - acceptedAt) <= 0.03 and stamp or acceptedAt }
+    admitted[ability] = record
+  end
+  return record and record.at
 end
 function Abilities.getDeflectAbility() return getAbility(constants.ids.DEFLECT, "Deflect") end
 function Abilities.getPlayerDeflectRange(id)
@@ -193,6 +208,7 @@ end
 function Abilities.getFierceDeflectAbility() return getAbility(constants.ids.FIERCE, "ActivateAndBlock") end
 function Abilities.getDarkSealAbility() return getAbility(constants.ids.DARK, "SendEvent") end
 function Abilities.teardown()
+  table.clear(admitted)
   native, utils, registry, world, constants = nil, nil, nil, nil, nil
 end
 function Abilities.setup(deps)

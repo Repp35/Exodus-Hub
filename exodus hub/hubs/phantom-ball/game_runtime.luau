@@ -300,6 +300,12 @@ function Runtime.createAPI(loaded)
       if data.ClickMethod == "Game" then
         data.ClickMethod, changed = "Deflect", true
       end
+      if data.AutoParryLabFactorApplied ~= true then
+        if data.AutoParryWindowFactor == nil or data.AutoParryWindowFactor == 0.3 or data.AutoParryWindowFactor == 0.45 then
+          data.AutoParryWindowFactor = 0.4
+        end
+        data.AutoParryLabFactorApplied, changed = true, true
+      end
       for _, key in ipairs({
         "AutoClash",
         "AutoClashActivationMs",

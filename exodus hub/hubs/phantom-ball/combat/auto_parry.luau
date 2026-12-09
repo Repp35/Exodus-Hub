@@ -11,6 +11,36 @@ local geometry
 local cooldown
 local remote
 local targeting
+local abilityGuard
+local deadlineScope, deadlineToken, deadlineAt, wakeHandler
+local function cancelDeadline()
+  if deadlineScope and deadlineToken then
+    deadlineScope.remove(deadlineToken)
+  end
+  deadlineToken, deadlineAt = nil, nil
+end
+local function scheduleDeadline(at)
+  if not wakeHandler or not deadlineScope or at == math.huge then
+    return
+  end
+  if deadlineAt and math.abs(deadlineAt - at) <= 0.001 then
+    return
+  end
+  cancelDeadline()
+  deadlineAt = at
+  deadlineToken = deadlineScope.delay(math.max(0, at - os.clock()), function()
+    deadlineToken, deadlineAt = nil, nil
+    if wakeHandler then
+      wakeHandler()
+    end
+  end)
+end
+function AutoParry.setWakeHandler(callback)
+  wakeHandler = callback
+  if not callback then
+    cancelDeadline()
+  end
+end
 local state = { generation = 0, cycle = 0, bound = false, connections = {}, phase = "detached", reason = "initial" }
 local evaluating = false
 local sending = false
@@ -28,6 +58,8 @@ local function track(c)
   utils.trackCharacter(c)
 end
 local function resetFlight(reason)
+  cancelDeadline()
+  state.previousTargeted, state.previousFlight, state.previousStamp, state.departureFloor = nil, nil, nil, nil
   state.cycle += 1
   state.fired, state.shot, state.target, state.known = false, nil, -1, false
   state.timing, state.lastOwnPress, state.returnInterval, state.returnAt = nil, nil, nil, nil
@@ -78,47 +110,42 @@ local function observe(value, now)
     state.ball, state.mode, state.round = value.ball, mode, value.trainingRound
   end
   local report = value.targetSignals
-  if mode == "training" and not report then
-    report = {
-      serverNow = utils.getWorkspace():GetServerTimeNow(),
-      serverTime = value.serverTime,
-      receivedAt = value.syncAt,
-      signals = { { name = "sync.TargetPlayerID", available = value.targetId >= 0, targeted = value.targeted } },
-    }
-
+  local targeted = value.targeted == true and value.targetUncertain ~= true
+  if report and report.known then
+    targeted = report.targeted == true
   end
-  state.tracker.observe(report, now, state.visualFrame or 0, latencyAPI.getAveragePing())
-  local yes, epoch = state.tracker.resolve(now)
-  if yes and epoch ~= state.trackerEpoch then
-    state.trackerEpoch, state.fired, state.shot = epoch, false, nil
+  local raw = value.motion
+  local stamp = raw and raw.serverTime or value.serverTime
+  local flight = raw and raw.flightTime
+  local sequence = raw and raw.seq or value.syncSequence
+  local returned = targeted
+    and state.previousTargeted == true
+    and raw
+    and raw.targetId == state.player.UserId
+    and finite(stamp)
+    and finite(state.previousStamp)
+    and stamp > state.previousStamp
+    and finite(flight)
+    and finite(state.previousFlight)
+    and flight < state.previousFlight - 0.0001
+  if state.previousTargeted == true and not targeted then
+    state.departureFloor = math.max(state.departureFloor or -math.huge, state.previousStamp or -math.huge)
+  end
+  if targeted and (state.previousTargeted ~= true or returned) then
     state.cycle += 1
-    if state.lastOwnAt then
-      local interval = now - state.lastOwnAt
-      state.returnInterval = interval > 0 and interval <= 1.5 and interval or nil
-    end
-    state.lastOwnAt, state.returnAt, state.episodeAt = now, now, now
+    state.fired, state.shot, state.episodeAt = false, nil, now
   end
-  state.known, state.target = yes, yes and state.player.UserId or value.targetId
-  return yes
+  if finite(stamp) and (not state.previousStamp or stamp >= state.previousStamp) then
+    state.previousStamp, state.previousFlight, state.previousSequence = stamp, flight, sequence
+  end
+  state.previousTargeted = targeted
+  state.known, state.target = targeted, targeted and state.player.UserId or value.targetId
+  if targeted and finite(stamp) and stamp <= (state.departureFloor or -math.huge) then
+    state.known = false
+  end
+  return state.known
 end
-local function adaptiveFactor(tti, closing, speed, base, now, ping)
-  local pressure = 0
-  local interval = state.returnInterval
-  local age = state.returnAt and now - state.returnAt
-  if finite(interval) and interval > 0 and age and age >= 0 and age <= math.min(1.5, math.max(0.1, interval) * 2) then
-    pressure = 1 - math.clamp((interval - 0.1) / 0.8, 0, 1)
-  end
-  local budget = ping + 1 / 60
-  if finite(tti) then
-    pressure = math.max(pressure, math.clamp((budget - tti) / math.max(budget, 0.001), 0, 1))
-  end
-  pressure = math.max(pressure, math.clamp(closing / math.max(speed, 1) - 1, 0, 1))
-  local desired = base + (POLICY.MAX_FACTOR - base) * pressure
-  if finite(state.factor) and state.factor > desired then
-    desired += (state.factor - desired) * math.exp(-math.max(0, now - (state.factorAt or now)) / 0.25)
-  end
-  return math.clamp(desired, base, POLICY.MAX_FACTOR)
-end
+
 local function timing(value, now, explicitFactor, own)
   if not value or not state.root then
     return nil
@@ -132,12 +159,15 @@ local function timing(value, now, explicitFactor, own)
   local configured = tonumber(utils.getConfigValue("AutoParryWindowFactor"))
   local base = finite(explicitFactor) and explicitFactor or (finite(configured) and configured or POLICY.DEFAULT_FACTOR)
   base = math.clamp(base, 0, POLICY.MAX_FACTOR)
-  local result = geometry.getAutoParryTiming(value, own, { factor = base, ping = ping, rootVelocity = state.root.AssemblyLinearVelocity })
+  local result = geometry.getAutoParryTiming(
+    value,
+    own,
+    { factor = base, ping = ping, frameLead = state.frameTime or 1 / 60, rootVelocity = state.root.AssemblyLinearVelocity }
+  )
   if not result then
     return nil
   end
-  local factor = explicitFactor ~= nil and base or adaptiveFactor(result.timeToRange, result.closingSpeed, result.speed, base, now, ping)
-  return factor == base and result or geometry.withAutoParryFactor(result, factor, result.closingSpeed, ping)
+  return result
 end
 local function cooldownState(mode) return mode == "training" and cooldown.getTrainingCooldownState() or cooldown.getDeflectCooldownState() end
 local function ready(cd, mode)
@@ -163,6 +193,13 @@ local function recover(value, cd, now)
   end
   local training = state.mode == "training"
   local confirmed = training and value.trainingParryAt or cd.lastParriedAt
+  local a = not training and abilityAPI.getDeflectAbility()
+  local pending = a and tonumber(a.PendingPredictUntil) or 0
+  local predicted = a and tonumber(a.PredictedResetUntil) or 0
+  if cd.blocking == false and now >= math.max(shot.expires or math.huge, pending or 0, predicted or 0) and (not finite(confirmed) or confirmed < shot.at) then
+    state.fired, state.shot = false, nil
+    return
+  end
   if cd.miss == true and cd.blocking == false and finite(cd.pressAt) and cd.pressAt >= shot.at - 0.001 then
     state.fired, state.shot = false, nil
     return
@@ -281,6 +318,10 @@ local function dispatch(value, now)
   state.fired, state.lastFireAt, state.lastOwnPress = true, now, nativeStamp
   state.shot = {
     at = now,
+    expires = now + (state.timing and state.timing.deflectWindow or 0.85) + 0.15 + latencyAPI.getAveragePing() * 2 + math.max(
+      (state.frameTime or 1 / 60) * 2,
+      0.035
+    ),
     serverTime = finite(value.serverTime) and value.serverTime or -math.huge,
     version = value.syncVersion or value.syncSequence,
     trainingConfirmation = value.trainingParryAt,
@@ -315,6 +356,10 @@ local function tick()
   if state.wasSpamActive then
     state.lastOwnPress, state.wasSpamActive = abilityAPI.getLastAcceptedDeflectAt(), false
   end
+  if state.mode ~= "training" and abilityGuard.getState().blocked then
+    phase("native_protection")
+    return false
+  end
   local cd = cooldownState(state.mode)
   if not cd then
     phase("cooldown_unknown")
@@ -335,6 +380,7 @@ local function tick()
     state.fired, state.lastFireAt, state.lastOwnPress = true, manual, manual
     state.shot = {
       at = manual,
+      expires = manual + (state.timing and state.timing.deflectWindow or 0.85) + 0.15 + latencyAPI.getAveragePing() * 2,
       serverTime = value.serverTime or -math.huge,
       version = value.syncVersion or value.syncSequence,
       trainingConfirmation = value.trainingParryAt,
@@ -359,9 +405,11 @@ local function tick()
   end
   state.timing, state.factor, state.factorAt, state.timingAt = t, t.windowFactor, now, now
   if not t.ready then
+    scheduleDeadline(now + t.timeToTrigger)
     phase("outside_window")
     return false
   end
+  cancelDeadline()
   return dispatch(value, now)
 end
 local function evaluate()
@@ -412,6 +460,8 @@ function AutoParry.setup(deps)
     TRAINING_INTERVAL = constants.parry.TRAINING_INTERVAL,
     MAX_SAMPLE_AGE = constants.ball.PROJECTION_AGE,
   }
+  deadlineScope = deps.Lifetime.scope()
+  abilityGuard = deps.AbilityGuard
   state.tracker = targeting.createParryTracker()
   state.acceptedCalls, state.clashCalls, state.confirmedReturns = 0, 0, 0
   return true
@@ -455,6 +505,11 @@ function AutoParry.detachCharacter()
 end
 function AutoParry.resetState() AutoParry.detachCharacter() end
 function AutoParry.teardown()
+  cancelDeadline()
+  if deadlineScope then
+    deadlineScope.destroy()
+  end
+  deadlineScope, wakeHandler = nil, nil
   AutoParry.detachCharacter()
   state.tracker = nil
   utils, gameInfo, geometry, cooldown, remote, targeting = nil, nil, nil, nil, nil, nil
@@ -583,6 +638,8 @@ AutoParry.__contract = {
     MatchState = "matchstate",
     Abilities = "abilities",
     InputState = "inputstate",
+    Lifetime = "lifetime",
+    AbilityGuard = "abilityguard",
     Utils = "utils",
     GameInfo = "gameinfo",
     DeflectGeometry = "deflectgeometry",
@@ -593,9 +650,11 @@ AutoParry.__contract = {
   },
   requiresData = { Rules = { "constants" } },
   requiresMethods = {
+    Lifetime = { "scope" },
+    AbilityGuard = { "getState" },
     Latency = { "getAveragePing" },
     MatchState = { "isNativeClash" },
-    Abilities = { "getLastAcceptedDeflectAt" },
+    Abilities = { "getDeflectAbility", "getLastAcceptedDeflectAt" },
     InputState = { "isSpamActive" },
     Targeting = { "createParryTracker" },
     Utils = {
@@ -616,6 +675,7 @@ AutoParry.__contract = {
     Remote = { "fireCheckedParry" },
   },
   provides = {
+    "setWakeHandler",
     "step",
     "isDeadlineDue",
     "setup",

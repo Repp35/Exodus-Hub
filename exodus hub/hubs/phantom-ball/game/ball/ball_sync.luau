@@ -34,7 +34,7 @@ function BallSync.create(deps)
       packet = nil
     end
     local sequence = provider and provider.hasState == true and provider.lastSeq
-    if lastSync and receivedSequence and (not finite(sequence) or (receivedSequence ~= sequence and (receivedSequence - sequence) % 65536 < 32768)) then
+    if lastSync and receivedSequence and (not finite(sequence) or receivedSequence == sequence or (receivedSequence - sequence) % 65536 < 32768) then
       return lastSync
     end
     local data = provider and provider.hasState == true and provider.syncData or lastSync
@@ -56,8 +56,39 @@ function BallSync.create(deps)
     end
     return sequence
   end
-  function Sync.applyPacket(value)
+  local function valid(value)
     if type(value) ~= "table" then
+      return false
+    end
+    local now = deps.serverNow and deps.serverNow()
+    if
+      value.ServerTime ~= nil
+      and (
+        not finite(value.ServerTime)
+        or (finite(now) and (now - value.ServerTime < -constants.ball.FUTURE_TOLERANCE or now - value.ServerTime > CONFIG.PACKET_AGE))
+      )
+    then
+      return false
+    end
+    for _, key in ipairs({ "Accel", "CurveTime", "CurveTimeMax", "FlightTime", "BouncesLeft" }) do
+      local v = value[key]
+      if v ~= nil and (not finite(v) or (key ~= "Accel" and v < 0)) then
+        return false
+      end
+    end
+    if value.ForcedDirection ~= nil and not finiteVector(value.ForcedDirection) then
+      return false
+    end
+    if value.CurveAxis ~= nil and not finiteVector(value.CurveAxis) then
+      return false
+    end
+    if value.TargetPlayerID ~= nil and (not finite(value.TargetPlayerID) or value.TargetPlayerID % 1 ~= 0) then
+      return false
+    end
+    return true
+  end
+  function Sync.applyPacket(value)
+    if not valid(value) then
       return false
     end
     if value.Speed ~= nil and not validBallSpeed(value.Speed) then
@@ -214,6 +245,9 @@ function BallSync.create(deps)
     if type(value) ~= "table" then
       return nil
     end
+    if not valid(value) then
+      return nil
+    end
     if value.Speed ~= nil and not validBallSpeed(value.Speed) then
       return nil
     end
@@ -256,6 +290,30 @@ function BallSync.create(deps)
     invalidateSnapshotCache()
     return lastSync
   end
+  local function nativePacket(sample)
+    return {
+      Sequence = sample.seq,
+      ServerTime = sample.serverTime,
+      RealPosition = sample.position,
+      ForcedDirection = sample.direction,
+      Speed = sample.speed,
+      TargetPlayerID = sample.targetId,
+      HighlightTargetPlayerID = sample.highlightId,
+      MaxSpeed = sample.maxSpeed,
+      Accel = sample.accel,
+      Teleported = sample.teleported,
+      Locked = sample.locked,
+      Grace = sample.grace,
+      OldGrace = sample.oldGrace,
+      PossessorId = sample.possessed and (sample.possessorId or 1) or 0,
+      CurveTime = sample.curveTime,
+      CurveTimeMax = sample.curveTimeMax,
+      CurveAxis = sample.curveAxis,
+      BouncesLeft = sample.bouncesLeft,
+      FlightTime = sample.flightTime,
+      NoSpeedFeel = sample.noSpeedFeel,
+    }
+  end
   local function detachNative()
     local entry = nativeEntry
     nativeEntry = nil
@@ -283,7 +341,7 @@ function BallSync.create(deps)
         return false
       end
       local now = entry.serverNow and entry.serverNow()
-      return finite(now) and now - sample.serverTime >= -constants.ball.FUTURE_TOLERANCE and now - sample.serverTime <= constants.ball.PROJECTION_AGE
+      return finite(now) and now - sample.serverTime >= -constants.ball.FUTURE_TOLERANCE and now - sample.serverTime <= CONFIG.PACKET_AGE
     end
     local function receive(sample, ...)
       if
@@ -295,28 +353,7 @@ function BallSync.create(deps)
         and validBallSpeed(sample.speed)
         and (sample.direction == nil or finiteVector(sample.direction))
       then
-        local packet = {
-          Sequence = sample.seq,
-          ServerTime = sample.serverTime,
-          RealPosition = sample.position,
-          ForcedDirection = sample.direction,
-          Speed = sample.speed,
-          TargetPlayerID = sample.targetId,
-          HighlightTargetPlayerID = sample.highlightId,
-          MaxSpeed = sample.maxSpeed,
-          Accel = sample.accel,
-          Teleported = sample.teleported,
-          Locked = sample.locked,
-          Grace = sample.grace,
-          OldGrace = sample.oldGrace,
-          PossessorId = sample.possessed and (sample.possessorId or 1) or 0,
-          CurveTime = sample.curveTime,
-          CurveTimeMax = sample.curveTimeMax,
-          CurveAxis = sample.curveAxis,
-          BouncesLeft = sample.bouncesLeft,
-          FlightTime = sample.flightTime,
-          NoSpeedFeel = sample.noSpeedFeel,
-        }
+        local packet = nativePacket(sample)
 
         local ok, detail = pcall(entry.handler, packet)
         if not ok and entry.report then
@@ -335,9 +372,20 @@ function BallSync.create(deps)
     end
     return true
   end
+  function Sync.refreshNative()
+    local provider = getReplicator()
+    local history = provider and provider.history
+    local latest = type(history) == "table" and history[#history]
+    if type(latest) == "table" and (latest.seq ~= receivedSequence or latest.serverTime ~= lastServerTime) then
+      Sync.applySync(nativePacket(latest))
+    end
+  end
   function Sync.destroy() detachNative() end
   function Sync.getVersion() return version end
-  Sync.getData = syncData
+  function Sync.getData(provider)
+    Sync.refreshNative()
+    return syncData(provider)
+  end
   Sync.getSequence = syncSequence
   function Sync.getReceivedAt() return syncReceivedAt end
   return Sync
