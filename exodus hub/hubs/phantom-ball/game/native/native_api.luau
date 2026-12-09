@@ -9,57 +9,61 @@ local function child(parent, name) return parent and parent:FindFirstChild(name)
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
 local function alive(value, class) return typeof(value) == "Instance" and value.Parent ~= nil and value:IsA(class) end
 local function storage() return utils and utils.getReplicatedStorage() end
-local function lookup(cache, key, class, find)
+local function lookup(cache, key, class, find, ...)
   local time, entry = os.clock(), cache[key]
   if entry and time >= entry.at and time - entry.at < 0.25 and entry.value ~= nil and alive(entry.value, class) then
     return entry.value
   end
-  local value = find()
+  local value = find(...)
   value = alive(value, class) and value or nil
   cache[key] = { value = value, at = time }
   return value
 end
-function Native.getModule(branch, name)
-  return lookup(modules, branch .. "/" .. name, "ModuleScript", function()
-    if branch == "Training" then
-      return child(child(storage(), "Training"), name)
+local function findModule(branch, name)
+  if branch == "Training" then
+    return child(child(storage(), "Training"), name)
+  end
+  for _, rootName in ipairs({ "TS", "Shared" }) do
+    local root = child(storage(), rootName)
+    local folders = { child(root, branch) }
+    if branch == "BallReplicator" then
+      folders[#folders + 1] = child(child(root, "Gameplay"), branch)
     end
-    for _, rootName in ipairs({ "TS", "Shared" }) do
-      local root = child(storage(), rootName)
-      local folders = { child(root, branch) }
-      if branch == "BallReplicator" then
-        folders[#folders + 1] = child(child(root, "Gameplay"), branch)
+    for _, folder in ipairs(folders) do
+      if folder.Name == name and folder:IsA("ModuleScript") then
+        return folder
       end
-      for _, folder in ipairs(folders) do
-        if folder.Name == name and folder:IsA("ModuleScript") then
-          return folder
-        end
-        local module = child(folder, name)
-        if module and module:IsA("ModuleScript") then
-          return module
-        end
-      end
-      local module = child(root, name)
+      local module = child(folder, name)
       if module and module:IsA("ModuleScript") then
         return module
       end
     end
-    return nil
-  end)
+    local module = child(root, name)
+    if module and module:IsA("ModuleScript") then
+      return module
+    end
+  end
+  return nil
+end
+function Native.getModule(branch, name)
+  return lookup(modules, branch .. "/" .. name, "ModuleScript", findModule, branch, name)
 end
 function Native.load(branch, name, export)
   local module = Native.getModule(branch, name)
   if not module then
     return nil
   end
-  local entry, time = results[module], os.clock()
-  if not entry and (not failures[module] or time - failures[module] >= 1) then
-    local ok, value = pcall(require, module)
-    if ok and type(value) == "table" then
-      entry, results[module], failures[module] = value, value, nil
-    else
-      failures[module] = time
-      utils.recordError("Native." .. branch .. "." .. name, ok and "módulo não retornou tabela" or value)
+  local entry = results[module]
+  if not entry then
+    local time = os.clock()
+    if not failures[module] or time - failures[module] >= 1 then
+      local ok, value = pcall(require, module)
+      if ok and type(value) == "table" then
+        entry, results[module], failures[module] = value, value, nil
+      else
+        failures[module] = time
+        utils.recordError("Native." .. branch .. "." .. name, ok and "módulo não retornou tabela" or value)
+      end
     end
   end
   local value = entry
@@ -68,26 +72,27 @@ function Native.load(branch, name, export)
   end
   return type(value) == "table" and value or nil
 end
+local function findRemote(group, name, class)
+  if group == "generated" then
+    for _, rootName in ipairs({ "TS", "Shared" }) do
+      local root = child(storage(), rootName)
+      local folder = child(root, "GeneratedNetworkRemotes") or child(child(root, "Network"), "GeneratedNetworkRemotes")
+      local value = child(folder, (class == "RemoteFunction" and "RF_" or "RE_") .. tostring(name))
+      if alive(value, class) then
+        return value
+      end
+    end
+  elseif group == "training" then
+    return child(child(child(storage(), "Training"), "Remotes"), name)
+  elseif group == "game" then
+    local replicated = storage()
+    return child(child(replicated, "Remotes"), name) or child(replicated, name)
+  end
+  return nil
+end
 function Native.getRemote(group, name, class)
   class = class or "RemoteEvent"
-  return lookup(remotes, group .. "/" .. tostring(name) .. "/" .. class, class, function()
-    if group == "generated" then
-      for _, rootName in ipairs({ "TS", "Shared" }) do
-        local root = child(storage(), rootName)
-        local folder = child(root, "GeneratedNetworkRemotes") or child(child(root, "Network"), "GeneratedNetworkRemotes")
-        local value = child(folder, (class == "RemoteFunction" and "RF_" or "RE_") .. tostring(name))
-        if alive(value, class) then
-          return value
-        end
-      end
-    elseif group == "training" then
-      return child(child(child(storage(), "Training"), "Remotes"), name)
-    elseif group == "game" then
-      local replicated = storage()
-      return child(child(replicated, "Remotes"), name) or child(replicated, name)
-    end
-    return nil
-  end)
+  return lookup(remotes, group .. "/" .. tostring(name) .. "/" .. class, class, findRemote, group, name, class)
 end
 function Native.getDeflectRemotes()
   local env = type(getrenv) == "function" and getrenv() or nil

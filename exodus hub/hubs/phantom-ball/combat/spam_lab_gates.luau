@@ -49,10 +49,10 @@ local function context(s, root, now)
   local jitter = latency.getJitter()
   jitter = finite(jitter) and math.max(0, jitter) or 0
   local frame = state.frame
-  local window = geometry.getDeflectWindow(speed, false)
+  local defense = geometry.getDefensePhysics()
+  local window = geometry.getDeflectWindow(speed, false, nil, defense.inClash)
   window = finite(window) and math.max(0, window) or 0
   local ownRange = geometry.getPlayerDeflectRange(me) or 8.5
-  local defense = geometry.getDefensePhysics()
   local kill = finite(defense.killRadius) and defense.killRadius or 4
   local stamp = world:GetServerTimeNow()
   local rally = matchState.getRallyState()
@@ -171,10 +171,10 @@ function Lab.canActivate(s, root, now)
   local c = context(s, root, now)
   local ready, reason = canRearm(c)
   if not ready then
-    return false, reason
+    return false, reason, c
   end
   reason = protection(c)
-  return reason == nil, reason
+  return reason == nil, reason, c
 end
 local function currentHit(c)
   local hit = c.rally.lastHit
@@ -287,8 +287,8 @@ local function contactEntry(c, partner)
   local hitTime = impact(c, c.root.Position, rootVelocity(c), c.ownRange, lead + CONFIG.STEP)
   return hitTime ~= nil and hitTime <= lead and "lab_reciprocal_contact" or nil
 end
-function Lab.getActivation(s, root, now)
-  local c = context(s, root, now)
+function Lab.getActivation(s, root, now, evaluation)
+  local c = evaluation or context(s, root, now)
   local ready = canRearm(c)
   if not ready or protection(c) or not c.valid or not c.usable or (c.cooldown and c.cooldown.miss == true) then
     return nil, "lab_not_ready"
@@ -305,8 +305,8 @@ function Lab.getActivation(s, root, now)
   local reason = cadenceEntry(c, partner) or contactEntry(c, partner)
   return reason and partner.id or nil, reason or "lab_no_entry"
 end
-function Lab.getStopReason(s, root, partnerIdValue, now)
-  local c = context(s, root, now)
+function Lab.getStopReason(s, root, partnerIdValue, now, evaluation)
+  local c = evaluation or context(s, root, now)
   local reason = protection(c)
   if reason then
     return reason

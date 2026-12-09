@@ -254,13 +254,13 @@ local function evaluate(state, s, time, packet)
     observeCandidate(state, s)
     local partner, reason = activationGate(state, s)
     state.gates.proximityActivation = reason
-    local allowed, blocked = labGates.canActivate(s, state.root, time)
+    local allowed, blocked, evaluation = labGates.canActivate(s, state.root, time)
     if allowed then
-      local labPartner, labReason = labGates.getActivation(s, state.root, time)
+      local labPartner, labReason = labGates.getActivation(s, state.root, time, evaluation)
       state.gates.labActivation = labReason
       partner, reason = labPartner or partner, labPartner and labReason or reason
       if partner then
-        local stopReason = deactivationGate(state, s, partner) or labGates.getStopReason(s, state.root, partner, time)
+        local stopReason = deactivationGate(state, s, partner) or labGates.getStopReason(s, state.root, partner, time, evaluation)
         state.gates.admission = stopReason or "ready"
         if stopReason then
           partner = nil

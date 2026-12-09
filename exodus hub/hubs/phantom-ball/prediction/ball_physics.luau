@@ -129,14 +129,21 @@ local function predict(f, age, own, velocity, radius, horizon, h)
   end
   local cache = f.cache
   if not cache then
-    cache = { state = {}, work = {} }
+    cache = { first = { state = {} }, second = { state = {} }, work = {} }
     f.cache = cache
   end
   local q, count, index = cache.work, floor(age / CONFIG.step), 0
-  local reusable = cache.sample == s and cache.root == own and cache.helpers == h and cache.count <= count
+  -- Keep two exact-root checkpoints: projection and impact often alternate
+  -- between the two players. Never reuse an approximate or future checkpoint.
+  local entry = cache.first
+  if entry.sample ~= s or entry.root ~= own or entry.helpers ~= h then
+    entry = cache.second
+    cache.first, cache.second = entry, cache.first
+  end
+  local reusable = entry.sample == s and entry.root == own and entry.helpers == h and entry.count <= count
   if reusable then
-    copyMotion(q, cache.state)
-    index = cache.count
+    copyMotion(q, entry.state)
+    index = entry.count
   else
     q.p, q.d, q.speed, q.accel, q.cap =
       s.position, s.direction.Magnitude > 0.01 and s.direction.Unit or Vector3.new(0, 0, 1), s.speed, s.accel, max(s.maxSpeed, s.speed)
@@ -147,13 +154,10 @@ local function predict(f, age, own, velocity, radius, horizon, h)
     step(q, CONFIG.step, own, h)
     index = index + 1
   end
-  if cache.lastRoot ~= own then
-    cache.sample = nil
-  elseif count > 0 and (not reusable or cache.count ~= count) then
-    copyMotion(cache.state, q)
-    cache.sample, cache.root, cache.helpers, cache.count = s, own, h, count
+  if not reusable or entry.count ~= count then
+    copyMotion(entry.state, q)
+    entry.sample, entry.root, entry.helpers, entry.count = s, own, h, count
   end
-  cache.lastRoot = own
   local remainder = age - count * CONFIG.step
   if remainder > 0.0001 then
     step(q, remainder, own, h)

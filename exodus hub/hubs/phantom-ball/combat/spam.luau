@@ -145,36 +145,30 @@ local function run(token, mode, rate, U, R, G, A, D)
     end
     return prepared()
   end
-  local function send(count)
-    local sample
-    for _ = 1, count do
-      if not canSend() then
-        break
+  -- The scheduler has already checked the gate. The remote still checks its
+  -- live guard immediately before sending, including delayed retries.
+  local function send()
+    if not active() then
+      return
+    end
+    local sample = newSample()
+    sample.attempts += 1
+    attempts += 1
+    status.lastRequestAt = os.clock()
+    local result, detail = dispatch()
+    if token ~= generation then
+      return
+    end
+    if result == true then
+      if sample.live then
+        sample.accepted += 1
+        accepted += 1
       end
-      if not sample then
-        sample = newSample()
-      end
-      sample.attempts += 1
-      attempts += 1
-      status.lastRequestAt = os.clock()
-      local result, detail = dispatch()
-      if token ~= generation then
-        break
-      end
-      if result == true then
-        if sample.live then
-          sample.accepted += 1
-          accepted += 1
-        end
-        status.lastError = nil
-      elseif result == false then
-        status.lastError = nil
-      else
-        reportError(U, detail or "Remote.fireParry indisponível")
-      end
-      if detail == "Deflect cancelado" and not inputState.isManualSpamActive() then
-        break
-      end
+      status.lastError = nil
+    elseif result == false then
+      status.lastError = nil
+    else
+      reportError(U, detail or "Remote.fireParry indisponível")
     end
   end
   local function autoReady()
@@ -211,7 +205,7 @@ local function run(token, mode, rate, U, R, G, A, D)
             return
           end
           if (not lastSent or now - lastSent + 1e-9 >= math.max(spacing, lastSpacing or 0)) and canSend() then
-            local ok, err = pcall(send, 1)
+            local ok, err = pcall(send)
             if not ok then
               reportError(U, err)
               return
@@ -237,7 +231,6 @@ local function run(token, mode, rate, U, R, G, A, D)
     frameId += 1
     return
   end
-  local frameDuration = 1 / 60
   local function interval()
     local requested
     if mode == "Auto" then
@@ -245,8 +238,6 @@ local function run(token, mode, rate, U, R, G, A, D)
       if type(requested) ~= "number" or requested ~= requested or requested <= 0 or requested == math.huge then
         requested = 0.0301
       end
-    elseif mode == "CPF" then
-      requested = frameDuration / rate
     else
       requested = 1 / rate
     end
@@ -257,7 +248,7 @@ local function run(token, mode, rate, U, R, G, A, D)
     local now = os.clock()
     if now >= nextAt then
       if canSend() and (mode ~= "Auto" or autoReady()) then
-        send(1)
+        send()
         nextAt = os.clock() + interval()
       else
         nextAt = now + interval()
@@ -266,18 +257,7 @@ local function run(token, mode, rate, U, R, G, A, D)
     if not active() then
       break
     end
-    if mode == "CPF" then
-      local before = os.clock()
-      local dt = heartbeat:Wait()
-      local elapsed = os.clock() - before
-      if type(dt) == "number" and dt == dt and dt > 0 then
-        frameDuration = dt
-      elseif elapsed > 0 then
-        frameDuration = elapsed
-      end
-    else
-      task.wait(math.max(0, nextAt - os.clock()))
-    end
+    task.wait(math.max(0, nextAt - os.clock()))
   end
 end
 

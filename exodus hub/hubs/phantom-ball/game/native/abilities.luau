@@ -78,20 +78,20 @@ function Abilities.getLastAcceptedDeflectAt()
   return record and record.at
 end
 function Abilities.getDeflectAbility() return getAbility(constants.ids.DEFLECT, "Deflect") end
-function Abilities.getPlayerRawDeflectRange(id)
-  local player = registry.getParts(id)
+local function rawDeflectRange(player)
   if not player then
     return nil
   end
   local range = player:GetAttribute("DeflectRange")
   return finite(range) and math.clamp(range, constants.defense.RANGE_BASE, constants.defense.RANGE_MAX) or constants.defense.RANGE_BASE
 end
+function Abilities.getPlayerRawDeflectRange(id) return rawDeflectRange(registry.getParts(id)) end
 function Abilities.getPlayerDeflectRange(id)
-  local range = Abilities.getPlayerRawDeflectRange(id)
+  local player = registry.getParts(id)
+  local range = rawDeflectRange(player)
   if not range then
     return nil
   end
-  local player = registry.getParts(id)
   if range <= constants.defense.RANGE_BASE then
     return range
   end

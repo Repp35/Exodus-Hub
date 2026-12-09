@@ -71,7 +71,7 @@ function Geometry.getPlayerRawRadius(id, speed, includePing)
   end
   return range + (finite(speed) and math.max(0, speed) * latency or 0)
 end
-function Geometry.getDeflectWindow(speed, includeResilience, playerId)
+function Geometry.getDeflectWindow(speed, includeResilience, playerId, knownLocalClash)
   local low, high = nativeAPI.getBallSpeedLimits()
   local gameBall = nativeAPI.getDefenseSource()
   if not finite(speed) then
@@ -86,7 +86,9 @@ function Geometry.getDeflectWindow(speed, includeResilience, playerId)
   local window = rules.getWindow(speed, low, high, constants.defense.WINDOW_SLOW, constants.defense.WINDOW_FAST)
   local player = playerId and players:GetPlayerByUserId(playerId) or players.LocalPlayer
   local inClash = false
-  if gameBall and player and type(gameBall.IsInClash) == "function" then
+  if playerId == nil and type(knownLocalClash) == "boolean" then
+    inClash = gameBall ~= nil and player ~= nil and knownLocalClash
+  elseif gameBall and player and type(gameBall.IsInClash) == "function" then
     inClash = gameBall:IsInClash(player) == true
   end
   if inClash and type(gameBall.GetClashMinWindow) == "function" then

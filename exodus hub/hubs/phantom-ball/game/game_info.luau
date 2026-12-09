@@ -162,9 +162,13 @@ function GameInfo.getSnapshotAt(time) return snapshot(time) end
 function GameInfo.getParrySnapshot(time, localTarget, needVelocity, minimumServerTime)
   return projection.getParrySnapshot(snapshot(time), localTarget, needVelocity, minimumServerTime)
 end
-function GameInfo.beginEvaluation()
+function GameInfo.beginEvaluation(reuseFresh)
   if evaluationDepth == 0 then
-    invalidate()
+    local now = reuseFresh and utils.now()
+    local cachedAt = snapshotBuilder and snapshotBuilder.cachedAt
+    if not now or not cachedAt or now < cachedAt or now - cachedAt >= config.SNAPSHOT_CACHE_INTERVAL then
+      invalidate()
+    end
   end
   evaluationDepth += 1
 end

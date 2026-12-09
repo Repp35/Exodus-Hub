@@ -36,7 +36,9 @@ local function dispatch(data, dt)
     return
   end
   local info, spam, parry, rescue, cd, dash = gameInfo, autoSpam, autoParry, fierce, cooldown, autoDash
-  info.beginEvaluation()
+  -- Packets always start a fresh evaluation; ordinary pulses may reuse a
+  -- snapshot inside its existing freshness budget.
+  info.beginEvaluation(data == nil)
   invoke("combat.cooldown", cd.step)
   local automatic = utils.getConfigValue("AutoSpam") == true or spam.isActive()
   if data then
