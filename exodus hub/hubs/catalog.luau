@@ -109,19 +109,19 @@ return {
       { name = "autodash", path = "hubs/phantom-ball/combat/auto_dash.luau", hash = "98bf6f257ae0f3d5f166cdffbe0f2cdbdeabaef9f44bce4a498055dbf099fc37" },
       { name = "autofierce", path = "hubs/phantom-ball/combat/auto_fierce.luau", hash = "46fea416f0b6139e33b698f3b892b5ae427eb5d0cec987b934fe6e48b53ccc69" },
       { name = "autoparry", path = "hubs/phantom-ball/combat/auto_parry.luau", hash = "146ad4b6a57694dcef8afbe0f64e77f07592a592805f28f3df5c5260d7028f33" },
-      { name = "autospam", path = "hubs/phantom-ball/combat/auto_spam.luau", hash = "411eee589da554e765a9fd3f9271c78a873b6c1589a3c6de9cfa279cb48f61fe" },
+      { name = "autospam", path = "hubs/phantom-ball/combat/auto_spam.luau", hash = "afb630d56d15d51a224e013611d39c6e8374056af10e6399f9309d14a791ca7d" },
       {
         name = "dynamicparry",
         path = "hubs/phantom-ball/combat/dynamic_parry.luau",
         hash = "a915500c2bac88d839f6d02db829f9d9747d29f7338f3750143df0366fa4405e",
       },
-      { name = "spam", path = "hubs/phantom-ball/combat/spam.luau", hash = "2891b61dfce4965a6a5c7865b05bd6608dd060cae1a5a16827e1b9a583de2bb7" },
+      { name = "spam", path = "hubs/phantom-ball/combat/spam.luau", hash = "4db6f7049242b67fa1813cbfd4391a45ef033d10fa2bacb1538e93ccd712dd64" },
       {
         name = "spamlabgates",
         path = "hubs/phantom-ball/combat/spam_lab_gates.luau",
-        hash = "ecaaa46a4d0e4976ad94d5f3078784d18a9793c9c70b48c942fe1b0ac52b3e07",
+        hash = "719490e400c205cba17ffd313271ed3b304205ebcb4087ea7eb60bbd072a7a65",
       },
-      { name = "combatloop", path = "hubs/phantom-ball/combat_loop.luau", hash = "83db64019968b556363942151b1f7a633a44efa29b5a95d7e0a3218f8e5dc6b2" },
+      { name = "combatloop", path = "hubs/phantom-ball/combat_loop.luau", hash = "833cecf3893c75caee3a5feb9d3ada9ee4f74153361583b6e59ce1bab8038a0e" },
       {
         name = "inventoryactions",
         path = "hubs/phantom-ball/game/actions/inventory_actions.luau",
@@ -137,9 +137,9 @@ return {
       { name = "ballsync", path = "hubs/phantom-ball/game/ball/ball_sync.luau", hash = "330eb13bef275bfcf6fb19874ad03fe166231cc9bf6f60e42e9a56452d0eae34" },
       { name = "snapshots", path = "hubs/phantom-ball/game/ball/snapshots.luau", hash = "5e4d8985911d4a4bb49822cca2c9d06f2612a8b97aadb0dc9f69e5c9235ec4b4" },
       { name = "targeting", path = "hubs/phantom-ball/game/ball/targeting.luau", hash = "8257c71ebb1c99e2ae0fa39ffc45c6d124eb4d7fbfa345507655bbd7bb5464a0" },
-      { name = "gameinfo", path = "hubs/phantom-ball/game/game_info.luau", hash = "c1500f86d472c2479e41b4c03fa304d9aec4e7a5051771eb36daa6adf76fb14e" },
-      { name = "abilities", path = "hubs/phantom-ball/game/native/abilities.luau", hash = "3962a0ec34776c5ecbd8ce4e3ec65d8f7afb790a74d5d9fe7b6daa36ac97ff30" },
-      { name = "nativeapi", path = "hubs/phantom-ball/game/native/native_api.luau", hash = "f866010fe2602f06f7dec303ba4a2011ccb994831564c32d11b60b2a9d1c76c8" },
+      { name = "gameinfo", path = "hubs/phantom-ball/game/game_info.luau", hash = "58a7e37c63b7c0b51eb6d20d5d314c44da13e1580afdd0d094272f3575604806" },
+      { name = "abilities", path = "hubs/phantom-ball/game/native/abilities.luau", hash = "04e7d2f0c2f3caab724182256c4d57fbf4ee672f36c5c56c6189880b91c11b54" },
+      { name = "nativeapi", path = "hubs/phantom-ball/game/native/native_api.luau", hash = "7eac88da1bd6aa574948142c7418576a5b9eeee3479a07649f55e3d58ace504c" },
       {
         name = "swordaudio",
         path = "hubs/phantom-ball/game/native/sword_audio.luau",
@@ -183,7 +183,7 @@ return {
       {
         name = "ballphysics",
         path = "hubs/phantom-ball/prediction/ball_physics.luau",
-        hash = "6969959af8e1f10ebcd6f601ec516cd3ea2b1d7ad55c10216e66da2d91d73b98",
+        hash = "7c7b8aadf1fd658f5cf952bc8ce1304d3bc932cf2e9c165efaee2d505efaee4b",
       },
       {
         name = "ballprojection",
@@ -199,7 +199,7 @@ return {
       {
         name = "deflectgeometry",
         path = "hubs/phantom-ball/prediction/deflect_geometry.luau",
-        hash = "09d691a8685285bd1145dc976dbb434adc2b6443a4777ab460304bc9a37b8aa1",
+        hash = "1e0744d3d66d8ccedc3e2687ffd66f2b09824f50c4b90629160b5ad3758eb3e9",
       },
       { name = "trajectory", path = "hubs/phantom-ball/prediction/trajectory.luau", hash = "4686c7e93b752e0aea979e9fc328e6a7cf45d2bff49da815a512135606b8ca0a" },
       { name = "gameui", path = "hubs/phantom-ball/presentation/game_ui.luau", hash = "686f9eeb9dbc5bfea14629de02626da6a9869171a4120c1ee3f3e8af372195fb" },

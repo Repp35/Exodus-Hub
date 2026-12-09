@@ -45,9 +45,7 @@ local function findModule(branch, name)
   end
   return nil
 end
-function Native.getModule(branch, name)
-  return lookup(modules, branch .. "/" .. name, "ModuleScript", findModule, branch, name)
-end
+function Native.getModule(branch, name) return lookup(modules, branch .. "/" .. name, "ModuleScript", findModule, branch, name) end
 function Native.load(branch, name, export)
   local module = Native.getModule(branch, name)
   if not module then
