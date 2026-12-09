@@ -47,6 +47,8 @@ nova, sem modificar controles existentes. Os schemas pertencem aos respectivos
 módulos e podem escolher `persistent` apenas para suas próprias configurações.
 
 Uma extensão que depende de um universal usa `options.get/isEnabled/observe`.
+Veja `hubs/phantom-ball/game/performance.luau`: o jogo acompanha Anti Lag e administra
+seus próprios recursos, enquanto o universal continua independente do jogo.
 
 A referência dos limites e exemplos está em [Arquitetura](../../docs/architecture.md).
 Execute os comandos de [desenvolvimento](../../docs/development.md) para gerar e

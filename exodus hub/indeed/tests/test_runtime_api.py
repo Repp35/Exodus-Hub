@@ -205,9 +205,12 @@ assert(loaded.config.isPersistentKey("UniversalFlySpeed"))
 for _,key in ipairs({"UniversalSpeedEnabled","UniversalJumpPowerEnabled","UniversalGravityEnabled","UniversalInfiniteJump","AutoJump","UniversalNoclip"}) do
  assert(not loaded.config.isPersistentKey(key),key .. " must start disabled in a new session")
 end
-for _,key in ipairs({"UniversalFOVEnabled","UniversalFOV","UniversalInvisicam","UniversalInfiniteZoom","UniversalFullbright","UniversalNoFog","AntiAFK","UniversalShiftLockEnabled","UniversalShiftLockActive","ShiftLockButtonScale","ShiftLockButtonLocked","ShiftLockVibration","ShiftLockButtonX","ShiftLockButtonY","UniversalSpeed","UniversalJumpPower","UniversalGravity","DumperSettingsExpanded"}) do
+for _,key in ipairs({"UniversalFOVEnabled","UniversalFOV","UniversalInvisicam","UniversalInfiniteZoom","UniversalFullbright","UniversalNoFog","AntiLagEnabled","AntiAFK","UniversalShiftLockEnabled","UniversalShiftLockActive","ShiftLockButtonScale","ShiftLockButtonLocked","ShiftLockVibration","ShiftLockButtonX","ShiftLockButtonY","UniversalSpeed","UniversalJumpPower","UniversalGravity","DumperSettingsExpanded"}) do
  assert(loaded.config.isPersistentKey(key),key .. " must remain saved")
 end
+assert(not loaded.config.validatePatch({ AntiLagKeepNear = 128 }))
+assert(not loaded.config.validatePatch({ AntiLagKeepNear = 0 }))
+assert(not loaded.config.validatePatch({ AntiLagRenderDistance = math.huge }))
 assert(loaded.config.defaults().MiniUIScale == 1)
 assert(loaded.config.defaults().DesktopNotifications == true)
 assert(loaded.config.defaults().DesktopShortcutNotifications == true)
@@ -217,10 +220,10 @@ assert(loaded.config.validatePatch({ DesktopNotifications = true, CornerNotifica
 assert(loaded.config.isPersistentKey("MiniUIScale"))
 assert(loaded.config.validatePatch({ MiniUIScale = 1.5 }))
 assert(not loaded.config.validatePatch({ MiniUIScale = 0 }))
-local saved = { MiniUIScale = 1.5, MiniUISquare = true }
+local saved = { MiniUIScale = 1.5, AntiLagFloorCull = true }
 assert(loaded.hubapi.migrateConfig(saved))
-assert(saved.MiniUIScale == 1.5 and saved.MiniUISquare == nil)
-assert(type(loaded.options.observe("AntiAFK", function() end).Disconnect) == "function")
+assert(saved.MiniUIScale == 1.5 and saved.AntiLagFloorCull == nil)
+assert(type(loaded.options.observe("AntiLagEnabled", function() end).Disconnect) == "function")
 assert(not pcall(loaded.options.get, "unknown"))
 loaded.config.reset()
 assert(loaded.config.register("empty", { schema = {}, defaults = {} }))

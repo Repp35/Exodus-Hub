@@ -151,7 +151,7 @@ function UIConfig.getPages(definition)
 end
 function UIConfig.migrateConfig(data)
   local changed = false
-  for _, key in ipairs({ "MiniUISquare", "MiniUIRoundDefaultRestored" }) do
+  for _, key in ipairs({ "MiniUISquare", "MiniUIRoundDefaultRestored", "AntiLagFloorCull", "AntiLagRemoveSwordSounds" }) do
     if data[key] ~= nil then
       data[key], changed = nil, true
     end

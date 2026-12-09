@@ -211,7 +211,7 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
     miniScale = miniScale,
     miniLocked = miniLocked,
     miniAllowed = miniAllowed,
-    effectsEnabled = function() return true end,
+    effectsEnabled = function() return utils.getConfigValue("AntiLagEnabled") ~= true end,
     headerButtons = { { id = "information", page = "information", icon = "information" }, { id = "config", page = "config", icon = "settings" } },
     controls = controls,
     definition = definition,
