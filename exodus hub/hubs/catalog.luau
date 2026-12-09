@@ -102,14 +102,14 @@ return {
     placeIds = { 12979690461 },
     universeIds = { 4538598064 },
     notification = "Phantom Ball carregado.",
-    version = "3.6.0",
+    version = "3.6.1",
     developers = { "deltapolinha_2915" },
     modules = {
       { name = "autodark", path = "hubs/phantom-ball/combat/auto_dark.luau", hash = "a1ec73ba3ebefc11e98d76f8a70d186c34999f50ae546ea3646e982e406913f7" },
       { name = "autodash", path = "hubs/phantom-ball/combat/auto_dash.luau", hash = "98bf6f257ae0f3d5f166cdffbe0f2cdbdeabaef9f44bce4a498055dbf099fc37" },
       { name = "autofierce", path = "hubs/phantom-ball/combat/auto_fierce.luau", hash = "46fea416f0b6139e33b698f3b892b5ae427eb5d0cec987b934fe6e48b53ccc69" },
       { name = "autoparry", path = "hubs/phantom-ball/combat/auto_parry.luau", hash = "146ad4b6a57694dcef8afbe0f64e77f07592a592805f28f3df5c5260d7028f33" },
-      { name = "autospam", path = "hubs/phantom-ball/combat/auto_spam.luau", hash = "20a6fd449ce2127a240cc5c57a492ebf2f4aca9f9551749eecf00a7c26ba5c1e" },
+      { name = "autospam", path = "hubs/phantom-ball/combat/auto_spam.luau", hash = "679434387299fda09d45ec9633398d11219fe28965f3ab764e3502fe52f209b3" },
       {
         name = "dynamicparry",
         path = "hubs/phantom-ball/combat/dynamic_parry.luau",
