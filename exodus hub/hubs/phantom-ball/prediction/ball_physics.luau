@@ -202,7 +202,9 @@ local function prepare(value)
     or current.sample.training ~= s.training
     or current.area ~= value.trainingArea
   then
-    current.sample, current.cache, current.area = s, nil, value.trainingArea
+    -- Checkpoint keys already include sample identity. Keep the bounded
+    -- scratch tables allocated when a new packet arrives.
+    current.sample, current.area = s, value.trainingArea
   end
   return current, math.max(0, age)
 end

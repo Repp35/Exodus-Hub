@@ -241,7 +241,8 @@ local function evaluate(state, s, time, packet)
     state.sequence = s.syncSequence
   end
   if packet and s then
-    state.packetSnapshot, state.packetAt = table.clone(s), time
+    -- Received snapshots are privately cloned by onBallSync before evaluation.
+    state.packetSnapshot, state.packetAt = s, time
   end
   observeTarget(state, s, time)
   if state.active then
@@ -516,8 +517,11 @@ function AutoSpam.canSend()
     return false
   end
   local time = now()
-  local s = gameInfo.getSnapshotAt(time)
-  local stop = lifecycleStopReason(state) or deactivationGate(state, s) or labGates.getStopReason(s, state.root, state.partner, time)
+  local stop = lifecycleStopReason(state)
+  if not stop then
+    local s = gameInfo.getSnapshotAt(time)
+    stop = deactivationGate(state, s) or labGates.getStopReason(s, state.root, state.partner, time)
+  end
   if stop then
     state.gates.deactivation = stop
     deactivate(state, stop, time)

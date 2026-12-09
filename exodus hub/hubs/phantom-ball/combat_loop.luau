@@ -14,6 +14,7 @@ local cooldown
 local matchState
 local scope
 local running = false
+local pendingPulse
 local errorAt = {}
 local function invoke(name, callback, ...)
   if not utils or not profiler then
@@ -38,7 +39,7 @@ local function dispatch(data, dt)
   local info, spam, parry, rescue, cd, dash = gameInfo, autoSpam, autoParry, fierce, cooldown, autoDash
   -- Packets always start a fresh evaluation; ordinary pulses may reuse a
   -- snapshot inside its existing freshness budget.
-  info.beginEvaluation(data == nil)
+  info.beginEvaluation(data == nil or data.Source == "target" or data.Source == "clash")
   invoke("combat.cooldown", cd.step)
   local automatic = utils.getConfigValue("AutoSpam") == true or spam.isActive()
   if data then
@@ -60,6 +61,7 @@ local function evaluate(data, dt)
   if running then
     return
   end
+  pendingPulse = nil
   running = true
   local info, reporting = gameInfo, utils
   local ok, reason = pcall(dispatch, data, dt)
@@ -73,6 +75,23 @@ local function evaluate(data, dt)
     end
   end
 end
+-- Attribute/cooldown/rally notifications can all describe one engine update.
+-- Coalesce them without delaying real packets, simulation ticks or deadlines.
+local function requestPulse()
+  if pendingPulse or not scope or not scope.alive then
+    return
+  end
+  local owner = scope
+  local token = {}
+  pendingPulse = token
+  task.defer(function()
+    if scope ~= owner or not owner.alive or pendingPulse ~= token then
+      return
+    end
+    pendingPulse = nil
+    evaluate()
+  end)
+end
 function CombatLoop.pulse(dt) evaluate(nil, dt) end
 function CombatLoop.onBallSync(data) evaluate(data) end
 function CombatLoop.teardown()
@@ -83,7 +102,7 @@ function CombatLoop.teardown()
     scope.destroy()
     scope = nil
   end
-  running = false
+  running, pendingPulse = false, nil
   table.clear(errorAt)
   utils, gameInfo, profiler, autoSpam, autoParry, fierce, cooldown, autoDash, matchState = nil, nil, nil, nil, nil, nil, nil, nil, nil
 end
@@ -102,10 +121,10 @@ function CombatLoop.setup(deps)
       end
     end)
   end
-  scope.add(gameInfo.observeTraining(CombatLoop.pulse))
-  scope.add(cooldown.observeDeflect(CombatLoop.pulse))
-  scope.add(matchState.observeRally(CombatLoop.pulse))
-  scope.add(utils.observeConfig(function() CombatLoop.pulse() end))
+  scope.add(gameInfo.observeTraining(requestPulse))
+  scope.add(cooldown.observeDeflect(requestPulse))
+  scope.add(matchState.observeRally(requestPulse))
+  scope.add(utils.observeConfig(requestPulse))
   return true
 end
 CombatLoop.__contract = {

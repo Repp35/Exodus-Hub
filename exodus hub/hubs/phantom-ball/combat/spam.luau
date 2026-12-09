@@ -145,20 +145,21 @@ local function run(token, mode, rate, U, R, G, A, D)
     end
     return prepared()
   end
-  -- The scheduler has already checked the gate. The remote still checks its
-  -- live guard immediately before sending, including delayed retries.
+  -- The remote performs the full live guard immediately before every
+  -- actual send. Do not run it a second time in the scheduler.
   local function send()
     if not active() then
-      return
+      return false
+    end
+    local requestedAt = os.clock()
+    local result, detail = dispatch()
+    if token ~= generation or (result == false and detail == "Deflect cancelado") then
+      return false
     end
     local sample = newSample()
     sample.attempts += 1
     attempts += 1
-    status.lastRequestAt = os.clock()
-    local result, detail = dispatch()
-    if token ~= generation then
-      return
-    end
+    status.lastRequestAt = math.max(status.lastRequestAt, requestedAt)
     if result == true then
       if sample.live then
         sample.accepted += 1
@@ -170,6 +171,7 @@ local function run(token, mode, rate, U, R, G, A, D)
     else
       reportError(U, detail or "Remote.fireParry indisponível")
     end
+    return true
   end
   local function autoReady()
     local delay = G.getAutoSpamDelay()
@@ -204,13 +206,15 @@ local function run(token, mode, rate, U, R, G, A, D)
             task.delay(due - now, slot, index)
             return
           end
-          if (not lastSent or now - lastSent + 1e-9 >= math.max(spacing, lastSpacing or 0)) and canSend() then
-            local ok, err = pcall(send)
+          if not lastSent or now - lastSent + 1e-9 >= math.max(spacing, lastSpacing or 0) then
+            local ok, sent = pcall(send)
             if not ok then
-              reportError(U, err)
+              reportError(U, sent)
               return
             end
-            lastSent, lastSpacing = os.clock(), spacing
+            if sent then
+              lastSent, lastSpacing = os.clock(), spacing
+            end
           end
           local nextIndex = math.max(index + 1, math.floor((os.clock() - started) / spacing) + 1)
           if nextIndex < count then
@@ -247,8 +251,7 @@ local function run(token, mode, rate, U, R, G, A, D)
   while active() do
     local now = os.clock()
     if now >= nextAt then
-      if canSend() and (mode ~= "Auto" or autoReady()) then
-        send()
+      if (mode ~= "Auto" or autoReady()) and send() then
         nextAt = os.clock() + interval()
       else
         nextAt = now + interval()
@@ -286,7 +289,10 @@ local function sync()
   running = true
   currentMode, currentRate = mode, rate
   transition("running", "spam_active")
-  task.spawn(function()
+  task.defer(function()
+    if token ~= generation then
+      return
+    end
     local ok, err = xpcall(function() run(token, mode, rate, U, R, G, A, D) end, function(message) return debug.traceback(tostring(message), 2) end)
     if token ~= generation then
       return
