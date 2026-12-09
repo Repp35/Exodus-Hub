@@ -12,11 +12,13 @@ local players
 local localPlayer
 local current
 local generation = 0
+local lastActivationReason
+local lastActivationAt
 local lastStopReason
 local lastStopAt
 
 -- configuration
-local CONFIG = { PACKET_CACHE_AGE = 0.2 }
+local CONFIG = { PACKET_CACHE_AGE = 0.2, DISTANCE = 30 }
 
 -- helpers
 local function finite(x) return type(x) == "number" and x == x and x > -math.huge and x < math.huge end
@@ -45,7 +47,7 @@ local function disconnectPool(state, pool)
   table.clear(pool)
 end
 local function clearObservation(state)
-  state.target, state.lastSwitchAt, state.intervalMs = nil, nil, nil
+  state.target, state.lastSwitchAt, state.intervalMs, state.candidate = nil, nil, nil, nil
   state.packetSnapshot, state.packetAt, state.receivedSequence = nil, nil, nil
 end
 local function deactivate(state, reason, time)
@@ -57,7 +59,7 @@ local function deactivate(state, reason, time)
   if reason == "opponent_left_or_died" then
     clashStatsModule.freeze(state.partner, state)
   end
-  state.partner = nil
+  state.partner, state.candidate = nil, nil
   lastStopReason, lastStopAt = reason, time
   inputState.setAutoSpamActive(false)
   utils.recordTransition("AutoSpam", "active", "idle", reason)
@@ -77,38 +79,18 @@ local function sequenceOrder(state, incoming)
   return delta == 0 and "same" or (delta < 32768 and "new" or "old")
 end
 local function targetOf(s) return s and userId(s.exchangeTargetId) or nil end
-local function targetSnapshot(s)
-  if not s then
-    return nil
-  end
-  local id = targetOf(s)
-  if s.targetSource == "sync.TargetPlayerID" and s.targetId == (id or -1) then
-    return s
-  end
-  local result = table.clone(s)
-  result.targetId, result.exchangeTargetId = id or -1, id or -1
-  result.targeted, result.targetUncertain = id == localPlayer.UserId, id == nil
-  result.targetSource = "sync.TargetPlayerID"
-  result.targetSignals = {
-    known = id ~= nil,
-    targetId = id or -1,
-    targeted = result.targeted,
-    signals = { { name = "sync.TargetPlayerID", available = id ~= nil, targetId = id or -1, targeted = result.targeted } },
-  }
-  return result
-end
 local function selectSnapshot(state, s, time)
   local cached = state.packetSnapshot
   if not s or not cached or s.ball ~= cached.ball or time < state.packetAt or time - state.packetAt > CONFIG.PACKET_CACHE_AGE then
-    return targetSnapshot(s)
+    return s
   end
   if s.teleported or s.resetting or s.locked or s.frozen or s.ballValid == false or s.valid == false or s.ballCanMove == false or s.mode == "training" then
-    return targetSnapshot(s)
+    return s
   end
   if sequenceOrder(state, s.syncSequence) == "old" then
-    return targetSnapshot(cached)
+    return cached
   end
-  return targetSnapshot(s)
+  return s
 end
 local function observeTarget(state, s, time)
   local target = targetOf(s)
@@ -138,6 +120,86 @@ local function lifecycleStopReason(state)
     return "opponent_left_or_died"
   end
 end
+local function inRange(state, position)
+  if not vector(position) or not vector(state.root.Position) then
+    return false
+  end
+  local delta = position - state.root.Position
+  return delta:Dot(delta) <= CONFIG.DISTANCE * CONFIG.DISTANCE
+end
+local function partnerInRange(state, id)
+  return userId(id) ~= nil and id ~= localPlayer.UserId and playerIsAlive(id) and inRange(state, motionAPI.getPlayerMotion(id))
+end
+local function ballAvailable(s)
+  return s ~= nil and s.mode ~= "training" and s.ball ~= nil and s.ball.Parent ~= nil and s.valid ~= false and s.ballValid ~= false and vector(s.position)
+end
+local function observeCandidate(state, s)
+  if state.active then
+    return
+  end
+  if not ballAvailable(s) then
+    state.candidate = nil
+    return
+  end
+  if state.candidate and partnerInRange(state, state.candidate) then
+    return
+  end
+  state.candidate = nil
+  if partnerInRange(state, s.highlightTargetId) then
+    state.candidate = s.highlightTargetId
+    return
+  end
+  local report = s.targetSignals
+  for _, id in ipairs(report and report.highlightedPlayerIds or {}) do
+    if partnerInRange(state, id) then
+      state.candidate = id
+      return
+    end
+  end
+end
+local function activationGate(state, s)
+  if not ballAvailable(s) then
+    return nil, "ball_unavailable"
+  end
+  if not state.candidate then
+    return nil, "waiting_for_opponent"
+  end
+  local report = s.targetSignals
+  local targeted = s.targeted == true and s.targetUncertain ~= true
+  if report and report.known then
+    targeted = report.targeted == true
+  end
+  if not targeted then
+    return nil, "not_targeted"
+  end
+  if not inRange(state, s.position) then
+    return nil, "ball_out_of_range"
+  end
+  return state.candidate, "proximity"
+end
+local function deactivationGate(state, s)
+  if not ballAvailable(s) then
+    return "ball_unavailable"
+  end
+  if s.ball ~= state.ball then
+    return "ball_changed"
+  end
+  if not inRange(state, s.position) then
+    return "ball_out_of_range"
+  end
+  if not partnerInRange(state, state.partner) then
+    return "opponent_out_of_range"
+  end
+end
+local function activate(state, partner, reason, time)
+  state.active, state.phase, state.reason, state.partner = true, "clashing", reason, partner
+  state.candidate = nil
+  state.lastSendBlockReason, state.lastSendBlockAt = nil, nil
+  lastActivationReason, lastActivationAt = reason, time
+  clashStatsModule.begin(partner, time)
+  utils.recordTransition("AutoSpam", "idle", "active", reason)
+  inputState.setAutoSpamActive(true)
+end
 local function observeStats(state, s, time, packet)
   if not s or not gameInfo.isSnapshotValid(s) then
     return
@@ -152,13 +214,20 @@ local function evaluate(state, s, time, packet)
   if current ~= state then
     return
   end
-  if s and s.ball ~= state.ball then
+  table.clear(state.gates)
+  local changed = s and s.ball ~= state.ball
+  if changed then
+    deactivate(state, "ball_changed", time)
     state.ball, state.sequence = s.ball, nil
     clearObservation(state)
   end
   local stop = lifecycleStopReason(state)
   if stop then
     deactivate(state, stop, time)
+    state.candidate = nil
+    state.gates.lifecycle = stop
+    observeStats(state, s, time, packet)
+    return
   end
   local order = sequenceOrder(state, s and s.syncSequence)
   if order == "old" or order == "invalid" then
@@ -171,8 +240,21 @@ local function evaluate(state, s, time, packet)
     state.packetSnapshot, state.packetAt = table.clone(s), time
   end
   observeTarget(state, s, time)
+  if state.active then
+    local reason = deactivationGate(state, s)
+    state.gates.deactivation = reason or "holding"
+    if reason then
+      deactivate(state, reason, time)
+    end
+  elseif not changed then
+    observeCandidate(state, s)
+    local partner, reason = activationGate(state, s)
+    state.gates.activation = reason
+    if partner then
+      activate(state, partner, reason, time)
+    end
+  end
   observeStats(state, s, time, packet)
-  -- Automatic activation stays idle until the replacement gates are implemented.
 end
 local function watchPlayer(state, player)
   if state.sensors[player.UserId] then
@@ -270,7 +352,8 @@ function AutoSpam.bindCharacter(character)
     sensors = {},
     active = false,
     phase = "idle",
-    reason = "awaiting_gates",
+    reason = "waiting",
+    gates = {},
   }
 
   current = state
@@ -364,8 +447,7 @@ function AutoSpam.onBallSync(data)
       if not userId(data.TargetPlayerID) then
         state.target = nil
       end
-      s.exchangeTargetId, s.targetId, s.targetUncertain = data.TargetPlayerID, data.TargetPlayerID, not userId(data.TargetPlayerID)
-      s.targeted = data.TargetPlayerID == localPlayer.UserId
+      s.exchangeTargetId = data.TargetPlayerID
     end
     if data.Speed ~= nil then
       s.syncSpeed = data.Speed
@@ -384,13 +466,13 @@ function AutoSpam.onBallSync(data)
       s.serverTime = data.ServerTime
     end
   end
-  -- Attribute, highlight and color events cannot substitute for the network TargetPlayerID.
-  evaluate(state, targetSnapshot(s), time, received)
+  -- Keep targetSignals from the common snapshot; packet IDs only describe exchanges.
+  evaluate(state, s, time, received)
 end
 function AutoSpam.onDefenseOpportunity(snapshot)
   local state = current
   if state and snapshot and snapshot.mode ~= "training" then
-    evaluate(state, targetSnapshot(snapshot), now(), false)
+    evaluate(state, snapshot, now(), false)
   end
   return AutoSpam.isActive()
 end
@@ -410,9 +492,10 @@ function AutoSpam.canSend()
   if not state or not state.active then
     return false
   end
-  local stop = lifecycleStopReason(state)
+  local time = now()
+  local stop = lifecycleStopReason(state) or deactivationGate(state, gameInfo.getSnapshotAt(time))
   if stop then
-    local time = now()
+    state.gates.deactivation = stop
     deactivate(state, stop, time)
     state.lastSendBlockReason, state.lastSendBlockAt = stop, time
     return false
@@ -443,19 +526,23 @@ end
 function AutoSpam.getStatus()
   local state = current
   local time = utils and now() or 0
-  local s = state and targetSnapshot(gameInfo.getSnapshotAt(time))
+  local s = state and gameInfo.getSnapshotAt(time)
   return {
     active = state ~= nil and state.active,
     phase = state and state.phase or "detached",
-    engineVersion = 7,
-    gatesReady = false,
+    engineVersion = 8,
+    gatesReady = true,
+    distance = CONFIG.DISTANCE,
     reason = state and state.reason,
-    gates = {},
+    gates = state and table.clone(state.gates) or {},
+    candidateId = state and state.candidate or -1,
     targetId = state and state.target or -1,
     clashPartnerId = state and state.partner or -1,
     targetUncertain = s and s.targetUncertain == true or false,
     snapshotAge = s and finite(s.syncAt) and time - s.syncAt or nil,
     ballDistance = s and state and vector(s.position) and (s.position - state.root.Position).Magnitude or nil,
+    lastActivationReason = lastActivationReason,
+    lastActivationAt = lastActivationAt,
     lastStopReason = lastStopReason,
     lastStopAt = lastStopAt,
     lastSendBlockReason = state and state.lastSendBlockReason,
@@ -475,7 +562,7 @@ AutoSpam.__contract = {
     ClashStats = "clashstats",
   },
   requiresMethods = {
-    Motion = { "getLocalDashState" },
+    Motion = { "getLocalDashState", "getPlayerMotion" },
     InputState = { "isManualSpamActive", "setAutoSpamActive" },
     Utils = {
       "now",
@@ -490,7 +577,7 @@ AutoSpam.__contract = {
       "recordTransition",
     },
     GameInfo = { "getPlayerParts", "getPlayers", "getSnapshotAt", "isSnapshotValid" },
-    ClashStats = { "getStatus", "finish", "observe", "freeze", "get", "waitForNextClash" },
+    ClashStats = { "getStatus", "begin", "finish", "observe", "freeze", "get", "waitForNextClash" },
   },
   provides = {
     "step",

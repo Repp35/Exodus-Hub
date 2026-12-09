@@ -9,7 +9,7 @@ function Targeting.create(deps)
   local resolver = {}
   function resolver.resolve(context)
     local me = context.player and context.player.UserId
-    local report = { mode = "match", targeted = false, known = false, targetId = -1, conflict = false, positive = {}, signals = {} }
+    local report = { mode = "match", targeted = false, known = false, targetId = -1, conflict = false, positive = {}, signals = {}, highlightedPlayerIds = {} }
     local function add(name, family, read)
       local signal = { name = name, family = family, available = false, state = "unavailable" }
       report.signals[#report.signals + 1] = signal
@@ -106,6 +106,18 @@ function Targeting.create(deps)
       report.targeted, report.known, report.targetId, report.source = false, false, -1, "round_inactive"
       return report
     end
+    local highlighted, multiple
+    for _, player in ipairs(context.players and context.players:GetPlayers() or {}) do
+      local character = player.Character
+      local mark = character and character:FindFirstChild("PlayerBallHighlight")
+      if mark and mark:IsA("Highlight") and mark.Enabled then
+        if highlighted then
+          multiple = true
+        end
+        highlighted = player.UserId
+        report.highlightedPlayerIds[#report.highlightedPlayerIds + 1] = player.UserId
+      end
+    end
     local rawAttribute = context.world:GetAttribute("GameBallTarget")
     if finite(rawAttribute) and rawAttribute % 1 == 0 then
       report.targetId, report.targeted, report.known, report.source = rawAttribute, rawAttribute == me, true, "workspace.GameBallTarget"
@@ -121,17 +133,6 @@ function Targeting.create(deps)
     if packet then
       report.targetId, report.targeted, report.known, report.source = packet, packet == me, true, "sync.target"
       return report
-    end
-    local highlighted, multiple
-    for _, player in ipairs(context.players and context.players:GetPlayers() or {}) do
-      local character = player.Character
-      local mark = character and character:FindFirstChild("PlayerBallHighlight")
-      if mark and mark.Enabled then
-        if highlighted then
-          multiple = true
-        end
-        highlighted = player.UserId
-      end
     end
     local redBall = false
     for _, signal in ipairs(report.signals) do
