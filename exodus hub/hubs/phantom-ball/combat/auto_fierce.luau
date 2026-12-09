@@ -3,6 +3,7 @@
 
 -- code
 local AutoFierce = {}
+local abilityAPI, latencyAPI
 local utils
 local gameInfo
 local geometry
@@ -13,9 +14,9 @@ local autoSpam
 local generation = 0
 local pending = false
 local lastEpisode, errorAt = 0, -math.huge
-local function enabled() return utils and utils.isActive() and utils.getConfigValue("AutoFierce") == true and gameInfo.areAbilitiesEnabled() end
+local function enabled() return utils and utils.isActive() and utils.getConfigValue("AutoFierce") == true and abilityAPI.areAbilitiesEnabled() end
 local function fierceReady()
-  local ability = gameInfo.getFierceDeflectAbility()
+  local ability = abilityAPI.getFierceDeflectAbility()
   if
     type(ability) ~= "table"
     or type(ability.ActivateAndBlock) ~= "function"
@@ -54,8 +55,9 @@ local function eligible()
     return nil
   end
   local t = geometry.getParryTiming(value, root.Position, {
+    profile = "autoParry",
     factor = 0.3,
-    ping = gameInfo.getAveragePing(),
+    ping = latencyAPI.getAveragePing(),
     frameLead = 1 / 60,
     rootVelocity = root.AssemblyLinearVelocity,
   })
@@ -74,7 +76,7 @@ local function eligible()
   if type(episode) ~= "number" or episode <= lastEpisode then
     return nil
   end
-  local pressAt, accepted = observedCooldown.pressAt, gameInfo.getLastAcceptedDeflectAt()
+  local pressAt, accepted = observedCooldown.pressAt, abilityAPI.getLastAcceptedDeflectAt()
   if type(pressAt) ~= "number" or type(accepted) ~= "number" or math.abs(accepted - pressAt) > 0.01 then
     return nil
   end
@@ -136,6 +138,8 @@ function AutoFierce.setup(deps)
     end
   end
   AutoFierce.teardown()
+
+  abilityAPI, latencyAPI = deps.Abilities, deps.Latency
   utils, gameInfo, geometry, cooldown, remote, autoParry, autoSpam =
     deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.Cooldown, deps.Remote, deps.AutoParry, deps.AutoSpam
   return true
@@ -148,9 +152,12 @@ function AutoFierce.teardown()
   generation += 1
   pending, lastEpisode, errorAt = false, 0, -math.huge
   utils, gameInfo, geometry, cooldown, remote, autoParry, autoSpam = nil, nil, nil, nil, nil, nil, nil
+  abilityAPI, latencyAPI = nil, nil
 end
 AutoFierce.__contract = {
   requires = {
+    Latency = "networklatency",
+    Abilities = "abilities",
     Utils = "utils",
     GameInfo = "gameinfo",
     DeflectGeometry = "deflectgeometry",
@@ -160,8 +167,10 @@ AutoFierce.__contract = {
     AutoSpam = "autospam",
   },
   requiresMethods = {
+    Latency = { "getAveragePing" },
+    Abilities = { "areAbilitiesEnabled", "getLastAcceptedDeflectAt", "getFierceDeflectAbility" },
     Utils = { "isActive", "getConfigValue", "getLocalPlayer", "recordError" },
-    GameInfo = { "getDefenseSnapshot", "getAveragePing", "areAbilitiesEnabled", "getFierceDeflectAbility", "getLastAcceptedDeflectAt" },
+    GameInfo = { "getDefenseSnapshot" },
     DeflectGeometry = { "getParryTiming" },
     Cooldown = { "getDeflectRecoveryState", "observeDeflect" },
     Remote = { "fireFierce" },

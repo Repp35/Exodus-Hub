@@ -3,6 +3,7 @@
 
 -- module
 local AutoDash = {}
+local abilityAPI, motionAPI, matchAPI
 local deflectGeometry
 local utils
 local gameInfo
@@ -39,7 +40,7 @@ end
 local function clashPartner(packetTarget)
   local time = utils.now()
   local physics = deflectGeometry.getDefensePhysics()
-  local context = gameInfo.getClashContext(true)
+  local context = matchAPI.getClashContext(true)
   local snapshot = gameInfo.getSnapshotAt(time)
   if
     not physics
@@ -85,7 +86,7 @@ local function onDash(event)
     or inFlight
     or not utils.isActive()
     or utils.getConfigValue("AutoClashUpDash") ~= true
-    or not gameInfo.areAbilitiesEnabled()
+    or not abilityAPI.areAbilitiesEnabled()
   then
     return
   end
@@ -115,7 +116,7 @@ local function onDash(event)
   if not player or player.UserId ~= event.userId then
     return
   end
-  if event.signalActive ~= true or not gameInfo.isPlayerDashing(player) then
+  if event.signalActive ~= true or not motionAPI.isPlayerDashing(player) then
     return
   end
   local character = player.Character
@@ -155,6 +156,8 @@ function AutoDash.setup(deps)
     return false, "dependências ausentes"
   end
   AutoDash.teardown()
+
+  abilityAPI, motionAPI, matchAPI = deps.Abilities, deps.Motion, deps.MatchState
   deflectGeometry = deps.DeflectGeometry
   utils, gameInfo, dash, movement = deps.Utils, deps.GameInfo, deps.Dash, deps.Movement
   localPlayer, runService = utils.getLocalPlayer(), utils.getRunService()
@@ -182,7 +185,7 @@ function AutoDash.bindCharacter(character)
       return
     end
     lastTickAt = time
-    if not utils.isActive() or utils.getConfigValue("AutoClashUpDash") ~= true or not gameInfo.areAbilitiesEnabled() then
+    if not utils.isActive() or utils.getConfigValue("AutoClashUpDash") ~= true or not abilityAPI.areAbilitiesEnabled() then
       clearExchange()
       return
     end
@@ -224,11 +227,15 @@ function AutoDash.teardown()
     dash.setHandler(nil)
   end
   utils, gameInfo, dash, movement, localPlayer, runService = nil, nil, nil, nil, nil, nil
+  abilityAPI, motionAPI, matchAPI = nil, nil, nil
 end
 
 -- contract
 AutoDash.__contract = {
   requires = {
+    MatchState = "matchstate",
+    Motion = "playermotion",
+    Abilities = "abilities",
     DeflectGeometry = "deflectgeometry",
     Utils = "utils",
     GameInfo = "gameinfo",
@@ -236,6 +243,9 @@ AutoDash.__contract = {
     Movement = "movement",
   },
   requiresMethods = {
+    MatchState = { "getClashContext" },
+    Motion = { "isPlayerDashing" },
+    Abilities = { "areAbilitiesEnabled" },
     DeflectGeometry = { "getDefensePhysics" },
     Utils = {
       "getLocalPlayer",
@@ -246,13 +256,7 @@ AutoDash.__contract = {
       "trackCharacter",
       "untrackCharacter",
     },
-    GameInfo = {
-      "areAbilitiesEnabled",
-      "getClashContext",
-      "getSnapshotAt",
-      "isSnapshotValid",
-      "isPlayerDashing",
-    },
+    GameInfo = { "getSnapshotAt", "isSnapshotValid" },
     Dash = { "setHandler", "tick" },
     Movement = { "upDash" },
   },

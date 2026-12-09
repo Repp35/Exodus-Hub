@@ -4,27 +4,16 @@
 
 -- code
 local Geometry = {}
+local abilityAPI, nativeAPI, latencyAPI
 local gameInfo
+local rules, constants, trajectory
 local players
 local world
 local CONFIG = {
-  WINDOW_BASE = 0.85,
-  WINDOW_SPREAD = 0.65,
-  RANGE_BASE = 8.5,
-  RANGE_BONUS_SPAN = 7.5,
-  RANGE_BONUS_STEP = 0.1125,
   AUTO_PARRY_TRIGGER_PADDING = 0,
-  AP_WINDOW_LOW_SPEED = 0.45,
-  AP_WINDOW_HIGH_SPEED = 0.25,
-  TRAINING_BASE_SPEED = 16,
-  TRAINING_MAX_SPEED = 600,
-  TRAINING_DEFLECT_DISTANCE = 8.5,
   TRAINING_TRIGGER_PADDING = 2,
   TRAINING_MAX_PING = 0.25,
   TRAINING_MAX_LEAD_FACTOR = 0.8,
-  TRAINING_WINDOW_SLOW = 0.85,
-  TRAINING_WINDOW_FAST = 0.2,
-  TRAINING_WINDOW_FACTOR = 0.3,
   FRAME_BASE = 1 / 60,
 }
 
@@ -45,6 +34,8 @@ local function projectParts(range, speed, window, factor, latency, extraRange, l
   return range + extraRange + windowRadius + pingRadius + padding, windowRadius, pingRadius, window * factor + latency * latencyFactor
 end
 function Geometry.setup(deps)
+
+  abilityAPI, nativeAPI, latencyAPI = deps.Abilities, deps.NativeAPI, deps.Latency
   if type(deps) ~= "table" or type(deps.GameInfo) ~= "table" or type(deps.Utils) ~= "table" then
     return false, "GameInfo ou Utils ausente"
   end
@@ -53,28 +44,36 @@ function Geometry.setup(deps)
     return false, "Players ou Workspace ausente"
   end
   gameInfo, players, world = deps.GameInfo, nextPlayers, nextWorld
+  rules, constants, trajectory = deps.Rules, deps.Rules.constants, deps.Trajectory
+  CONFIG.WINDOW_BASE, CONFIG.WINDOW_SPREAD = constants.defense.WINDOW_SLOW, constants.defense.WINDOW_SLOW - constants.defense.WINDOW_FAST
+  CONFIG.RANGE_BASE, CONFIG.RANGE_BONUS_SPAN, CONFIG.RANGE_BONUS_STEP =
+    constants.defense.RANGE_BASE, constants.defense.RANGE_MAX - constants.defense.RANGE_BASE, constants.defense.RANGE_STEP
+  CONFIG.TRAINING_BASE_SPEED, CONFIG.TRAINING_MAX_SPEED = constants.ball.MIN_SPEED, constants.ball.MAX_SPEED
+  CONFIG.TRAINING_DEFLECT_DISTANCE = constants.defense.RANGE_BASE
+  CONFIG.TRAINING_WINDOW_SLOW, CONFIG.TRAINING_WINDOW_FAST = constants.defense.WINDOW_SLOW, constants.defense.WINDOW_FAST
+  CONFIG.TRAINING_WINDOW_FACTOR = constants.parry.DEFAULT_FACTOR
   return true
 end
 function Geometry.getDeflectRangeParameters() return CONFIG.RANGE_BASE, CONFIG.RANGE_BONUS_SPAN, CONFIG.RANGE_BONUS_STEP end
 function Geometry.getDeflectRange()
   local player = players.LocalPlayer
-  return player and gameInfo.getPlayerDeflectRange(player.UserId) or nil
+  return player and abilityAPI.getPlayerDeflectRange(player.UserId) or nil
 end
-function Geometry.getPlayerDeflectRange(id) return gameInfo.getPlayerDeflectRange(id) end
+function Geometry.getPlayerDeflectRange(id) return abilityAPI.getPlayerDeflectRange(id) end
 function Geometry.getPlayerRawRadius(id, speed, includePing)
   local range = Geometry.getPlayerDeflectRange(id)
   if not range then
     return nil
   end
-  local latency = includePing and gameInfo.getAveragePing() or 0
+  local latency = includePing and latencyAPI.getAveragePing() or 0
   if not finite(latency) or latency < 0 then
     latency = 0
   end
   return range + (finite(speed) and math.max(0, speed) * latency or 0)
 end
 function Geometry.getDeflectWindow(speed, includeResilience, playerId)
-  local low, high = gameInfo.getBallSpeedLimits()
-  local gameBall = gameInfo.getDefenseSource()
+  local low, high = nativeAPI.getBallSpeedLimits()
+  local gameBall = nativeAPI.getDefenseSource()
   if not finite(speed) then
     local sync = gameInfo.getSyncData()
     if sync and finite(sync.Speed) then
@@ -84,7 +83,7 @@ function Geometry.getDeflectWindow(speed, includeResilience, playerId)
   if not finite(speed) or high <= low then
     return nil
   end
-  local window = CONFIG.WINDOW_BASE - CONFIG.WINDOW_SPREAD * math.clamp((speed - low) / (high - low), 0, 1)
+  local window = rules.getWindow(speed, low, high, constants.defense.WINDOW_SLOW, constants.defense.WINDOW_FAST)
   local player = playerId and players:GetPlayerByUserId(playerId) or players.LocalPlayer
   local inClash = false
   if gameBall and player and type(gameBall.IsInClash) == "function" then
@@ -107,9 +106,9 @@ function Geometry.getDeflectWindow(speed, includeResilience, playerId)
   return window
 end
 function Geometry.getDefensePhysics()
-  local gameBall = gameInfo.getDefenseSource()
+  local gameBall = nativeAPI.getDefenseSource()
   local player = players.LocalPlayer
-  local ping = gameInfo.getAveragePing()
+  local ping = latencyAPI.getAveragePing()
   if not finite(ping) or ping < 0 then
     ping = 0
   end
@@ -146,21 +145,7 @@ function Geometry.getDeflectGeometry(speed, window, factor, _scaleBase, latencyO
     range = CONFIG.RANGE_BASE
   end
   if window == "ap" then
-    local low, high = gameInfo.getBallSpeedLimits()
-    if not finite(low) or not finite(high) or high <= low then
-      return nil
-    end
-    local fraction = math.clamp((speed - low) / (high - low), 0, 1)
-    local actual = Geometry.getDeflectWindow(speed, includeResilience)
-    if not finite(actual) then
-      return nil
-    end
-    window = math.max(
-      0,
-      actual
-        + (CONFIG.AP_WINDOW_LOW_SPEED - CONFIG.WINDOW_BASE) * (1 - fraction)
-        + (CONFIG.AP_WINDOW_HIGH_SPEED - (CONFIG.WINDOW_BASE - CONFIG.WINDOW_SPREAD)) * fraction
-    )
+    window = Geometry.getAutoParryWindow(speed)
   elseif not finite(window) then
     window = Geometry.getDeflectWindow(speed, includeResilience)
     if finite(window) then
@@ -172,7 +157,7 @@ function Geometry.getDeflectGeometry(speed, window, factor, _scaleBase, latencyO
     window = window * (finite(options.windowScale) and math.max(0, options.windowScale) or 1)
     window += finite(options.windowOffset) and options.windowOffset or 0
     if options.speedWindowBonus == true then
-      local low, high = gameInfo.getBallSpeedLimits()
+      local low, high = nativeAPI.getBallSpeedLimits()
       if finite(low) and finite(high) and high > low then
         window += CONFIG.WINDOW_SPREAD * 0.20 * math.clamp((speed - low) / (high - low), 0, 1)
       end
@@ -181,7 +166,7 @@ function Geometry.getDeflectGeometry(speed, window, factor, _scaleBase, latencyO
   if not finite(window) or window < 0 then
     return nil
   end
-  local latency = options.ping == false and 0 or (finite(latencyOverride) and latencyOverride or gameInfo.getAveragePing())
+  local latency = options.ping == false and 0 or (finite(latencyOverride) and latencyOverride or latencyAPI.getAveragePing())
   if not finite(latency) or latency < 0 then
     latency = 0
   end
@@ -204,51 +189,115 @@ function Geometry.getDeflectGeometry(speed, window, factor, _scaleBase, latencyO
     windowFactor = factor,
   }
 end
+function Geometry.getAutoParryWindow(speed, playerId)
+  local low, high = nativeAPI.getBallSpeedLimits()
+  local window = rules.getWindow(speed, low, high, constants.parry.WINDOW_SLOW, constants.parry.WINDOW_FAST)
+  if not finite(window) then
+    return nil
+  end
+  local source = nativeAPI.getDefenseSource()
+  local player = playerId and players:GetPlayerByUserId(playerId) or players.LocalPlayer
+  if source and player and type(source.IsInClash) == "function" and source:IsInClash(player) then
+    local native = Geometry.getDeflectWindow(speed, false, playerId)
+    if finite(native) and native > 0 then
+      window = math.min(window, native)
+    end
+  end
+  return window
+end
 function Geometry.getAutoParryGeometry(speed, factor, frameLead, latencyOverride, playerId)
   if not validBallSpeed(speed) then
     return nil
   end
-  local low, high = gameInfo.getBallSpeedLimits()
-  if not finite(low) or not finite(high) or high <= low then
+  local window = Geometry.getAutoParryWindow(speed, playerId)
+  if not finite(window) or window <= 0 then
     return nil
   end
-  local window = Geometry.getDeflectWindow(speed, false, playerId)
   local range = playerId and Geometry.getPlayerDeflectRange(playerId) or Geometry.getDeflectRange()
-  if not finite(range) or range <= 0 then
-    range = CONFIG.RANGE_BASE
-  end
-  if not finite(window) or window < 0 then
-    return nil
-  end
-  local latency = finite(latencyOverride) and math.max(0, latencyOverride) or gameInfo.getAveragePing()
-  if not finite(latency) then
-    latency = 0
-  end
-  local factorValue = finite(factor) and math.clamp(factor, 0, 1) or 0.3
-  local frame = finite(frameLead) and math.clamp(frameLead, 0, 0.15) or 1 / 60
-  local networkLead = latency + frame
-  local lead = latency + math.min(window * factorValue + frame, window * 0.95)
+  range = finite(range) and range > 0 and range or CONFIG.RANGE_BASE
+  local ping = finite(latencyOverride) and math.max(0, latencyOverride) or latencyAPI.getAveragePing()
+  ping = finite(ping) and math.max(0, ping) or 0
+  factor = finite(factor) and math.clamp(factor, 0, constants.parry.MAX_FACTOR) or constants.parry.DEFAULT_FACTOR
+  local frame = finite(frameLead) and math.clamp(frameLead, 0, 0.15) or 0
+  local lead = ping + window * factor + frame
   return {
-    fullRadius = range + CONFIG.AUTO_PARRY_TRIGGER_PADDING + speed * lead,
+    fullRadius = range + speed * lead,
     pureRadius = CONFIG.RANGE_BASE,
     noWindowParryRadius = range,
     resilienceBonus = range - CONFIG.RANGE_BASE,
-    pingRadius = speed * latency,
+    pingRadius = speed * ping,
     deflectWindow = window,
     effectiveWindow = lead,
     leadTime = lead,
-    serverLeadTime = window + latency,
-    windowFactor = factorValue,
-    triggerPadding = CONFIG.AUTO_PARRY_TRIGGER_PADDING,
-    networkLead = networkLead,
-    uplinkLead = latency,
+    serverLeadTime = window + ping,
+    windowFactor = factor,
+    triggerPadding = 0,
+    networkLead = ping + frame,
+    uplinkLead = ping,
     frameLead = frame,
     autoParry = true,
-    killRadius = 4,
+    killRadius = constants.defense.KILL_RADIUS,
   }
+end
+function Geometry.getAutoParryTiming(value, own, options)
+  options = type(options) == "table" and options or EMPTY_OPTIONS
+  if type(value) ~= "table" or not vector(own) or not vector(value.position) then
+    return nil
+  end
+  local speed = value.syncSpeed or value.speed
+  if not validBallSpeed(speed) or speed < constants.ball.MIN_SPEED then
+    return nil
+  end
+  local ping = finite(options.ping) and math.max(0, options.ping) or latencyAPI.getAveragePing()
+  local factor = finite(options.factor) and math.clamp(options.factor, 0, constants.parry.MAX_FACTOR) or constants.parry.DEFAULT_FACTOR
+  local training = value.mode == "training"
+  local result
+  if training then
+    local window = gameInfo.getTrainingWindow(speed)
+    if not finite(window) or window <= 0 then
+      return nil
+    end
+    local frame = finite(options.frameLead) and math.clamp(options.frameLead, 0, 0.15) or 0
+    result = {
+      noWindowParryRadius = CONFIG.RANGE_BASE,
+      deflectWindow = window,
+      windowFactor = factor,
+      effectiveWindow = window * factor + ping + frame,
+      uplinkLead = ping,
+      frameLead = frame,
+      training = true,
+    }
+  else
+    result = Geometry.getAutoParryGeometry(speed, factor, options.frameLead, ping, options.playerId)
+  end
+  if not result then
+    return nil
+  end
+  local delta = value.position - own
+  local distance, closing = delta.Magnitude, speed
+  local ownVelocity = vector(options.rootVelocity) and options.rootVelocity or Vector3.zero
+  if vector(value.velocity) then
+    closing = distance > 0.001 and -(value.velocity - ownVelocity):Dot(delta) / distance or speed
+  end
+  if not finite(closing) then
+    return nil
+  end
+  local radius, lead = result.noWindowParryRadius, result.effectiveWindow
+  local entry = closing > 0 and math.max(0, distance - radius) / closing or (distance <= radius and 0 or math.huge)
+  result.speed, result.distance, result.closingSpeed = speed, distance, closing
+  result.fullRadius = radius + math.max(0, closing) * lead
+  result.triggerDistance, result.timeToRange = result.fullRadius, entry
+  result.timeToTrigger, result.ready = math.max(0, entry - lead), distance <= radius or (closing > 0 and distance <= result.fullRadius)
+  result.approaching = closing > 0
+  result.killRadius = constants.defense.KILL_RADIUS
+  result.timeToKill = closing > 0 and math.max(0, distance - result.killRadius) / closing or math.huge
+  return result
 end
 function Geometry.getParryTiming(value, own, options)
   options = type(options) == "table" and options or EMPTY_OPTIONS
+  if options.profile == "autoParry" then
+    return Geometry.getAutoParryTiming(value, own, options)
+  end
   if type(value) ~= "table" or not vector(value.position) or not vector(own) or not vector(value.velocity) then
     return nil
   end
@@ -256,7 +305,7 @@ function Geometry.getParryTiming(value, own, options)
   if not validBallSpeed(speed) or speed < (value.mode == "training" and 1 or 16) then
     return nil
   end
-  local ping = finite(options.ping) and math.max(0, options.ping) or gameInfo.getAveragePing()
+  local ping = finite(options.ping) and math.max(0, options.ping) or latencyAPI.getAveragePing()
   local factor = finite(options.factor) and math.max(0, options.factor) or 1
   local training = value.mode == "training"
   local window = finite(options.window) and math.max(0, options.window) or nil
@@ -386,12 +435,17 @@ end
 function Geometry.getGuaranteedRadius(value, speed, ping) return value.noWindowParryRadius + math.max(0, speed) * math.max(0, ping) end
 function Geometry.withAutoParryFactor(value, factor, closingSpeed, ping)
   local result = table.clone(value)
-  local uplink = finite(value.uplinkLead) and value.uplinkLead or ping
-  local frame = finite(value.frameLead) and value.frameLead or math.max(0, (value.networkLead or 0) - uplink)
-  result.windowFactor = factor
-  result.effectiveWindow = uplink + math.min(value.deflectWindow * factor + frame, value.deflectWindow * 0.95)
+  result.windowFactor = math.clamp(factor, 0, constants.parry.MAX_FACTOR)
+  result.effectiveWindow = (value.uplinkLead or ping or 0) + value.deflectWindow * result.windowFactor + (value.frameLead or 0)
   result.leadTime = result.effectiveWindow
-  result.fullRadius = value.noWindowParryRadius + (value.triggerPadding or 0) + math.max(0, closingSpeed) * result.effectiveWindow
+  result.fullRadius = value.noWindowParryRadius + math.max(0, closingSpeed) * result.effectiveWindow
+  result.triggerDistance = result.fullRadius
+  if finite(value.timeToRange) then
+    result.timeToTrigger = math.max(0, value.timeToRange - result.effectiveWindow)
+  end
+  if finite(value.distance) then
+    result.ready = value.distance <= value.noWindowParryRadius or (closingSpeed > 0 and value.distance <= result.fullRadius)
+  end
   return result
 end
 function Geometry.getTrainingTrigger(value, closingSpeed, ping, frameAllowance, retryFactor)
@@ -402,73 +456,8 @@ function Geometry.getTrainingTrigger(value, closingSpeed, ping, frameAllowance, 
   local lead = math.min(value.deflectWindow * CONFIG.TRAINING_MAX_LEAD_FACTOR, value.effectiveWindow + latency + CONFIG.FRAME_BASE + frameAllowance)
   return value.noWindowParryRadius + CONFIG.TRAINING_TRIGGER_PADDING + math.max(0, closingSpeed) * lead
 end
-function Geometry.getTrajectory(position, velocity, rootPosition, nominalSpeed, geometry, rangeOverride, rootVelocity)
-  local delta = rootPosition - position
-  local distance = delta.Magnitude
-  local ballVelocity = velocity
-  if finite(nominalSpeed) and nominalSpeed > 0 and ballVelocity.Magnitude > nominalSpeed * 1.1 then
-    ballVelocity = ballVelocity.Unit * nominalSpeed * 1.1
-  end
-  if typeof(rootVelocity) ~= "Vector3" or not finite(rootVelocity.X) or not finite(rootVelocity.Y) or not finite(rootVelocity.Z) then
-    rootVelocity = Vector3.zero
-  end
-  local relative = ballVelocity - rootVelocity
-  local closing = distance > 0 and relative:Dot(delta) / distance or 0
-  if not finite(closing) then
-    closing = 0
-  end
-  local padding = finite(geometry.triggerPadding) and math.max(0, geometry.triggerPadding) or 0
-  local range = rangeOverride or (geometry.noWindowParryRadius + padding)
-  local threshold = range + math.max(0, closing) * geometry.effectiveWindow
-  local entry = math.huge
-  local c = delta:Dot(delta) - range * range
-  if c <= 0 then
-    entry = 0
-  else
-    local a = relative:Dot(relative)
-    local b = delta:Dot(relative)
-    if a > 0.000001 and b > 0 then
-      local discriminant = b * b - a * c
-      if discriminant >= 0 then
-        entry = c / (b + math.sqrt(discriminant))
-      end
-    end
-  end
-  return distance, closing, threshold, entry
-end
-function Geometry.getDanger(position, velocity, targetPosition, speed, range, responseTime, targetVelocity)
-  if not vector(position) or not vector(velocity) or not vector(targetPosition) or not validBallSpeed(speed) then
-    return nil
-  end
-  if not finite(range) or range <= 0 or not finite(responseTime) or responseTime < 0 then
-    return nil
-  end
-  local g = { noWindowParryRadius = range, effectiveWindow = responseTime }
-  local distance, closing, _, entry = Geometry.getTrajectory(position, velocity, targetPosition, speed, g, range, targetVelocity)
-  local ballVelocity = velocity
-  if speed > 0 and ballVelocity.Magnitude > speed * 1.1 then
-    ballVelocity = ballVelocity.Unit * speed * 1.1
-  end
-  local relative = ballVelocity - (vector(targetVelocity) and targetVelocity or Vector3.zero)
-  local delta = targetPosition - position
-  local squaredSpeed = relative:Dot(relative)
-  local closestAt = squaredSpeed > 0.000001 and math.max(0, delta:Dot(relative) / squaredSpeed) or 0
-  local closestDistance = (delta - relative * closestAt).Magnitude
-  local alignment = distance > 0 and squaredSpeed > 0.000001 and math.clamp(closing / math.sqrt(squaredSpeed), -1, 1) or 0
-  local score = entry == 0 and 100 or (finite(entry) and responseTime > 0 and 100 * math.clamp(1 - entry / (2 * responseTime), 0, 1) or 0)
-  return {
-    score = score,
-    ready = entry == 0 or (closing > 0 and entry <= responseTime),
-    distance = distance,
-    closingSpeed = closing,
-    entryTime = entry,
-    responseTime = responseTime,
-    alignment = alignment,
-    closestDistance = closestDistance,
-    closestAt = closestAt,
-    range = range,
-  }
-end
+function Geometry.getTrajectory(...) return trajectory.getTrajectory(...) end
+function Geometry.getDanger(...) return trajectory.getDanger(...) end
 function Geometry.getTrainingLatency(ping) return finite(ping) and math.clamp(ping, 0, CONFIG.TRAINING_MAX_PING) or 0 end
 function Geometry.getProjectedTriggerRadius(value, closingSpeed) return Geometry.getProjectedDeflectRadius(value, closingSpeed) + (value.triggerPadding or 0) end
 function Geometry.addLatencyRadius(range, speed, latency) return range + math.max(0, speed) * math.max(0, latency) end
@@ -508,17 +497,23 @@ end
 function Geometry.getKillRadius(value) return type(value) == "table" and finite(value.killRadius) and value.killRadius or 4 end
 Geometry.__contract = {
   access = { default = "internal.read" },
-  requires = { GameInfo = "gameinfo", Utils = "utils" },
+  requires = {
+    Latency = "networklatency",
+    NativeAPI = "nativeapi",
+    Abilities = "abilities",
+    GameInfo = "gameinfo",
+    Utils = "utils",
+    Rules = "rules",
+    Trajectory = "trajectory",
+  },
+  requiresData = { Rules = { "constants" } },
   requiresMethods = {
-    GameInfo = {
-      "getPlayerDeflectRange",
-      "getDefenseSource",
-      "getBallSpeedLimits",
-      "getSyncData",
-      "getAveragePing",
-      "getSnapshotAt",
-      "isSnapshotValid",
-    },
+    Latency = { "getAveragePing" },
+    NativeAPI = { "getBallSpeedLimits", "getDefenseSource" },
+    Abilities = { "getPlayerDeflectRange" },
+    Rules = { "getWindow" },
+    Trajectory = { "getTrajectory", "getDanger" },
+    GameInfo = { "getSnapshotAt", "getSyncData", "getTrainingWindow", "isSnapshotValid" },
     Utils = { "getPlayers", "getWorkspace" },
   },
   provides = {
@@ -531,6 +526,8 @@ Geometry.__contract = {
     "getDefensePhysics",
     "getDeflectGeometry",
     "getAutoParryGeometry",
+    "getAutoParryWindow",
+    "getAutoParryTiming",
     "getParryTiming",
     "getProjectedDeflectRadius",
     "getTrainingGeometry",

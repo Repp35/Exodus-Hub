@@ -3,9 +3,13 @@
 
 -- code
 local BallSync = {}
-function BallSync.setup() return true end
+local constants
+function BallSync.setup(deps)
+  constants = deps.Rules.constants
+  return true
+end
 local function finite(value) return type(value) == "number" and value == value and value > -math.huge and value < math.huge end
-local function validBallSpeed(value) return finite(value) and value >= 0 and value <= 1000 end
+local function validBallSpeed(value) return finite(value) and value >= 0 and value <= constants.ball.MAX_VALID_SPEED end
 local function finiteVector(value) return typeof(value) == "Vector3" and finite(value.X) and finite(value.Y) and finite(value.Z) end
 function BallSync.create(deps)
   local Sync = {}
@@ -279,7 +283,7 @@ function BallSync.create(deps)
         return false
       end
       local now = entry.serverNow and entry.serverNow()
-      return finite(now) and now - sample.serverTime >= -0.02 and now - sample.serverTime <= 0.25
+      return finite(now) and now - sample.serverTime >= -constants.ball.FUTURE_TOLERANCE and now - sample.serverTime <= constants.ball.PROJECTION_AGE
     end
     local function receive(sample, ...)
       if
@@ -338,6 +342,6 @@ function BallSync.create(deps)
   function Sync.getReceivedAt() return syncReceivedAt end
   return Sync
 end
-BallSync.__contract = { provides = { "setup", "create" }, requires = {} }
+BallSync.__contract = { provides = { "setup", "create" }, requires = { Rules = "rules" }, requiresData = { Rules = { "constants" } } }
 
 return BallSync

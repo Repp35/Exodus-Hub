@@ -4,6 +4,7 @@
 -- module
 local inputState
 local AutoSpam = {}
+local motionAPI, nativeAPI, latencyAPI
 local utils
 local gameInfo
 local clashStatsModule
@@ -45,7 +46,7 @@ local function snapshotSpeed(s)
   return finite(speed) and speed >= 0 and speed <= 1000 and speed or nil
 end
 local function networkLatency()
-  local ping = gameInfo.getAveragePing()
+  local ping = latencyAPI.getAveragePing()
   return finite(ping) and math.clamp(ping * 0.5, 0, 0.25) or 0
 end
 local function frameLead(state) return math.clamp(state.frameInterval or 1 / 60, 1 / 240, 0.05) end
@@ -54,7 +55,7 @@ local function playerIsAlive(id)
   return humanoid ~= nil and finite(humanoid.Health) and humanoid.Health > 0
 end
 local function playerPosition(id)
-  local position = id and gameInfo.getPlayerMotion(id)
+  local position = id and motionAPI.getPlayerMotion(id)
   return vector(position) and position or nil
 end
 local function nearPartner(state, id, limit)
@@ -187,7 +188,7 @@ local function geometry(state, s, factor)
   if not g or not finite(g.effectiveWindow) or not finite(g.noWindowParryRadius) then
     return nil
   end
-  local low, high = gameInfo.getBallSpeedLimits()
+  local low, high = nativeAPI.getBallSpeedLimits()
   local result = deflectGeometry.withSpeedWindowBonus(g, speed, low, high, key)
   if memo then
     memo[key] = result
@@ -205,7 +206,7 @@ local function opponentDistanceLimit(state, s, partner)
   end
   local factor = utils.getConfigValue("AutoParryWindowFactor")
   factor = finite(factor) and math.clamp(factor, 0, 1) or 0.3
-  local own = deflectGeometry.getAutoParryGeometry(speed, factor, frameLead(state), gameInfo.getAveragePing())
+  local own = deflectGeometry.getAutoParryGeometry(speed, factor, frameLead(state), latencyAPI.getAveragePing())
   local radius = own and own.fullRadius
   local result = finite(radius) and radius >= 0 and math.max(10, radius) or 0
   if memo then
@@ -351,7 +352,7 @@ local function autoStop(state, s, time)
     return reason
   end
   local speed = snapshotSpeed(s) or 0
-  local low, high = gameInfo.getBallSpeedLimits()
+  local low, high = nativeAPI.getBallSpeedLimits()
   local progress = finite(low) and finite(high) and high > low and math.clamp((speed - low) / (high - low), 0, 1) or 0
   local other = playerPosition(state.partner)
   local near = other and (other - state.root.Position).Magnitude <= 10 + 6 * progress
@@ -578,6 +579,8 @@ local function detach(reason)
   disconnectPool(state, state.connections)
 end
 function AutoSpam.setup(deps)
+
+  motionAPI, nativeAPI, latencyAPI = deps.Motion, deps.NativeAPI, deps.Latency
   inputState = deps.InputState
   if type(deps) ~= "table" or not deps.Utils or not deps.GameInfo or not deps.ClashStats or not deps.Cooldown or not deps.DeflectGeometry then
     return false, "dependências ausentes"
@@ -681,6 +684,7 @@ function AutoSpam.teardown()
   detach("teardown")
   utils, gameInfo, clashStatsModule, cooldownInfo, deflectGeometry = nil, nil, nil, nil, nil
   players, runService, localPlayer = nil, nil, nil
+  motionAPI, nativeAPI, latencyAPI = nil, nil, nil
 end
 function AutoSpam.onBallSync(data)
   local state = current
@@ -791,7 +795,7 @@ function AutoSpam.getTargetSwitch()
   }
 end
 function AutoSpam.getDashData()
-  local dashing, speed, duration = gameInfo.getLocalDashState()
+  local dashing, speed, duration = motionAPI.getLocalDashState()
   return { dashing = dashing == true, speed = speed or 120, duration = duration or 0.2, windowFactor = 1 }
 end
 function AutoSpam.getStatus()
@@ -827,6 +831,9 @@ end
 AutoSpam.__contract = {
   access = { methods = { canSend = "combat.runtime", canSendManual = "combat.runtime", stopSpam = "combat.runtime" } },
   requires = {
+    Latency = "networklatency",
+    NativeAPI = "nativeapi",
+    Motion = "playermotion",
     InputState = "inputstate",
     DeflectGeometry = "deflectgeometry",
     Utils = "utils",
@@ -835,6 +842,9 @@ AutoSpam.__contract = {
     Cooldown = "cooldown",
   },
   requiresMethods = {
+    Latency = { "getAveragePing" },
+    NativeAPI = { "getBallSpeedLimits" },
+    Motion = { "getPlayerMotion", "getLocalDashState" },
     InputState = { "isManualSpamActive", "setAutoSpamActive" },
     DeflectGeometry = {
       "getAutoParryGeometry",
@@ -855,17 +865,7 @@ AutoSpam.__contract = {
       "untrackCharacter",
       "recordTransition",
     },
-    GameInfo = {
-      "getPlayers",
-      "getPlayerParts",
-      "getSnapshotAt",
-      "isSnapshotValid",
-      "getPlayerMotion",
-      "getLocalDashState",
-      "getBallFrozen",
-      "getAveragePing",
-      "getBallSpeedLimits",
-    },
+    GameInfo = { "getBallFrozen", "getPlayerParts", "getPlayers", "getSnapshotAt", "isSnapshotValid" },
     Cooldown = { "getDeflectCooldownState" },
     ClashStats = { "getStatus", "begin", "finish", "observe", "freeze", "get", "waitForNextClash" },
   },

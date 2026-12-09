@@ -2,22 +2,20 @@
 --!optimize 2
 
 local Training = {}
-local lifetime
+local lifetime, native, constants, rules
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
 local function vector(value) return typeof(value) == "Vector3" and finite(value.X) and finite(value.Y) and finite(value.Z) end
 local function validRemote(value) return value and (value:IsA("RemoteEvent") or value:IsA("UnreliableRemoteEvent")) and value.Parent ~= nil end
 function Training.setup(deps)
-  lifetime = deps.Lifetime
+  lifetime, native, constants, rules = deps.Lifetime, deps.Native, deps.Rules.constants, deps.Rules
   return true
 end
 function Training.create(deps)
   local api, records, areas, observers = {}, {}, {}, {}
   local utils, world, players, registry = deps.utils, deps.world, deps.players, deps.registry
-  local storage = utils.getReplicatedStorage()
   local collection = game:GetService("CollectionService")
   local scope = lifetime.scope()
-  local sourceModule, source, dataModule, data
   local searchAt, round = 0, 0
   local remotes, event, stateRemote, remoteScope
   local cleanup = { Disconnect = scope.destroy }
@@ -31,19 +29,7 @@ function Training.create(deps)
     table.clear(records)
     table.clear(areas)
   end)
-  local function shared()
-    local module = child(child(storage, "Training"), "TrainingShared")
-    if module ~= sourceModule then
-      sourceModule, source, searchAt = module, nil, 0
-    end
-    if module and not source then
-      local ok, result = pcall(require, module)
-      if ok and type(result) == "table" then
-        source = result
-      end
-    end
-    return source
-  end
+  local function shared() return native.load("Training", "TrainingShared") end
   local function recordFor(model)
     if typeof(model) ~= "Instance" or not model:IsDescendantOf(world) then
       return nil
@@ -62,7 +48,7 @@ function Training.create(deps)
   end
   local function discover()
     local time = os.clock()
-    local native = shared()
+    local sharedSource = shared()
     if time < searchAt then
       return
     end
@@ -79,7 +65,7 @@ function Training.create(deps)
       end
     end
     if type(collection.GetTagged) == "function" then
-      for _, model in ipairs(collection:GetTagged(native and native.Tag or "TrainingArea")) do
+      for _, model in ipairs(collection:GetTagged(sharedSource and sharedSource.Tag or "TrainingArea")) do
         add(model)
       end
     end
@@ -94,17 +80,7 @@ function Training.create(deps)
     end
   end
   local function getLives(player)
-    local sharedRoot, ts = child(storage, "Shared"), child(storage, "TS")
-    local module = child(ts, "GameData") or child(child(sharedRoot, "Core"), "GameData")
-    if module ~= dataModule then
-      dataModule, data = module, nil
-    end
-    if module and not data then
-      local ok, result = pcall(require, module)
-      if ok and type(result) == "table" then
-        data = result.GameData
-      end
-    end
+    local data = native.load("Core", "GameData", "GameData")
     if data and type(data.GetFallback) == "function" then
       local ok, value = pcall(data.GetFallback, data, player, "Lives", 0)
       if ok and finite(value) then
@@ -231,8 +207,9 @@ function Training.create(deps)
     notify(record)
   end
   function api.bind()
-    local nextRemotes = child(child(storage, "Training"), "Remotes")
-    local nextEvent, nextState = child(nextRemotes, "Event"), child(nextRemotes, "BallState")
+    local nextEvent = native.getRemote("training", "Event")
+    local nextState = native.getRemote("training", "BallState") or native.getRemote("training", "BallState", "UnreliableRemoteEvent")
+    local nextRemotes = nextEvent and nextEvent.Parent or (nextState and nextState.Parent)
     nextEvent = validRemote(nextEvent) and nextEvent or nil
     nextState = validRemote(nextState) and nextState or nil
     if remotes == nextRemotes and event == nextEvent and stateRemote == nextState and remoteScope then
@@ -292,7 +269,7 @@ function Training.create(deps)
     if not api.getArea() then
       return false, "fora da arena de treino"
     end
-    local endpoint, camera = child(child(child(storage, "Training"), "Remotes"), "Block"), world.CurrentCamera
+    local endpoint, camera = native.getRemote("training", "Block"), world.CurrentCamera
     if not endpoint or not endpoint:IsA("RemoteEvent") or not camera then
       return false, "bloqueio de treino indisponível"
     end
@@ -300,22 +277,24 @@ function Training.create(deps)
     return true
   end
   function api.getWindow(speed)
-    local native = shared()
-    if native and type(native.GetBlockWindow) == "function" then
-      local ok, value = pcall(native.GetBlockWindow, speed)
+    local sharedSource = shared()
+    if sharedSource and type(sharedSource.GetBlockWindow) == "function" then
+      local ok, value = pcall(sharedSource.GetBlockWindow, speed)
       if ok and finite(value) and value > 0 then
         return value
       end
     end
-    return 0.85 - 0.65 * math.clamp((speed - 16) / 584, 0, 1)
+    local defense, ball = constants.defense, constants.ball
+    return rules.getWindow(speed, ball.MIN_SPEED, ball.MAX_SPEED, defense.WINDOW_SLOW, defense.WINDOW_FAST)
   end
   function api.destroy() scope.destroy() end
   return api
 end
 Training.__contract = {
   provides = { "setup", "create" },
-  requires = { Lifetime = "lifetime" },
-  requiresMethods = { Lifetime = { "scope" } },
+  requires = { Lifetime = "lifetime", Native = "nativeapi", Rules = "rules" },
+  requiresMethods = { Lifetime = { "scope" }, Native = { "load", "getRemote" }, Rules = { "getWindow" } },
+  requiresData = { Rules = { "constants" } },
 }
 
 return Training

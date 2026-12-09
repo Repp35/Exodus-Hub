@@ -3,14 +3,12 @@
 
 -- module
 local Remote = {}
+local abilityAPI
 local gameInfo
+local native
 local utils
 local epoch = 0
-local keybindObject
-local keybindScript
 local inputService
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Players = game:GetService("Players")
 
 -- configuration
 local CONFIG = {
@@ -29,7 +27,9 @@ function Remote.setup(deps)
     return false, "dependência inválida: Utils"
   end
   Remote.teardown()
-  gameInfo, utils = deps.GameInfo, deps.Utils
+
+  abilityAPI = deps.Abilities
+  gameInfo, utils, native = deps.GameInfo, deps.Utils, deps.Native
   return true
 end
 
@@ -56,32 +56,7 @@ local function allowed(guard)
   return result ~= nil and result ~= false
 end
 local directSequence = math.random(0, 65535)
-local function directRemote()
-  local env = type(getrenv) == "function" and getrenv() or nil
-  local globals = type(env) == "table" and rawget(env, "_G")
-  local remote = type(globals) == "table" and rawget(globals, "pbq") or nil
-  if typeof(remote) == "Instance" and remote:IsA("RemoteEvent") and remote.Parent ~= nil then
-    local unreliable = rawget(globals, "did2u")
-    if typeof(unreliable) ~= "Instance" or not unreliable:IsA("UnreliableRemoteEvent") or unreliable.Parent ~= remote then
-      unreliable = remote:FindFirstChild("u")
-    end
-    return remote, unreliable
-  end
-  local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-  local player = Players.LocalPlayer
-  remote = remotes and player and remotes:FindFirstChild("pu_" .. player.UserId)
-  if not remote and remotes then
-    for _, candidate in ipairs(remotes:GetChildren()) do
-      if candidate.Name == "" and candidate:IsA("RemoteEvent") and candidate:FindFirstChild("u") then
-        remote = candidate
-        break
-      end
-    end
-  end
-  if remote and remote:IsA("RemoteEvent") then
-    return remote, remote:FindFirstChild("u")
-  end
-end
+local function directRemote() return native.getDeflectRemotes() end
 local function resendDirect(owner, remote, unreliable, guard, packet)
   if epoch == owner and gameInfo and unreliable.Parent == remote and remote.Parent ~= nil and allowed(guard) then
     pcall(unreliable.FireServer, unreliable, packet)
@@ -102,7 +77,7 @@ local function fireDirect(guard, context)
   if not remote then
     return false, "Remote de Deflect indisponível"
   end
-  local ability = gameInfo.getDeflectAbility()
+  local ability = abilityAPI.getDeflectAbility()
   if ability and type(ability.SendPress) == "function" then
     if not allowed(guard) then
       return false, "Deflect cancelado"
@@ -143,7 +118,7 @@ local function fireDirect(guard, context)
   return true
 end
 local function configuredInput()
-  local ability = gameInfo.getDeflectAbility()
+  local ability = abilityAPI.getDeflectAbility()
   if ability and type(ability.GetKeybindBySlotID) == "function" then
     local binding = ability:GetKeybindBySlotID()
     if binding then
@@ -155,20 +130,7 @@ local function configuredInput()
       end
     end
   end
-  do
-    local shared, ts = ReplicatedStorage:FindFirstChild("Shared"), ReplicatedStorage:FindFirstChild("TS")
-    local core = shared and shared:FindFirstChild("Core")
-    local module = (ts and ts:FindFirstChild("KeybindObject")) or (core and core:FindFirstChild("KeybindObject"))
-    if module ~= keybindScript then
-      keybindScript, keybindObject = module, nil
-    end
-    if not keybindObject and module and module:IsA("ModuleScript") then
-      local ok, value = pcall(require, module)
-      if ok and type(value) == "table" and type(value.KeybindObject) == "table" then
-        keybindObject = value.KeybindObject
-      end
-    end
-  end
+  local keybindObject = native.load("Core", "KeybindObject", "KeybindObject")
   if keybindObject and type(keybindObject.Get) == "function" then
     local binding = keybindObject:Get("Blocking")
     if binding then
@@ -219,7 +181,7 @@ local function dispatchParry(info, guard, context, native, checked)
   if method == "Direct" then
     return fireDirect(guard, context)
   end
-  local ability = info.getDeflectAbility()
+  local ability = abilityAPI.getDeflectAbility()
   if not allowed(guard) then
     return false, "Deflect cancelado"
   end
@@ -228,7 +190,7 @@ local function dispatchParry(info, guard, context, native, checked)
   end
   if checked then
     local nativeBefore = ability.LastDeflectCallAt
-    local before = info.getDeflectCallStamp(ability)
+    local before = abilityAPI.getDeflectCallStamp(ability)
     local clicks = type(ability.ClickInstances) == "table" and #ability.ClickInstances
     local result = ability:Deflect()
     if result == false then
@@ -237,7 +199,7 @@ local function dispatchParry(info, guard, context, native, checked)
     if clicks and type(ability.ClickInstances) == "table" and #ability.ClickInstances <= clicks then
       return false, "Deflect recusado pelo limite de cliques"
     end
-    local after = info.getDeflectCallStamp(ability)
+    local after = abilityAPI.getDeflectCallStamp(ability)
     if type(nativeBefore) == "number" or type(ability.LastDeflectCallAt) == "number" then
       if ability.LastDeflectCallAt == nativeBefore then
         return false, "Deflect recusado pelo cliente"
@@ -267,36 +229,36 @@ end
 function Remote.fireNativeParry(guard) return dispatchParry(gameInfo, guard, {}, true) end
 function Remote.fireParry(_flag, callerGuard) return Remote.prepareParry(callerGuard)() end
 function Remote.fireCheckedParry(guard) return dispatchParry(gameInfo, guard, {}, false, true) end
-function Remote.fireDark(eventId, cameraFrame) return send(gameInfo and gameInfo.getDarkSealAbility(), CONFIG.DARK_METHOD, eventId, cameraFrame) end
+function Remote.fireDark(eventId, cameraFrame) return send(gameInfo and abilityAPI.getDarkSealAbility(), CONFIG.DARK_METHOD, eventId, cameraFrame) end
 function Remote.fireFierce(guard)
   local owner = epoch
-  local ability = gameInfo and gameInfo.getFierceDeflectAbility()
+  local ability = gameInfo and abilityAPI.getFierceDeflectAbility()
   if owner ~= epoch or not gameInfo or not allowed(guard) then
     return false, "Fierce cancelado"
   end
   return send(ability, CONFIG.FIERCE_METHOD)
 end
-function Remote.fireDash() return send(gameInfo and gameInfo.getDashAbility(), CONFIG.DASH_METHOD) end
+function Remote.fireDash() return send(gameInfo and abilityAPI.getDashAbility(), CONFIG.DASH_METHOD) end
 function Remote.teardown()
   epoch += 1
-  keybindObject, keybindScript, inputService, gameInfo, utils = nil, nil, nil, nil, nil
+  native, inputService, gameInfo, utils = nil, nil, nil, nil
+  abilityAPI = nil
   return true
 end
 
 -- contract
 Remote.__contract = {
-  requires = { GameInfo = "gameinfo", Utils = "utils" },
+  requires = {
+    Abilities = "abilities",
+    GameInfo = "gameinfo",
+    Utils = "utils",
+    Native = "nativeapi",
+  },
   requiresMethods = {
+    Abilities = { "getDeflectAbility", "getDeflectCallStamp", "getDashAbility", "getFierceDeflectAbility", "getDarkSealAbility" },
+    Native = { "getDeflectRemotes", "load" },
     Utils = { "getConfigValue" },
-    GameInfo = {
-      "isTrainingArea",
-      "fireTrainingParry",
-      "getDeflectAbility",
-      "getDeflectCallStamp",
-      "getDarkSealAbility",
-      "getFierceDeflectAbility",
-      "getDashAbility",
-    },
+    GameInfo = { "fireTrainingParry", "isTrainingArea" },
   },
   provides = {
     "setup",

@@ -3,8 +3,8 @@
 
 -- module
 local ClashStats = {}
+local motionAPI, matchAPI
 local utils
-local gameInfo
 local players
 local localPlayer
 local deflectGeometry
@@ -36,14 +36,16 @@ end
 
 -- lifecycle
 function ClashStats.setup(deps)
-  if type(deps) ~= "table" or type(deps.Utils) ~= "table" or type(deps.GameInfo) ~= "table" then
+  if type(deps) ~= "table" or type(deps.Utils) ~= "table" or type(deps.Motion) ~= "table" then
     return false, "dependências ausentes"
   end
   if type(deps.DeflectGeometry) ~= "table" then
     return false, "DeflectGeometry ausente"
   end
   ClashStats.teardown()
-  utils, gameInfo, deflectGeometry = deps.Utils, deps.GameInfo, deps.DeflectGeometry
+
+  motionAPI, matchAPI = deps.Motion, deps.MatchState
+  utils, deflectGeometry = deps.Utils, deps.DeflectGeometry
   players, localPlayer = utils.getPlayers(), utils.getLocalPlayer()
   if not players or not localPlayer then
     return false, "serviços indisponíveis"
@@ -53,7 +55,8 @@ function ClashStats.setup(deps)
 end
 function ClashStats.teardown()
   stats = nil
-  utils, gameInfo, players, localPlayer, deflectGeometry = nil, nil, nil, nil, nil
+  utils, players, localPlayer, deflectGeometry = nil, nil, nil, nil
+  motionAPI, matchAPI = nil, nil
 end
 
 -- recording
@@ -101,7 +104,7 @@ end
 function ClashStats.observe(session, snapshot, time, fresh)
   local partner = session.active and session.partner
   if not partner then
-    local context = gameInfo.getClashContext()
+    local context = matchAPI.getClashContext()
     partner = context and context.partnerId
   end
   local target = userId(snapshot.exchangeTargetId or snapshot.targetId)
@@ -155,7 +158,7 @@ function ClashStats.observe(session, snapshot, time, fresh)
       then
         local root = session.root
         if target ~= me then
-          local position, velocity = gameInfo.getPlayerMotion(target)
+          local position, velocity = motionAPI.getPlayerMotion(target)
           root = typeof(position) == "Vector3" and { Parent = true, Position = position, AssemblyLinearVelocity = velocity } or nil
         end
         local position = typeof(snapshot.realPosition) == "Vector3" and snapshot.realPosition or snapshot.position
@@ -214,7 +217,7 @@ function ClashStats.observe(session, snapshot, time, fresh)
   if not root or not root.Parent then
     return
   end
-  local other = gameInfo.getPlayerMotion(partner)
+  local other = motionAPI.getPlayerMotion(partner)
   local own = root.Position
   local distance = typeof(other) == "Vector3" and (other - own).Magnitude or nil
   if finite(distance) then
@@ -237,7 +240,7 @@ function ClashStats.freeze(playerId, session)
   stats.deceasedId = playerId
   local sample = stats.endSample
   if sample and session and session.root and session.root.Parent then
-    local other = gameInfo.getPlayerMotion(stats.partnerId)
+    local other = motionAPI.getPlayerMotion(stats.partnerId)
     sample.own, sample.opponent = session.root.Position, other
     if typeof(other) == "Vector3" then
       sample.distance = (other - sample.own).Magnitude
@@ -289,14 +292,18 @@ ClashStats.__contract = {
     methods = { observe = "combat.runtime" },
   },
   requires = {
+    MatchState = "matchstate",
+    Motion = "playermotion",
     Utils = "utils",
-    GameInfo = "gameinfo",
+
     DeflectGeometry = "deflectgeometry",
   },
   requiresMethods = {
+    MatchState = { "getClashContext" },
+    Motion = { "getPlayerMotion" },
     DeflectGeometry = { "getKillRadius", "getDefensePhysics" },
     Utils = { "getLocalPlayer", "getPlayers", "now" },
-    GameInfo = { "getClashContext", "getPlayerMotion" },
+
   },
   provides = { "setup", "teardown", "begin", "finish", "observe", "freeze", "get", "getStatus", "waitForNextClash" },
 }

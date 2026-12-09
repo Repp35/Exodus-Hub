@@ -1,9 +1,28 @@
 -- [[ Phantom Ball inventory actions ]]
 --!optimize 2
 local Actions = {}
-function Actions.setup() return true end
+local native, utils, ids
+function Actions.setup(deps)
+  native, utils, ids = deps.Native, deps.Utils, deps.Rules.constants.ids
+  return true
+end
+function Actions.teardown()
+  native, utils, ids = nil, nil, nil
+end
+function Actions.createCrateNetwork()
+  local source = native.load("Network", "Network", "Network")
+  return source and type(source.new) == "function" and source.new() or nil
+end
+function Actions.spinCrate(network, crate, guard)
+  local owned = network:CSendFunction(ids.CRATE_CHECK, crate)
+  if type(guard) == "function" and not guard() then
+    return false
+  end
+  network:CSendEvent(owned == true and ids.CRATE_OWNED or ids.CRATE_NEW, crate)
+  return true
+end
 function Actions.create(loaded, context)
-  local scope, info, Utils = context.scope, loaded.gameinfo, loaded.utils
+  local scope, Utils = context.scope, utils
   local callbacks, states, handles = {}, {}, {}
   local spinActive, spinGeneration = nil, 0
   local CONFIG = { SPIN_INTERVAL = 0.3 }
@@ -32,9 +51,9 @@ function Actions.create(loaded, context)
       task.spawn(function()
         local network
         while scope.alive and generation == spinGeneration and spinActive == crate and Utils.isActive() do
-          network = network or info.createCrateNetwork()
+          network = network or Actions.createCrateNetwork()
           if network and scope.alive and generation == spinGeneration and spinActive == crate and Utils.isActive() then
-            local sent = info.spinCrate(network, crate, function() return scope.alive and generation == spinGeneration and spinActive == crate end)
+            local sent = Actions.spinCrate(network, crate, function() return scope.alive and generation == spinGeneration and spinActive == crate end)
             if not sent then
               break
             end
@@ -63,5 +82,11 @@ function Actions.create(loaded, context)
     end,
   }
 end
-Actions.__contract = { provides = { "setup", "create" }, requires = {} }
+Actions.__contract = {
+  provides = { "setup", "teardown", "create", "createCrateNetwork", "spinCrate" },
+  requires = { Native = "nativeapi", Utils = "utils", Rules = "rules" },
+  requiresMethods = { Native = { "load" }, Utils = { "isActive" } },
+  requiresData = { Rules = { "constants" } },
+  access = { methods = { createCrateNetwork = "game.inventory", spinCrate = "game.inventory" } },
+}
 return Actions

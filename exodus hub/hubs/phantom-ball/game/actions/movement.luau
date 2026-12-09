@@ -3,8 +3,8 @@
 
 -- module
 local Movement = {}
+local abilityAPI
 local utils
-local gameInfo
 local remote
 
 -- configuration
@@ -15,10 +15,10 @@ local CONFIG = {
 
 -- dash-actions
 local function performDash(direction, upward)
-  if not utils or not gameInfo or not remote or not utils.isActive() then
+  if not utils or not abilityAPI or not remote or not utils.isActive() then
     return false, "Hub inativo"
   end
-  if not gameInfo.areAbilitiesEnabled() then
+  if not abilityAPI.areAbilitiesEnabled() then
     return false, upward and "Habilidades indisponíveis nesta partida" or "Habilidades indisponíveis"
   end
   if not upward then
@@ -30,7 +30,7 @@ local function performDash(direction, upward)
       return false, "Direção indisponível"
     end
   end
-  local ability = gameInfo.getDashAbility()
+  local ability = abilityAPI.getDashAbility()
   if not ability then
     return false, upward and "Dash não está equipada ou ainda não carregou" or "Dash indisponível"
   end
@@ -64,23 +64,32 @@ function Movement.dashToward(direction) return performDash(direction, false) end
 
 -- lifecycle
 function Movement.setup(deps)
-  if type(deps) ~= "table" or type(deps.Utils) ~= "table" or type(deps.GameInfo) ~= "table" or type(deps.Remote) ~= "table" then
-    return false, "dependências ausentes: Utils, GameInfo ou Remote"
+  if type(deps) ~= "table" or type(deps.Utils) ~= "table" or type(deps.Abilities) ~= "table" or type(deps.Remote) ~= "table" then
+    return false, "dependências ausentes: Utils, Abilities ou Remote"
   end
   Movement.teardown()
-  utils, gameInfo, remote = deps.Utils, deps.GameInfo, deps.Remote
+
+  abilityAPI = deps.Abilities
+  utils, remote = deps.Utils, deps.Remote
   return true
 end
 function Movement.teardown()
-  utils, gameInfo, remote = nil, nil, nil
+  utils, remote = nil, nil
+  abilityAPI = nil
 end
 
 -- contract
 Movement.__contract = {
-  requires = { Utils = "utils", GameInfo = "gameinfo", Remote = "remote" },
+  requires = {
+    Abilities = "abilities",
+    Utils = "utils",
+
+    Remote = "remote",
+  },
   requiresMethods = {
+    Abilities = { "areAbilitiesEnabled", "getDashAbility" },
     Utils = { "isActive" },
-    GameInfo = { "getDashAbility", "areAbilitiesEnabled" },
+
     Remote = { "fireDash" },
   },
   provides = { "setup", "upDash", "dashToward", "teardown" },

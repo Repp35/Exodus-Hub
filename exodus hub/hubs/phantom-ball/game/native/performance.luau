@@ -11,7 +11,7 @@ function Performance.teardown()
 end
 function Performance.setup(deps)
   Performance.teardown()
-  local options, utils = deps.Options, deps.Utils
+  local options, utils, native = deps.Options, deps.Utils, deps.Native
   local player, storage = utils.getLocalPlayer(), game:GetService("ReplicatedStorage")
   root = deps.Lifetime.scope()
   local cleanup = { Disconnect = root.destroy }
@@ -65,16 +65,12 @@ function Performance.setup(deps)
       SFX = { "Core", "SFX", { "SpawnSwordSFX" } },
     }
     local function discover()
-      local shared, ts = storage:FindFirstChild("Shared"), storage:FindFirstChild("TS")
       for name, spec in pairs(specs) do
-        local branch = shared and shared:FindFirstChild(spec[1])
-        local tsBranch = ts and ts:FindFirstChild(spec[1])
-        local source = (tsBranch and tsBranch:FindFirstChild(name)) or (ts and ts:FindFirstChild(name)) or (branch and branch:FindFirstChild(name))
+        local source = native.getModule(spec[1], name)
         if source and source:IsA("ModuleScript") and not loaded[source] then
           loaded[source] = true
           scope.defer(function()
-            local ok, result = pcall(require, source)
-            local module = ok and type(result) == "table" and (spec[2] and result[spec[2]] or result)
+            local module = native.load(spec[1], name, spec[2] or nil)
             if not scope.alive or type(module) ~= "table" then
               return
             end
@@ -114,7 +110,12 @@ end
 Performance.__config = { schema = {}, defaults = {}, legacy = { "PhantomMuteMusic", "PhantomMuteCosmetics", "PhantomReduceHeadLook" } }
 Performance.__contract = {
   provides = { "setup", "teardown" },
-  requires = { Options = "options", Utils = "utils", Lifetime = "lifetime" },
-  requiresMethods = { Options = { "isEnabled", "observe" }, Utils = { "getLocalPlayer", "trackGlobal", "untrackGlobal" }, Lifetime = { "scope" } },
+  requires = { Options = "options", Utils = "utils", Lifetime = "lifetime", Native = "nativeapi" },
+  requiresMethods = {
+    Native = { "getModule", "load" },
+    Options = { "isEnabled", "observe" },
+    Utils = { "getLocalPlayer", "trackGlobal", "untrackGlobal" },
+    Lifetime = { "scope" },
+  },
 }
 return Performance

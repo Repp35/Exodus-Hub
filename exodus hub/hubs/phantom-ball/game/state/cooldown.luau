@@ -3,8 +3,10 @@
 
 -- module
 local Cooldown = {}
+local abilityAPI, latencyAPI
 local utils
 local gameInfo
+local native, ids, constants
 local cooldownConnection
 local parriedConnection
 local nativeParriedConnection
@@ -19,8 +21,6 @@ local observedAbility
 local blockingSince
 local previousBlocking
 local cooldownEpisode
-local trainingSharedModule
-local trainingShared
 local trainingLockoutUntil
 local trainingAttemptUntil
 local cooldownSignal
@@ -33,13 +33,6 @@ local CONFIG = {
   COOLDOWN_RETRY = 0.5,
   HELD_COOLDOWN_INTERVAL = 0.05,
   TRAINING_RETRY = 0.5,
-  GAME_IDS = {
-    DEFLECT = 1,
-    COOLDOWN_REMOTE = 5.520474058077904e76,
-    PARRIED_REMOTE = 9.611859444202098e76,
-    COOLDOWN_EVENT = 5.93848805167512e76,
-    COOLDOWN_STOP = 6.60750295352893e76,
-  },
 }
 
 -- helpers
@@ -67,7 +60,6 @@ local function notify()
     end
   end
 end
-local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function disconnect(connection)
   if not connection then
     return
@@ -77,24 +69,13 @@ local function disconnect(connection)
   end
   connection:Disconnect()
 end
-local function generatedRemote(id)
-  local storage = utils and utils.getReplicatedStorage()
-  for _, name in ipairs({ "TS", "Shared" }) do
-    local root = child(storage, name)
-    local remotes = child(child(root, "Network"), "GeneratedNetworkRemotes") or child(root, "GeneratedNetworkRemotes")
-    local remote = child(remotes, "RE_" .. tostring(id))
-    if remote and remote:IsA("RemoteEvent") then
-      return remote
-    end
-  end
-  return nil
-end
+local function generatedRemote(id) return native.getRemote("generated", id) end
 local function confirmParry(native)
   if not cooldown or not utils then
     return
   end
   local now = os.clock()
-  if native and cooldown.lastNativeParriedAt and now - cooldown.lastNativeParriedAt < 0.008 then
+  if native and cooldown.lastNativeParriedAt and now - cooldown.lastNativeParriedAt < constants.parry.MIN_INTERVAL then
     return
   end
   if native then
@@ -109,19 +90,9 @@ local function confirmParry(native)
   notify()
 end
 function Cooldown.getTrainingMissCooldown()
-  local storage = utils and utils.getReplicatedStorage()
-  local module = child(child(storage, "Training"), "TrainingShared")
-  if module ~= trainingSharedModule then
-    trainingSharedModule, trainingShared = module, nil
-  end
-  if module and not trainingShared and module:IsA("ModuleScript") then
-    local ok, value = pcall(require, module)
-    if ok and type(value) == "table" then
-      trainingShared = value
-    end
-  end
-  local duration = trainingShared and trainingShared.MissCooldown
-  return finite(duration) and duration > 0 and duration or 1.45
+  local source = native.load("Training", "TrainingShared")
+  local duration = source and source.MissCooldown
+  return finite(duration) and duration > 0 and duration or constants.training.MISS_COOLDOWN
 end
 function Cooldown.recordTrainingDeflectAttempt(time)
   if finite(time) then
@@ -143,8 +114,7 @@ local function bindTraining(now)
     return
   end
   nextTrainingAt = now + CONFIG.TRAINING_RETRY
-  local storage = utils.getReplicatedStorage()
-  local event = child(child(child(storage, "Training"), "Remotes"), "Event")
+  local event = native.getRemote("training", "Event")
   if not event or not event:IsA("RemoteEvent") then
     event = nil
   end
@@ -182,26 +152,26 @@ local function bindTraining(now)
   utils.trackGlobal(trainingConnection)
 end
 function Cooldown.getDeflectServerEvents()
-  local first, second = generatedRemote(CONFIG.GAME_IDS.COOLDOWN_REMOTE), generatedRemote(CONFIG.GAME_IDS.PARRIED_REMOTE)
+  local first, second = generatedRemote(ids.COOLDOWN_REMOTE), generatedRemote(ids.PARRIED_REMOTE)
   if not first and not second then
     return nil
   end
   return { cooldown = first and first.OnClientEvent or nil, parried = second and second.OnClientEvent or nil }
 end
 function Cooldown.decodeDeflectServerEvent(abilityId, eventId, value)
-  if abilityId ~= CONFIG.GAME_IDS.DEFLECT then
+  if abilityId ~= ids.DEFLECT then
     return nil
   end
-  if eventId == CONFIG.GAME_IDS.COOLDOWN_EVENT and finite(value) then
+  if eventId == ids.COOLDOWN_EVENT and finite(value) then
     return value > 0 and "started" or "reset", math.max(value, 0)
   end
-  if eventId == CONFIG.GAME_IDS.COOLDOWN_STOP then
+  if eventId == ids.COOLDOWN_STOP then
     return "stopped", 0
   end
   return nil
 end
 function Cooldown.getHeldDeflectServerCooldown()
-  local ability = gameInfo.getDeflectAbility()
+  local ability = abilityAPI.getDeflectAbility()
   if not ability then
     return nil
   end
@@ -215,7 +185,7 @@ function Cooldown.recordDeflectAttempt(pressedAt)
   if not finite(pressedAt) or pressedAt <= 0 then
     return
   end
-  local ability = gameInfo and gameInfo.getDeflectAbility()
+  local ability = gameInfo and abilityAPI.getDeflectAbility()
   if ability ~= observedAbility then
     observedAbility, deflectAttempt, blockingSince, previousBlocking = ability, nil, nil, nil
   end
@@ -227,7 +197,7 @@ function Cooldown.recordDeflectAttempt(pressedAt)
     pressedAt = pressedAt,
     missed = false,
     initialCooldown = finite(remaining) and remaining > 0 and remaining or nil,
-    acceptedAt = gameInfo.getLastAcceptedDeflectAt(),
+    acceptedAt = abilityAPI.getLastAcceptedDeflectAt(),
   }
 
 end
@@ -277,7 +247,7 @@ function Cooldown.getDeflectCooldownState()
   end
   if time >= nextParriedAt then
     nextParriedAt = time + CONFIG.COOLDOWN_RETRY
-    local native = gameInfo.getParrySignal()
+    local native = abilityAPI.getParrySignal()
     if nativeParriedSignal ~= native or (nativeParriedConnection and nativeParriedConnection.Connected == false) then
       disconnect(nativeParriedConnection)
       nativeParriedConnection, nativeParriedSignal = nil, native
@@ -325,7 +295,7 @@ function Cooldown.getDeflectCooldownState()
   if cooldown.rawActive and finite(cooldown.endsAt) and time >= cooldown.endsAt then
     cooldown.rawActive, cooldown.endsAt = false, nil
   end
-  local ability = gameInfo.getDeflectAbility()
+  local ability = abilityAPI.getDeflectAbility()
   if ability ~= observedAbility then
     observedAbility, deflectAttempt, blockingSince, previousBlocking = ability, nil, nil, nil
   end
@@ -349,7 +319,7 @@ function Cooldown.getDeflectCooldownState()
   end
   cooldown.blocking = cooldown.active
   cooldown.predictedReset = ability and finite(ability.PredictedResetUntil) and time < ability.PredictedResetUntil or false
-  local acceptedAt = gameInfo.getLastAcceptedDeflectAt()
+  local acceptedAt = abilityAPI.getLastAcceptedDeflectAt()
   if
     finite(acceptedAt)
     and acceptedAt > 0
@@ -415,7 +385,7 @@ function Cooldown.getDeflectCooldownState()
   cooldown.pressAt = attempt and attempt.pressedAt or nil
   cooldown.missDeadline = pendingOpen and windowEndsAt or nil
   cooldown.windowEndsAt, cooldown.windowExpired = windowEndsAt, finite(windowEndsAt) and time >= windowEndsAt
-  local ping = missActive and gameInfo.getAveragePing() or 0
+  local ping = missActive and latencyAPI.getAveragePing() or 0
   cooldown.missConfirmed = missActive and finite(windowEndsAt) and time >= windowEndsAt + math.max(0, ping or 0) and not cooldown.predictedReset and not parried
   cooldown.pending = pendingOpen
   cooldown.acceptedAt = attempt and attempt.acceptedAt or nil
@@ -472,12 +442,15 @@ function Cooldown.setup(deps)
     return false, "dependências ausentes: Utils ou GameInfo"
   end
   Cooldown.teardown()
-  utils, gameInfo = deps.Utils, deps.GameInfo
+
+  abilityAPI, latencyAPI = deps.Abilities, deps.Latency
+  utils, gameInfo, native, constants = deps.Utils, deps.GameInfo, deps.Native, deps.Rules.constants
+  ids = constants.ids
   cooldown = { known = false, active = false, rawActive = false, lastEventAt = -math.huge, lastParriedAt = -math.huge }
   signalAt, heldAt, nextTrainingAt = 0, 0, 0
   deflectAttempt, observedAbility, blockingSince, previousBlocking, cooldownEpisode = nil, nil, nil, nil, 0
   nextParriedAt = 0
-  trainingSharedModule, trainingShared, trainingLockoutUntil, trainingAttemptUntil = nil, nil, nil, nil
+  trainingLockoutUntil, trainingAttemptUntil = nil, nil
   local service = utils.getRunService()
   if not service or not service.Heartbeat then
     return false, "Heartbeat indisponível"
@@ -500,16 +473,28 @@ function Cooldown.teardown()
   cooldownConnection, parriedConnection, trainingConnection, trainingRemote = nil, nil, nil, nil
   cooldownSignal, parriedSignal = nil, nil
   cooldown, deflectAttempt, observedAbility, blockingSince, previousBlocking, cooldownEpisode = nil, nil, nil, nil, nil, nil
-  trainingSharedModule, trainingShared, trainingLockoutUntil, trainingAttemptUntil = nil, nil, nil, nil
+  trainingLockoutUntil, trainingAttemptUntil = nil, nil
   utils, gameInfo = nil, nil
+  abilityAPI, latencyAPI = nil, nil
 end
 
 -- contract
 Cooldown.__contract = {
-  requires = { Utils = "utils", GameInfo = "gameinfo" },
+  requires = {
+    Latency = "networklatency",
+    Abilities = "abilities",
+    Utils = "utils",
+    GameInfo = "gameinfo",
+    Native = "nativeapi",
+    Rules = "rules",
+  },
+  requiresData = { Rules = { "constants" } },
   requiresMethods = {
+    Latency = { "getAveragePing" },
+    Abilities = { "getParrySignal", "getLastAcceptedDeflectAt", "getDeflectAbility" },
+    Native = { "getRemote", "load" },
     Utils = { "getRunService", "getReplicatedStorage", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    GameInfo = { "getDeflectAbility", "getLastAcceptedDeflectAt", "getParrySignal", "getAveragePing", "isCurrentTrainingArea" },
+    GameInfo = { "isCurrentTrainingArea" },
   },
   provides = {
     "step",

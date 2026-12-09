@@ -4,6 +4,7 @@
 -- code
 local inputState
 local Dynamic = {}
+local abilityAPI, motionAPI, nativeAPI, latencyAPI
 local utils
 local gameInfo
 local cooldownInfo
@@ -55,13 +56,13 @@ local function cooldownExpired(time)
   local s = gameInfo.getSnapshotAt(time)
   local speed = s and (s.syncSpeed ~= nil and s.syncSpeed or s.speed)
   speed = finite(speed) and math.clamp(speed, 0, 1000) or 0
-  local low, high = gameInfo.getBallSpeedLimits()
+  local low, high = nativeAPI.getBallSpeedLimits()
   local progress = finite(low) and finite(high) and high > low and math.clamp((speed - low) / (high - low), 0, 1) or 0
   local near = false
   for _, player in ipairs(utils.getPlayers():GetPlayers()) do
     local character = player.Character
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local position = player.UserId ~= utils.getLocalPlayer().UserId and gameInfo.getPlayerMotion(player.UserId)
+    local position = player.UserId ~= utils.getLocalPlayer().UserId and motionAPI.getPlayerMotion(player.UserId)
     local lives = player:GetAttribute("Lives")
     if
       position
@@ -75,7 +76,7 @@ local function cooldownExpired(time)
       break
     end
   end
-  local ping = gameInfo.getAveragePing()
+  local ping = latencyAPI.getAveragePing()
   local latency = finite(ping) and math.clamp(ping * 0.5, 0, 0.25) or 0
   local limit = 0.225 - 0.125 * progress + latency + (near and 0.12 or 0)
   return time - session.cooldownSince >= limit
@@ -106,7 +107,7 @@ local function press(input)
     if not session then
       return
     end
-    local ping = gameInfo.getAveragePing()
+    local ping = latencyAPI.getAveragePing()
     protectedUntil = os.clock() + 0.3 + math.max(0, tonumber(ping) or 0)
     active = true
     inputState.setDynamicSpamActive(true)
@@ -144,7 +145,7 @@ local function attach(ability)
   restore()
   local view = nativeAbility.create(ability, {
     name = "ExodusDynamicParry",
-    animations = gameInfo.getNativeButtonAnimations(),
+    animations = abilityAPI.getNativeButtonAnimations(),
     onPress = function(input)
       if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
         press(input)
@@ -198,6 +199,8 @@ end
 function Dynamic.setup(deps)
   inputState = deps.InputState
   Dynamic.teardown()
+
+  abilityAPI, motionAPI, nativeAPI, latencyAPI = deps.Abilities, deps.Motion, deps.NativeAPI, deps.Latency
   utils, gameInfo, cooldownInfo, remote = deps.Utils, deps.GameInfo, deps.Cooldown, deps.Remote
   nativeAbility, inputMode = deps.NativeAbility, deps.InputMode
   local input = game:GetService("UserInputService")
@@ -215,7 +218,7 @@ function Dynamic.setup(deps)
       epoch += 1
       stop()
       restore()
-      nativeAbility.reveal(gameInfo.getDeflectAbility())
+      nativeAbility.reveal(abilityAPI.getDeflectAbility())
     end
     editing = value
   end
@@ -251,7 +254,7 @@ function Dynamic.setup(deps)
     if editing then
       return
     end
-    local ability = gameInfo.getDeflectAbility()
+    local ability = abilityAPI.getDeflectAbility()
     if not ability then
       stop()
       restore()
@@ -282,7 +285,7 @@ function Dynamic.setup(deps)
     end
   end)
   if enabled() and not editing then
-    attach(gameInfo.getDeflectAbility())
+    attach(abilityAPI.getDeflectAbility())
   end
   return true
 end
@@ -293,6 +296,7 @@ function Dynamic.teardown()
   restore()
   disconnect(connections)
   utils, gameInfo, cooldownInfo, remote = nil, nil, nil, nil
+  abilityAPI, motionAPI, nativeAPI, latencyAPI = nil, nil, nil, nil
 end
 function Dynamic.getStatus()
   return { active = active, held = held ~= nil, protectedUntil = protectedUntil, attached = binding ~= nil, lastStopReason = lastStopReason }
@@ -300,6 +304,10 @@ end
 Dynamic.__contract = {
   access = { methods = { canSend = "combat.runtime" } },
   requires = {
+    Latency = "networklatency",
+    NativeAPI = "nativeapi",
+    Motion = "playermotion",
+    Abilities = "abilities",
     InputMode = "uiinputmode",
     InputState = "inputstate",
     Utils = "utils",
@@ -309,10 +317,14 @@ Dynamic.__contract = {
     NativeAbility = "uinativeability",
   },
   requiresMethods = {
+    Latency = { "getAveragePing" },
+    NativeAPI = { "getBallSpeedLimits" },
+    Motion = { "getPlayerMotion" },
+    Abilities = { "getNativeButtonAnimations", "getDeflectAbility" },
     InputMode = { "get", "isBlocked" },
     InputState = { "isDynamicSpamActive", "setDynamicSpamActive" },
     Utils = { "getConfigValue", "isActive", "getLocalPlayer", "getPlayers", "getRunService", "observeConfig" },
-    GameInfo = { "getDeflectAbility", "getAveragePing", "getNativeButtonAnimations", "getSnapshotAt", "getBallSpeedLimits", "getPlayerMotion" },
+    GameInfo = { "getSnapshotAt" },
     Cooldown = { "getDeflectCooldownState" },
     Remote = { "fireNativeParry" },
     NativeAbility = { "create", "reveal" },

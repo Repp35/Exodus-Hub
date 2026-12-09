@@ -3,8 +3,8 @@
 
 -- module
 local Dash = {}
+local motionAPI
 local utils
-local gameInfo
 local players
 local handler
 local records, recordList, connections = {}, {}, {}
@@ -144,13 +144,13 @@ local function observe(player, record, time, suppliedRoot)
       velocity = measured
     end
   end
-  local signal = gameInfo.isPlayerDashing(player)
+  local signal = motionAPI.isPlayerDashing(player)
   if signal and not record.signalActive then
     record.signalAt, record.observedAt, record.observedPosition = time, time, position
   end
   record.signalActive = signal
   local speed = velocity.Magnitude
-  local kind, proof = gameInfo.getPlayerDashKind(player)
+  local kind, proof = motionAPI.getPlayerDashKind(player)
   if kind == "wind" or (signal and speed > 140) then
     record.windUntil = time + CONFIG.WIND_BLOCK_TIME
   end
@@ -205,11 +205,13 @@ end
 
 -- setup
 function Dash.setup(deps)
-  if type(deps) ~= "table" or type(deps.Utils) ~= "table" or type(deps.GameInfo) ~= "table" then
-    return false, "dependências ausentes: Utils ou GameInfo"
+  if type(deps) ~= "table" or type(deps.Utils) ~= "table" or type(deps.Motion) ~= "table" then
+    return false, "dependências ausentes: Utils ou Motion"
   end
   Dash.teardown()
-  utils, gameInfo, players = deps.Utils, deps.GameInfo, deps.Utils.getPlayers()
+
+  motionAPI = deps.Motion
+  utils, players = deps.Utils, deps.Utils.getPlayers()
   if not players then
     return false, "Players indisponível"
   end
@@ -286,7 +288,8 @@ function Dash.resetState()
 end
 function Dash.teardown()
   Dash.resetState()
-  utils, gameInfo, handler = nil, nil, nil
+  utils, handler = nil, nil
+  motionAPI = nil
 end
 
 -- public-api
@@ -319,10 +322,15 @@ end
 
 -- contract
 Dash.__contract = {
-  requires = { Utils = "utils", GameInfo = "gameinfo" },
+  requires = {
+    Motion = "playermotion",
+    Utils = "utils",
+
+  },
   requiresMethods = {
+    Motion = { "getPlayerDashKind", "isPlayerDashing" },
     Utils = { "apiVersion", "getPlayers", "now", "trackGlobal", "untrackGlobal" },
-    GameInfo = { "isPlayerDashing", "getPlayerDashKind" },
+
   },
   provides = { "setup", "setHandler", "tick", "resetState", "teardown", "getStatus", "getProfiles", "getEstimate" },
 }

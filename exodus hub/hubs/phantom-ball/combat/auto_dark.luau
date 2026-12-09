@@ -3,6 +3,7 @@
 
 -- module
 local AutoDark = {}
+local abilityAPI
 local utils
 local remote
 local gameInfo
@@ -53,7 +54,7 @@ function AutoDark.sync()
       disconnect()
       return
     end
-    if not gameInfo.areAbilitiesEnabled() then
+    if not abilityAPI.areAbilitiesEnabled() then
       return
     end
     local camera = world.CurrentCamera
@@ -79,6 +80,8 @@ function AutoDark.setup(deps)
     return false, "dependências ausentes: Utils, GameInfo ou Remote"
   end
   AutoDark.teardown()
+
+  abilityAPI = deps.Abilities
   utils, remote, gameInfo = deps.Utils, deps.Remote, deps.GameInfo
   configObserver = utils.observeConfig(function(changes)
     if changes.AutoDark ~= nil then
@@ -99,15 +102,22 @@ function AutoDark.teardown()
   end
   disconnect()
   utils, remote, gameInfo, world = nil, nil, nil, nil
+  abilityAPI = nil
 end
 
 -- contract
 AutoDark.__contract = {
-  requires = { Utils = "utils", Remote = "remote", GameInfo = "gameinfo" },
+  requires = {
+    Abilities = "abilities",
+    Utils = "utils",
+    Remote = "remote",
+    GameInfo = "gameinfo",
+  },
   requiresMethods = {
+    Abilities = { "areAbilitiesEnabled" },
     Utils = { "getConfigValue", "getWorkspace", "getRunService", "trackGlobal", "untrackGlobal", "isActive", "observeConfig" },
     Remote = { "fireDark" },
-    GameInfo = { "getDarkSealEventId", "areAbilitiesEnabled" },
+    GameInfo = { "getDarkSealEventId" },
   },
   provides = { "setup", "sync", "teardown" },
 }

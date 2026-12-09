@@ -4,6 +4,7 @@
 -- code
 local inputState
 local AutoParry = {}
+local abilityAPI, matchAPI, latencyAPI
 local utils
 local gameInfo
 local geometry
@@ -14,8 +15,7 @@ local state = { generation = 0, cycle = 0, bound = false, connections = {}, phas
 local evaluating = false
 local sending = false
 local errorAt = -math.huge
-local POLICY =
-  { SLOW_WINDOW = 0.5, FAST_WINDOW = 0.3, DEFAULT_FACTOR = 0.45, MAX_FACTOR = 0.85, NATIVE_INTERVAL = 0.008, TRAINING_INTERVAL = 0.03, MAX_SAMPLE_AGE = 0.25 }
+local POLICY
 local calls, firstCall, lastCall = {}, 1, 0
 local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge end
 local function vector(v) return typeof(v) == "Vector3" and finite(v.X) and finite(v.Y) and finite(v.Z) end
@@ -87,7 +87,7 @@ local function observe(value, now)
     }
 
   end
-  state.tracker.observe(report, now, state.visualFrame or 0, gameInfo.getAveragePing())
+  state.tracker.observe(report, now, state.visualFrame or 0, latencyAPI.getAveragePing())
   local yes, epoch = state.tracker.resolve(now)
   if yes and epoch ~= state.trackerEpoch then
     state.trackerEpoch, state.fired, state.shot = epoch, false, nil
@@ -124,70 +124,20 @@ local function timing(value, now, explicitFactor, own)
     return nil
   end
   own = own or state.root.Position
-  local speed = value.syncSpeed or value.speed
-  if not vector(own) or not vector(value.position) or not finite(speed) or speed < 16 or speed > 1000 then
-    return nil
-  end
-  local ping, raw, count = gameInfo.getAveragePing()
+  local ping, raw, count = latencyAPI.getAveragePing()
   state.ping, state.pingRaw, state.pingSamples = ping, raw, count
   if not finite(ping) or ping < 0 then
     return nil
   end
-  local training = value.mode == "training"
-  local radius = training and 8.5 or geometry.getDeflectRange()
-  radius = finite(radius) and math.clamp(radius, 8.5, 16) or 8.5
-  local delta = value.position - own
-  local distance = delta.Magnitude
-  local ownVelocity = vector(state.root.AssemblyLinearVelocity) and state.root.AssemblyLinearVelocity or Vector3.zero
-  local closing = speed
-  if vector(value.velocity) then
-    closing = distance > 0.001 and -(value.velocity - ownVelocity):Dot(delta) / distance or speed
-  end
-  if not finite(closing) then
-    return nil
-  end
-  local entry = closing > 0 and math.max(0, distance - radius) / closing or (distance <= radius and 0 or math.huge)
   local configured = tonumber(utils.getConfigValue("AutoParryWindowFactor"))
   local base = finite(explicitFactor) and explicitFactor or (finite(configured) and configured or POLICY.DEFAULT_FACTOR)
   base = math.clamp(base, 0, POLICY.MAX_FACTOR)
-  local factor = explicitFactor ~= nil and base or adaptiveFactor(entry, closing, speed, base, now, ping)
-  local window
-  if training then
-    window = gameInfo.getTrainingWindow(speed)
-  else
-    local low, high = gameInfo.getBallSpeedLimits()
-    if not finite(low) or not finite(high) or high <= low then
-      return nil
-    end
-    window = POLICY.SLOW_WINDOW + (POLICY.FAST_WINDOW - POLICY.SLOW_WINDOW) * math.clamp((speed - low) / (high - low), 0, 1)
-    if state.clash then
-      local native = geometry.getDeflectWindow(speed, false)
-      if finite(native) and native > 0 then
-        window = math.min(window, native)
-      end
-    end
-  end
-  if not finite(window) or window <= 0 then
+  local result = geometry.getAutoParryTiming(value, own, { factor = base, ping = ping, rootVelocity = state.root.AssemblyLinearVelocity })
+  if not result then
     return nil
   end
-  local lead = window * factor + ping
-  local threshold = radius + math.max(0, closing) * lead
-  return {
-    speed = speed,
-    distance = distance,
-    closingSpeed = closing,
-    noWindowParryRadius = radius,
-    fullRadius = threshold,
-    triggerDistance = threshold,
-    windowFactor = factor,
-    deflectWindow = window,
-    effectiveWindow = lead,
-    timeToRange = entry,
-    timeToTrigger = math.max(0, entry - lead),
-    ready = distance <= radius or (closing > 0 and distance <= threshold),
-    approaching = closing > 0,
-    timeToKill = closing > 0 and math.max(0, distance - 4) / closing or math.huge,
-  }
+  local factor = explicitFactor ~= nil and base or adaptiveFactor(result.timeToRange, result.closingSpeed, result.speed, base, now, ping)
+  return factor == base and result or geometry.withAutoParryFactor(result, factor, result.closingSpeed, ping)
 end
 local function cooldownState(mode) return mode == "training" and cooldown.getTrainingCooldownState() or cooldown.getDeflectCooldownState() end
 local function ready(cd, mode)
@@ -230,8 +180,8 @@ local function recover(value, cd, now)
   if not finite(version) or not finite(shot.version) or version == shot.version then
     return
   end
-  local floor = training and confirmed - gameInfo.getAveragePing()
-    or utils.getWorkspace():GetServerTimeNow() - math.max(0, now - confirmed) - gameInfo.getAveragePing()
+  local floor = training and confirmed - latencyAPI.getAveragePing()
+    or utils.getWorkspace():GetServerTimeNow() - math.max(0, now - confirmed) - latencyAPI.getAveragePing()
   if not finite(value.serverTime) or value.serverTime <= shot.serverTime or value.serverTime < math.max(shot.serverTime, floor) then
     return
   end
@@ -255,7 +205,7 @@ local function recover(value, cd, now)
   phase("confirmed_return")
 end
 local function manualStamp(now)
-  local stamp = gameInfo.getLastAcceptedDeflectAt()
+  local stamp = abilityAPI.getLastAcceptedDeflectAt()
   return finite(stamp) and stamp > state.episodeAt and stamp <= now and stamp ~= state.lastOwnPress and stamp or nil
 end
 local function dispatch(value, now)
@@ -263,7 +213,7 @@ local function dispatch(value, now)
     return false
   end
   local interval = state.mode == "training" and POLICY.TRAINING_INTERVAL or POLICY.NATIVE_INTERVAL
-  local accepted = state.mode ~= "training" and gameInfo.getLastAcceptedDeflectAt()
+  local accepted = state.mode ~= "training" and abilityAPI.getLastAcceptedDeflectAt()
   if now - (state.lastAttemptAt or -math.huge) < interval or (finite(accepted) and now - accepted < interval) then
     return false
   end
@@ -327,7 +277,7 @@ local function dispatch(value, now)
   if generation ~= state.generation or cycle ~= state.cycle then
     return true
   end
-  local nativeStamp = gameInfo.getLastAcceptedDeflectAt()
+  local nativeStamp = abilityAPI.getLastAcceptedDeflectAt()
   state.fired, state.lastFireAt, state.lastOwnPress = true, now, nativeStamp
   state.shot = {
     at = now,
@@ -356,14 +306,14 @@ local function tick()
     return false
   end
   local targeted = observe(value, now)
-  state.clash = state.mode ~= "training" and gameInfo.isNativeClash()
+  state.clash = state.mode ~= "training" and matchAPI.isNativeClash()
   if state.mode ~= "training" and inputState.isSpamActive() then
     state.wasSpamActive = true
     phase("spam_active")
     return false
   end
   if state.wasSpamActive then
-    state.lastOwnPress, state.wasSpamActive = gameInfo.getLastAcceptedDeflectAt(), false
+    state.lastOwnPress, state.wasSpamActive = abilityAPI.getLastAcceptedDeflectAt(), false
   end
   local cd = cooldownState(state.mode)
   if not cd then
@@ -451,7 +401,17 @@ end
 function AutoParry.setup(deps)
   inputState = deps.InputState
   AutoParry.teardown()
+
+  abilityAPI, matchAPI, latencyAPI = deps.Abilities, deps.MatchState, deps.Latency
   utils, gameInfo, geometry, cooldown, remote, targeting = deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.Cooldown, deps.Remote, deps.Targeting
+  local constants = deps.Rules.constants
+  POLICY = {
+    DEFAULT_FACTOR = constants.parry.DEFAULT_FACTOR,
+    MAX_FACTOR = constants.parry.MAX_FACTOR,
+    NATIVE_INTERVAL = constants.parry.MIN_INTERVAL,
+    TRAINING_INTERVAL = constants.parry.TRAINING_INTERVAL,
+    MAX_SAMPLE_AGE = constants.ball.PROJECTION_AGE,
+  }
   state.tracker = targeting.createParryTracker()
   state.acceptedCalls, state.clashCalls, state.confirmedReturns = 0, 0, 0
   return true
@@ -500,6 +460,7 @@ function AutoParry.teardown()
   utils, gameInfo, geometry, cooldown, remote, targeting = nil, nil, nil, nil, nil, nil
   table.clear(calls)
   firstCall, lastCall, state.cps, state.maxCps = 1, 0, 0, 0
+  abilityAPI, matchAPI, latencyAPI = nil, nil, nil
 end
 function AutoParry.onBallSync(data)
   if not state.bound or type(data) ~= "table" then
@@ -618,6 +579,9 @@ function AutoParry.getStatus()
 end
 AutoParry.__contract = {
   requires = {
+    Latency = "networklatency",
+    MatchState = "matchstate",
+    Abilities = "abilities",
     InputState = "inputstate",
     Utils = "utils",
     GameInfo = "gameinfo",
@@ -625,8 +589,13 @@ AutoParry.__contract = {
     Cooldown = "cooldown",
     Remote = "remote",
     Targeting = "targeting",
+    Rules = "rules",
   },
+  requiresData = { Rules = { "constants" } },
   requiresMethods = {
+    Latency = { "getAveragePing" },
+    MatchState = { "isNativeClash" },
+    Abilities = { "getLastAcceptedDeflectAt" },
     InputState = { "isSpamActive" },
     Targeting = { "createParryTracker" },
     Utils = {
@@ -641,22 +610,8 @@ AutoParry.__contract = {
       "recordError",
       "apiVersion",
     },
-    GameInfo = {
-      "getSnapshotAt",
-      "getParrySnapshot",
-      "isSnapshotValid",
-      "getGameContext",
-      "getTrainingWindow",
-      "isNativeClash",
-      "getLastAcceptedDeflectAt",
-      "isSnapshotAfterDeflect",
-      "getAveragePing",
-      "getBallSpeedLimits",
-      "getRootPosition",
-      "getLastDeflectPressAt",
-      "observeTraining",
-    },
-    DeflectGeometry = { "getParryTiming", "getDefensePhysics", "getDeflectWindow" },
+    GameInfo = { "getGameContext", "getParrySnapshot", "getSnapshotAt", "isSnapshotValid" },
+    DeflectGeometry = { "getAutoParryTiming", "withAutoParryFactor" },
     Cooldown = { "getDeflectCooldownState", "getTrainingCooldownState", "recordDeflectAttempt", "recordTrainingDeflectAttempt", "observeDeflect" },
     Remote = { "fireCheckedParry" },
   },
