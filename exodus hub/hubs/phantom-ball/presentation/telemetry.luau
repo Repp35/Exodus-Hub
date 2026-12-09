@@ -155,9 +155,14 @@ function Telemetry.create(loaded)
   local function value(id)
     local now = os.clock()
     if now - cachedAt >= 0.05 then
-      cached, cachedAt = read(), now
+      local panels = read()
+      cached = {}
+      for key, lines in pairs(panels) do
+        cached[key] = table.concat(lines, "\n")
+      end
+      cachedAt = now
     end
-    return table.concat(cached[id] or {}, "\n")
+    return cached[id] or ""
   end
   local result = {}
   for _, spec in ipairs({

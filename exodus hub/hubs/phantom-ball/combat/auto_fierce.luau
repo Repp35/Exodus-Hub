@@ -36,6 +36,12 @@ local function eligible()
   if not enabled() or not fierceReady() then
     return nil
   end
+  -- Recovery is independent of trajectory. Avoid all snapshot and timing
+  -- work unless a confirmed miss actually requires a rescue.
+  local recovery = cooldown.getDeflectRecoveryState()
+  if not recovery or not recovery.needsFierce then
+    return nil
+  end
   local now = os.clock()
   local value = gameInfo.getDefenseSnapshot(now)
   local player = utils.getLocalPlayer()
@@ -62,10 +68,6 @@ local function eligible()
     rootVelocity = root.AssemblyLinearVelocity,
   })
   if not t or not t.ready or (not t.approaching and t.timeToKill ~= 0) then
-    return nil
-  end
-  local recovery = cooldown.getDeflectRecoveryState(t.timeToKill, 1 / 60)
-  if not recovery or not recovery.needsFierce then
     return nil
   end
   local observedCooldown = recovery.cooldown

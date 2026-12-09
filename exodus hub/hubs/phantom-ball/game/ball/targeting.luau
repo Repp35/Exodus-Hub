@@ -67,7 +67,11 @@ function Targeting.create(deps)
         return provider:IsLocalTarget()
       end
     end)
-    add("workspace.GameBallTarget", "attribute", function() return context.world:GetAttribute("GameBallTarget") end)
+    local rawAttribute
+    add("workspace.GameBallTarget", "attribute", function()
+      rawAttribute = context.world:GetAttribute("GameBallTarget")
+      return rawAttribute
+    end)
     add("ball.targetColor", "visual", function()
       local ball = context.ball
       if not ball or not ball:IsA("BasePart") or ball.Transparency == 1 or ball.LocalTransparencyModifier == 1 then
@@ -99,15 +103,14 @@ function Targeting.create(deps)
     end)
     local function validId(id) return finite(id) and id > 0 and id % 1 == 0 and id or nil end
     local packet = freshSync() and sync and validId(sync.TargetPlayerID) or nil
-    local ok, attribute = pcall(function() return context.world:GetAttribute("GameBallTarget") end)
-    attribute = ok and validId(attribute) or nil
+    local attribute = validId(rawAttribute)
     report.conflict = packet ~= nil and attribute ~= nil and packet ~= attribute
     if context.active == false then
       report.targeted, report.known, report.targetId, report.source = false, false, -1, "round_inactive"
       return report
     end
     local highlighted, multiple
-    for _, player in ipairs(context.players and context.players:GetPlayers() or {}) do
+    for _, player in ipairs(context.playerList or (context.players and context.players:GetPlayers()) or {}) do
       local character = player.Character
       local mark = character and character:FindFirstChild("PlayerBallHighlight")
       if mark and mark:IsA("Highlight") and mark.Enabled then
@@ -118,7 +121,6 @@ function Targeting.create(deps)
         report.highlightedPlayerIds[#report.highlightedPlayerIds + 1] = player.UserId
       end
     end
-    local rawAttribute = context.world:GetAttribute("GameBallTarget")
     if finite(rawAttribute) and rawAttribute % 1 == 0 then
       report.targetId, report.targeted, report.known, report.source = rawAttribute, rawAttribute == me, true, "workspace.GameBallTarget"
       return report

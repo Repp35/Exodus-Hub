@@ -245,10 +245,12 @@ function Dynamic.setup(deps)
   end)
   connect(connections, utils.getRunService().Heartbeat, function()
     if not enabled() then
-      held = nil
-      epoch += 1
-      stop()
-      restore()
+      if held or active or session or binding then
+        held = nil
+        epoch += 1
+        stop()
+        restore()
+      end
       return
     end
     if editing then
@@ -271,7 +273,7 @@ function Dynamic.setup(deps)
       held = nil
       epoch += 1
       stop()
-      attach(ability)
+      restore()
     end
     if not binding then
       attach(ability)

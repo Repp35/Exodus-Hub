@@ -179,12 +179,12 @@ local function ready(cd, mode)
   end
   return (cd.source == "local" or cd.source == "server") and cd.blocking == false
 end
-local function usable(value)
+local function usable(value, match)
   return gameInfo.isSnapshotValid(value)
     and not value.locked
     and value.ballCanMove ~= false
     and not value.frozen
-    and (value.mode == "training" or gameInfo.getGameContext().inMatch)
+    and (value.mode == "training" or (match or gameInfo.getGameContext()).inMatch)
 end
 local function recover(value, cd, now)
   local shot = state.shot
@@ -340,13 +340,18 @@ local function tick()
     phase("inactive")
     return false
   end
-  local now = clock()
-  local value = gameInfo.getSnapshotAt(now)
-  if not usable(value) then
+  local match = gameInfo.getGameContext()
+  if match.inMatch == false and match.training == false then
     phase("snapshot_unavailable")
     return false
   end
-  local targeted = observe(value, now)
+  local now = clock()
+  local value = gameInfo.getSnapshotAt(now)
+  if not usable(value, match) then
+    phase("snapshot_unavailable")
+    return false
+  end
+  observe(value, now)
   state.clash = state.mode ~= "training" and matchAPI.isNativeClash()
   if state.mode ~= "training" and inputState.isSpamActive() then
     state.wasSpamActive = true
@@ -366,8 +371,7 @@ local function tick()
     return false
   end
   recover(value, cd, now)
-  targeted = state.known and state.target == state.player.UserId
-  if not targeted then
+  if not state.known or state.target ~= state.player.UserId then
     phase("not_target")
     return false
   end
@@ -394,7 +398,7 @@ local function tick()
     return false
   end
   value = gameInfo.getParrySnapshot(now, true, false, state.tracker.floor)
-  if not usable(value) then
+  if not usable(value, match) then
     phase("snapshot_changed")
     return false
   end
@@ -531,10 +535,13 @@ function AutoParry.onBallSync(data)
     end
     state.lastSyncAt = now
   end
-  if live() then
-    local value = gameInfo.getSnapshotAt(clock())
+  -- tick already observes the same snapshot. Only observe here when a
+  -- reentrant packet cannot enter tick, so its state transition is retained.
+  if (evaluating or sending) and live() then
+    local now = clock()
+    local value = gameInfo.getSnapshotAt(now)
     if usable(value) then
-      observe(value, clock())
+      observe(value, now)
     end
   end
   evaluate()

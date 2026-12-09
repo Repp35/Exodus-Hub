@@ -6,8 +6,12 @@ local utils, native, lifetime, world, config, sync
 local scope, visualScope, transportScope, maintenanceScope
 local ball, ballData, searchAt, attributeAt
 local listeners, endpoints, connections = {}, {}, {}
+local listenerSnapshot
 local function emit(data)
-  for entry, callback in pairs(table.clone(listeners)) do
+  if not listenerSnapshot then
+    listenerSnapshot = table.clone(listeners)
+  end
+  for entry, callback in pairs(listenerSnapshot) do
     if entry.Connected then
       local ok, detail = pcall(callback, data)
       if not ok then
@@ -22,8 +26,10 @@ function Observer.observeChange(callback)
   function entry:Disconnect()
     self.Connected = false
     listeners[self] = nil
+    listenerSnapshot = nil
   end
   listeners[entry] = callback
+  listenerSnapshot = nil
   return entry
 end
 local function watchBall(value)
@@ -165,6 +171,7 @@ function Observer.setup(deps)
       entry.Connected = false
     end
     table.clear(listeners)
+    listenerSnapshot = nil
   end)
   sync = deps.BallSync.create({
     getReplicator = native.getBallReplicator,

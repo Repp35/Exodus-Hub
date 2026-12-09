@@ -36,6 +36,7 @@ local function resolveTarget(time, provider, sync, currentBall)
   local report = targeting.resolve({
     player = players.LocalPlayer,
     players = players,
+    playerList = registry.getPlayers(),
     world = world,
     ball = currentBall,
     sync = sync,

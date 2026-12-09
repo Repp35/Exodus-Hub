@@ -16,6 +16,11 @@ function Snapshots.create(deps)
   function builder.get(time)
     local utils, world, players = deps.utils, deps.world, deps.players
     time = finite(time) and time or utils.now()
+    -- Reuse a failed sample only within the current synchronous evaluation.
+    -- New ball/packet events invalidate it; no stale nil across evaluations.
+    if deps.inEvaluation() and builder.missing then
+      return nil
+    end
     if
       builder.cached
       and builder.cached.ball
@@ -29,6 +34,7 @@ function Snapshots.create(deps)
       local sample = deps.getTrainingState()
       local model = deps.getTrainingBall(sample)
       if not sample or time < sample.receivedAt or time - sample.receivedAt > 0.6 or not model or not model:IsA("BasePart") or not model.Parent then
+        builder.missing = deps.inEvaluation()
         return nil
       end
       local age = math.clamp(world:GetServerTimeNow() - sample.serverTime, 0, 0.25)
@@ -69,6 +75,7 @@ function Snapshots.create(deps)
     end
     local currentBall = deps.getBall()
     if not currentBall then
+      builder.missing = deps.inEvaluation()
       return nil
     end
     local provider = deps.getReplicator()
@@ -169,7 +176,7 @@ function Snapshots.create(deps)
     return result
   end
   function builder.invalidate()
-    builder.cached, builder.cachedAt = nil, -math.huge
+    builder.cached, builder.cachedAt, builder.missing = nil, -math.huge, false
   end
   return builder
 end
