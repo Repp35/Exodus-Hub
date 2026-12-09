@@ -12,8 +12,7 @@ local CONFIG = {
   WINDOW_SPREAD = 0.65,
   RANGE_BASE = 8.5,
   RANGE_BONUS_SPAN = 7.5,
-  RANGE_BONUS_STEP = 0.225,
-  RANGE_WINDOW_BONUS = 0.12,
+  RANGE_BONUS_STEP = 0.1125,
   AUTO_PARRY_TRIGGER_PADDING = 0,
   AP_WINDOW_LOW_SPEED = 0.45,
   AP_WINDOW_HIGH_SPEED = 0.25,
@@ -33,7 +32,6 @@ local EMPTY_OPTIONS = {}
 local function finite(value) return type(value) == "number" and value == value and value > -math.huge and value < math.huge end
 local function vector(value) return typeof(value) == "Vector3" and finite(value.X) and finite(value.Y) and finite(value.Z) end
 local function validBallSpeed(value) return finite(value) and value >= 0 and value <= 1000 end
-local function sharedLayout() return gameInfo.usesSharedLayout() end
 local function projectParts(range, speed, window, factor, latency, extraRange, latencyFactor, padding)
   speed = finite(speed) and math.max(0, speed) or 0
   range = finite(range) and range or 0
@@ -57,37 +55,12 @@ function Geometry.setup(deps)
   gameInfo, players, world = deps.GameInfo, nextPlayers, nextWorld
   return true
 end
-function Geometry.getDeflectRangeParameters() return CONFIG.RANGE_BASE, CONFIG.RANGE_BONUS_SPAN, sharedLayout() and 0.1125 or CONFIG.RANGE_BONUS_STEP end
+function Geometry.getDeflectRangeParameters() return CONFIG.RANGE_BASE, CONFIG.RANGE_BONUS_SPAN, CONFIG.RANGE_BONUS_STEP end
 function Geometry.getDeflectRange()
   local player = players.LocalPlayer
-  local range = player and player:GetAttribute("DeflectRange") or nil
-  if sharedLayout() and player then
-    return Geometry.getPlayerDeflectRange(player.UserId)
-  end
-  return range
+  return player and gameInfo.getPlayerDeflectRange(player.UserId) or nil
 end
-function Geometry.getPlayerDeflectRange(id)
-  local player = type(id) == "number" and players:GetPlayerByUserId(id)
-  if not player then
-    return nil
-  end
-  local range = player:GetAttribute("DeflectRange")
-  if not finite(range) then
-    return CONFIG.RANGE_BASE
-  end
-  range = math.clamp(range, CONFIG.RANGE_BASE, CONFIG.RANGE_BASE + CONFIG.RANGE_BONUS_SPAN)
-  if sharedLayout() and range > CONFIG.RANGE_BASE and type(gameInfo.getClashContext) == "function" then
-    local context = gameInfo.getClashContext()
-    local own = players.LocalPlayer
-    if context and own and (id == own.UserId or id == context.partnerId) then
-      local distance = gameInfo.getPlayerDistance(context.partnerId)
-      if finite(distance) and distance <= math.max(20, range + 8) then
-        return CONFIG.RANGE_BASE
-      end
-    end
-  end
-  return range
-end
+function Geometry.getPlayerDeflectRange(id) return gameInfo.getPlayerDeflectRange(id) end
 function Geometry.getPlayerRawRadius(id, speed, includePing)
   local range = Geometry.getPlayerDeflectRange(id)
   if not range then
@@ -121,12 +94,6 @@ function Geometry.getDeflectWindow(speed, includeResilience, playerId)
     local minimum = gameBall:GetClashMinWindow(speed)
     if finite(minimum) then
       window = math.max(window, minimum)
-    end
-  end
-  if includeResilience ~= false and not sharedLayout() then
-    local range = Geometry.getDeflectRange()
-    if finite(range) then
-      window += math.clamp((range - CONFIG.RANGE_BASE) / CONFIG.RANGE_BONUS_SPAN, 0, 1) * CONFIG.RANGE_WINDOW_BONUS
     end
   end
   if inClash and type(gameBall.ApplyClashPressure) == "function" then
@@ -544,13 +511,11 @@ Geometry.__contract = {
   requires = { GameInfo = "gameinfo", Utils = "utils" },
   requiresMethods = {
     GameInfo = {
-      "usesSharedLayout",
+      "getPlayerDeflectRange",
       "getDefenseSource",
       "getBallSpeedLimits",
       "getSyncData",
       "getAveragePing",
-      "getClashContext",
-      "getPlayerDistance",
       "getSnapshotAt",
       "isSnapshotValid",
     },

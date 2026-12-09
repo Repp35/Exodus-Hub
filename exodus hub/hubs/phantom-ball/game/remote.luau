@@ -7,6 +7,7 @@ local gameInfo
 local utils
 local epoch = 0
 local keybindObject
+local keybindScript
 local inputService
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -58,7 +59,7 @@ local directSequence = math.random(0, 65535)
 local function directRemote()
   local env = type(getrenv) == "function" and getrenv() or nil
   local globals = type(env) == "table" and rawget(env, "_G")
-  local remote = type(globals) == "table" and rawget(globals, "did2") or nil
+  local remote = type(globals) == "table" and rawget(globals, "pbq") or nil
   if typeof(remote) == "Instance" and remote:IsA("RemoteEvent") and remote.Parent ~= nil then
     local unreliable = rawget(globals, "did2u")
     if typeof(unreliable) ~= "Instance" or not unreliable:IsA("UnreliableRemoteEvent") or unreliable.Parent ~= remote then
@@ -68,7 +69,15 @@ local function directRemote()
   end
   local remotes = ReplicatedStorage:FindFirstChild("Remotes")
   local player = Players.LocalPlayer
-  remote = remotes and player and (remotes:FindFirstChild("pu_" .. player.UserId) or remotes:FindFirstChild(""))
+  remote = remotes and player and remotes:FindFirstChild("pu_" .. player.UserId)
+  if not remote and remotes then
+    for _, candidate in ipairs(remotes:GetChildren()) do
+      if candidate.Name == "" and candidate:IsA("RemoteEvent") and candidate:FindFirstChild("u") then
+        remote = candidate
+        break
+      end
+    end
+  end
   if remote and remote:IsA("RemoteEvent") then
     return remote, remote:FindFirstChild("u")
   end
@@ -92,6 +101,14 @@ local function fireDirect(guard, context)
   end
   if not remote then
     return false, "Remote de Deflect indisponível"
+  end
+  local ability = gameInfo.getDeflectAbility()
+  if ability and type(ability.SendPress) == "function" then
+    if not allowed(guard) then
+      return false, "Deflect cancelado"
+    end
+    ability:SendPress(1)
+    return true
   end
   local camera = workspace.CurrentCamera
   if not camera then
@@ -138,12 +155,14 @@ local function configuredInput()
       end
     end
   end
-  if not keybindObject then
-    local storage = ReplicatedStorage
-    local shared = storage:FindFirstChild("Shared") or storage:FindFirstChild("TS")
+  do
+    local shared, ts = ReplicatedStorage:FindFirstChild("Shared"), ReplicatedStorage:FindFirstChild("TS")
     local core = shared and shared:FindFirstChild("Core")
-    local module = core and core:FindFirstChild("KeybindObject")
-    if module and module:IsA("ModuleScript") then
+    local module = (ts and ts:FindFirstChild("KeybindObject")) or (core and core:FindFirstChild("KeybindObject"))
+    if module ~= keybindScript then
+      keybindScript, keybindObject = module, nil
+    end
+    if not keybindObject and module and module:IsA("ModuleScript") then
       local ok, value = pcall(require, module)
       if ok and type(value) == "table" and type(value.KeybindObject) == "table" then
         keybindObject = value.KeybindObject
@@ -210,9 +229,13 @@ local function dispatchParry(info, guard, context, native, checked)
   if checked then
     local nativeBefore = ability.LastDeflectCallAt
     local before = info.getDeflectCallStamp(ability)
+    local clicks = type(ability.ClickInstances) == "table" and #ability.ClickInstances
     local result = ability:Deflect()
     if result == false then
       return false, "Deflect recusado pelo cliente"
+    end
+    if clicks and type(ability.ClickInstances) == "table" and #ability.ClickInstances <= clicks then
+      return false, "Deflect recusado pelo limite de cliques"
     end
     local after = info.getDeflectCallStamp(ability)
     if type(nativeBefore) == "number" or type(ability.LastDeflectCallAt) == "number" then
@@ -256,7 +279,7 @@ end
 function Remote.fireDash() return send(gameInfo and gameInfo.getDashAbility(), CONFIG.DASH_METHOD) end
 function Remote.teardown()
   epoch += 1
-  keybindObject, inputService, gameInfo, utils = nil, nil, nil, nil
+  keybindObject, keybindScript, inputService, gameInfo, utils = nil, nil, nil, nil, nil
   return true
 end
 

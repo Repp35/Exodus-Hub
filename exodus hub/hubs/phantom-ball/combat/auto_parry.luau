@@ -134,7 +134,7 @@ local function timing(value, now, explicitFactor, own)
     return nil
   end
   local training = value.mode == "training"
-  local radius = training and 8.5 or state.player:GetAttribute("DeflectRange")
+  local radius = training and 8.5 or geometry.getDeflectRange()
   radius = finite(radius) and math.clamp(radius, 8.5, 16) or 8.5
   local delta = value.position - own
   local distance = delta.Magnitude

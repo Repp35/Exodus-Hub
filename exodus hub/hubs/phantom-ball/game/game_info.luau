@@ -19,6 +19,8 @@ local watching = false
 local ballVisualConnection
 local abilityScript
 local abilities
+local deflectScript
+local deflectSource
 local replicatorScript
 local replicator
 local gameBallScript
@@ -39,25 +41,9 @@ local snapshotConnection = nil
 local snapshotRemote = nil
 local maintenance = 0
 local pingSamples, pingIndex, pingSum, pingSampleAt, pingRaw = {}, 0, 0, nil, nil
-local trainingConnection = nil
-local trainingRemote = nil
-local trainingState = nil
-local trainingSequence = 0
-local trainingEventConnection
-local trainingEventRemote
-local trainingZone
-local trainingRound = 0
-local trainingDespawned = false
-local trainingServerTime = nil
-local trainingPacketFloor = -math.huge
-local trainingObservers = {}
-local trainingParryAt
-local trainingDataModule
-local trainingData
+local training
 local ballFeelModule
 local ballFeel
-local trainingSharedModule
-local trainingShared
 local snapshotBuilder
 local dashStateCache = setmetatable({}, { __mode = "k" })
 
@@ -115,80 +101,25 @@ local function load(module, name)
   return result
 end
 local function storage() return utils and utils.getReplicatedStorage() end
-local function ts() return child(storage(), "Shared") or child(storage(), "TS") end
+local function nativeModule(branch, name)
+  for _, rootName in ipairs({ "TS", "Shared" }) do
+    local root = child(storage(), rootName)
+    local module = child(child(root, branch), name) or child(root, name)
+    if module and module:IsA("ModuleScript") then
+      return module
+    end
+  end
+  return nil
+end
 local function sharedLayout() return child(storage(), "Shared") ~= nil end
-local function getTrainingSource()
-  local module = child(child(storage(), "Training"), "TrainingShared")
-  if module ~= trainingSharedModule then
-    trainingSharedModule, trainingShared = module, nil
-  end
-  if module and not trainingShared then
-    local ok, result = pcall(load, module, "TrainingShared")
-    if ok then
-      trainingShared = result
-    end
-  end
-  return trainingShared
-end
-local function inTrainingArea()
-  local player = players and players.LocalPlayer
-  if not registry then
-    return false
-  end
-  local _, _, _, root = registry.getParts(player and player.UserId)
-  if not root then
-    return false
-  end
-  local lives = player:GetAttribute("Lives")
-  local module = child(child(ts(), "Core"), "GameData")
-  if module ~= trainingDataModule then
-    trainingDataModule, trainingData = module, nil
-  end
-  if module and not trainingData then
-    local ok, result = pcall(load, module, "GameData")
-    if ok then
-      trainingData = result.GameData
-    end
-  end
-  if trainingData and type(trainingData.GetFallback) == "function" then
-    local ok, result = pcall(trainingData.GetFallback, trainingData, player, "Lives", 0)
-    if ok then
-      lives = result
-    end
-  end
-  if finite(lives) and lives > 0 then
-    return false
-  end
-  local source = getTrainingSource()
-  if source and type(source.InZone) == "function" then
-    local ok, inside = pcall(source.InZone, root.Position)
-    if ok and type(inside) == "boolean" then
-      return inside
-    end
-  end
-  local area = trainingZone
-  if not area or not area.Parent then
-    area = child(child(child(world, "Training"), "Areas"), "Zone")
-    trainingZone = area
-  end
-  if not area or not area:IsA("BasePart") then
-    return false
-  end
-  local localPos, half = area.CFrame:PointToObjectSpace(root.Position), area.Size / 2
-  return math.abs(localPos.X) <= half.X and math.abs(localPos.Y) <= half.Y and math.abs(localPos.Z) <= half.Z
-end
+local function inTrainingArea() return training ~= nil and training.getArea() ~= nil end
 function GameInfo.isTrainingArea() return inTrainingArea() end
+function GameInfo.isCurrentTrainingArea(area) return training ~= nil and training.getArea() == area end
 function GameInfo.fireTrainingParry()
-  if not inTrainingArea() then
-    return false, "fora da arena de treino"
+  if not training then
+    return false, "treino indisponível"
   end
-  local endpoint = child(child(child(storage(), "Training"), "Remotes"), "Block")
-  local camera = world.CurrentCamera
-  if not endpoint or not endpoint:IsA("RemoteEvent") or not camera then
-    return false, "bloqueio de treino indisponível"
-  end
-  endpoint:FireServer(camera.CFrame.Position, camera.CFrame.LookVector)
-  return true
+  return training.fireParry()
 end
 
 -- abilities
@@ -196,8 +127,7 @@ local function getAbilities()
   if abilities and abilityScript and abilityScript.Parent then
     return abilities
   end
-  local root = ts()
-  local module = child(child(root, "Abilities"), "ClientAbilities") or child(root, "ClientAbilities")
+  local module = nativeModule("Abilities", "ClientAbilities")
   if abilityScript ~= module then
     abilityScript, abilities = module, nil
   end
@@ -234,9 +164,15 @@ local function getReplicator()
   if replicator and replicatorScript and replicatorScript.Parent then
     return replicator
   end
-  local root = ts()
-  local folder = child(child(root, "Gameplay"), "BallReplicator") or child(root, "BallReplicator")
-  local module = folder and (folder:IsA("ModuleScript") and folder or child(folder, "BallReplicator"))
+  local module
+  for _, rootName in ipairs({ "TS", "Shared" }) do
+    local root = child(storage(), rootName)
+    local folder = child(child(root, "Gameplay"), "BallReplicator") or child(root, "BallReplicator")
+    module = folder and (folder:IsA("ModuleScript") and folder or child(folder, "BallReplicator"))
+    if module then
+      break
+    end
+  end
   if module ~= replicatorScript then
     replicatorScript, replicator = module, nil
   end
@@ -325,118 +261,12 @@ local function findSyncRemote()
   end
   return nil
 end
-local function notifyTraining()
-  local listeners = table.clone(trainingObservers)
-  for _, entry in ipairs(listeners) do
-    if entry.Connected then
-      local ok, err = pcall(entry.callback)
-      if not ok then
-        utils.recordError("Training.onState", err)
-      end
-    end
-  end
-end
-function GameInfo.observeTraining(callback)
-  assert(type(callback) == "function", "training callback required")
-  local entry = { Connected = true, callback = callback }
-  function entry:Disconnect()
-    if not self.Connected then
-      return
-    end
-    self.Connected = false
-    local index = table.find(trainingObservers, self)
-    if index then
-      table.remove(trainingObservers, index)
-    end
-  end
-  trainingObservers[#trainingObservers + 1] = entry
-  return entry
-end
-local function resetTrainingBall(despawned)
-  trainingPacketFloor = math.max(trainingPacketFloor, trainingServerTime or -math.huge)
-  trainingRound += 1
-  trainingState, trainingDespawned, trainingParryAt, trainingServerTime = nil, despawned, nil, nil
-  invalidateSnapshotCache()
-end
-local function bindTrainingSync()
-  local remotes = child(child(storage(), "Training"), "Remotes")
-  local event = child(remotes, "Event")
-  if not validSyncRemote(event) then
-    event = nil
-  end
-  if trainingEventRemote ~= event or (trainingEventConnection and not trainingEventConnection.Connected) then
-    disconnect(trainingEventConnection)
-    trainingEventConnection, trainingEventRemote = nil, event
-    resetTrainingBall(false)
-  end
-  if event and not trainingEventConnection then
-    trainingEventConnection = event.OnClientEvent:Connect(function(kind, playerId)
-      if kind == "BallSpawn" then
-        resetTrainingBall(false)
-      elseif kind == "BallDespawn" or kind == "Kill" then
-        resetTrainingBall(true)
-      elseif kind == "Parry" and players.LocalPlayer and playerId == players.LocalPlayer.UserId then
-        trainingParryAt = world:GetServerTimeNow()
-        invalidateSnapshotCache()
-      end
-      notifyTraining()
-    end)
-    utils.trackGlobal(trainingEventConnection)
-  end
-  local training = child(remotes, "BallState")
-  if not validSyncRemote(training) then
-    training = nil
-  end
-  if trainingRemote ~= training or (trainingConnection and not trainingConnection.Connected) then
-    disconnect(trainingConnection)
-    trainingConnection, trainingRemote, trainingServerTime = nil, nil, nil
-    resetTrainingBall(trainingDespawned)
-  end
-  if training and not trainingConnection then
-    trainingRemote = training
-    trainingConnection = training.OnClientEvent:Connect(function(position, velocity, serverTime, goal, target, speed)
-      if not finiteVector(position) or not finiteVector(velocity) or not finite(serverTime) then
-        return
-      end
-      local receivedAt = os.clock()
-      local age = world:GetServerTimeNow() - serverTime
-      if age < -0.02 or age > 0.6 or serverTime <= trainingPacketFloor or (trainingServerTime and serverTime <= trainingServerTime) then
-        return
-      end
-      if trainingDespawned then
-        resetTrainingBall(false)
-      end
-      if speed == nil then
-        speed = velocity.Magnitude
-      end
-      if not validBallSpeed(speed) then
-        return
-      end
-      trainingServerTime = serverTime
-      trainingSequence = (trainingSequence + 1) % 65536
-      trainingState = {
-        position = position,
-        velocity = velocity,
-        serverTime = serverTime,
-        goal = goal,
-        target = target,
-        speed = speed,
-        receivedAt = receivedAt,
-        sequence = trainingSequence,
-        round = trainingRound,
-      }
-
-      invalidateSnapshotCache()
-      notifyTraining()
-    end)
-    utils.trackGlobal(trainingConnection)
-  end
-end
+function GameInfo.observeTraining(callback) return training.observe(callback) end
 function GameInfo.bindBallSync(handler)
   if type(handler) ~= "function" then
     return false
   end
-  bindTrainingSync()
+  training.bind()
   local nativeReady = ballSync.bindNative(handler)
   local candidate = findSyncRemote()
   if not candidate then
@@ -501,11 +331,10 @@ function GameInfo.stopMaintenance()
     ballSync.destroy()
   end
   disconnectSync()
-  disconnect(trainingConnection)
-  disconnect(trainingEventConnection)
-  trainingConnection, trainingRemote, trainingServerTime = nil, nil, nil
-  trainingEventConnection, trainingEventRemote = nil, nil
-  resetTrainingBall(false)
+  if training then
+    training.destroy()
+    training = nil
+  end
 end
 function GameInfo.teardown()
   GameInfo.stopMaintenance()
@@ -513,15 +342,12 @@ function GameInfo.teardown()
     disconnect(ballVisualConnection)
     ballVisualConnection = nil
   end
-  for _, entry in ipairs(trainingObservers) do
-    entry.Connected = false
-  end
-  table.clear(trainingObservers)
   table.clear(dashStateCache)
-  ball, ballData, snapshotBuilder, targetCache, trainingZone = nil, nil, nil, nil, nil
+  ball, ballData, snapshotBuilder, targetCache = nil, nil, nil, nil
   abilityScript, abilities, replicatorScript, replicator, gameBallScript, gameBall = nil, nil, nil, nil, nil, nil
-  trainingDataModule, trainingData, dashAnimation, ballSync, targeting, registry = nil, nil, nil, nil, nil, nil
-  ballFeelModule, ballFeel, trainingSharedModule, trainingShared = nil, nil, nil, nil
+  deflectScript, deflectSource = nil, nil
+  dashAnimation, ballSync, targeting, registry = nil, nil, nil, nil
+  ballFeelModule, ballFeel = nil, nil
   evaluationDepth, parryProjectionCache = 0, nil
 end
 function GameInfo.setup(deps)
@@ -534,8 +360,11 @@ function GameInfo.setup(deps)
   if type(deps.Targeting) ~= "table" or type(deps.Targeting.create) ~= "function" then
     return false, "dependência ausente: Targeting"
   end
+  if type(deps.Training) ~= "table" or type(deps.Training.create) ~= "function" then
+    return false, "dependência ausente: Training"
+  end
   GameInfo.stopMaintenance()
-  ballFeelModule, ballFeel, trainingSharedModule, trainingShared = nil, nil, nil, nil
+  ballFeelModule, ballFeel = nil, nil
   utils, registry = deps.Utils, deps.PlayerRegistry
   evaluationDepth, parryProjectionCache = 0, nil
   profiler = deps.Profiler
@@ -559,9 +388,9 @@ function GameInfo.setup(deps)
   ball, searchAt, watching = nil, 0, false
   ballData, dashAnimation = nil, nil
   abilityScript, abilities, replicatorScript, replicator, gameBallScript, gameBall = nil, nil, nil, nil, nil, nil
-  trainingState, trainingSequence, trainingDataModule, trainingData = nil, 0, nil, nil
-  trainingZone, snapshotBuilder = nil, nil
-  trainingPacketFloor = -math.huge
+  deflectScript, deflectSource = nil, nil
+  snapshotBuilder = nil
+  training = deps.Training.create({ utils = utils, registry = registry, world = world, players = players, changed = invalidateSnapshotCache })
   table.clear(dashStateCache)
   minimumSpeed, maximumSpeed, speedAt = CONFIG.MIN_SPEED, CONFIG.MAX_SPEED, 0
   pingSamples, pingIndex, pingSum, pingSampleAt, pingRaw = {}, 0, 0, nil, nil
@@ -572,8 +401,9 @@ function GameInfo.setup(deps)
     world = world,
     players = players,
     config = CONFIG,
-    getTrainingState = function() return trainingState end,
-    getTrainingParryAt = function() return trainingParryAt end,
+    getTrainingState = function() return training.getState() end,
+    getTrainingBall = function(sample) return training.getBall(sample) end,
+    getTrainingParryAt = function() return training.getParryAt() end,
     getTrainingSignals = targeting.training,
     inEvaluation = function() return evaluationDepth > 0 end,
     getBall = getBall,
@@ -623,7 +453,16 @@ local MATCH_STATUSES = {
   [6] = "InGame",
 }
 
-local GAME_MODES = { [0] = "Phantom Ball", [1] = "2 Teams", [2] = "4 Teams", [3] = "Zero Abilities", [5] = "Ball Bounce", [6] = "No Movement", [7] = "3 Lives" }
+local GAME_MODES = {
+  [0] = "Phantom Ball",
+  [1] = "2 Teams",
+  [2] = "4 Teams",
+  [3] = "Zero Abilities",
+  [5] = "Ball Bounce",
+  [6] = "No Movement",
+  [7] = "3 Lives",
+  [8] = "Low Gravity",
+}
 function GameInfo.getGameContext()
   presenceTracker.update()
   local presence, presenceHumanoid = presenceTracker.get()
@@ -641,14 +480,12 @@ function GameInfo.getGameContext()
   local inMatch = presence.entered == true
   local training = inTrainingArea()
   local area = "unknown"
-  if placeId == 12979690461 then
-    if inMatch then
-      area = "match"
-    elseif training then
-      area = "training"
-    elseif player and finite(lives) then
-      area = "lobby"
-    end
+  if inMatch then
+    area = "match"
+  elseif training then
+    area = "training"
+  elseif player and finite(lives) then
+    area = "lobby"
   end
   return {
     area = area,
@@ -669,8 +506,7 @@ function GameInfo.getGameContext()
 end
 function GameInfo.areAbilitiesEnabled() return world:GetAttribute("CurGamemode") ~= 3 end
 function GameInfo.getNativeButtonAnimations()
-  local root = ts()
-  local module = child(child(root, "UI"), "ButtonAnimations")
+  local module = nativeModule("UI", "ButtonAnimations")
   if not module then
     return nil
   end
@@ -701,10 +537,15 @@ function GameInfo.observeAbilityMode(callback)
   return world:GetAttributeChangedSignal("CurGamemode"):Connect(function() callback(GameInfo.areAbilitiesEnabled()) end)
 end
 local function generatedRemote(id)
-  local root = ts()
-  local remotes = child(child(root, "Network"), "GeneratedNetworkRemotes") or child(root, "GeneratedNetworkRemotes")
-  local remote = child(remotes, "RE_" .. tostring(id))
-  return remote and remote:IsA("RemoteEvent") and remote or nil
+  for _, rootName in ipairs({ "TS", "Shared" }) do
+    local root = child(storage(), rootName)
+    local remotes = child(child(root, "Network"), "GeneratedNetworkRemotes") or child(root, "GeneratedNetworkRemotes")
+    local remote = child(remotes, "RE_" .. tostring(id))
+    if remote and remote:IsA("RemoteEvent") then
+      return remote
+    end
+  end
+  return nil
 end
 function GameInfo.getHaunterEvent() return generatedRemote(CONFIG.GAME_IDS.HAUNTER_REMOTE) end
 local function playerRoot(id)
@@ -800,8 +641,15 @@ function GameInfo.getPlayerDistance(id)
   return (ownRoot.Position - otherRoot.Position).Magnitude
 end
 function GameInfo.getParrySignal()
-  local folder = child(child(ts(), "Gameplay"), "BallReplicator") or child(ts(), "BallReplicator")
-  local module = child(folder, "BallFeel")
+  local module
+  for _, rootName in ipairs({ "TS", "Shared" }) do
+    local root = child(storage(), rootName)
+    local folder = child(child(root, "Gameplay"), "BallReplicator") or child(root, "BallReplicator")
+    module = child(folder, "BallFeel")
+    if module then
+      break
+    end
+  end
   if module ~= ballFeelModule then
     ballFeelModule, ballFeel = module, nil
   end
@@ -813,18 +661,7 @@ function GameInfo.getParrySignal()
   end
   return ballFeel and ballFeel.Hit or nil
 end
-function GameInfo.getTrainingWindow(speed)
-  local trainingShared = getTrainingSource()
-  if trainingShared and type(trainingShared.GetBlockWindow) == "function" then
-    local ok, window = pcall(trainingShared.GetBlockWindow, speed)
-    return ok and finite(window) and window > 0 and window or nil
-  end
-  local low, high = trainingShared and trainingShared.BaseSpeed or 16, trainingShared and trainingShared.MaxSpeed or 600
-  if not finite(low) or not finite(high) or high <= low then
-    return nil
-  end
-  return 0.85 - 0.65 * math.clamp((speed - low) / (high - low), 0, 1)
-end
+function GameInfo.getTrainingWindow(speed) return training and training.getWindow(speed) end
 function GameInfo.isNativeClash()
   local source = GameInfo.getDefenseSource()
   local player = players.LocalPlayer
@@ -840,6 +677,45 @@ function GameInfo.getLastAcceptedDeflectAt()
   return finite(stamp) and stamp >= 0 and stamp or nil
 end
 function GameInfo.getDeflectAbility() return getAbility(CONFIG.GAME_IDS.DEFLECT, "Deflect") end
+function GameInfo.getPlayerDeflectRange(id)
+  local player = registry.getParts(id)
+  if not player then
+    return nil
+  end
+  local range = player:GetAttribute("DeflectRange")
+  range = finite(range) and math.clamp(range, 8.5, 16) or 8.5
+  if range <= 8.5 then
+    return range
+  end
+  local module = nativeModule("Abilities", "DeflectAbility")
+  if module ~= deflectScript then
+    deflectScript, deflectSource = module, nil
+  end
+  if module and not deflectSource then
+    local ok, value = pcall(load, module, "DeflectAbility")
+    if ok then
+      deflectSource = value
+    end
+  end
+  if deflectSource and type(deflectSource.IsCloseRally) == "function" then
+    local ok, close = pcall(deflectSource.IsCloseRally, player, range)
+    if ok then
+      return close and 8.5 or range
+    end
+  end
+  local source = GameInfo.getDefenseSource()
+  if source and type(source.IsInClash) == "function" and source:IsInClash(player) then
+    local by, target = world:GetAttribute("LastParryBy"), world:GetAttribute("LastParryTarget")
+    local partner = by == id and target or by
+    local _, _, _, own = registry.getParts(id)
+    local _, _, _, other = registry.getParts(partner)
+    local kill = type(source.GetKillDistance) == "function" and source:GetKillDistance() or 4
+    if own and other and (own.Position - other.Position).Magnitude <= math.max(20, range + kill + 4) then
+      return 8.5
+    end
+  end
+  return range
+end
 function GameInfo.getDeflectCallStamp(ability)
   ability = ability or GameInfo.getDeflectAbility()
   if not ability then
@@ -1081,7 +957,8 @@ function GameInfo.getParryTargetStatus(time)
 end
 function GameInfo.getTargetSignals(time)
   if inTrainingArea() then
-    local id = trainingState and trainingState.goal
+    local state = training.getState()
+    local id = state and state.goal
     local valid = finite(id) and id > 0
     return {
       mode = "training",
@@ -1101,7 +978,8 @@ function GameInfo.getTargetSignals(time)
 end
 function GameInfo.getTargetId()
   if inTrainingArea() then
-    return trainingState and trainingState.goal or -1
+    local state = training.getState()
+    return state and state.goal or -1
   end
   return resolveTarget().targetId
 end
@@ -1199,8 +1077,7 @@ function GameInfo.getParrySnapshot(time, localTarget, needVelocity, minimumServe
     return value
   end
   local now, own = os.clock(), target.Position
-  local radius = players.LocalPlayer:GetAttribute("DeflectRange")
-  radius = finite(radius) and math.clamp(radius, 8.5, 16) or 8.5
+  local radius = GameInfo.getPlayerDeflectRange(players.LocalPlayer.UserId) or 8.5
   if localTarget == true then
     local delta = sample.position - own
     local outer = radius + 1000 * (math.max(age, 0) + 0.5 * 0.85 + GameInfo.getAveragePing())
@@ -1355,7 +1232,7 @@ function GameInfo.getBallSpeedLimits()
     return minimumSpeed, maximumSpeed
   end
   speedAt = time + CONFIG.SPEED_REFRESH
-  local module = child(child(ts(), "Gameplay"), "GameBall")
+  local module = nativeModule("Gameplay", "GameBall")
   if module ~= gameBallScript then
     gameBallScript, gameBall = module, nil
   end
@@ -1400,12 +1277,7 @@ function GameInfo.getBallFrozen()
 end
 function GameInfo.getDarkSealEventId() return CONFIG.GAME_IDS.DARK_EVENT end
 function GameInfo.createCrateNetwork()
-  local root = ts()
-  if not root then
-    return nil
-  end
-  local folder = root:FindFirstChild("Network")
-  local network = folder and folder:FindFirstChild("Network")
+  local network = nativeModule("Network", "Network")
   if not network then
     return nil
   end
@@ -1552,6 +1424,7 @@ GameInfo.__contract = {
     Snapshots = "snapshots",
     BallSync = "ballsync",
     Targeting = "targeting",
+    Training = "training",
   },
   requiresMethods = {
     Profiler = { "begin", "finish", "count" },
@@ -1560,6 +1433,7 @@ GameInfo.__contract = {
     Snapshots = { "create" },
     BallSync = { "create" },
     Targeting = { "create" },
+    Training = { "create" },
     Utils = {
       "isFiniteNumber",
       "now",
@@ -1589,6 +1463,7 @@ GameInfo.__contract = {
     "setup",
     "applyPacket",
     "isTrainingArea",
+    "isCurrentTrainingArea",
     "getGameContext",
     "observeTraining",
     "fireTrainingParry",
@@ -1608,6 +1483,7 @@ GameInfo.__contract = {
     "getHaunterEvent",
     "getBallFrozen",
     "getDeflectAbility",
+    "getPlayerDeflectRange",
     "getLastDeflectPressAt",
     "getDeflectCallStamp",
     "getAutoSpamDelay",

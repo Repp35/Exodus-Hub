@@ -9,10 +9,8 @@ function Snapshots.create(deps)
   local sampledBall, sampledPosition, sampledAt, measuredVelocity, movedAt
   local finite = deps.utils.isFiniteNumber
   local CONFIG = deps.config
-  local function child(parent, name) return parent and parent:FindFirstChild(name) end
   function builder.get(time)
     local utils, world, players = deps.utils, deps.world, deps.players
-    local trainingState = deps.getTrainingState()
     time = finite(time) and time or utils.now()
     if
       builder.cached
@@ -24,8 +22,8 @@ function Snapshots.create(deps)
       return builder.cached
     end
     if deps.inTrainingArea() then
-      local sample = trainingState
-      local model = child(child(child(world, "Training"), "TrainingClient"), "TrainingBall")
+      local sample = deps.getTrainingState()
+      local model = deps.getTrainingBall(sample)
       if not sample or time < sample.receivedAt or time - sample.receivedAt > 0.6 or not model or not model:IsA("BasePart") or not model.Parent then
         return nil
       end

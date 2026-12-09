@@ -79,10 +79,15 @@ local function disconnect(connection)
 end
 local function generatedRemote(id)
   local storage = utils and utils.getReplicatedStorage()
-  local root = child(storage, "Shared") or child(storage, "TS")
-  local remotes = child(child(root, "Network"), "GeneratedNetworkRemotes") or child(root, "GeneratedNetworkRemotes")
-  local remote = child(remotes, "RE_" .. tostring(id))
-  return remote and remote:IsA("RemoteEvent") and remote or nil
+  for _, name in ipairs({ "TS", "Shared" }) do
+    local root = child(storage, name)
+    local remotes = child(child(root, "Network"), "GeneratedNetworkRemotes") or child(root, "GeneratedNetworkRemotes")
+    local remote = child(remotes, "RE_" .. tostring(id))
+    if remote and remote:IsA("RemoteEvent") then
+      return remote
+    end
+  end
+  return nil
 end
 local function confirmParry(native)
   if not cooldown or not utils then
@@ -155,12 +160,17 @@ local function bindTraining(now)
   end
   trainingRemote = event
   local owner = epoch
-  trainingConnection = event.OnClientEvent:Connect(function(kind, value)
+  trainingConnection = event.OnClientEvent:Connect(function(kind, value, playerId)
     if owner ~= epoch or trainingRemote ~= event or not utils then
       return
     end
     local player = utils.getLocalPlayer()
-    if kind == "BallSpawn" or (kind == "Parry" and player and value == player.UserId) then
+    local areaPacket = typeof(value) == "Instance"
+    if areaPacket and not gameInfo.isCurrentTrainingArea(value) then
+      return
+    end
+    local ownerId = areaPacket and playerId or value
+    if kind == "BallSpawn" or ((kind == "Parry" or kind == "Kill") and player and ownerId == player.UserId) then
       trainingLockoutUntil, trainingAttemptUntil = nil, nil
       notify()
     elseif kind == "Lockout" then
@@ -499,7 +509,7 @@ Cooldown.__contract = {
   requires = { Utils = "utils", GameInfo = "gameinfo" },
   requiresMethods = {
     Utils = { "getRunService", "getReplicatedStorage", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    GameInfo = { "getDeflectAbility", "getLastAcceptedDeflectAt", "getParrySignal", "getAveragePing" },
+    GameInfo = { "getDeflectAbility", "getLastAcceptedDeflectAt", "getParrySignal", "getAveragePing", "isCurrentTrainingArea" },
   },
   provides = {
     "step",

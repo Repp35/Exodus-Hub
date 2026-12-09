@@ -65,10 +65,11 @@ function Performance.setup(deps)
       SFX = { "Core", "SFX", { "SpawnSwordSFX" } },
     }
     local function discover()
-      local shared = storage:FindFirstChild("Shared")
+      local shared, ts = storage:FindFirstChild("Shared"), storage:FindFirstChild("TS")
       for name, spec in pairs(specs) do
         local branch = shared and shared:FindFirstChild(spec[1])
-        local source = branch and branch:FindFirstChild(name)
+        local tsBranch = ts and ts:FindFirstChild(spec[1])
+        local source = (tsBranch and tsBranch:FindFirstChild(name)) or (ts and ts:FindFirstChild(name)) or (branch and branch:FindFirstChild(name))
         if source and source:IsA("ModuleScript") and not loaded[source] then
           loaded[source] = true
           scope.defer(function()
