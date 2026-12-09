@@ -589,8 +589,24 @@ local function runtimeRef()
   end
   return CONFIG.BRANCH or CONFIG.DEFAULT_BRANCH
 end
-local function runtimeURLs()
-  local ref = runtimeRef():gsub("[^/]+", function(segment) return HttpService:UrlEncode(segment) end)
+local function resolveCommit()
+  local ref = runtimeRef()
+  if #ref == 40 and validRevision(ref) then
+    return ref
+  end
+  local url = "https://api.github.com/repos/" .. CONFIG.REPOSITORY_NAME .. "/commits/" .. HttpService:UrlEncode(ref)
+  url ..= "?" .. CONFIG.CACHE_QUERY_KEY .. "=" .. HttpService:GenerateGUID(false)
+  local body, reason = requestSingle(url, { ["Cache-Control"] = "no-cache", ["Accept"] = "application/vnd.github+json" })
+  if not body then
+    return nil, reason
+  end
+  local ok, commit = pcall(HttpService.JSONDecode, HttpService, body)
+  if not ok or type(commit) ~= "table" or not validRevision(commit.sha) or #commit.sha ~= 40 then
+    return nil, "SHA do commit inválido"
+  end
+  return commit.sha
+end
+local function runtimeURLs(ref)
   local repo = CONFIG.REPOSITORY_NAME
   local path = PROJECT_PATH .. CONFIG.BUNDLE_PATH
   local suffix = repo .. "@" .. ref .. "/" .. path
@@ -625,9 +641,16 @@ local function decodeRuntime(body)
   end
   return bundle
 end
-local function fetchRuntime()
+local function fetchRuntime(cached)
+  local commit, resolveError = resolveCommit()
+  if not commit then
+    return nil, resolveError
+  end
+  if type(cached) == "table" and cached.commit == commit and cached.ref == runtimeRef() and validRevision(cached.revision) and type(cached.sources) == "table" then
+    return cached
+  end
   local failures, limit, deadline = {}, nil, os.clock() + CONFIG.FALLBACK_TIMEOUT
-  for _, url in ipairs(runtimeURLs()) do
+  for _, url in ipairs(runtimeURLs(commit)) do
     if os.clock() >= deadline then
       break
     end
@@ -635,6 +658,7 @@ local function fetchRuntime()
     if body then
       local bundle, decodeError = decodeRuntime(body)
       if bundle then
+        bundle.commit = commit
         pcall(clearPersistent, "loader_transport")
         return bundle
       end
@@ -870,20 +894,15 @@ local function identifyBundle(bundle)
   bundle.ref = runtimeRef()
   return bundle
 end
-local function acquireBundle(allowCached)
-  local bundle, reason = fetchRuntime()
+local function acquireBundle()
+  local bundle, reason = fetchRuntime(sourceCache.bundle)
   if bundle then
     return identifyBundle(bundle)
-  end
-  local cached = sourceCache.bundle
-  if allowCached and type(cached) == "table" and cached.ref == runtimeRef() and validRevision(cached.revision) and type(cached.sources) == "table" then
-    pcall(notifyPersistent, "Exodus · Usando o último runtime disponível.", "loader_transport", "info", 5)
-    return cached
   end
   return nil, reason
 end
 resolveLatestRevision = function()
-  local bundle, reason = acquireBundle(false)
+  local bundle, reason = acquireBundle()
   if not bundle then
     return nil, reason
   end
@@ -1155,10 +1174,10 @@ local function startInternal()
   local incoming = _G.ExodusPreparedBundle
   _G.ExodusPreparedBundle = nil
   local bundle, revisionError
-  if type(requested) == "table" and type(incoming) == "table" and incoming.revision == requested.revision and incoming.ref == runtimeRef() then
+  if type(requested) == "table" and type(incoming) == "table" and incoming.revision == requested.revision and incoming.ref == runtimeRef() and validRevision(incoming.commit) and #incoming.commit == 40 then
     bundle = incoming
   else
-    bundle, revisionError = acquireBundle(true)
+    bundle, revisionError = acquireBundle()
   end
   if not bundle then
     return false, "Loader", revisionError or "runtime indisponível"

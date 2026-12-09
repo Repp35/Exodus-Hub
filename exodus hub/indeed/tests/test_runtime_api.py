@@ -82,6 +82,7 @@ assert(response.StatusCode == 403 and table.concat(calls, ",") == "first")
         harness = r"""
 local CONFIG = {
   DEFAULT_BRANCH = "main", REPOSITORY_NAME = "Repp35/Exodus-Hub",
+  CACHE_QUERY_KEY = "exodus_cache",
   BUNDLE_PATH = "dist/runtime.json", FALLBACK_TIMEOUT = 100,
   REGISTRY_PATH = "hubs/registry.luau", ACCESS_PATH = "hubs/access.luau",
   CATALOG_PATH = "hubs/catalog.luau", MANIFEST_PATH = "core/catalog.luau",
@@ -89,8 +90,11 @@ local CONFIG = {
 local PROJECT_PATH = "exodus%20hub/"
 local BASE_URL = "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY_NAME .. "/"
 local HttpService = {}
+local commit = string.rep("a", 40)
 function HttpService:UrlEncode(segment) return segment end
+function HttpService:GenerateGUID() return "nonce" end
 function HttpService:JSONDecode(body)
+  if body == "commit" then return { sha = commit } end
   if body ~= "runtime" then error("invalid JSON") end
   return { version = 1, sources = {
     ["hubs/registry.luau"] = "registry", ["hubs/access.luau"] = "access",
@@ -103,26 +107,41 @@ local function host(url) return url:match("^https://([^/]+)") end
 local function clearPersistent() end
 local function requestSingle(url)
   calls[#calls + 1] = url
+  if url:find("api.github.com", 1, true) then
+    assert(url:find("/commits/main?exodus_cache=nonce", 1, true))
+    if scenario == "resolve_missing" then return nil, "HTTP 403" end
+    return "commit"
+  end
   assert(url:find("/dist/runtime.json", 1, true))
-  assert(not url:find("api.github.com", 1, true))
+  assert(url:find(commit, 1, true))
   if scenario == "all_missing" then return nil, "HTTP 404" end
-  if scenario == "fallback" and #calls == 1 then return nil, "HTTP 404" end
-  if scenario == "invalid" and #calls == 1 then return "invalid" end
+  if scenario == "fallback" and #calls == 2 then return nil, "HTTP 404" end
+  if scenario == "invalid" and #calls == 2 then return "invalid" end
   return "runtime"
 end
 """
         assertions = r"""
 local bundle = fetchRuntime()
-assert(bundle.sources["core/catalog.luau"] == "manifest" and #calls == 1)
+assert(bundle.sources["core/catalog.luau"] == "manifest" and bundle.commit == commit and #calls == 2)
+bundle.ref, bundle.revision = "main", string.rep("b", 64)
+local cached = bundle
+calls = {}
+assert(fetchRuntime(cached) == cached and #calls == 1)
+commit = string.rep("c", 40)
+calls = {}
+assert(fetchRuntime(cached).commit == commit and #calls == 2)
 calls, scenario = {}, "fallback"
 bundle = fetchRuntime()
-assert(bundle and #calls == 2)
+assert(bundle and #calls == 3)
 calls, scenario = {}, "invalid"
 bundle = fetchRuntime()
-assert(bundle and #calls == 2)
+assert(bundle and #calls == 3)
 calls, scenario = {}, "all_missing"
-local missing, reason = fetchRuntime()
-assert(not missing and reason:find("HTTP 404", 1, true) and #calls == #runtimeURLs())
+local missing, reason = fetchRuntime(cached)
+assert(not missing and reason:find("HTTP 404", 1, true) and #calls == #runtimeURLs(commit) + 1)
+calls, scenario = {}, "resolve_missing"
+missing, reason = fetchRuntime(cached)
+assert(not missing and reason:find("HTTP 403", 1, true) and #calls == 1)
 """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'runtime_transport.luau'
