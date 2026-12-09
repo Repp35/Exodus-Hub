@@ -157,6 +157,7 @@ function Runtime.bind(loaded, MODULE_ORDER, HttpService, printRawError)
         if type(gameInfo.decodeBallPacket) == "function" then
           local packet = gameInfo.decodeBallPacket(value)
           if type(packet) == "table" and type(packet.Sequence) == "number" then
+            packet = table.clone(packet)
             packet.Source = "packet"
             if gameInfo.applyPacket(packet) then
               notifyBallSync(packet)

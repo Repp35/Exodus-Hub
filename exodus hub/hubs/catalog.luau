@@ -179,7 +179,7 @@ return {
       },
       { name = "presence", path = "hubs/phantom-ball/game/state/presence.luau", hash = "9286d8b89573fd359bc4aaa9a8f008314d4dd0786104f6a5a04696180e989e61" },
       { name = "training", path = "hubs/phantom-ball/game/state/training.luau", hash = "cb6e72e8e2678cefdcc4884724790a8a73bd6ef95d4814903439bbd992ca7d2c" },
-      { name = "gameruntime", path = "hubs/phantom-ball/game_runtime.luau", hash = "cf440cf98b52c8f67b92a6ba6dbb2f46346cb882f8b5223108d4b4e5a9fcd6be" },
+      { name = "gameruntime", path = "hubs/phantom-ball/game_runtime.luau", hash = "b333dd6f277a3d7c05d2234ea940d4c395d396edb0031ed8c4bd3a1909470795" },
       {
         name = "ballphysics",
         path = "hubs/phantom-ball/prediction/ball_physics.luau",
