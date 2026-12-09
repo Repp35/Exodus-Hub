@@ -141,9 +141,9 @@ return {
       { name = "abilities", path = "hubs/phantom-ball/game/native/abilities.luau", hash = "3962a0ec34776c5ecbd8ce4e3ec65d8f7afb790a74d5d9fe7b6daa36ac97ff30" },
       { name = "nativeapi", path = "hubs/phantom-ball/game/native/native_api.luau", hash = "f866010fe2602f06f7dec303ba4a2011ccb994831564c32d11b60b2a9d1c76c8" },
       {
-        name = "performance",
-        path = "hubs/phantom-ball/game/native/performance.luau",
-        hash = "753f69a6a57986dbba03bcbbfc6e52697a815536dd3205165fa4b12cea35d6c9",
+        name = "swordaudio",
+        path = "hubs/phantom-ball/game/native/sword_audio.luau",
+        hash = "dc864277280ac77549eb7d1d4b18004328407fb3c01976706a19936d4b21f078",
       },
       { name = "rules", path = "hubs/phantom-ball/game/rules.luau", hash = "95375d660c8fe97a2a39c74423a9af7a62a94747b6361f03c7aeeea1725f5281" },
       {
@@ -202,7 +202,7 @@ return {
         hash = "09d691a8685285bd1145dc976dbb434adc2b6443a4777ab460304bc9a37b8aa1",
       },
       { name = "trajectory", path = "hubs/phantom-ball/prediction/trajectory.luau", hash = "4686c7e93b752e0aea979e9fc328e6a7cf45d2bff49da815a512135606b8ca0a" },
-      { name = "gameui", path = "hubs/phantom-ball/presentation/game_ui.luau", hash = "e549f4aa90be5122fb08c56a7085999755328a58b61bd734abe3ee6d4e93d660" },
+      { name = "gameui", path = "hubs/phantom-ball/presentation/game_ui.luau", hash = "686f9eeb9dbc5bfea14629de02626da6a9869171a4120c1ee3f3e8af372195fb" },
       { name = "telemetry", path = "hubs/phantom-ball/presentation/telemetry.luau", hash = "d07c2ff8a0066a749198b673ede601f9e9031554cca402222526bae54779f4d0" },
     },
   },

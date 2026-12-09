@@ -153,7 +153,7 @@ GameUI.definition = {
   },
   combatUI = true,
   abilityKeys = { AutoDark = "dark", DarkBallVisible = "dark", AutoFierce = "fierce", AutoClashUpDash = "dash", UpDashBallVisible = "dash" },
-  pageOrder = { "main", "automatic", "settings", "utilities" },
+  pageOrder = { "main", "automatic", "settings", "utilities", "audio" },
   pages = {
     {
       id = "main",
@@ -403,13 +403,18 @@ GameUI.definition = {
         },
       },
     },
-  },
-  additions = {
     {
-      page = "indeed",
-      sectionTitle = "Anti Lag · Phantom Ball",
-      components = {
-        { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" },
+      id = "audio",
+      title = "Áudio",
+      columns = 1,
+      sections = {
+        {
+          title = "Áudio",
+          column = 1,
+          components = {
+            { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" },
+          },
+        },
       },
     },
   },
@@ -492,7 +497,7 @@ GameUI.__config = {
     MiniY = "position",
   },
   defaults = {
-    PhantomRemoveSwordSounds = true,
+    PhantomRemoveSwordSounds = false,
     AutoParry = true,
     AutoParryWindowFactor = 0.4,
     AutoParryLabFactorApplied = true,
@@ -623,6 +628,7 @@ GameUI.translations = {
     ["Religa o Auto Parry ao morrer."] = "Re-enable Auto Parry on death.",
     ["Religar AP ao morrer"] = "Re-enable AP on death",
     ["Remover som da espada"] = "Remove sword sound",
+    ["Áudio"] = "Audio",
     ["Roletas"] = "Crates",
     ["Roletas automáticas"] = "Auto crates",
     ["Spam e clash"] = "Spam and clash",

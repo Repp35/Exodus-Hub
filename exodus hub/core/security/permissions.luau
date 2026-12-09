@@ -33,7 +33,6 @@ local HOST_POLICY = {
     { ["prefix"] = "core/", ["type"] = "infrastructure" },
     { ["prefix"] = "ui/components/", ["type"] = "view" },
     { ["prefix"] = "ui/", ["type"] = "presentation" },
-    { ["prefix"] = "universal/anti_lag/", ["type"] = "render" },
     { ["prefix"] = "universal/", ["type"] = "universal" },
     { ["prefix"] = "hubs/", ["type"] = "game" },
   },

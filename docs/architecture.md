@@ -83,19 +83,17 @@ Um módulo recebe `Options = "options"` e declara os métodos que usa. A mesma
 fachada de leitura está disponível em `_G.Exodus.Options`:
 
 ```lua
-local enabled = options.isEnabled("AntiLagEnabled")
+local enabled = options.isEnabled("AntiAFK")
 local value = options.get("UniversalFlySpeed")
-local metadata = options.describe("AntiLagEnabled") -- tipo, proprietário, domínio, persistência
-scope.add(options.observe({ "AntiLagEnabled", "AntiLagRemoveEffects" }, function(changes)
+local metadata = options.describe("AntiAFK") -- tipo, proprietário, domínio, persistência
+scope.add(options.observe({ "AntiAFK", "UniversalFullbright" }, function(changes)
   synchronize()
 end))
 synchronize() -- a assinatura observa alterações; não emite um evento inicial
 ```
 
 Chave desconhecida em `get` ou `observe` é erro. O observador recebe somente as
-chaves solicitadas. Ele não concede escrita. O Phantom Ball usa esse contrato para
-ativar sua própria adaptação de efeitos e áudio junto com o anti lag universal;
-não há chamada do universal para o jogo.
+chaves solicitadas. Ele não concede escrita.
 
 ## Universais e apresentação
 
@@ -155,15 +153,7 @@ aplica `#DCE6FF` à máscara, preservando transparência. Não se escolhe uma co
 ícone. Páginas de uma coluna compartilham largura e centralização; as de duas
 colunas preservam os lados.
 
-## Anti lag e localização
-
-O anti lag usa orçamento por fase, não destrói geometria nem corta objetos por
-altura/chão. A distância é medida até a superfície, com uma área próxima
-preservada; personagens e peças móveis não entram no descarte. Geometria distante
-pode ser simplificada e depois ocultada conforme as opções. A retirada de
-texturas é separada e desligada por padrão. Luzes, sombras e pós-processamento são
-suprimidos enquanto ele está ativo. O desligamento restaura alterações de forma
-orçada antes de encerrar o otimizador.
+## Localização
 
 A localização prefere metadados publicados pelo jogo. `game.ServerRegion` não é
 replicado ao cliente. O leitor acompanha o histórico e os eventos da conexão atual;
