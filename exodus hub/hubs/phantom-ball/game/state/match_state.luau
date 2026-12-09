@@ -3,7 +3,68 @@
 
 local MatchState = {}
 local utils, native, registry, players, world, presenceTracker, constants
+local lifetime, scope, contactScope, contactRemote, nextContactBind
+local contacts, rallyObservers = {}, {}
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
+local function bindContacts()
+  local now = os.clock()
+  if now < (nextContactBind or 0) then
+    return
+  end
+  nextContactBind = now + 0.5
+  local remote = native.getRemote("generated", constants.ids.CLASH_HIT_REMOTE)
+  if remote == contactRemote and contactScope then
+    return
+  end
+  if contactScope then
+    contactScope.destroy()
+  end
+  contactScope, contactRemote = scope.child(), remote
+  if not remote then
+    return
+  end
+  contactScope.connect(remote.OnClientEvent, function(position, by)
+    if typeof(position) ~= "Vector3" or not finite(by) then
+      return
+    end
+    local at = os.clock()
+    contacts.previous, contacts.latest = contacts.latest, { by = by, at = at }
+    if by == players.LocalPlayer.UserId then
+      contacts.ownCycle = contacts.ownAt and at - contacts.ownAt or nil
+      contacts.ownAt = at
+    end
+    for token, callback in pairs(rallyObservers) do
+      if token.Connected then
+        local ok, err = pcall(callback)
+        if not ok then
+          utils.recordError("MatchState.contact", err)
+        end
+      end
+    end
+  end)
+end
+function MatchState.getRallyState()
+  bindContacts()
+  return {
+    stamp = world:GetAttribute("LastParryAt"),
+    by = world:GetAttribute("LastParryBy"),
+    target = world:GetAttribute("LastParryTarget"),
+    ballTarget = world:GetAttribute("GameBallTarget"),
+    lastHit = contacts.latest and table.clone(contacts.latest),
+    previousHit = contacts.previous and table.clone(contacts.previous),
+    ownAt = contacts.ownAt,
+    ownCycle = contacts.ownCycle,
+  }
+end
+function MatchState.observeRally(callback)
+  local token = { Connected = true }
+  function token:Disconnect()
+    self.Connected = false
+    rallyObservers[self] = nil
+  end
+  rallyObservers[token] = callback
+  return token
+end
 function MatchState.getGameContext(training)
   presenceTracker.update()
   local presence, presenceHumanoid = presenceTracker.get()
@@ -145,6 +206,14 @@ function MatchState.getClashContext(ignoreDistance)
   return { partnerId = partnerId, lastParryAt = lastAt, age = age }
 end
 function MatchState.teardown()
+  if scope then
+    scope.destroy()
+  end
+  scope, lifetime, contactScope, contactRemote, nextContactBind = nil, nil, nil, nil, nil
+  table.clear(contacts)
+  for token in pairs(rallyObservers) do
+    token:Disconnect()
+  end
   if presenceTracker then
     presenceTracker.stop()
   end
@@ -153,7 +222,12 @@ end
 function MatchState.setup(deps)
   MatchState.teardown()
   utils, native, registry, constants = deps.Utils, deps.Native, deps.PlayerRegistry, deps.Rules.constants
+  lifetime = deps.Lifetime
+  scope = lifetime.scope()
   players, world = utils.getPlayers(), utils.getWorkspace()
+  scope.connect(world:GetAttributeChangedSignal("MatchStatus"), function() table.clear(contacts) end)
+  scope.connect(players.LocalPlayer.CharacterAdded, function() table.clear(contacts) end)
+  bindContacts()
   presenceTracker = deps.Presence.create(utils, registry)
   presenceTracker.start()
   return true
@@ -164,6 +238,8 @@ MatchState.__contract = {
     "setup",
     "teardown",
     "getGameContext",
+    "getRallyState",
+    "observeRally",
     "isNativeClash",
     "getClashStatus",
     "IsInClash",
@@ -171,10 +247,11 @@ MatchState.__contract = {
     "getNativeClashContext",
     "getClashContext",
   },
-  requires = { Native = "nativeapi", Utils = "utils", PlayerRegistry = "playerregistry", Presence = "presence", Rules = "rules" },
+  requires = { Lifetime = "lifetime", Native = "nativeapi", Utils = "utils", PlayerRegistry = "playerregistry", Presence = "presence", Rules = "rules" },
   requiresMethods = {
-    Native = { "getDefenseSource" },
-    Utils = { "getPlayers", "getWorkspace", "getRunService", "isFiniteNumber", "trackGlobal", "untrackGlobal" },
+    Lifetime = { "scope" },
+    Native = { "getDefenseSource", "getRemote" },
+    Utils = { "getPlayers", "getWorkspace", "getRunService", "isFiniteNumber", "trackGlobal", "untrackGlobal", "recordError" },
     PlayerRegistry = { "getParts" },
     Presence = { "create" },
   },

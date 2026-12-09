@@ -78,13 +78,20 @@ function Abilities.getLastAcceptedDeflectAt()
   return record and record.at
 end
 function Abilities.getDeflectAbility() return getAbility(constants.ids.DEFLECT, "Deflect") end
-function Abilities.getPlayerDeflectRange(id)
+function Abilities.getPlayerRawDeflectRange(id)
   local player = registry.getParts(id)
   if not player then
     return nil
   end
   local range = player:GetAttribute("DeflectRange")
-  range = finite(range) and math.clamp(range, constants.defense.RANGE_BASE, constants.defense.RANGE_MAX) or constants.defense.RANGE_BASE
+  return finite(range) and math.clamp(range, constants.defense.RANGE_BASE, constants.defense.RANGE_MAX) or constants.defense.RANGE_BASE
+end
+function Abilities.getPlayerDeflectRange(id)
+  local range = Abilities.getPlayerRawDeflectRange(id)
+  if not range then
+    return nil
+  end
+  local player = registry.getParts(id)
   if range <= constants.defense.RANGE_BASE then
     return range
   end
@@ -231,6 +238,7 @@ Abilities.__contract = {
     "getLastAcceptedDeflectAt",
     "getDeflectAbility",
     "getPlayerDeflectRange",
+    "getPlayerRawDeflectRange",
     "getDeflectCallStamp",
     "getLastDeflectPressAt",
     "getMinimumSpamInterval",

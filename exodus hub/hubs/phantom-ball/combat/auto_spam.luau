@@ -5,6 +5,7 @@
 local inputState
 local AutoSpam = {}
 local motionAPI
+local labGates
 local utils
 local gameInfo
 local clashStatsModule
@@ -61,6 +62,7 @@ local function deactivate(state, reason, time)
   end
   state.partner, state.candidate = nil, nil
   lastStopReason, lastStopAt = reason, time
+  labGates.stop(time)
   inputState.setAutoSpamActive(false)
   utils.recordTransition("AutoSpam", "active", "idle", reason)
   return true
@@ -177,7 +179,7 @@ local function activationGate(state, s)
   end
   return state.candidate, "proximity"
 end
-local function deactivationGate(state, s)
+local function deactivationGate(state, s, partner)
   if not ballAvailable(s) then
     return "ball_unavailable"
   end
@@ -187,7 +189,7 @@ local function deactivationGate(state, s)
   if not inRange(state, s.position) then
     return "ball_out_of_range"
   end
-  if not partnerInRange(state, state.partner) then
+  if not partnerInRange(state, partner or state.partner) then
     return "opponent_out_of_range"
   end
 end
@@ -197,6 +199,7 @@ local function activate(state, partner, reason, time)
   state.lastSendBlockReason, state.lastSendBlockAt = nil, nil
   lastActivationReason, lastActivationAt = reason, time
   clashStatsModule.begin(partner, time)
+  labGates.begin(time)
   utils.recordTransition("AutoSpam", "idle", "active", reason)
   inputState.setAutoSpamActive(true)
 end
@@ -221,6 +224,7 @@ local function evaluate(state, s, time, packet)
     state.ball, state.sequence = s.ball, nil
     clearObservation(state)
   end
+  labGates.observe(s, state.root, time, state.frameInterval)
   local stop = lifecycleStopReason(state)
   if stop then
     deactivate(state, stop, time)
@@ -241,7 +245,7 @@ local function evaluate(state, s, time, packet)
   end
   observeTarget(state, s, time)
   if state.active then
-    local reason = deactivationGate(state, s)
+    local reason = deactivationGate(state, s) or labGates.getStopReason(s, state.root, state.partner, time)
     state.gates.deactivation = reason or "holding"
     if reason then
       deactivate(state, reason, time)
@@ -249,10 +253,24 @@ local function evaluate(state, s, time, packet)
   elseif not changed then
     observeCandidate(state, s)
     local partner, reason = activationGate(state, s)
-    state.gates.activation = reason
-    if partner then
-      activate(state, partner, reason, time)
+    state.gates.proximityActivation = reason
+    local allowed, blocked = labGates.canActivate(s, state.root, time)
+    if allowed then
+      local labPartner, labReason = labGates.getActivation(s, state.root, time)
+      state.gates.labActivation = labReason
+      partner, reason = labPartner or partner, labPartner and labReason or reason
+      if partner then
+        local stopReason = deactivationGate(state, s, partner) or labGates.getStopReason(s, state.root, partner, time)
+        state.gates.admission = stopReason or "ready"
+        if stopReason then
+          partner = nil
+        end
+      end
+      if partner then
+        activate(state, partner, reason, time)
+      end
     end
+    state.gates.activation = blocked or reason
   end
   observeStats(state, s, time, packet)
 end
@@ -322,15 +340,16 @@ local function detach(reason)
   current = nil
   generation += 1
   disconnectPool(state, state.connections)
+  labGates.reset()
 end
 function AutoSpam.setup(deps)
-  if type(deps) ~= "table" or not deps.Utils or not deps.GameInfo or not deps.ClashStats or not deps.InputState or not deps.Motion then
+  if type(deps) ~= "table" or not deps.Utils or not deps.GameInfo or not deps.ClashStats or not deps.InputState or not deps.Motion or not deps.LabGates then
     return false, "dependências ausentes"
   end
   if current then
     detach("setup")
   end
-  motionAPI, inputState = deps.Motion, deps.InputState
+  motionAPI, inputState, labGates = deps.Motion, deps.InputState, deps.LabGates
   utils, gameInfo, clashStatsModule = deps.Utils, deps.GameInfo, deps.ClashStats
   players, localPlayer = utils.getPlayers(), utils.getLocalPlayer()
   if not players or not localPlayer then
@@ -357,6 +376,7 @@ function AutoSpam.bindCharacter(character)
   }
 
   current = state
+  labGates.reset()
   local initial = gameInfo.getSnapshotAt(now())
   state.ball = initial and initial.ball
   for _, player in ipairs(gameInfo.getPlayers()) do
@@ -408,10 +428,13 @@ function AutoSpam.bindCharacter(character)
   AutoSpam.step()
   return true
 end
-function AutoSpam.step()
+function AutoSpam.step(dt)
   local state = current
   if not state then
     return
+  end
+  if finite(dt) and dt > 0 then
+    state.frameInterval = dt
   end
   local time = now()
   evaluate(state, selectSnapshot(state, gameInfo.getSnapshotAt(time), time), time, false)
@@ -421,7 +444,7 @@ function AutoSpam.teardown()
   detach("teardown")
   utils, gameInfo, clashStatsModule = nil, nil, nil
   players, localPlayer = nil, nil
-  motionAPI, inputState = nil, nil
+  motionAPI, inputState, labGates = nil, nil, nil
 end
 function AutoSpam.onBallSync(data)
   local state = current
@@ -493,7 +516,8 @@ function AutoSpam.canSend()
     return false
   end
   local time = now()
-  local stop = lifecycleStopReason(state) or deactivationGate(state, gameInfo.getSnapshotAt(time))
+  local s = gameInfo.getSnapshotAt(time)
+  local stop = lifecycleStopReason(state) or deactivationGate(state, s) or labGates.getStopReason(s, state.root, state.partner, time)
   if stop then
     state.gates.deactivation = stop
     deactivate(state, stop, time)
@@ -530,9 +554,10 @@ function AutoSpam.getStatus()
   return {
     active = state ~= nil and state.active,
     phase = state and state.phase or "detached",
-    engineVersion = 8,
+    engineVersion = 9,
     gatesReady = true,
     distance = CONFIG.DISTANCE,
+    lab = labGates and labGates.getStatus() or {},
     reason = state and state.reason,
     gates = state and table.clone(state.gates) or {},
     candidateId = state and state.candidate or -1,
@@ -555,6 +580,7 @@ end
 AutoSpam.__contract = {
   access = { methods = { canSend = "combat.runtime", canSendManual = "combat.runtime", stopSpam = "combat.runtime" } },
   requires = {
+    LabGates = "spamlabgates",
     Motion = "playermotion",
     InputState = "inputstate",
     Utils = "utils",
@@ -562,6 +588,7 @@ AutoSpam.__contract = {
     ClashStats = "clashstats",
   },
   requiresMethods = {
+    LabGates = { "reset", "observe", "canActivate", "getActivation", "getStopReason", "begin", "stop", "getStatus" },
     Motion = { "getLocalDashState", "getPlayerMotion" },
     InputState = { "isManualSpamActive", "setAutoSpamActive" },
     Utils = {

@@ -11,6 +11,7 @@ local autoParry
 local autoDash
 local fierce
 local cooldown
+local matchState
 local scope
 local running = false
 local errorAt = {}
@@ -82,11 +83,11 @@ function CombatLoop.teardown()
   end
   running = false
   table.clear(errorAt)
-  utils, gameInfo, profiler, autoSpam, autoParry, fierce, cooldown, autoDash = nil, nil, nil, nil, nil, nil, nil, nil
+  utils, gameInfo, profiler, autoSpam, autoParry, fierce, cooldown, autoDash, matchState = nil, nil, nil, nil, nil, nil, nil, nil, nil
 end
 function CombatLoop.setup(deps)
   CombatLoop.teardown()
-  utils, gameInfo, profiler = deps.Utils, deps.GameInfo, deps.Profiler
+  utils, gameInfo, profiler, matchState = deps.Utils, deps.GameInfo, deps.Profiler, deps.MatchState
   autoSpam, autoParry, fierce, cooldown, autoDash = deps.AutoSpam, deps.AutoParry, deps.AutoFierce, deps.Cooldown, deps.AutoDash
   autoParry.setWakeHandler(autoParry.step)
   scope = deps.Lifetime.scope()
@@ -101,6 +102,7 @@ function CombatLoop.setup(deps)
   end
   scope.add(gameInfo.observeTraining(CombatLoop.pulse))
   scope.add(cooldown.observeDeflect(CombatLoop.pulse))
+  scope.add(matchState.observeRally(CombatLoop.pulse))
   scope.add(utils.observeConfig(function() CombatLoop.pulse() end))
   return true
 end
@@ -115,6 +117,7 @@ CombatLoop.__contract = {
     AutoDash = "autodash",
     AutoFierce = "autofierce",
     Cooldown = "cooldown",
+    MatchState = "matchstate",
   },
   requiresMethods = {
     Utils = { "isActive", "getRunService", "recordError", "observeConfig", "getConfigValue" },
@@ -126,6 +129,7 @@ CombatLoop.__contract = {
     AutoDash = { "onBallSync" },
     AutoFierce = { "onBallSync" },
     Cooldown = { "step", "observeDeflect" },
+    MatchState = { "observeRally" },
   },
   provides = { "setup", "teardown", "pulse", "onBallSync" },
   onBallSync = true,
