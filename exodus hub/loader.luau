@@ -646,7 +646,13 @@ local function fetchRuntime(cached)
   if not commit then
     return nil, resolveError
   end
-  if type(cached) == "table" and cached.commit == commit and cached.ref == runtimeRef() and validRevision(cached.revision) and type(cached.sources) == "table" then
+  if
+    type(cached) == "table"
+    and cached.commit == commit
+    and cached.ref == runtimeRef()
+    and validRevision(cached.revision)
+    and type(cached.sources) == "table"
+  then
     return cached
   end
   local failures, limit, deadline = {}, nil, os.clock() + CONFIG.FALLBACK_TIMEOUT
@@ -1174,7 +1180,14 @@ local function startInternal()
   local incoming = _G.ExodusPreparedBundle
   _G.ExodusPreparedBundle = nil
   local bundle, revisionError
-  if type(requested) == "table" and type(incoming) == "table" and incoming.revision == requested.revision and incoming.ref == runtimeRef() and validRevision(incoming.commit) and #incoming.commit == 40 then
+  if
+    type(requested) == "table"
+    and type(incoming) == "table"
+    and incoming.revision == requested.revision
+    and incoming.ref == runtimeRef()
+    and validRevision(incoming.commit)
+    and #incoming.commit == 40
+  then
     bundle = incoming
   else
     bundle, revisionError = acquireBundle()
