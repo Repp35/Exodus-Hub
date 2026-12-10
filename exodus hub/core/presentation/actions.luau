@@ -86,9 +86,9 @@ function Actions.create(context)
       onComplete = function(result)
         local message
         if result.decompileLocal then
-          message = ("Dump completed: %d sources, %d decompilation errors."):format(result.decompiled or 0, result.decompileFailed or 0)
+          message = ("Dump completed: %d sources, %d duplicates skipped, %d decompilation errors."):format(result.decompiled or 0, result.duplicates or 0, result.decompileFailed or 0)
         else
-          message = ("Dump completed: %d bytecodes, %d errors, %d without bytecode."):format(result.saved, result.failed, result.unavailable or 0)
+          message = ("Dump completed: %d bytecodes, %d duplicates skipped, %d errors, %d without bytecode."):format(result.saved, result.duplicates or 0, result.failed, result.unavailable or 0)
         end
         persistent(message, (result.failed > 0 or (result.unavailable or 0) > 0 or (result.decompileFailed or 0) > 0) and "warning" or "success", 5)
       end,

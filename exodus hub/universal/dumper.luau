@@ -5,7 +5,7 @@
 local Dumper = {}
 local Options
 local activeToken
-local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0 }
+local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
 local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 500, DECOMPILE_WORKERS = 500, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 
@@ -160,6 +160,36 @@ local function run(token)
   end
   local base = nextFolder(gameName)
   token.status.folder = base
+  -- Compare exact contents, not instance identities or filenames. A pending
+  -- entry reserves its content while an executor's filesystem call yields.
+  local uniqueContents = {}
+  local duplicates = 0
+  local function saveUnique(relative, content)
+    while uniqueContents[content] == false do
+      if token.cancelled then
+        return false, "Dump canceled"
+      end
+      task.wait()
+    end
+    if token.cancelled then
+      return false, "Dump canceled"
+    end
+    local existing = uniqueContents[content]
+    if existing then
+      duplicates += 1
+      token.status.duplicates = duplicates
+      return true, existing, true
+    end
+    uniqueContents[content] = false
+    local called, written, reason = pcall(save, base .. "/" .. relative, content)
+    if not called or not written then
+      -- Let another copy retry if the first write failed.
+      uniqueContents[content] = nil
+      return false, called and reason or written
+    end
+    uniqueContents[content] = relative
+    return true, relative, false
+  end
   local catalog, candidates, ids, discoveryErrors = {}, {}, {}, {}
   local observing = true
   local gameRoots, eligibility = {}, {}
@@ -357,13 +387,19 @@ local function run(token)
       local name = ("%s__%s_%06d.bin"):format(filename(item.name), item.class, item.id)
       local relative = "bytecode/" .. (folder == "" and name or folder .. "/" .. name)
       -- Exact binary API result. No headers, encoding, decompression or source reconstruction.
-      local written, reason = save(base .. "/" .. relative, bytes)
+      local written, result, duplicate = saveUnique(relative, bytes)
       entry.bytes, entry.method, entry.file = #bytes, method, relative
       if written then
-        saved += 1
-        entry.status = "saved"
-        item.bytecode = { file = relative, bytes = #bytes, method = method }
+        entry.file = result
+        if duplicate then
+          entry.status = "duplicate"
+        else
+          saved += 1
+          entry.status = "saved"
+        end
+        item.bytecode = { file = result, bytes = #bytes, method = method }
       else
+        local reason = result
         failed += 1
         entry.status, entry.error = "write_error", tostring(reason)
         errors[#errors + 1] = "[WRITE_ERROR] " .. line(item.path) .. " | " .. line(reason)
@@ -455,9 +491,11 @@ local function run(token)
         local folder = folderFor(item)
         local name = ("%s__%s_%06d.luau"):format(filename(item.name), item.class, item.id)
         local relative = "scripts/" .. (folder == "" and name or folder .. "/" .. name)
-        local written, reason = save(base .. "/" .. relative, source)
+        local written, reason, duplicate = saveUnique(relative, source)
         if written then
-          decompiled += 1
+          if not duplicate then
+            decompiled += 1
+          end
         else
           problem = "Cannot save source: " .. tostring(reason)
         end
@@ -467,7 +505,7 @@ local function run(token)
         errors[#errors + 1] = "[DECOMPILE_ERROR] " .. line(item.path) .. " | " .. line(problem)
       end
       token.status.decompiled, token.status.decompileFailed = decompiled, decompileFailed
-      local completed = decompiled + decompileFailed
+      local completed = decompiled + decompileFailed + duplicates
       token.status.processed = completed
       token.status.saved, token.status.failed = decompiled, decompileFailed
       if completed == 1 or completed % CONFIG.PROGRESS_EVERY == 0 or completed == initial then
@@ -495,6 +533,7 @@ local function run(token)
         saved = saved,
         failed = failed,
         unavailable = unavailable,
+        duplicates = duplicates,
       })
     )
   end
@@ -515,6 +554,7 @@ local function run(token)
     bytecode = saved,
     failed = token.decompileLocal and decompileFailed or failed,
     unavailable = unavailable,
+    duplicates = duplicates,
     elapsedSeconds = os.clock() - token.status.startedAt,
     scriptCaptureSeconds = scriptCaptureSeconds,
     decompileLocal = token.decompileLocal,
@@ -561,6 +601,7 @@ function Dumper.start(callbacks)
     failed = 0,
     bytecode = 0,
     unavailable = 0,
+    duplicates = 0,
     decompiled = 0,
     decompileFailed = 0,
   }
