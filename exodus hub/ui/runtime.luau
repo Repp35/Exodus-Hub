@@ -187,10 +187,14 @@ function Runtime.motion(scope, reducedMotion)
     local duration = reducedMotion and 0 or (type(preset) == "number" and preset or profile.duration)
     local properties = owners[object] or {}
     owners[object] = properties
-    for key in pairs(goals) do
+    local changed = false
+    for key, value in pairs(goals) do
       motion.cancel(properties[key])
+      if object[key] ~= value then
+        changed = true
+      end
     end
-    if duration <= 0 then
+    if duration <= 0 or not changed and not onComplete then
       for key, value in pairs(goals) do
         object[key] = value
       end

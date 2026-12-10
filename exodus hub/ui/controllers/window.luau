@@ -32,8 +32,7 @@ function Controller.create(context)
   local safeDisconnect = context.safeDisconnect
   local makeDraggable = context.makeDraggable
   local makeBtn = context.makeBtn
-  local _wait = task.wait
-  local _spawn = task.spawn
+  local particles = {}
   local function btnPos()
     local config = Utils.getConfig()
     local x, y = config.BtnX, config.BtnY
@@ -69,24 +68,19 @@ function Controller.create(context)
     corner(dot, 999)
     local dur = isFar and math.random(5, 9) or math.random(3, 5)
     local endX = math.clamp(dot.Position.X.Scale + (math.random() - 0.5) * 0.15, 0, 1)
-    local travel = twPlay(dot, dur, {
+    local travel
+    travel = context.motion.play(dot, dur, {
       Position = UDim2.new(endX, 0, -0.1, 0),
       BackgroundTransparency = 1,
-    })
+    }, function()
+      particles[travel] = nil
+      dot:Destroy()
+    end)
     if not travel then
       dot:Destroy()
       return
     end
-    if travel then
-      local connection
-      connection = trackConn(travel.Completed:Connect(function()
-        safeDisconnect(connection)
-        untrackConn(connection)
-        if dot.Parent then
-          dot:Destroy()
-        end
-      end))
-    end
+    particles[travel] = true
   end
   local function togglePanel()
     if
@@ -198,20 +192,39 @@ function Controller.create(context)
     Parent = context.refs.configPanel,
   })
   local particlePanel = context.refs.configPanel
-  _spawn(function()
-    while context.scope.alive and context.refs.configPanel == particlePanel and particlePanel.Parent do
-      _wait(math.random() * 0.6 + 0.15)
-      if
-        context.refs.configPanel == particlePanel
-        and particlePanel.Parent
-        and particlePanel.Visible
-        and not UIState.closing
-        and (not context.options.effectsEnabled or context.options.effectsEnabled())
-      then
-        spawnParticle()
+  local particleScope
+  local function refreshParticles()
+    local visible = particlePanel.Visible and context.refs.screenGui.Enabled and not UIState.closing
+    if visible == (particleScope ~= nil) then
+      return
+    end
+    if particleScope then
+      particleScope.destroy()
+      particleScope = nil
+    end
+    for tween in pairs(particles) do
+      if visible then
+        tween:Play()
+      else
+        tween:Pause()
       end
     end
-  end)
+    if visible then
+      local owner = context.scope.child()
+      particleScope = owner
+      local function emit()
+        if not context.options.effectsEnabled or context.options.effectsEnabled() then
+          spawnParticle()
+        end
+        owner.delay(math.random() * 0.6 + 0.15, emit)
+      end
+      owner.delay(math.random() * 0.6 + 0.15, emit)
+    end
+  end
+  context.scope.connect(particlePanel:GetPropertyChangedSignal("Visible"), refreshParticles)
+  context.scope.connect(context.refs.screenGui:GetPropertyChangedSignal("Enabled"), refreshParticles)
+  context.scope.add(function() table.clear(particles) end)
+  refreshParticles()
   context.refs.titleBar = inst("Frame", {
     Size = UDim2.new(1, 0, 0, TITLE_H),
     BackgroundColor3 = C.header,

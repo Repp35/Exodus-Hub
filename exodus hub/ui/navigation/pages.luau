@@ -127,7 +127,7 @@ function Pages.create(kit, parent, definitions, context)
       ZIndex = 6,
     }, parent)
     local columnCount = context.compactColumns and 1 or definition.columns
-    local page = { Root = root, definition = definition, columns = {}, rows = {}, columnCount = columnCount }
+    local page = { Root = root, definition = definition, columns = {}, rows = {}, disclosures = {}, columnCount = columnCount }
     registry[definition.id] = page
     if not definition.utility then
       normal[#normal + 1] = definition.id
@@ -240,6 +240,8 @@ function Pages.create(kit, parent, definitions, context)
       local owner = keyed[entry.parentKey]
       assert(owner, "Visible child requires a visible parent: " .. entry.parentKey)
       if not owner.children then
+        owner.childRows = {}
+        page.disclosures[#page.disclosures + 1] = owner
         owner.children = inst("Frame", {
           Name = "Children",
           Size = UDim2.new(1, -12, 0, 0),
@@ -257,6 +259,7 @@ function Pages.create(kit, parent, definitions, context)
           end
         end)
       end
+      owner.childRows[#owner.childRows + 1] = entry
       entry.Root.Parent = owner.childContent
     end
     page.keyed = keyed
@@ -372,7 +375,7 @@ function Pages.create(kit, parent, definitions, context)
   local function disclosureHeight(owner)
     local layout = owner.childContent:FindFirstChildOfClass("UIListLayout")
     local height, count = 0, 0
-    for _, entry in ipairs(rows) do
+    for _, entry in ipairs(owner.childRows) do
       if entry.Root.Parent == owner.childContent and entry.Root.Visible then
         local rowHeight = entry.handle.Root.Visible and entry.handle.Root.Size.Y.Offset or 0
         local nested = entry.children and isExpanded(entry, context.read) and disclosureHeight(entry) or 0
@@ -393,14 +396,14 @@ function Pages.create(kit, parent, definitions, context)
     end
     return height
   end
-  refreshDisclosure = function(key, owner, immediate)
+  refreshDisclosure = function(_key, owner, immediate)
     local expanded = isExpanded(owner, context.read)
     local height = expanded and disclosureHeight(owner) or 0
-    local padding = owner.Root:FindFirstChildOfClass("UIPadding")
-    padding.PaddingBottom = UDim.new(0, expanded and 0 or bleed)
     if not immediate and owner.expanded == expanded and owner.targetHeight == height then
       return
     end
+    local padding = owner.Root:FindFirstChildOfClass("UIPadding")
+    padding.PaddingBottom = UDim.new(0, expanded and 0 or bleed)
     owner.expanded, owner.targetHeight = expanded, height
     owner.revision = (owner.revision or 0) + 1
     local revision = owner.revision
@@ -446,6 +449,7 @@ function Pages.create(kit, parent, definitions, context)
     end
   end
   function controller.refresh()
+    local layoutChanged = false
     for _, entry in ipairs(rows) do
       local definition = entry.definition
       local visible = entry.available ~= false and (not definition.abilityOnly or not context.abilitiesEnabled or context.abilitiesEnabled())
@@ -453,6 +457,7 @@ function Pages.create(kit, parent, definitions, context)
         visible = visible and context.read(definition.visibleWhen) == true
       end
       if entry.shown ~= visible then
+        layoutChanged = true
         entry.shown = visible
         entry.visibilityRevision = (entry.visibilityRevision or 0) + 1
         local revision = entry.visibilityRevision
@@ -466,30 +471,30 @@ function Pages.create(kit, parent, definitions, context)
         end)
       end
     end
-    for root, entries in pairs(sections) do
-      local visible = false
-      for _, entry in ipairs(entries) do
-        visible = visible or entry.shown
+    if layoutChanged then
+      for root, entries in pairs(sections) do
+        local visible = false
+        for _, entry in ipairs(entries) do
+          visible = visible or entry.shown
+        end
+        root.Visible = visible
       end
-      root.Visible = visible
     end
     for _, page in pairs(registry) do
-      local occupied = {}
-      for _, entry in ipairs(page.rows) do
-        if entry.shown and not entry.parentKey then
-          local column = entry.Root.Parent and entry.Root.Parent.Parent
-          occupied[column] = true
+      if layoutChanged then
+        local occupied = {}
+        for _, entry in ipairs(page.rows) do
+          if entry.shown and not entry.parentKey then
+            local column = entry.Root.Parent and entry.Root.Parent.Parent
+            occupied[column] = true
+          end
+        end
+        for _, column in ipairs(page.columns) do
+          column.Visible = occupied[column] == true
         end
       end
-      local columnWidth = page.columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or (width - T.GAP) / 2
-      for index, column in ipairs(page.columns) do
-        column.Visible = occupied[column] == true
-        column.Position = UDim2.fromOffset(page.columnCount == 1 and (width - columnWidth) / 2 or (index - 1) * (columnWidth + T.GAP), 0)
-      end
-      for key, owner in pairs(page.keyed) do
-        if owner.children then
-          refreshDisclosure(key, owner, owner.expanded == nil)
-        end
+      for _, owner in ipairs(page.disclosures) do
+        refreshDisclosure(nil, owner, owner.expanded == nil)
       end
     end
   end
@@ -537,10 +542,8 @@ function Pages.create(kit, parent, definitions, context)
     cancel()
     settle()
     for _, page in pairs(registry) do
-      for key, owner in pairs(page.keyed) do
-        if owner.children then
-          refreshDisclosure(key, owner, true)
-        end
+      for _, owner in ipairs(page.disclosures) do
+        refreshDisclosure(nil, owner, true)
       end
     end
   end

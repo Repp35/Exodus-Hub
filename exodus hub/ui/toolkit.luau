@@ -86,6 +86,7 @@ function UIKit.create(options)
   local C, FONT, TEXT = Theme.COLORS, Theme.FONT, Theme.TEXT
   local bindings, components, drags, observers = {}, {}, {}, {}
   local feedback = {}
+  local visibilityNodes = {}
   local controlOwners = setmetatable({}, { __mode = "k" })
   local popup, capture, capturedInput = {}, nil, nil
   local modalScope, modalClose, modalRoot
@@ -123,6 +124,67 @@ function UIKit.create(options)
     return connection
   end
   scope.add(function() table.clear(observers) end)
+  -- Share ancestor subscriptions across outlines. Hidden pages stop their
+  -- repeating tweens without a per-frame visibility scan or losing their phase.
+  local observeVisibility
+  observeVisibility = function(object, callback)
+    local entry = visibilityNodes[object]
+    if not entry then
+      local lifetime = scope.child()
+      entry = { listeners = {}, visible = false, parentVisible = false }
+      visibilityNodes[object] = entry
+      local parentConnection
+      local function refresh()
+        local visible = entry.parentVisible and (not object:IsA("GuiObject") or object.Visible) and (not object:IsA("LayerCollector") or object.Enabled)
+        if visible == entry.visible then
+          return
+        end
+        entry.visible = visible
+        for listener in pairs(entry.listeners) do
+          listener(visible)
+        end
+      end
+      local function bindParent()
+        if parentConnection then
+          parentConnection:Disconnect()
+          parentConnection = nil
+        end
+        if object.Parent then
+          parentConnection = observeVisibility(object.Parent, function(visible)
+            entry.parentVisible = visible
+            refresh()
+          end)
+        else
+          entry.parentVisible = object == game
+          refresh()
+        end
+      end
+      lifetime.connect(object:GetPropertyChangedSignal("Parent"), bindParent)
+      if object:IsA("GuiObject") then
+        lifetime.connect(object:GetPropertyChangedSignal("Visible"), refresh)
+      elseif object:IsA("LayerCollector") then
+        lifetime.connect(object:GetPropertyChangedSignal("Enabled"), refresh)
+      end
+      lifetime.add(function()
+        visibilityNodes[object] = nil
+        if parentConnection then
+          parentConnection:Disconnect()
+        end
+      end)
+      entry.destroy = lifetime.destroy
+      bindParent()
+    end
+    entry.listeners[callback] = true
+    callback(entry.visible)
+    local connection = {}
+    function connection:Disconnect()
+      entry.listeners[callback] = nil
+      if not next(entry.listeners) then
+        entry.destroy()
+      end
+    end
+    return connection
+  end
   function kit.instance(class, properties, parent)
     local object = Instance.new(class)
     if object:IsA("GuiObject") then
@@ -178,18 +240,32 @@ function UIKit.create(options)
       local gradient = inst("UIGradient", { Rotation = 20 }, line)
       local animation =
         game:GetService("TweenService"):Create(gradient, TweenInfo.new(8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Rotation = 40 })
-      animation:Play()
+      local lifetime = scope.child()
+      local shown, playing = false, false
+      local function refreshAnimation()
+        local nextPlaying = shown and line.Transparency < 1
+        if nextPlaying == playing then
+          return
+        end
+        playing = nextPlaying
+        if playing then
+          animation:Play()
+        else
+          animation:Pause()
+        end
+      end
+      lifetime.add(observeVisibility(root, function(visible)
+        shown = visible
+        refreshAnimation()
+      end))
+      lifetime.connect(line:GetPropertyChangedSignal("Transparency"), refreshAnimation)
       local function updateOutline() gradient.Color = Appearance.borderGradient(root.BackgroundColor3, root:GetAttribute("ExodusBorderHover") or 0) end
       updateOutline()
-      local connection = root:GetPropertyChangedSignal("BackgroundColor3"):Connect(updateOutline)
-      local hover = root:GetAttributeChangedSignal("ExodusBorderHover"):Connect(updateOutline)
-      local cleanup
-      cleanup = root.Destroying:Connect(function()
-        connection:Disconnect()
-        hover:Disconnect()
-        animation:Cancel()
-        cleanup:Disconnect()
-      end)
+      lifetime.connect(root:GetPropertyChangedSignal("BackgroundColor3"), updateOutline)
+      lifetime.connect(root:GetAttributeChangedSignal("ExodusBorderHover"), updateOutline)
+      lifetime.connect(line.Destroying, lifetime.destroy)
+      lifetime.connect(root.Destroying, lifetime.destroy)
+      lifetime.add(function() animation:Cancel() end)
     end
     return line
   end
@@ -284,14 +360,23 @@ function UIKit.create(options)
       end
     end)
   end
-  function kit.refresh(changes)
-    for key, listeners in pairs(bindings) do
-      if not changes or changes[key] ~= nil then
-        for refresh, handle in pairs(listeners) do
-          if handle.scope.alive then
-            refresh(read(key))
-          end
+  local function refreshKey(key, listeners)
+    if listeners then
+      for refresh, handle in pairs(listeners) do
+        if handle.scope.alive then
+          refresh(read(key))
         end
+      end
+    end
+  end
+  function kit.refresh(changes)
+    if changes then
+      for key in pairs(changes) do
+        refreshKey(key, bindings[key])
+      end
+    else
+      for key, listeners in pairs(bindings) do
+        refreshKey(key, listeners)
       end
     end
     for _, observer in pairs(observers) do
@@ -824,7 +909,7 @@ function UIKit.create(options)
         end
       end)
       scope.connect(UIS.InputChanged, function(input)
-        if not dragging then
+        if not dragging or dragging.target ~= target then
           return
         end
         if dragging.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.MouseMovement then
@@ -841,6 +926,7 @@ function UIKit.create(options)
         end
       end)
     end
+    scope.connect(UIS.WindowFocusReleased, function() dragging = nil end)
     drag(square, function(position)
       local p, s = square.AbsolutePosition, square.AbsoluteSize
       saturation = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)

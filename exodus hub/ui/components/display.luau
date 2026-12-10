@@ -42,6 +42,7 @@ function Components.install(context)
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
     })
+    local lastWidth, lastText, lastFont, lastTextSize
     local function resize()
       local scale, ancestor = 1, handle.Root
       while ancestor do
@@ -52,6 +53,10 @@ function Components.install(context)
         ancestor = ancestor.Parent
       end
       local width = math.max(40, handle.Root.AbsoluteSize.X / math.max(0.01, scale) - 24)
+      if width == lastWidth and value.Text == lastText and value.Font == lastFont and value.TextSize == lastTextSize then
+        return
+      end
+      lastWidth, lastText, lastFont, lastTextSize = width, value.Text, value.Font, value.TextSize
       local bounds = game:GetService("TextService"):GetTextSize(value.Text:gsub("<[^>]->", ""), value.TextSize, value.Font, Vector2.new(width, 100000))
       local height = math.max(20, math.ceil(bounds.Y))
       value.Size = UDim2.new(1, -24, 0, height)
@@ -75,7 +80,11 @@ function Components.install(context)
     kit.corner(fill)
     local value
     function handle.setValue(nextValue)
-      value = math.clamp(finite(nextValue) or 0, 0, 1)
+      nextValue = math.clamp(finite(nextValue) or 0, 0, 1)
+      if nextValue == value then
+        return
+      end
+      value = nextValue
       handle.motion.play(fill, "control", { Size = UDim2.fromScale(value, 1) })
     end
     function handle.getValue() return value end

@@ -10,24 +10,29 @@ function Details.create(context)
     if not ok or type(values) ~= "table" then
       return
     end
-    local keys = table.clone(previous)
-    for key in pairs(values) do
-      keys[key] = true
-    end
-    for key in pairs(keys) do
-      if context.pages.getReadout(key) then
-        local rendered, reason = pcall(context.pages.setReadout, key, values[key])
+    local changed = false
+    local function render(key, value)
+      if (previous[key] ~= value or reported[key]) and context.pages.getReadout(key) then
+        local rendered, reason = pcall(context.pages.setReadout, key, value)
         if not rendered and not reported[key] then
           warn("[Exodus Readout] " .. tostring(reason))
         end
         reported[key] = not rendered
+        changed = changed or rendered
       end
     end
-    previous = {}
-    for key in pairs(values) do
-      previous[key] = true
+    for key, value in pairs(values) do
+      render(key, value)
     end
-    context.pages.refresh()
+    for key in pairs(previous) do
+      if values[key] == nil then
+        render(key, nil)
+      end
+    end
+    previous = table.clone(values)
+    if changed then
+      context.pages.refresh()
+    end
   end
   refresh()
   local elapsed = 0
