@@ -156,7 +156,7 @@ function Controller.create(context)
     end
   end
   trackConn(UIS.LastInputTypeChanged:Connect(function(kind) controllerNavigation = kind.Name:match("^Gamepad") ~= nil end))
-  trackConn(context.services.RunService.Heartbeat:Connect(function()
+  local function refreshFocus()
     local selected = gui.SelectedObject
     local navigating = UIState.panelOpen
       and not UIState.closing
@@ -172,7 +172,12 @@ function Controller.create(context)
     elseif selected and selected:IsDescendantOf(context.refs.screenGui) then
       gui.SelectedObject = nil
     end
-  end))
+  end
+  if context.every then
+    context.every(0, refreshFocus)
+  else
+    trackConn(context.services.RunService.Heartbeat:Connect(refreshFocus))
+  end
   context.scope.add(function()
     setNavigation(false)
     local selected = gui.SelectedObject

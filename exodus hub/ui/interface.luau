@@ -20,6 +20,7 @@ local function mount(options, preview)
   local deps = table.clone(assert(configuredDependencies, "UI library is not initialized"))
   deps.State, deps.Model, deps.Controls = options.state, options.model, options.controls
   deps.BeforePresent, deps.Information = options.beforePresent, options.information
+  deps.YieldWork = options.yieldWork
   deps.MiniScale = options.miniScale
   deps.MiniLocked = options.miniLocked
   deps.MiniAllowed = options.miniAllowed
@@ -91,6 +92,7 @@ local function mount(options, preview)
     abilitiesEnabled = deps.Model.conditionsEnabled,
   })
   context.pages = deps.UIPages.create(context.kit, context.refs.configPanel, hubUI.pages, {
+    yieldWork = options.yieldWork,
     desktop = context.state.desktop,
     capabilities = options.capabilities or {},
     touchEnabled = context.services.UIS.TouchEnabled == true,

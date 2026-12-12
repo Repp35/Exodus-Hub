@@ -121,13 +121,7 @@ local function warn() end
 local loaded = {}
 local nativeTypeof = typeof
 local function typeof(value) return type(value) == "table" and value.__kind or nativeTypeof(value) end
-local nativeLibraries = {
-  VoxelWeapons = { Block = 3.2, Stats = function() return {} end },
-  VoxelMeleeGeometry = { Hit = function() end, Box = function() end, Eye = function() end },
-}
-local storage = game:GetService("ReplicatedStorage")
-function storage:FindFirstChild(name) return nativeLibraries[name] and { Name = name, api = nativeLibraries[name] } end
-local function require(source) return assert(source.api, "Missing native API fixture") end
+local function require() error("External require during module declaration") end
 function services.RunService:BindToRenderStep() end
 function services.RunService:UnbindFromRenderStep() end
 local environment = getfenv()

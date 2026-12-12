@@ -209,7 +209,7 @@ function MatchState.setup(deps)
   MatchState.teardown()
   utils, native, registry, constants = deps.Utils, deps.Native, deps.PlayerRegistry, deps.Rules.constants
   lifetime = deps.Lifetime
-  rallyChanged = deps.Events.create("MatchState.contact")
+  rallyChanged = deps.Events.create("MatchState.contact", utils.recordError)
   scope = lifetime.scope()
   players, world = utils.getPlayers(), utils.getWorkspace()
   scope.connect(world:GetAttributeChangedSignal("MatchStatus"), function() table.clear(contacts) end)
@@ -235,7 +235,7 @@ MatchState.__contract = {
     "getClashContext",
   },
   requires = {
-    Events = "gameevents",
+    Events = "events",
     Lifetime = "lifetime",
     Native = "nativeapi",
     Utils = "utils",

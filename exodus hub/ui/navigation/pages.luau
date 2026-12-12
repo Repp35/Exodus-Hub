@@ -232,6 +232,9 @@ function Pages.create(kit, parent, definitions, context)
             if ok and context.onComponent then
               context.onComponent(source, handle)
             end
+            if context.yieldWork then
+              context.yieldWork()
+            end
           end
         end
       end

@@ -5,7 +5,7 @@
 local Information = {}
 local utils, profile, location, scope, localization
 local values, errors = {}, {}
-local function text(value)
+local function text(value): string?
   if value == nil then
     return nil
   end

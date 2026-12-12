@@ -15,6 +15,7 @@ local configModule, modules = nil, {}
 local connectionIndexes = { global = {}, character = {} }
 local observerIndexes = { config = {} }
 local configObservers = {}
+local observerSnapshot
 local CONFIG = {
   API_VERSION = 2,
   VERSION = "3.0.0",
@@ -35,6 +36,7 @@ local function connectObserver(list, indexMap, observer)
     error("Observer precisa ser uma função", 2)
   end
   local connection = { Connected = true, callback = observer }
+  observerSnapshot = nil
   list[#list + 1] = connection
   indexMap[connection] = #list
   function connection:Disconnect()
@@ -42,6 +44,7 @@ local function connectObserver(list, indexMap, observer)
       return
     end
     self.Connected = false
+    observerSnapshot = nil
     local index = indexMap[self]
     if not index then
       return
@@ -61,7 +64,11 @@ local function notify(list, value)
   if #list == 0 then
     return
   end
-  for _, observer in ipairs(table.clone(list)) do
+  if not observerSnapshot then
+    observerSnapshot = table.clone(list)
+  end
+  local dispatch = observerSnapshot
+  for _, observer in ipairs(dispatch) do
     if observer.Connected then
       local ok, err = pcall(observer.callback, value)
       if not ok and type(warn) == "function" then

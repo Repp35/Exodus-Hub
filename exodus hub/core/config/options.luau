@@ -40,13 +40,14 @@ function Options.observe(keys, callback)
     selected[key] = true
   end
   return utils.observeConfig(function(changes)
-    local result = {}
+    local result
     for key, value in pairs(changes) do
       if selected[key] then
+        result = result or {}
         result[key] = value
       end
     end
-    if next(result) then
+    if result then
       callback(table.freeze(result))
     end
   end)

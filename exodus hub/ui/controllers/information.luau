@@ -78,14 +78,22 @@ function Controller.create(context)
     end
   end
   if #entries > 0 then
-    local elapsed = 0
-    context.trackConn(context.services.RunService.Heartbeat:Connect(function(dt)
-      elapsed += dt
-      if elapsed >= 0.05 and not context.state.closing then
-        elapsed = 0
-        refresh()
-      end
-    end))
+    if context.every then
+      context.every(0.05, function()
+        if not context.state.closing then
+          refresh()
+        end
+      end)
+    else
+      local elapsed = 0
+      context.trackConn(context.services.RunService.Heartbeat:Connect(function(dt)
+        elapsed += dt
+        if elapsed >= 0.05 and not context.state.closing then
+          elapsed = 0
+          refresh()
+        end
+      end))
+    end
     context.scope.add(utils.observeConfig(refresh))
     refresh()
   end

@@ -1,13 +1,9 @@
--- [[ owned event subscriptions; dispatch snapshots change only with membership ]]
+-- [[ owned subscriptions with stable dispatch snapshots ]]
+-- @modules events
 --!optimize 2
 local Events = {}
-local utils
-function Events.setup(deps)
-  utils = deps.Utils
-  return true
-end
-function Events.teardown() utils = nil end
-function Events.create(name)
+function Events.setup() return true end
+function Events.create(name, report)
   local callbacks, snapshot = {}, nil
   local event = {}
   function event.connect(callback)
@@ -30,8 +26,12 @@ function Events.create(name)
     for connection, callback in pairs(dispatch) do
       if connection.Connected then
         local ok, reason = pcall(callback, ...)
-        if not ok and utils then
-          utils.recordError(name, reason)
+        if not ok then
+          if report then
+            pcall(report, name, reason)
+          else
+            warn("[" .. tostring(name) .. "] " .. tostring(reason))
+          end
         end
       end
     end
@@ -46,9 +46,8 @@ function Events.create(name)
   return event
 end
 Events.__contract = {
-  provides = { "setup", "teardown", "create" },
-  requires = { Utils = "utils" },
-  requiresMethods = { Utils = { "recordError" } },
+  provides = { "setup", "create" },
+  requires = {},
   access = { default = "lifetime.manage" },
 }
 return Events

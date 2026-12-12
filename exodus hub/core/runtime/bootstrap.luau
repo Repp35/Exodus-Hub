@@ -154,6 +154,9 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
       end
       local ok, reason = module.setup(deps)
       assert(ok == true, name .. ".setup: " .. tostring(reason))
+      if transport.yieldWork then
+        transport.yieldWork()
+      end
     end
   end
   utils.setDiagnosticsModules(loaded)
@@ -204,6 +207,7 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   local pages = loaded.uiconfig.getPages(definition)
   definition.pages = pages
   view = loaded.ui.create({
+    yieldWork = transport.yieldWork,
     name = utils.name(),
     author = utils.author(),
     version = profile.id == "universal" and utils.version() or profile.version,

@@ -13,8 +13,8 @@ function Training.setup(deps)
 end
 function Training.create(deps)
   local api, records, areas = {}, {}, {}
-  local changed = events.create("Training.onState")
   local utils, world, players, registry = deps.utils, deps.world, deps.players, deps.registry
+  local changed = events.create("Training.onState", utils.recordError)
   local collection = game:GetService("CollectionService")
   local scope = lifetime.scope()
   local searchAt, round = 0, 0
@@ -274,7 +274,7 @@ function Training.create(deps)
 end
 Training.__contract = {
   provides = { "setup", "create" },
-  requires = { Events = "gameevents", Lifetime = "lifetime", Native = "nativeapi", Rules = "rules" },
+  requires = { Events = "events", Lifetime = "lifetime", Native = "nativeapi", Rules = "rules" },
   requiresMethods = { Events = { "create" }, Lifetime = { "scope" }, Native = { "load", "getRemote" }, Rules = { "getWindow" } },
   requiresData = { Rules = { "constants" } },
 }

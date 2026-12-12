@@ -39,6 +39,7 @@ function Context.create(deps, deviceDesktop)
   local context = { deps = deps, theme = CONFIG, state = UIState, refs = {} }
   context.services = { UIS = UIS, RunService = RunService, Players = Players }
   context.scope = deps.Runtime.scope()
+  context.every = function(interval, callback) return deps.Runtime.every(context.scope, interval, callback) end
   context.motion = deps.Runtime.motion(context.scope)
   if type(deviceDesktop) ~= "boolean" then
     deviceDesktop = deps.InputMode.get() ~= "touch"

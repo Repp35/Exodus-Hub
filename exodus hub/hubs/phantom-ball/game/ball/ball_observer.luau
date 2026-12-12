@@ -143,7 +143,7 @@ function Observer.setup(deps)
   utils, native, lifetime, config = deps.Utils, deps.Native, deps.Lifetime, deps.Rules.constants.ball
   world, searchAt, attributeAt = utils.getWorkspace(), 0, 0
   scope = lifetime.scope()
-  changed = deps.Events.create("BallObserver")
+  changed = deps.Events.create("BallObserver", utils.recordError)
   local cleanup = { Disconnect = scope.destroy }
   utils.trackGlobal(cleanup)
   scope.add(function() utils.untrackGlobal(cleanup) end)
@@ -197,7 +197,7 @@ Observer.__contract = {
     "startMaintenance",
     "stopMaintenance",
   },
-  requires = { Events = "gameevents", Utils = "utils", Native = "nativeapi", Lifetime = "lifetime", BallSync = "ballsync", Rules = "rules" },
+  requires = { Events = "events", Utils = "utils", Native = "nativeapi", Lifetime = "lifetime", BallSync = "ballsync", Rules = "rules" },
   requiresMethods = {
     Events = { "create" },
     Utils = { "getWorkspace", "trackGlobal", "untrackGlobal", "recordError" },

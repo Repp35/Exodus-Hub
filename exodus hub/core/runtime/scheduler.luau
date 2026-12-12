@@ -5,8 +5,21 @@
 local Controller = {}
 local callbacks, signals = {}, {}
 local dispatching = false
+local physicsDirty, renderDirty = false, false
 local renderCallbacks, renderBound, rendering = {}, false, false
 local RENDER_BINDING = "ExodusUniversalBeforeRender"
+local function compact(entries)
+  local write = 1
+  for read = 1, #entries do
+    local entry = entries[read]
+    if entry.alive and entry.scope.alive then
+      entries[write], write = entry, write + 1
+    end
+  end
+  for index = #entries, write, -1 do
+    entries[index] = nil
+  end
+end
 local function disconnectRender()
   if renderBound then
     game:GetService("RunService"):UnbindFromRenderStep(RENDER_BINDING)
@@ -36,10 +49,9 @@ local function step(...)
     end
   end
   dispatching = false
-  for index = #callbacks, 1, -1 do
-    if not callbacks[index].alive then
-      table.remove(callbacks, index)
-    end
+  if physicsDirty then
+    compact(callbacks)
+    physicsDirty = false
   end
   if #callbacks == 0 then
     disconnectSignals()
@@ -51,6 +63,7 @@ function Controller.teardown()
   disconnectRender()
   table.clear(callbacks)
   table.clear(renderCallbacks)
+  physicsDirty, renderDirty = false, false
   return true
 end
 function Controller.connectPhysics(scope, callback)
@@ -62,11 +75,10 @@ function Controller.connectPhysics(scope, callback)
   callbacks[#callbacks + 1] = entry
   scope.add(function()
     entry.alive = false
+    physicsDirty = true
     if not dispatching then
-      local index = table.find(callbacks, entry)
-      if index then
-        table.remove(callbacks, index)
-      end
+      compact(callbacks)
+      physicsDirty = false
       if #callbacks == 0 then
         disconnectSignals()
       end
@@ -89,11 +101,10 @@ function Controller.connectRender(scope, callback)
   renderCallbacks[#renderCallbacks + 1] = entry
   scope.add(function()
     entry.alive = false
+    renderDirty = true
     if not rendering then
-      local index = table.find(renderCallbacks, entry)
-      if index then
-        table.remove(renderCallbacks, index)
-      end
+      compact(renderCallbacks)
+      renderDirty = false
       if #renderCallbacks == 0 then
         disconnectRender()
       end
@@ -118,10 +129,9 @@ function Controller.connectRender(scope, callback)
         end
       end
       rendering = false
-      for index = #renderCallbacks, 1, -1 do
-        if not renderCallbacks[index].alive then
-          table.remove(renderCallbacks, index)
-        end
+      if renderDirty then
+        compact(renderCallbacks)
+        renderDirty = false
       end
       if #renderCallbacks == 0 then
         disconnectRender()

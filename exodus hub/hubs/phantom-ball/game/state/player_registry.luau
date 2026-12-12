@@ -61,7 +61,7 @@ end
 function Registry.setup(deps)
   Registry.teardown()
   lifetime = deps.Lifetime
-  changes = deps.Events.create("PlayerRegistry")
+  changes = deps.Events.create("PlayerRegistry", deps.Utils.recordError)
   scope = lifetime.scope()
   local players = deps.Utils.getPlayers()
   local function remove(player)
@@ -155,8 +155,8 @@ function Registry.setup(deps)
 end
 Registry.__contract = {
   access = { references = { "getPlayers" } },
-  requires = { Events = "gameevents", Lifetime = "lifetime", Utils = "utils" },
-  requiresMethods = { Events = { "create" }, Lifetime = { "scope" }, Utils = { "getPlayers" } },
+  requires = { Events = "events", Lifetime = "lifetime", Utils = "utils" },
+  requiresMethods = { Events = { "create" }, Lifetime = { "scope" }, Utils = { "getPlayers", "recordError" } },
   provides = { "setup", "teardown", "getPlayers", "getParts", "observe", "getLivingCount" },
 }
 

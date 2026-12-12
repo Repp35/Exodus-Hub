@@ -25,7 +25,7 @@ local regions = {
   SYD = { "Austrália", "Sydney" },
   WAW = { "Polônia", "Varsóvia" },
 }
-local function text(value)
+local function text(value): string?
   if type(value) == "string" and value:match("%S") then
     return value
   end

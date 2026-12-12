@@ -55,6 +55,20 @@ local HOST_POLICY = {
   },
 }
 local POLICY
+local knownCapabilities = { ["internal.write"] = true }
+for _, permission in ipairs(HOST_POLICY.base) do
+  knownCapabilities[permission] = true
+end
+for _, permissions in pairs(HOST_POLICY.types) do
+  for _, permission in ipairs(permissions) do
+    if permission ~= "*" then
+      knownCapabilities[permission] = true
+    end
+  end
+end
+for _, permission in pairs(HOST_POLICY.defaults) do
+  knownCapabilities[permission] = true
+end
 local function contains(items, value)
   for _, item in ipairs(items or {}) do
     if item == value then
@@ -166,6 +180,9 @@ local function validate(name, module, path)
   if type(contract) ~= "table" then
     error(name .. ": contrato ausente", 2)
   end
+  for _, flag in ipairs({ "bindCharacter", "onBallSync" }) do
+    assert(contract[flag] == nil or type(contract[flag]) == "boolean", name .. ": invalid contract flag: " .. flag)
+  end
   if contract.component ~= nil then
     assert(contract.component == true and path and path:match("^ui/components/"), name .. ": invalid component owner")
   end
@@ -207,6 +224,27 @@ local function validate(name, module, path)
   local versions = contract.requiresVersions or {}
   if type(requires) ~= "table" or type(methods) ~= "table" or type(fields) ~= "table" or type(versions) ~= "table" then
     error(name .. ": dependências inválidas", 2)
+  end
+  for input in pairs(namedSet(name, "inputs", contract.inputs or {})) do
+    assert(requires[input] == nil, name .. ": input conflicts with dependency: " .. input)
+  end
+  local access = contract.access or {}
+  assert(type(access) == "table", name .. ": invalid access policy")
+  for field in pairs(access) do
+    assert(field == "default" or field == "methods" or field == "scoped" or field == "references", name .. ": unknown access field: " .. tostring(field))
+  end
+  if access.default ~= nil then
+    assert(knownCapabilities[access.default], name .. ": unknown default capability: " .. tostring(access.default))
+  end
+  assert(access.methods == nil or type(access.methods) == "table", name .. ": invalid method policy")
+  for method, permission in pairs(access.methods or {}) do
+    assert(provides[method], name .. ": policy refers to missing method: " .. tostring(method))
+    assert(knownCapabilities[permission], name .. ": unknown capability: " .. tostring(permission))
+  end
+  for _, field in ipairs({ "scoped", "references" }) do
+    for method in pairs(namedSet(name, "access." .. field, access[field] or {})) do
+      assert(provides[method], name .. ": " .. field .. " refers to missing method: " .. method)
+    end
   end
   local uses, sources = {}, {}
   for alias, source in pairs(requires) do
@@ -261,14 +299,46 @@ local function validate(name, module, path)
     commandData = commandData,
     uses = uses,
     version = contract.version,
-    access = readonly(contract.access or {}),
+    access = readonly(access),
     owned = readonly(module.__config and module.__config.schema or {}),
   }
+  return true
+end
+local immutable = setmetatable({}, { __mode = "k" })
+local function deeplyFrozen(value, visiting)
+  if type(value) ~= "table" or immutable[value] then
+    return true
+  end
+  if not table.isfrozen(value) or getmetatable(value) ~= nil then
+    return false
+  end
+  visiting = visiting or {}
+  if visiting[value] then
+    return true
+  end
+  visiting[value] = true
+  for key, item in pairs(value) do
+    if not deeplyFrozen(key, visiting) or not deeplyFrozen(item, visiting) then
+      return false
+    end
+  end
   return true
 end
 readonly = function(value, visited)
   if type(value) ~= "table" then
     return value
+  end
+  if immutable[value] then
+    return value
+  end
+  if table.isfrozen(value) then
+    local checked = {}
+    if deeplyFrozen(value, checked) then
+      for item in pairs(checked) do
+        immutable[item] = true
+      end
+      return value
+    end
   end
   visited = visited or {}
   if visited[value] then
@@ -280,6 +350,33 @@ readonly = function(value, visited)
     copy[readonly(key, visited)] = readonly(item, visited)
   end
   return table.freeze(copy)
+end
+local function protectedResults(...)
+  local count = select("#", ...)
+  if count == 0 then
+    return
+  end
+  if count == 1 then
+    local a = ...
+    return readonly(a)
+  end
+  if count == 2 then
+    local a, b = ...
+    return readonly(a), readonly(b)
+  end
+  if count == 3 then
+    local a, b, c = ...
+    return readonly(a), readonly(b), readonly(c)
+  end
+  if count == 4 then
+    local a, b, c, d = ...
+    return readonly(a), readonly(b), readonly(c), readonly(d)
+  end
+  local result = table.pack(...)
+  for i = 1, result.n do
+    result[i] = readonly(result[i])
+  end
+  return table.unpack(result, 1, result.n)
 end
 local function wrap(consumer, source, provider)
   local entry, exposed = registry[consumer], registry[source]
@@ -331,18 +428,10 @@ local function wrap(consumer, source, provider)
           end
           return callback(patch)
         end
+      elseif permission == "internal.read" and not contains(exposed.access.references, method) then
+        members[method] = function(...) return protectedResults(callback(...)) end
       else
-        members[method] = function(...)
-          local result = table.pack(callback(...))
-          if permission == "internal.read" and not contains(exposed.access.references, method) then
-            for i = 1, result.n do
-              if type(result[i]) == "table" then
-                result[i] = readonly(result[i])
-              end
-            end
-          end
-          return table.unpack(result, 1, result.n)
-        end
+        members[method] = callback
       end
     end
   end

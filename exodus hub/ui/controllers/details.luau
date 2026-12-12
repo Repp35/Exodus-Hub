@@ -35,14 +35,22 @@ function Details.create(context)
     end
   end
   refresh()
-  local elapsed = 0
-  context.scope.connect(context.services.RunService.Heartbeat, function(dt)
-    elapsed += dt
-    if elapsed >= 0.5 and context.state.panelOpen then
-      elapsed = 0
-      refresh()
-    end
-  end)
+  if context.every then
+    context.every(0.5, function()
+      if context.state.panelOpen then
+        refresh()
+      end
+    end)
+  else
+    local elapsed = 0
+    context.scope.connect(context.services.RunService.Heartbeat, function(dt)
+      elapsed += dt
+      if elapsed >= 0.5 and context.state.panelOpen then
+        elapsed = 0
+        refresh()
+      end
+    end)
+  end
   return {}
 end
 Details.__contract = { provides = { "setup", "create" }, requires = {} }

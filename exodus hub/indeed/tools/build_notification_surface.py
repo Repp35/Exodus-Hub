@@ -1,6 +1,7 @@
 """Embed the shared notification surface for loader errors before modules exist."""
 from pathlib import Path
 import argparse
+import re
 
 ROOT = Path(__file__).resolve().parents[2]
 START = '-- generated-start'
@@ -15,6 +16,8 @@ def main():
     source = path.read_text()
     appearance = (ROOT / 'ui/appearance.luau').read_text().replace('-- @modules uiappearance\n', '')
     surface = (ROOT / 'ui/startup.luau').read_text().replace('-- @modules uisurface\n', '')
+    appearance = re.sub(r'^--![^\n]*\n', '', appearance, flags=re.M)
+    surface = re.sub(r'^--![^\n]*\n', '', surface, flags=re.M)
     expected = START + '\nlocal Appearance = (function()\n' + appearance + '\nend)()\nlocal Surface = (function()\n' + surface + '\nend)()\n' + END
     start, end = source.index(START), source.index(END) + len(END)
     updated = source[:start] + expected + source[end:]

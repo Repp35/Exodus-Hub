@@ -5,7 +5,7 @@ local InfiniteZoom = {}
 local controller, binding, player, originalMin, originalMax
 local CONFIG = { schema = { UniversalInfiniteZoom = "boolean" }, defaults = { UniversalInfiniteZoom = false } }
 local function restore()
-  if player and originalMax ~= nil then
+  if player and originalMin ~= nil and originalMax ~= nil then
     if player.CameraMinZoomDistance > originalMax then
       player.CameraMinZoomDistance = math.min(originalMin, originalMax)
     end

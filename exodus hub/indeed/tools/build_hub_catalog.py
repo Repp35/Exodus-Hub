@@ -79,6 +79,19 @@ def render(profiles):
 def tokens(text):
     return [part for part in re.findall(r'--[^\n]*|"(?:\\.|[^"\\])*"|[^\s]', text) if (not part.startswith('--') or part.startswith('--!')) and part != ',']
 
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+def scope_revisions(sources, profiles):
+    common = {path: source for path, source in sources.items()
+              if not path.startswith('hubs/') or path in ('hubs/access.luau', 'hubs/registry.luau')}
+    routing = [{key: value for key, value in profile.items() if key in ('id', 'placeIds', 'universeIds', 'fingerprint')} for profile in profiles]
+    games = {'universal': fingerprint({})}
+    for profile in profiles:
+        owned = {path: source for path, source in sources.items() if path.startswith('hubs/' + profile['id'] + '/')}
+        games[profile['id']] = fingerprint({'sources': owned, 'profile': profile})
+    return {'shared': fingerprint({'sources': common, 'routing': routing}), 'games': games}
+
 def data_literal(value):
     if isinstance(value, dict):
         return '{ ' + ', '.join(f'[{json.dumps(key, ensure_ascii=False)}] = {data_literal(item)}' for key, item in value.items()) + ' }'
@@ -117,7 +130,8 @@ def main():
     from ui_boundary import violations
     errors = violations()
     if errors: raise SystemExit('\n'.join(errors))
-    outputs = {ROOT / 'hubs/catalog.luau': render(discover()), ROOT / 'core/catalog.luau': render(shared())}
+    profiles = discover()
+    outputs = {ROOT / 'hubs/catalog.luau': render(profiles), ROOT / 'core/catalog.luau': render(shared())}
     for path, expected in outputs.items():
         if args.check:
             if not path.exists() or tokens(path.read_text()) != tokens(expected):
@@ -135,15 +149,31 @@ def main():
     # Embed the loader for runtime-only automatic updates. Fingerprint the entire
     # deterministic source map, including loader changes, without a Git API lookup.
     sources['loader.luau'] = (ROOT / 'loader.luau').read_text()
+    # The Action ships one bundle. Only distribution text is renamed/minified;
+    # authored sources and public API names remain readable and unchanged.
+    from minify import minify
+    sources = {path: minify(source) for path, source in sources.items()}
+    runtime_shared = [{**entry, 'hash': hashlib.sha256(sources[entry['path']].encode()).hexdigest()} for entry in shared()]
+    runtime_profiles = [{**profile, 'modules': [{**entry, 'hash': hashlib.sha256(sources[entry['path']].encode()).hexdigest()} for entry in profile['modules']]} for profile in profiles]
+    sources['core/catalog.luau'] = minify(render(runtime_shared))
+    sources['hubs/catalog.luau'] = minify(render(runtime_profiles))
     payload = json.dumps(sources, ensure_ascii=False, separators=(',', ':'))
     revision = hashlib.sha256(payload.encode('utf-8')).hexdigest()
-    expected = json.dumps({'version': 1, 'revision': revision, 'sources': sources}, ensure_ascii=False, separators=(',', ':')) + '\n'
+    scopes = scope_revisions(sources, runtime_profiles)
+    expected = json.dumps({'version': 1, 'revision': revision, 'scopes': scopes, 'sources': sources}, ensure_ascii=False, separators=(',', ':')) + '\n'
     if args.check:
         if not archive.exists() or archive.read_text() != expected:
             raise SystemExit('Runtime package is stale. Run build_hub_catalog.py.')
     else:
         archive.parent.mkdir(parents=True, exist_ok=True)
         archive.write_text(expected)
+    index = ROOT / 'dist/index.json'
+    expected = json.dumps({'version': 1, 'revision': revision, 'scopes': scopes}, ensure_ascii=False, separators=(',', ':')) + '\n'
+    if args.check:
+        if not index.exists() or index.read_text() != expected:
+            raise SystemExit('Runtime index is stale. Run build_hub_catalog.py.')
+    else:
+        index.write_text(expected)
     print('Hub catalog and runtime package OK')
 
 if __name__ == '__main__': main()

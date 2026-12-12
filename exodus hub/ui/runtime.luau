@@ -12,6 +12,11 @@ local layers, gameLayers = {}, {}
 local layerSequence, reorderQueued = 0, false
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local tickers, ticking, tickConnection = {}, false, nil
+local tickersDirty = false
+local tweenInfos = {}
+local fadeFields = setmetatable({}, { __mode = "k" })
 
 -- configuration
 local CONFIG = { DEFAULT_MOTION = "control" }
@@ -20,6 +25,84 @@ local CONFIG = { DEFAULT_MOTION = "control" }
 -- the baseline for its next entrance.
 local faded = setmetatable({}, { __mode = "k" })
 
+local function compactTickers()
+  tickersDirty = false
+  local write = 1
+  for read = 1, #tickers do
+    local item = tickers[read]
+    if item.alive and item.scope.alive then
+      tickers[write], write = item, write + 1
+    end
+  end
+  for index = #tickers, write, -1 do
+    tickers[index] = nil
+  end
+  if write == 1 and tickConnection then
+    tickConnection:Disconnect()
+    tickConnection = nil
+  end
+end
+function Runtime.every(scope, interval, callback)
+  assert(scope.alive and type(callback) == "function" and type(interval) == "number" and interval >= 0, "Invalid UI subscription")
+  local entry = { scope = scope, interval = interval, callback = callback, elapsed = 0, alive = true }
+  tickers[#tickers + 1] = entry
+  scope.add(function()
+    entry.alive = false
+    tickersDirty = true
+    if not ticking then
+      compactTickers()
+    end
+  end)
+  if not tickConnection then
+    tickConnection = RunService.Heartbeat:Connect(function(dt)
+      ticking = true
+      local count = #tickers
+      for index = 1, count do
+        local item = tickers[index]
+        if item and item.alive and item.scope.alive then
+          item.elapsed += dt
+          if item.elapsed >= item.interval then
+            local elapsed = item.elapsed
+            item.elapsed = 0
+            local ok, reason = pcall(item.callback, elapsed)
+            if not ok and (not item.errorAt or os.clock() - item.errorAt >= 1) then
+              item.errorAt = os.clock()
+              warn("[Exodus UI] " .. tostring(reason))
+            end
+          end
+        end
+      end
+      ticking = false
+      if tickersDirty then
+        compactTickers()
+      end
+    end)
+  end
+end
+local function fieldsFor(object)
+  local fields = fadeFields[object]
+  if fields then
+    return fields
+  end
+  fields = {}
+  if object:IsA("GuiObject") then
+    fields[#fields + 1] = "BackgroundTransparency"
+  end
+  if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+    fields[#fields + 1] = "TextTransparency"
+  end
+  if object:IsA("ImageLabel") or object:IsA("ImageButton") then
+    fields[#fields + 1] = "ImageTransparency"
+  end
+  if object:IsA("UIStroke") then
+    fields[#fields + 1] = "Transparency"
+  end
+  if object:IsA("ScrollingFrame") then
+    fields[#fields + 1] = "ScrollBarImageTransparency"
+  end
+  fadeFields[object] = fields
+  return fields
+end
 -- setup
 function Runtime.setup(deps)
   Runtime.teardown()
@@ -116,6 +199,15 @@ function Runtime.mountLayer(gui, parent, rank)
   return entry
 end
 function Runtime.teardown()
+  if tickConnection then
+    tickConnection:Disconnect()
+  end
+  tickConnection, ticking, tickersDirty = nil, false, false
+  for _, item in ipairs(tickers) do
+    item.alive = false
+  end
+  table.clear(tickers)
+  table.clear(tweenInfos)
   if layerScope then
     layerScope.destroy()
   end
@@ -203,7 +295,17 @@ function Runtime.motion(scope, reducedMotion)
       end
       return nil
     end
-    local tween = TweenService:Create(object, TweenInfo.new(duration, profile.style, profile.direction), goals)
+    local infos = tweenInfos[profile]
+    if not infos then
+      infos = {}
+      tweenInfos[profile] = infos
+    end
+    local info = infos[duration]
+    if not info then
+      info = TweenInfo.new(duration, profile.style, profile.direction)
+      infos[duration] = info
+    end
+    local tween = TweenService:Create(object, info, goals)
     local entry = { object = object, goals = goals }
     active[tween] = entry
     for key in pairs(goals) do
@@ -223,31 +325,22 @@ function Runtime.motion(scope, reducedMotion)
     local objects = root:GetDescendants()
     table.insert(objects, 1, root)
     local rootTween
+    local opacityCache = {}
+    local function opacityOf(object)
+      if not object then
+        return 1
+      end
+      if opacityCache[object] == nil then
+        opacityCache[object] = opacityOf(object.Parent) * (1 - (object:GetAttribute("ExodusFadeAlpha") or 0))
+      end
+      return opacityCache[object]
+    end
     for _, object in ipairs(objects) do
-      local fields = {}
-      if object:IsA("GuiObject") then
-        fields[#fields + 1] = "BackgroundTransparency"
-      end
-      if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
-        fields[#fields + 1] = "TextTransparency"
-      end
-      if object:IsA("ImageLabel") or object:IsA("ImageButton") then
-        fields[#fields + 1] = "ImageTransparency"
-      end
-      if object:IsA("UIStroke") then
-        fields[#fields + 1] = "Transparency"
-      end
-      if object:IsA("ScrollingFrame") then
-        fields[#fields + 1] = "ScrollBarImageTransparency"
-      end
+      local fields = fieldsFor(object)
       local saved = faded[object] or {}
       faded[object] = saved
       local goals = {}
-      local opacity, ancestor = 1, object
-      while ancestor do
-        opacity *= 1 - (ancestor:GetAttribute("ExodusFadeAlpha") or 0)
-        ancestor = ancestor.Parent
-      end
+      local opacity = opacityOf(object)
       for _, field in ipairs(fields) do
         if saved[field] == nil then
           saved[field] = object[field]
@@ -372,7 +465,7 @@ end
 
 -- contract
 Runtime.__contract = {
-  provides = { "setup", "scope", "motion", "isVisible", "bindDrag", "mountLayer", "teardown" },
+  provides = { "setup", "scope", "motion", "isVisible", "bindDrag", "mountLayer", "teardown", "every" },
   requires = { Theme = "uitheme", Lifetime = "lifetime" },
   requiresMethods = { Lifetime = { "scope" } },
   requiresData = { Theme = { "tokens" } },

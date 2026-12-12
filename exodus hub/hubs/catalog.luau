@@ -127,7 +127,7 @@ return {
       {
         name = "ballobserver",
         path = "hubs/phantom-ball/game/ball/ball_observer.luau",
-        hash = "395d3ddff0385737d8b7d0768bd225da33f7aff89cf8ccabc790d7577017cde2",
+        hash = "7ba142fbd92d42c732af7e6ee8d5b4763365a212f3d57b082b04829cd21fdd40",
       },
       { name = "ballsync", path = "hubs/phantom-ball/game/ball/ball_sync.luau", hash = "c7fcbb5915bde9ef66ff19149d1426315b76eb6a38f317bb45115084f2e5181a" },
       { name = "snapshots", path = "hubs/phantom-ball/game/ball/snapshots.luau", hash = "9963a568cca48d80a4528faf1e4ae3ec7088d346478ac0952eb5c3f7c3030c35" },
@@ -146,21 +146,16 @@ return {
         path = "hubs/phantom-ball/game/state/ability_guard.luau",
         hash = "eeb6cd8aefcc6be77707c2c73ccbf1291c8f4979995bf139ebd5e85c54fcc5a7",
       },
-      { name = "cooldown", path = "hubs/phantom-ball/game/state/cooldown.luau", hash = "1199442afbcd3a3e1bef47bebdfb891c18567e7a1544cf45102114c6bf64c167" },
-      {
-        name = "gameevents",
-        path = "hubs/phantom-ball/game/state/game_events.luau",
-        hash = "5cd78dd5ec8125ef1befc1392a8dabff257c011bbd5507272e1d8373aee2a904",
-      },
+      { name = "cooldown", path = "hubs/phantom-ball/game/state/cooldown.luau", hash = "16cd72a743fd6435c842de64876400b7682e71772bf80e5de462e6f2990a5c0e" },
       {
         name = "inputstate",
         path = "hubs/phantom-ball/game/state/input_state.luau",
-        hash = "b63b18d0defe1aba2b9a8c84d909e59fae0520ae89c3239bf77b5a8c683cd4f2",
+        hash = "2c11a3452415a31ebaaacf2d33bf4353acb486379bb089e4696a6359403696bb",
       },
       {
         name = "matchstate",
         path = "hubs/phantom-ball/game/state/match_state.luau",
-        hash = "285055203258c84cd756322e642a64f8cd4f47edc0a9cc3bac655052f8c2cfac",
+        hash = "8219efbe5f62d758966e7bf7c9573f56a1feeed91dd0e3063161f8018889d4c4",
       },
       {
         name = "networklatency",
@@ -175,10 +170,10 @@ return {
       {
         name = "playerregistry",
         path = "hubs/phantom-ball/game/state/player_registry.luau",
-        hash = "2d760bd9b64be095d8058eee95c25c74b552b4e0a3d1f84eb335225fee8eb5f2",
+        hash = "776b5c16a05a2dbcb87a29d2bccb7ca3299026b46c7a268675b063e923455b71",
       },
       { name = "presence", path = "hubs/phantom-ball/game/state/presence.luau", hash = "98c97c89b30d63270e8220dbc7f96fc58c4d391e33dab9f12c545d0c0687643c" },
-      { name = "training", path = "hubs/phantom-ball/game/state/training.luau", hash = "d32b541b10833650cc1188e2685d045a81e899dbb49e6fce1703848dc429c767" },
+      { name = "training", path = "hubs/phantom-ball/game/state/training.luau", hash = "16ee6170446888f1d71133a0ac0f428b1d2c73a838da1d267e0d680d248790d5" },
       { name = "gameruntime", path = "hubs/phantom-ball/game_runtime.luau", hash = "559621a208ac69020e929d600fd40a3dbd3089fdd6826a3edfb34566d4b9e81e" },
       {
         name = "ballphysics",

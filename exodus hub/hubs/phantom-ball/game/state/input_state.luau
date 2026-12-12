@@ -13,7 +13,7 @@ local function set(key, value)
   return true
 end
 function InputState.setup(deps)
-  changed = deps.Events.create("Phantom.InputState")
+  changed = deps.Events.create("Phantom.InputState", deps.Utils.recordError)
   return true
 end
 function InputState.teardown()
@@ -71,7 +71,7 @@ InputState.__contract = {
     "observeSpam",
     "normalizeSpamRate",
   },
-  requires = { Events = "gameevents" },
-  requiresMethods = { Events = { "create" } },
+  requires = { Events = "events", Utils = "utils" },
+  requiresMethods = { Events = { "create" }, Utils = { "recordError" } },
 }
 return InputState

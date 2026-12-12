@@ -36,68 +36,17 @@ local function start()
     return
   end
   local success, reason = pcall(function()
-    local owner, repo, _, path = state.entryURL:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/([^/]+)/(.+)$")
-    local revision = current.revision
-    local urls = {{url=state.entryURL}}
-    if owner and type(revision)=="string" and #revision==40 and revision:match("^[%x]+$") then
-      local prefix, suffix = owner .. "/" .. repo, owner .. "/" .. repo .. "@" .. revision .. "/" .. path
-      for _, host in ipairs({"cdn.jsdelivr.net", "fastly.jsdelivr.net", "gcore.jsdelivr.net", "testingcf.jsdelivr.net", "quantil.jsdelivr.net"}) do
-        urls[#urls+1]={url="https://" .. host .. "/gh/" .. suffix}
-      end
-      urls[#urls+1]={url="https://cdn.statically.io/gh/" .. suffix}
-      table.insert(urls,3,{url="https://rawcdn.githack.com/" .. prefix .. "/" .. revision .. "/" .. path})
-      table.insert(urls,4,{url="https://raw.githack.com/" .. prefix .. "/" .. revision .. "/" .. path})
-      urls[#urls+1]={url="https://github.com/" .. prefix .. "/raw/" .. revision .. "/" .. path}
-      urls[#urls+1]={url="https://api.github.com/repos/" .. prefix .. "/contents/" .. path .. "?ref=" .. revision,headers={Accept="application/vnd.github.raw+json"}}
-      urls[#urls+1]={url="https://api.github.com/repos/" .. prefix .. "/contents/" .. path .. "?ref=" .. revision,headers={Accept="application/vnd.github.object+json"},json=true}
-    end
-    local fetchers, seen = {}, {}
-    local function add(fn)
-      if type(fn)=="function" and not seen[fn] then seen[fn]=true; fetchers[#fetchers+1]=fn end
-    end
-    add(env.request); add(env.http_request)
-    for _, name in ipairs({"syn","fluxus","http"}) do if type(env[name])=="table" then add(env[name].request) end end
-    add(function(options) return {StatusCode=200,Body=game:HttpGet(options.Url)} end)
-    add(function(options) return {StatusCode=200,Body=game:HttpGetAsync(options.Url)} end)
+    local url = current.entryURL or state.entryURL
+    local received, source = pcall(game.HttpGet, game, url .. "?exodus_start=" .. tostring(os.time()), true)
     local chunk, failure
-    for _, target in ipairs(urls) do
-      for _, fetch in ipairs(fetchers) do
-        local ok, response = pcall(fetch,{Url=target.url,Method="GET",Headers=target.headers,Timeout=1})
-        if ok and type(response)=="table" then
-          local status=tonumber(response.StatusCode or response.status_code) or 200
-          local source=response.Body or response.body or response.ResponseBody
-          if status>=200 and status<300 and type(source)=="string" then
-            if target.json then
-              local ok, data=pcall(function() return game:GetService("HttpService"):JSONDecode(source) end)
-              if ok and type(data)=="table" and data.encoding=="base64" and type(data.content)=="string" then
-                local alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-                local bytes,value,bits={},0,0
-                for char in data.content:gmatch(".") do
-                  if char=="=" then break end
-                  if not char:match("%s") then
-                    local position=alphabet:find(char,1,true)
-                    if not position then error("Base64 inválido") end
-                    value,bits=value*64+position-1,bits+6
-                    if bits>=8 then bits-=8; local divisor=2^bits; bytes[#bytes+1]=string.char(math.floor(value/divisor)); value%=divisor end
-                  end
-                end
-                source=table.concat(bytes)
-              else source="" end
-            end
-            chunk, failure=source~="" and loadstring(source) or nil
-            if chunk then env.ExodusCachedLoader={url=state.entryURL,source=source}; break end
-          else
-            failure="HTTP " .. tostring(status)
-            if status==403 or status==429 then break end
-          end
-        else failure=tostring(response) end
-      end
-      if chunk then break end
+    if received and type(source) == "string" and source ~= "" then
+      chunk, failure = loadstring(source)
+      if chunk then env.ExodusCachedLoader = { url = url, source = source } end
+    else failure = source end
+    if not chunk and type(env.ExodusCachedLoader) == "table" and env.ExodusCachedLoader.url == url then
+      chunk, failure = loadstring(env.ExodusCachedLoader.source)
     end
-    if not chunk and type(env.ExodusCachedLoader)=="table" and env.ExodusCachedLoader.url==state.entryURL then
-      chunk, failure=loadstring(env.ExodusCachedLoader.source)
-    end
-    assert(chunk,failure or "Todas as fontes do loader falharam")
+    assert(chunk, failure or "Falha ao baixar o loader")
     chunk()
   end)
   if success then return end

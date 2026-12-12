@@ -475,7 +475,7 @@ function Cooldown.setup(deps)
   abilityAPI, latencyAPI = deps.Abilities, deps.Latency
   utils, gameInfo, native, constants = deps.Utils, deps.GameInfo, deps.Native, deps.Rules.constants
   ids = constants.ids
-  changed = deps.Events.create("Cooldown.observer")
+  changed = deps.Events.create("Cooldown.observer", utils.recordError)
   cooldown = { known = false, active = false, rawActive = false, lastEventAt = -math.huge, lastParriedAt = -math.huge }
   signalAt, heldAt, nextTrainingAt = 0, 0, 0
   deflectAttempt, observedAbility, blockingSince, previousBlocking, cooldownEpisode = nil, nil, nil, nil, 0
@@ -513,7 +513,7 @@ end
 -- contract
 Cooldown.__contract = {
   requires = {
-    Events = "gameevents",
+    Events = "events",
     Latency = "networklatency",
     Abilities = "abilities",
     Utils = "utils",

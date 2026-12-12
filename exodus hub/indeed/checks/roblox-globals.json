@@ -44,5 +44,6 @@
   "getsynasset",
   "version",
   "OverlapParams",
-  "Random"
+  "Random",
+  "firetouchinterest"
 ]

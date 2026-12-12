@@ -25,13 +25,17 @@ function Assists.create(context)
       context.floating.applyVisibility(rules)
     end
   end
-  context.trackConn(context.services.RunService.Heartbeat:Connect(function(dt)
-    elapsed += dt
-    if elapsed >= 0.1 then
-      elapsed = 0
-      refresh()
-    end
-  end))
+  if context.every then
+    context.every(0.1, refresh)
+  else
+    context.trackConn(context.services.RunService.Heartbeat:Connect(function(dt)
+      elapsed += dt
+      if elapsed >= 0.1 then
+        elapsed = 0
+        refresh()
+      end
+    end))
+  end
   context.scope.add(utils.observeConfig(function()
     automatic = {}
     refresh()

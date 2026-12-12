@@ -1,0 +1,211 @@
+"""Repository-wide structural checks. No gameplay, UI-state or integration-specific cases."""
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import json
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+ROOT=Path(__file__).resolve().parents[2]
+CHECKS=ROOT/'indeed/checks'
+sys.path.insert(0,str(CHECKS))
+from audit import audit, audit_models, load_model
+from minify import ast, walk, minify, normalized
+from runtime_api import smoke
+from ui_boundary import violations
+
+BUILTINS=set(('assert collectgarbage error getfenv getmetatable ipairs loadstring newproxy next pairs pcall print rawequal rawget rawlen rawset require select setfenv setmetatable tonumber tostring type typeof unpack xpcall _G _VERSION bit32 buffer coroutine debug math os string table task utf8 vector gcinfo').split())
+
+class StructuralAudit(unittest.TestCase):
+    def binary(self,key,name):
+        value=os.environ.get(key) or shutil.which(name)
+        self.assertTrue(value,f'Required tool missing: {name}')
+        return value
+
+    def test_every_authored_source_compiles(self):
+        binary=self.binary('LUAU_COMPILE_BIN','luau-compile')
+        paths=sorted(ROOT.rglob('*.luau'))
+        def check(path):
+            result=subprocess.run([binary,'--null',str(path)],capture_output=True,text=True,timeout=30)
+            return f'{path.relative_to(ROOT)}: {result.stdout}{result.stderr}' if result.returncode else None
+        with ThreadPoolExecutor(max_workers=4) as pool: errors=[value for value in pool.map(check,paths) if value]
+        self.assertEqual(errors,[],'\n'.join(errors))
+
+    def test_resolved_internal_api_reads_and_aliases(self):
+        errors=audit()
+        self.assertEqual(errors,[],'\n'.join(errors))
+
+    def test_dependency_contracts_permissions_and_graphs(self):
+        binary=self.binary('LUAU_BIN','luau')
+        profiles=['universal']+[p.parent.name for p in sorted((ROOT/'hubs').glob('*/hub.json'))]
+        for ident in profiles:
+            with self.subTest(integration=ident): smoke(binary,hub_id=ident)
+
+    def test_catalog_and_access_metadata(self):
+        binary=self.binary('LUAU_BIN','luau')
+        script=''
+        for name,path in [('registry','hubs/registry.luau'),('access','hubs/access.luau'),('shared','core/catalog.luau'),('catalog','hubs/catalog.luau')]:
+            script+='local '+name+'=(function()\n'+(ROOT/path).read_text()+'\nend)()\n'
+        hashes={p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in ROOT.rglob('*.luau') if 'indeed' not in p.relative_to(ROOT).parts}
+        script+='local hashes={'+','.join('['+json.dumps(k)+']='+json.dumps(v) for k,v in sorted(hashes.items()))+'}\n'
+        script+='''
+local valid,reason=registry.validateAccess(access)
+assert(valid,"Invalid access metadata: "..tostring(reason))
+for _,profile in ipairs(catalog) do
+ local seen={}
+ for _,entry in ipairs(registry.manifest(shared,profile)) do
+  assert(not seen[entry.name],"Duplicate module: "..entry.name)
+  seen[entry.name]=true
+  assert(hashes[entry.path] and hashes[entry.path]==entry.hash,"Invalid module source/hash: "..entry.path)
+ end
+end
+assert(not pcall(registry.merge,{},{{name="invalid",path="hubs/example/../core.luau"}}),"Traversal was accepted")
+assert(not registry.validateAccess({games={example={mode="invalid"}}}),"Invalid access mode was accepted")
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'catalog_api.luau';path.write_text(script)
+            result=subprocess.run([binary,str(path)],capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_globals_and_static_diagnostics(self):
+        allowed=BUILTINS|set(json.loads((CHECKS/'roblox-globals.json').read_text()))
+        failures=[]
+        for path in sorted(ROOT.rglob('*.luau')):
+            tree=ast(path.read_text())
+            for node in walk(tree):
+                if node.get('type')=='AstExprGlobal' and node['global'] not in allowed:
+                    line,column,*_=map(int,re.findall(r'\d+',node['location']))
+                    failures.append(f'{path.relative_to(ROOT)}:{line+1}:{column+1}: undeclared global {node["global"]}')
+        self.assertEqual(failures,[],'\n'.join(failures))
+        binary=self.binary('LUAU_ANALYZE_BIN','luau-analyze')
+        # Fixtures are compiled above; their declarations are consumed by the
+        # generated audit chunk, so standalone unused-variable lint is noise.
+        paths=[p for p in sorted(ROOT.rglob('*.luau')) if 'indeed' not in p.relative_to(ROOT).parts]
+        result=subprocess.run([binary,'--formatter=gnu',*map(str,paths)],capture_output=True,text=True,timeout=90)
+        fatal=[]
+        for line in (result.stdout+result.stderr).splitlines():
+            if 'Unknown global' in line: continue # AST check above reports these with exact scope.
+            if any(' '+name+':' in line for name in ('SyntaxError','UnbalancedAssignment','DuplicateFunction','UninitializedLocal','ForRange')): fatal.append(line)
+            elif line:
+                print('ANALYSIS:',line,flush=True)
+        self.assertIn(result.returncode,(0,1),'Analyzer failed: '+result.stderr)
+        self.assertEqual(fatal,[],'\n'.join(fatal))
+
+    def test_minification_preserves_syntax_and_bindings(self):
+        cases = [
+            '--!optimize 2\nlocal shadow=1 do local shadow=2 print(shadow) end return shadow',
+            'local value=1 local function f(value) return function() return value end end return f(value)',
+            'local text=[==[-- untouched "]]\n]==] --[=[ comment ]=]\nreturn text.."\\z  hi"',
+            'local n=0x1f+2 local t={n} return n // 2, n - -n, t[1] .. .5',
+            'local value="Olá" return `text {value} {`nested {value}`}`',
+            'type Value<T> = {value:T} local function f<T>(value:T):Value<T> return {value=value} end return f(1)',
+            'local Object={} function Object:run(value) return self,value end return Object',
+        ]
+        for source in cases:
+            with self.subTest(source=source): self.assertEqual(normalized(ast(source)), normalized(ast(minify(source))))
+
+    def test_validator_rejects_invalid_permissions_and_graphs(self):
+        binary=self.binary('LUAU_BIN','luau')
+        permission_source=(ROOT/'core/security/permissions.luau').read_text()
+        linker_source=(ROOT/'core/runtime/module_linker.luau').read_text()
+        script='local permissions=(function()\n'+permission_source+'\nend)()\nlocal linker=(function()\n'+linker_source+'\nend)()\n'+'''
+permissions.configure()
+local function rejected(label,run)
+ assert(not pcall(run),"Validator accepted invalid "..label)
+end
+local function candidate(contract) return {run=function() end,__contract=contract} end
+for _,access in ipairs({
+ {methods={missing="internal.read"}}, {methods={run="invented.permission"}},
+ {default="invented.permission"}, {references={"missing"}}, {scoped={"missing"}},
+ {references={"run","run"}}, {misspelled="internal.read"},
+}) do
+ rejected("access metadata",function()
+  permissions.validate("candidate",candidate({provides={"run"},requires={},access=access}),"core/candidate.luau")
+ end)
+end
+rejected("export",function() permissions.validate("candidate",candidate({provides={"missing"},requires={}}),"core/candidate.luau") end)
+rejected("input",function() permissions.validate("candidate",candidate({provides={"run"},requires={Source="provider"},inputs={"Source"}}),"core/candidate.luau") end)
+rejected("cycle",function()
+ linker.order({{name="a"},{name="b"}},{a={__contract={requires={B="b"}}},b={__contract={requires={A="a"}}}})
+end)
+rejected("missing dependency",function()
+ linker.order({{name="a"}},{a={__contract={requires={Missing="missing"}}}})
+end)
+local provider={run=function() end,__contract={provides={"run"},requires={},access={default="tooling.execute"}}}
+local consumer={__contract={provides={},requires={Source="provider"},requiresMethods={Source={"run"}}}}
+permissions.validate("provider",provider,"core/provider.luau")
+permissions.validate("consumer",consumer,"universal/consumer.luau")
+rejected("denied capability",function() permissions.resolve("consumer",{consumer=consumer,provider=provider}) end)
+consumer.__contract.requiresMethods.Source={"missing"}
+permissions.validate("consumer",consumer,"universal/consumer.luau")
+rejected("missing imported API",function() permissions.resolve("consumer",{consumer=consumer,provider=provider}) end)
+provider.__contract.access.default="internal.read"
+consumer.__contract.requiresMethods.Source={}
+permissions.validate("provider",provider,"core/provider.luau")
+permissions.validate("consumer",consumer,"universal/consumer.luau")
+local view=permissions.resolve("consumer",{consumer=consumer,provider=provider}).Source
+rejected("undeclared API read",function() return view.run end)
+rejected("API mutation",function() view.run=function() end end)
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'invalid_contracts.luau';path.write_text(script)
+            result=subprocess.run([binary,str(path)],capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+    def test_generated_runtime_integrity_and_syntax(self):
+        runtime=json.loads((ROOT/'dist/runtime.json').read_text())
+        index=json.loads((ROOT/'dist/index.json').read_text())
+        self.assertEqual(runtime['scopes'],index['scopes'])
+        self.assertEqual(runtime['revision'],index['revision'])
+        binary=self.binary('LUAU_COMPILE_BIN','luau-compile')
+        with tempfile.TemporaryDirectory() as directory:
+            paths=[]
+            for relative,source in runtime['sources'].items():
+                path=Path(directory)/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(source);paths.append(path)
+            def check(path):
+                result=subprocess.run([binary,'--null',str(path)],capture_output=True,text=True,timeout=30)
+                return result.stdout+result.stderr if result.returncode else None
+            with ThreadPoolExecutor(max_workers=4) as pool: errors=[value for value in pool.map(check,paths) if value]
+        self.assertEqual(errors,[],'\n'.join(errors))
+
+    def test_validator_rejects_invalid_api_declarations(self):
+        provider = """local API={}
+function API.getValue() return 1 end
+API.__contract={provides={"getValue"},requires={}}
+return API"""
+        template = """local API={}
+local source
+function API.setup(deps) source=deps.Source return true end
+%s
+API.__contract={provides={"setup","read"},requires={Source="provider"},requiresMethods={Source={%s}}}
+return API"""
+        cases = [
+            ('function API.read() return source.missing() end', '\"getValue\"', 'API does not exist'),
+            ('function API.read() return source.getValue() end', '', 'undeclared API'),
+            ('local function forward(value) return value.missing() end\nfunction API.read() return forward(source) end', '\"getValue\"', 'API does not exist'),
+            ('function API.read() local wrapper={api=source} return wrapper.api["missing"]() end', '\"getValue\"', 'API does not exist'),
+            ('function API.read(key) return source[key]() end', '\"getValue\"', 'unresolved dynamic API member'),
+            ('function API.read() return source.Unknown.Value end', '\"getValue\"', 'API does not exist'),
+            ('function API.read() return source.getValue() end', '\"missing\"', 'missing declared API'),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            a,b=Path(directory)/'provider.luau',Path(directory)/'consumer.luau'
+            a.write_text(provider)
+            for body,methods,message in cases:
+                b.write_text(template % (body,methods))
+                errors=audit_models({'provider':load_model('provider',str(a)),'consumer':load_model('consumer',str(b))})
+                self.assertTrue(any(message in error for error in errors), '\n'.join(errors) or 'Invalid API was not detected')
+
+    def test_source_ownership(self):
+        self.assertEqual(violations(),[])
+
+    def test_distribution_and_catalogs_are_current(self):
+        for filename in ('build_notification_surface.py','build_hub_catalog.py','build_ui_icons.py'):
+            result=subprocess.run([sys.executable,str(ROOT/'indeed/tools'/filename),'--check'],capture_output=True,text=True,timeout=120)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
+if __name__=='__main__': unittest.main()

@@ -270,6 +270,7 @@ function Character.getStatus() return { schema = utils and utils.apiVersion() or
 
 -- contract
 Character.__contract = {
+  inputs = { "characterBinds" },
   requires = { Hub = "hubapi", Utils = "utils" },
   requiresMethods = {
     Utils = {
