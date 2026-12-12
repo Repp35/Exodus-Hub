@@ -5,7 +5,6 @@
 local inputState
 local AutoSpam = {}
 local motionAPI
-local labGates
 local utils
 local gameInfo
 local clashStatsModule
@@ -19,7 +18,7 @@ local lastStopReason
 local lastStopAt
 
 -- configuration
-local CONFIG = { PACKET_CACHE_AGE = 0.2, DISTANCE = 30 }
+local CONFIG = { PACKET_CACHE_AGE = 0.2 }
 
 -- helpers
 local function finite(x) return type(x) == "number" and x == x and x > -math.huge and x < math.huge end
@@ -62,7 +61,6 @@ local function deactivate(state, reason, time)
   end
   state.partner, state.candidate = nil, nil
   lastStopReason, lastStopAt = reason, time
-  labGates.stop(time)
   inputState.setAutoSpamActive(false)
   utils.recordTransition("AutoSpam", "active", "idle", reason)
   return true
@@ -122,84 +120,17 @@ local function lifecycleStopReason(state)
     return "opponent_left_or_died"
   end
 end
-local function inRange(state, position)
-  if not vector(position) or not vector(state.root.Position) then
-    return false
-  end
-  local delta = position - state.root.Position
-  return delta:Dot(delta) <= CONFIG.DISTANCE * CONFIG.DISTANCE
-end
-local function partnerInRange(state, id)
-  return userId(id) ~= nil and id ~= localPlayer.UserId and playerIsAlive(id) and inRange(state, motionAPI.getPlayerMotion(id))
-end
-local function ballAvailable(s)
-  return s ~= nil and s.mode ~= "training" and s.ball ~= nil and s.ball.Parent ~= nil and s.valid ~= false and s.ballValid ~= false and vector(s.position)
-end
-local function observeCandidate(state, s)
-  if state.active then
-    return
-  end
-  if not ballAvailable(s) then
-    state.candidate = nil
-    return
-  end
-  if state.candidate and partnerInRange(state, state.candidate) then
-    return
-  end
-  state.candidate = nil
-  if partnerInRange(state, s.highlightTargetId) then
-    state.candidate = s.highlightTargetId
-    return
-  end
-  local report = s.targetSignals
-  for _, id in ipairs(report and report.highlightedPlayerIds or {}) do
-    if partnerInRange(state, id) then
-      state.candidate = id
-      return
-    end
-  end
-end
-local function activationGate(state, s)
-  if not ballAvailable(s) then
-    return nil, "ball_unavailable"
-  end
-  if not state.candidate then
-    return nil, "waiting_for_opponent"
-  end
-  local report = s.targetSignals
-  local targeted = s.targeted == true and s.targetUncertain ~= true
-  if report and report.known then
-    targeted = report.targeted == true
-  end
-  if not targeted then
-    return nil, "not_targeted"
-  end
-  if not inRange(state, s.position) then
-    return nil, "ball_out_of_range"
-  end
-  return state.candidate, "proximity"
-end
-local function deactivationGate(state, s, partner)
-  if not ballAvailable(s) then
-    return "ball_unavailable"
-  end
-  if s.ball ~= state.ball then
-    return "ball_changed"
-  end
-  if not inRange(state, s.position) then
-    return "ball_out_of_range"
-  end
-  if not partnerInRange(state, partner or state.partner) then
-    return "opponent_out_of_range"
-  end
-end
+
+-- Add activation rules here. Return a partner ID and reason to start spam.
+local function activationGate(_state, _snapshot, _time) return nil, "waiting_for_activation" end
+-- Add gameplay stop rules here. Return a reason to stop spam.
+local function deactivationGate(_state, _snapshot, _time) return nil end
 local function activate(state, partner, reason, time)
   state.active, state.phase, state.reason, state.partner = true, "clashing", reason, partner
   state.candidate = nil
   state.lastSendBlockReason, state.lastSendBlockAt = nil, nil
   lastActivationReason, lastActivationAt = reason, time
   clashStatsModule.begin(partner, time)
-  labGates.begin(time)
   utils.recordTransition("AutoSpam", "idle", "active", reason)
   inputState.setAutoSpamActive(true)
 end
@@ -218,20 +149,34 @@ local function evaluate(state, s, time, packet)
     return
   end
   table.clear(state.gates)
-  local changed = s and s.ball ~= state.ball
-  if changed then
-    deactivate(state, "ball_changed", time)
-    state.ball, state.sequence = s.ball, nil
-    clearObservation(state)
-  end
-  labGates.observe(s, state.root, time, state.frameInterval)
   local stop = lifecycleStopReason(state)
   if stop then
     deactivate(state, stop, time)
-    state.candidate = nil
     state.gates.lifecycle = stop
     observeStats(state, s, time, packet)
     return
+  end
+  if state.active then
+    local reason = deactivationGate(state, s, time)
+    state.gates.deactivation = reason or "holding"
+    if reason then
+      deactivate(state, reason, time)
+    end
+  else
+    local partner, reason = activationGate(state, s, time)
+    state.gates.activation = reason
+    if partner then
+      local stopReason = deactivationGate(state, s, time)
+      state.gates.admission = stopReason or "ready"
+      if not stopReason then
+        activate(state, partner, reason, time)
+      end
+    end
+  end
+  -- Snapshot ordering is only used for telemetry.
+  if s and s.ball ~= state.ball then
+    state.ball, state.sequence = s.ball, nil
+    clearObservation(state)
   end
   local order = sequenceOrder(state, s and s.syncSequence)
   if order == "old" or order == "invalid" then
@@ -245,34 +190,6 @@ local function evaluate(state, s, time, packet)
     state.packetSnapshot, state.packetAt = s, time
   end
   observeTarget(state, s, time)
-  if state.active then
-    local reason = deactivationGate(state, s) or labGates.getStopReason(s, state.root, state.partner, time)
-    state.gates.deactivation = reason or "holding"
-    if reason then
-      deactivate(state, reason, time)
-    end
-  elseif not changed then
-    observeCandidate(state, s)
-    local partner, reason = activationGate(state, s)
-    state.gates.proximityActivation = reason
-    local allowed, blocked, evaluation = labGates.canActivate(s, state.root, time)
-    if allowed then
-      local labPartner, labReason = labGates.getActivation(s, state.root, time, evaluation)
-      state.gates.labActivation = labReason
-      partner, reason = labPartner or partner, labPartner and labReason or reason
-      if partner then
-        local stopReason = deactivationGate(state, s, partner) or labGates.getStopReason(s, state.root, partner, time, evaluation)
-        state.gates.admission = stopReason or "ready"
-        if stopReason then
-          partner = nil
-        end
-      end
-      if partner then
-        activate(state, partner, reason, time)
-      end
-    end
-    state.gates.activation = blocked or reason
-  end
   observeStats(state, s, time, packet)
 end
 local function watchPlayer(state, player)
@@ -341,16 +258,15 @@ local function detach(reason)
   current = nil
   generation += 1
   disconnectPool(state, state.connections)
-  labGates.reset()
 end
 function AutoSpam.setup(deps)
-  if type(deps) ~= "table" or not deps.Utils or not deps.GameInfo or not deps.ClashStats or not deps.InputState or not deps.Motion or not deps.LabGates then
+  if type(deps) ~= "table" or not deps.Utils or not deps.GameInfo or not deps.ClashStats or not deps.InputState or not deps.Motion then
     return false, "dependências ausentes"
   end
   if current then
     detach("setup")
   end
-  motionAPI, inputState, labGates = deps.Motion, deps.InputState, deps.LabGates
+  motionAPI, inputState = deps.Motion, deps.InputState
   utils, gameInfo, clashStatsModule = deps.Utils, deps.GameInfo, deps.ClashStats
   players, localPlayer = utils.getPlayers(), utils.getLocalPlayer()
   if not players or not localPlayer then
@@ -377,7 +293,6 @@ function AutoSpam.bindCharacter(character)
   }
 
   current = state
-  labGates.reset()
   local initial = gameInfo.getSnapshotAt(now())
   state.ball = initial and initial.ball
   for _, player in ipairs(gameInfo.getPlayers()) do
@@ -395,6 +310,7 @@ function AutoSpam.bindCharacter(character)
       disconnectPool(state, sensor.playerConnections)
       state.sensors[player.UserId] = nil
     end
+    clashStatsModule.freeze(player.UserId, state)
     if state.partner == player.UserId then
       deactivate(state, "opponent_left_or_died", now())
     end
@@ -445,7 +361,7 @@ function AutoSpam.teardown()
   detach("teardown")
   utils, gameInfo, clashStatsModule = nil, nil, nil
   players, localPlayer = nil, nil
-  motionAPI, inputState, labGates = nil, nil, nil
+  motionAPI, inputState = nil, nil
 end
 function AutoSpam.onBallSync(data)
   local state = current
@@ -455,6 +371,7 @@ function AutoSpam.onBallSync(data)
   local time = now()
   local s = gameInfo.getSnapshotAt(time)
   if not s then
+    evaluate(state, nil, time, false)
     return
   end
   local received = data.Source == "packet" or data.Source == "replicator"
@@ -462,6 +379,7 @@ function AutoSpam.onBallSync(data)
     local incoming = data.Sequence or data.TeleportSequence
     local order = sequenceOrder(state.ball == s.ball and state or {}, incoming)
     if order == "old" or order == "invalid" or (order == "same" and state.receivedSequence == incoming and data.Teleported ~= true) then
+      evaluate(state, nil, time, false)
       return
     end
     state.receivedSequence = incoming
@@ -495,7 +413,7 @@ function AutoSpam.onBallSync(data)
 end
 function AutoSpam.onDefenseOpportunity(snapshot)
   local state = current
-  if state and snapshot and snapshot.mode ~= "training" then
+  if state then
     evaluate(state, snapshot, now(), false)
   end
   return AutoSpam.isActive()
@@ -517,11 +435,7 @@ function AutoSpam.canSend()
     return false
   end
   local time = now()
-  local stop = lifecycleStopReason(state)
-  if not stop then
-    local s = gameInfo.getSnapshotAt(time)
-    stop = deactivationGate(state, s) or labGates.getStopReason(s, state.root, state.partner, time)
-  end
+  local stop = lifecycleStopReason(state) or deactivationGate(state, gameInfo.getSnapshotAt(time), time)
   if stop then
     state.gates.deactivation = stop
     deactivate(state, stop, time)
@@ -558,10 +472,8 @@ function AutoSpam.getStatus()
   return {
     active = state ~= nil and state.active,
     phase = state and state.phase or "detached",
-    engineVersion = 9,
+    engineVersion = 10,
     gatesReady = true,
-    distance = CONFIG.DISTANCE,
-    lab = labGates and labGates.getStatus() or {},
     reason = state and state.reason,
     gates = state and table.clone(state.gates) or {},
     candidateId = state and state.candidate or -1,
@@ -584,7 +496,6 @@ end
 AutoSpam.__contract = {
   access = { methods = { canSend = "combat.runtime", canSendManual = "combat.runtime", stopSpam = "combat.runtime" } },
   requires = {
-    LabGates = "spamlabgates",
     Motion = "playermotion",
     InputState = "inputstate",
     Utils = "utils",
@@ -592,8 +503,7 @@ AutoSpam.__contract = {
     ClashStats = "clashstats",
   },
   requiresMethods = {
-    LabGates = { "reset", "observe", "canActivate", "getActivation", "getStopReason", "begin", "stop", "getStatus" },
-    Motion = { "getLocalDashState", "getPlayerMotion" },
+    Motion = { "getLocalDashState" },
     InputState = { "isManualSpamActive", "setAutoSpamActive" },
     Utils = {
       "now",
