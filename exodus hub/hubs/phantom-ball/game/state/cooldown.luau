@@ -27,7 +27,8 @@ local trainingAttemptUntil
 local cooldownSignal
 local parriedSignal
 local epoch = 0
-local observers = {}
+local changed
+local evaluationDepth, evaluated = 0, false
 
 -- configuration
 local CONFIG = {
@@ -40,27 +41,18 @@ local CONFIG = {
 local nextTrainingAt = 0
 local nextParriedAt = 0
 local function finite(value) return type(value) == "number" and value == value and value > -math.huge and value < math.huge end
-function Cooldown.observeDeflect(callback)
-  assert(type(callback) == "function", "cooldown callback required")
-  local entry = { Connected = true }
-  function entry:Disconnect()
-    self.Connected = false
-    observers[self] = nil
-  end
-  observers[entry] = callback
-  return entry
-end
+function Cooldown.observeDeflect(callback) return changed.connect(callback) end
 local function notify()
-  local current = Cooldown.getDeflectCooldownState()
-  for entry, callback in pairs(table.clone(observers)) do
-    if entry.Connected then
-      local ok, detail = pcall(callback, current)
-      if not ok and utils then
-        utils.recordError("Cooldown.observer", tostring(detail))
-      end
-    end
-  end
+  evaluated = false
+  changed.emit(Cooldown.getDeflectCooldownState())
 end
+function Cooldown.beginEvaluation()
+  if evaluationDepth == 0 then
+    evaluated = false
+  end
+  evaluationDepth += 1
+end
+function Cooldown.endEvaluation() evaluationDepth = math.max(0, evaluationDepth - 1) end
 local function disconnect(connection)
   if not connection then
     return
@@ -184,6 +176,7 @@ function Cooldown.getHeldDeflectServerCooldown()
   return nil
 end
 function Cooldown.recordDeflectAttempt(pressedAt)
+  evaluated = false
   if not finite(pressedAt) or pressedAt <= 0 then
     return
   end
@@ -206,6 +199,9 @@ end
 function Cooldown.getDeflectCooldownState()
   if not cooldown or not utils or not gameInfo then
     return nil
+  end
+  if evaluationDepth > 0 and evaluated then
+    return cooldown
   end
   local time = os.clock()
   if cooldownConnection and cooldownConnection.Connected == false then
@@ -439,6 +435,7 @@ function Cooldown.getDeflectCooldownState()
   end
   cooldown.localRemaining = localRemaining
   cooldown.serverRemaining = serverRemaining
+  evaluated = evaluationDepth > 0
   return cooldown
 end
 function Cooldown.getDeflectRecoveryState(timeToImpact, responseLead)
@@ -478,6 +475,7 @@ function Cooldown.setup(deps)
   abilityAPI, latencyAPI = deps.Abilities, deps.Latency
   utils, gameInfo, native, constants = deps.Utils, deps.GameInfo, deps.Native, deps.Rules.constants
   ids = constants.ids
+  changed = deps.Events.create("Cooldown.observer")
   cooldown = { known = false, active = false, rawActive = false, lastEventAt = -math.huge, lastParriedAt = -math.huge }
   signalAt, heldAt, nextTrainingAt = 0, 0, 0
   deflectAttempt, observedAbility, blockingSince, previousBlocking, cooldownEpisode = nil, nil, nil, nil, 0
@@ -495,10 +493,10 @@ function Cooldown.teardown()
   disconnect(missConnection)
   missConnection, missRemote = nil, nil
   epoch += 1
-  for entry in pairs(observers) do
-    entry.Connected = false
+  if changed then
+    changed.clear()
   end
-  table.clear(observers)
+  changed, evaluationDepth, evaluated = nil, 0, false
   disconnect(nativeParriedConnection)
   nativeParriedConnection, nativeParriedSignal = nil, nil
   disconnect(cooldownConnection)
@@ -509,12 +507,13 @@ function Cooldown.teardown()
   cooldown, deflectAttempt, observedAbility, blockingSince, previousBlocking, cooldownEpisode = nil, nil, nil, nil, nil, nil
   trainingLockoutUntil, trainingAttemptUntil = nil, nil
   utils, gameInfo = nil, nil
-  abilityAPI, latencyAPI = nil, nil
+  abilityAPI, latencyAPI, native, ids, constants = nil, nil, nil, nil, nil
 end
 
 -- contract
 Cooldown.__contract = {
   requires = {
+    Events = "gameevents",
     Latency = "networklatency",
     Abilities = "abilities",
     Utils = "utils",
@@ -524,6 +523,7 @@ Cooldown.__contract = {
   },
   requiresData = { Rules = { "constants" } },
   requiresMethods = {
+    Events = { "create" },
     Latency = { "getAveragePing" },
     Abilities = { "getParrySignal", "getLastAcceptedDeflectAt", "getDeflectAbility" },
     Native = { "getRemote", "load" },
@@ -531,6 +531,8 @@ Cooldown.__contract = {
     GameInfo = { "isCurrentTrainingArea" },
   },
   provides = {
+    "beginEvaluation",
+    "endEvaluation",
     "step",
     "setup",
     "teardown",

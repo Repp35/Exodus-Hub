@@ -167,7 +167,7 @@ function ClashStats.observe(session, snapshot, time, fresh)
         if root and root.Parent and typeof(position) == "Vector3" and typeof(velocity) == "Vector3" then
           local delta = root.Position - position
           local distance = delta.Magnitude
-          local kill = deflectGeometry.getKillRadius(deflectGeometry.getDefensePhysics())
+          local kill = deflectGeometry.getKillRadius()
           local remaining = math.max(0, distance - kill)
           local rootVelocity = typeof(root.AssemblyLinearVelocity) == "Vector3" and root.AssemblyLinearVelocity or Vector3.zero
           local closing = distance > 0 and (velocity - rootVelocity):Dot(delta) / distance or 0
@@ -301,7 +301,7 @@ ClashStats.__contract = {
   requiresMethods = {
     MatchState = { "getClashContext" },
     Motion = { "getPlayerMotion" },
-    DeflectGeometry = { "getKillRadius", "getDefensePhysics" },
+    DeflectGeometry = { "getKillRadius" },
     Utils = { "getLocalPlayer", "getPlayers", "now" },
 
   },

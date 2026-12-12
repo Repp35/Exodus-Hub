@@ -4,6 +4,7 @@
 -- code
 local BallSync = {}
 local constants
+local MOTION_FIELDS = { "Accel", "CurveTime", "CurveTimeMax", "FlightTime", "BouncesLeft" }
 function BallSync.setup(deps)
   constants = deps.Rules.constants
   return true
@@ -70,7 +71,7 @@ function BallSync.create(deps)
     then
       return false
     end
-    for _, key in ipairs({ "Accel", "CurveTime", "CurveTimeMax", "FlightTime", "BouncesLeft" }) do
+    for _, key in ipairs(MOTION_FIELDS) do
       local v = value[key]
       if v ~= nil and (not finite(v) or (key ~= "Accel" and v < 0)) then
         return false
@@ -183,6 +184,30 @@ function BallSync.create(deps)
       noSpeedFeel = bit32.btest(flags, 128),
     }
   end
+  local function nativePacket(sample)
+    return {
+      Sequence = sample.seq,
+      ServerTime = sample.serverTime,
+      RealPosition = sample.position,
+      ForcedDirection = sample.direction,
+      Speed = sample.speed,
+      TargetPlayerID = sample.targetId,
+      HighlightTargetPlayerID = sample.highlightId,
+      MaxSpeed = sample.maxSpeed,
+      Accel = sample.accel,
+      Teleported = sample.teleported,
+      Locked = sample.locked,
+      Grace = sample.grace,
+      OldGrace = sample.oldGrace,
+      PossessorId = sample.possessed and (sample.possessorId or 1) or 0,
+      CurveTime = sample.curveTime,
+      CurveTimeMax = sample.curveTimeMax,
+      CurveAxis = sample.curveAxis,
+      BouncesLeft = sample.bouncesLeft,
+      FlightTime = sample.flightTime,
+      NoSpeedFeel = sample.noSpeedFeel,
+    }
+  end
   function Sync.decodeBallPacket(value)
     local ok, provider = pcall(getReplicator)
     local decoded
@@ -208,30 +233,10 @@ function BallSync.create(deps)
     if decoded.maxSpeed ~= nil and not validBallSpeed(decoded.maxSpeed) then
       return nil
     end
-    return {
-      Sequence = decoded.seq,
-      ServerTime = decoded.serverTime,
-      TeleportSequence = decoded.seq,
-      Teleported = decoded.teleported,
-      Locked = decoded.locked,
-      Grace = decoded.grace,
-      OldGrace = decoded.oldGrace,
-      TargetPlayerID = decoded.targetId,
-      HighlightTargetPlayerID = decoded.highlightId,
-      PossessorId = decoded.possessed and decoded.possessorId or 0,
-      RealPosition = decoded.position,
-      ForcedDirection = decoded.direction,
-      Speed = decoded.speed,
-      Accel = decoded.accel,
-      MaxSpeed = decoded.maxSpeed,
-      ForceDirection = decoded.forceDirection,
-      CurveTime = decoded.curveTime,
-      CurveTimeMax = decoded.curveTimeMax,
-      CurveAxis = decoded.curveAxis,
-      BouncesLeft = decoded.bouncesLeft,
-      FlightTime = decoded.flightTime,
-      NoSpeedFeel = decoded.noSpeedFeel,
-    }
+    local result = nativePacket(decoded)
+    result.TeleportSequence, result.ForceDirection = decoded.seq, decoded.forceDirection
+    result.PossessorId = decoded.possessed and decoded.possessorId or 0
+    return result
   end
   function Sync.applySync(value)
     local explicit = value ~= nil
@@ -290,30 +295,6 @@ function BallSync.create(deps)
     invalidateSnapshotCache()
     return lastSync
   end
-  local function nativePacket(sample)
-    return {
-      Sequence = sample.seq,
-      ServerTime = sample.serverTime,
-      RealPosition = sample.position,
-      ForcedDirection = sample.direction,
-      Speed = sample.speed,
-      TargetPlayerID = sample.targetId,
-      HighlightTargetPlayerID = sample.highlightId,
-      MaxSpeed = sample.maxSpeed,
-      Accel = sample.accel,
-      Teleported = sample.teleported,
-      Locked = sample.locked,
-      Grace = sample.grace,
-      OldGrace = sample.oldGrace,
-      PossessorId = sample.possessed and (sample.possessorId or 1) or 0,
-      CurveTime = sample.curveTime,
-      CurveTimeMax = sample.curveTimeMax,
-      CurveAxis = sample.curveAxis,
-      BouncesLeft = sample.bouncesLeft,
-      FlightTime = sample.flightTime,
-      NoSpeedFeel = sample.noSpeedFeel,
-    }
-  end
   local function detachNative()
     local entry = nativeEntry
     nativeEntry = nil
@@ -327,7 +308,7 @@ function BallSync.create(deps)
   end
   function Sync.bindNative(handler)
     local provider = getReplicator()
-    if nativeEntry and nativeEntry.provider == provider then
+    if nativeEntry and nativeEntry.provider == provider and provider.ApplySnapshot == nativeEntry.wrapper then
       nativeEntry.handler = handler
       return true
     end
@@ -372,8 +353,10 @@ function BallSync.create(deps)
     end
     return true
   end
-  function Sync.refreshNative()
-    local provider = getReplicator()
+  function Sync.refreshNative(provider)
+    if provider == nil then
+      provider = getReplicator()
+    end
     local history = provider and provider.history
     local latest = type(history) == "table" and history[#history]
     if type(latest) == "table" and (latest.seq ~= receivedSequence or latest.serverTime ~= lastServerTime) then
@@ -383,8 +366,11 @@ function BallSync.create(deps)
   function Sync.destroy() detachNative() end
   function Sync.getVersion() return version end
   function Sync.getData(provider)
-    Sync.refreshNative()
-    return syncData(provider)
+    if provider == nil then
+      provider = getReplicator()
+    end
+    Sync.refreshNative(provider or false)
+    return syncData(provider or false)
   end
   Sync.getSequence = syncSequence
   function Sync.getReceivedAt() return syncReceivedAt end

@@ -3,6 +3,9 @@
 local Guard = {}
 local native, abilities, utils, ids, scope, boundScope, endpoints
 local active, hooked = {}, {}
+local registry, rootScope, cachedRoot, hookScope
+local rootChildren = {}
+local PROTECTION_IDS = { 4, 19, 25 }
 local boundAt, character = 0, nil
 local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge end
 local function update(id, event, remaining)
@@ -22,7 +25,12 @@ end
 local function bind()
   local now, player = os.clock(), utils.getLocalPlayer()
   if character ~= player.Character then
-    active = {}
+    if hookScope then
+      hookScope.destroy()
+    end
+    hookScope = scope.child()
+    table.clear(hooked)
+    active, boundAt = {}, 0
     character = player.Character
   end
   if now < boundAt then
@@ -57,8 +65,11 @@ local function bind()
       end)
     end
   end
+  if not hookScope then
+    hookScope = scope.child()
+  end
   local list = abilities.getAbilityList()
-  for _, id in ipairs({ 4, 19, 25 }) do
+  for _, id in ipairs(PROTECTION_IDS) do
     local object = list and list[id]
     local method = id == 4 and "ClientImmunity" or "ActivateAndBlock"
     if object and not hooked[object] and type(object[method]) == "function" then
@@ -71,13 +82,33 @@ local function bind()
         return original(self, ...)
       end
       object[method], hooked[object] = wrapper, true
-      scope.add(function()
+      hookScope.add(function()
         if object[method] == wrapper then
           object[method] = original
         end
       end)
     end
   end
+end
+local function immunityRoot(player)
+  local _, _, _, root = registry.getParts(player.UserId)
+  if root ~= cachedRoot then
+    if rootScope then
+      rootScope.destroy()
+    end
+    cachedRoot, rootChildren = root, root and root:GetChildren() or {}
+    rootScope = scope.child()
+    if root then
+      rootScope.connect(root.ChildAdded, function(child) rootChildren[#rootChildren + 1] = child end)
+      rootScope.connect(root.ChildRemoved, function(child)
+        local index = table.find(rootChildren, child)
+        if index then
+          table.remove(rootChildren, index)
+        end
+      end)
+    end
+  end
+  return rootChildren
 end
 function Guard.getState()
   bind()
@@ -92,8 +123,7 @@ function Guard.getState()
       result.blocked, result.reason = true, result.reason or tostring(id)
     end
   end
-  local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-  for _, node in ipairs(root and root:GetChildren() or {}) do
+  for _, node in ipairs(immunityRoot(player)) do
     if node:GetAttribute("ImmunityVFX") == true and not node:GetAttribute("FadingOut") then
       result.blocked, result.reason = true, "immunity"
       break
@@ -107,17 +137,25 @@ function Guard.teardown()
   end
   native, abilities, utils, ids, scope, boundScope, endpoints, character = nil, nil, nil, nil, nil, nil, nil, nil
   active, hooked, boundAt = {}, {}, 0
+  registry, rootScope, cachedRoot, hookScope, rootChildren = nil, nil, nil, nil, {}
 end
 function Guard.setup(deps)
   Guard.teardown()
   native, abilities, utils, ids = deps.Native, deps.Abilities, deps.Utils, deps.Rules.constants.ids
+  registry = deps.PlayerRegistry
   scope = deps.Lifetime.scope()
   return true
 end
 Guard.__contract = {
   provides = { "setup", "teardown", "getState" },
-  requires = { Native = "nativeapi", Abilities = "abilities", Utils = "utils", Rules = "rules", Lifetime = "lifetime" },
-  requiresMethods = { Native = { "getRemote", "load" }, Abilities = { "getAbilityList" }, Utils = { "getLocalPlayer" }, Lifetime = { "scope" } },
+  requires = { PlayerRegistry = "playerregistry", Native = "nativeapi", Abilities = "abilities", Utils = "utils", Rules = "rules", Lifetime = "lifetime" },
+  requiresMethods = {
+    PlayerRegistry = { "getParts" },
+    Native = { "getRemote", "load" },
+    Abilities = { "getAbilityList" },
+    Utils = { "getLocalPlayer" },
+    Lifetime = { "scope" },
+  },
   requiresData = { Rules = { "constants" } },
   access = { default = "internal.read", methods = { getState = "game.write" } },
 }

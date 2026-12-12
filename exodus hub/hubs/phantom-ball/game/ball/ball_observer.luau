@@ -5,33 +5,10 @@ local Observer = {}
 local utils, native, lifetime, world, config, sync
 local scope, visualScope, transportScope, maintenanceScope
 local ball, ballData, searchAt, attributeAt
-local listeners, endpoints, connections = {}, {}, {}
-local listenerSnapshot
-local function emit(data)
-  if not listenerSnapshot then
-    listenerSnapshot = table.clone(listeners)
-  end
-  for entry, callback in pairs(listenerSnapshot) do
-    if entry.Connected then
-      local ok, detail = pcall(callback, data)
-      if not ok then
-        utils.recordError("BallObserver", detail)
-      end
-    end
-  end
-end
-function Observer.observeChange(callback)
-  assert(type(callback) == "function", "ball observer callback required")
-  local entry = { Connected = true }
-  function entry:Disconnect()
-    self.Connected = false
-    listeners[self] = nil
-    listenerSnapshot = nil
-  end
-  listeners[entry] = callback
-  listenerSnapshot = nil
-  return entry
-end
+local changed
+local endpoints, connections = {}, {}
+local function emit(data) changed.emit(data) end
+function Observer.observeChange(callback) return changed.connect(callback) end
 local function watchBall(value)
   if visualScope then
     visualScope.destroy()
@@ -112,8 +89,11 @@ function Observer.bindBallSync(handler)
     disconnectTransport()
     transportScope = scope.child()
     endpoints.reliable, endpoints.snapshot, endpoints.handler = reliable, snapshot, handler
-    for _, endpoint in pairs({ reliable, snapshot }) do
-      connections[#connections + 1] = transportScope.connect(endpoint.OnClientEvent, handler)
+    if reliable then
+      connections[#connections + 1] = transportScope.connect(reliable.OnClientEvent, handler)
+    end
+    if snapshot and snapshot ~= reliable then
+      connections[#connections + 1] = transportScope.connect(snapshot.OnClientEvent, handler)
     end
   end
   return nativeReady or #connections > 0
@@ -163,16 +143,11 @@ function Observer.setup(deps)
   utils, native, lifetime, config = deps.Utils, deps.Native, deps.Lifetime, deps.Rules.constants.ball
   world, searchAt, attributeAt = utils.getWorkspace(), 0, 0
   scope = lifetime.scope()
+  changed = deps.Events.create("BallObserver")
   local cleanup = { Disconnect = scope.destroy }
   utils.trackGlobal(cleanup)
   scope.add(function() utils.untrackGlobal(cleanup) end)
-  scope.add(function()
-    for entry in pairs(listeners) do
-      entry.Connected = false
-    end
-    table.clear(listeners)
-    listenerSnapshot = nil
-  end)
+  scope.add(changed.clear)
   sync = deps.BallSync.create({
     getReplicator = native.getBallReplicator,
     invalidateSnapshotCache = emit,
@@ -222,8 +197,9 @@ Observer.__contract = {
     "startMaintenance",
     "stopMaintenance",
   },
-  requires = { Utils = "utils", Native = "nativeapi", Lifetime = "lifetime", BallSync = "ballsync", Rules = "rules" },
+  requires = { Events = "gameevents", Utils = "utils", Native = "nativeapi", Lifetime = "lifetime", BallSync = "ballsync", Rules = "rules" },
   requiresMethods = {
+    Events = { "create" },
     Utils = { "getWorkspace", "trackGlobal", "untrackGlobal", "recordError" },
     Native = { "getBallReplicator", "getRemote" },
     Lifetime = { "scope" },

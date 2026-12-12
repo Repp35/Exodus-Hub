@@ -4,7 +4,7 @@
 -- code
 local inputState
 local Dynamic = {}
-local abilityAPI, motionAPI, nativeAPI, latencyAPI
+local abilityAPI, motionAPI, nativeAPI, latencyAPI, registry
 local utils
 local gameInfo
 local cooldownInfo
@@ -59,9 +59,8 @@ local function cooldownExpired(time)
   local low, high = nativeAPI.getBallSpeedLimits()
   local progress = finite(low) and finite(high) and high > low and math.clamp((speed - low) / (high - low), 0, 1) or 0
   local near = false
-  for _, player in ipairs(utils.getPlayers():GetPlayers()) do
-    local character = player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+  for _, player in ipairs(registry.getPlayers()) do
+    local _, _, humanoid = registry.getParts(player.UserId)
     local position = player.UserId ~= utils.getLocalPlayer().UserId and motionAPI.getPlayerMotion(player.UserId)
     local lives = player:GetAttribute("Lives")
     if
@@ -176,7 +175,7 @@ function Dynamic.canSend()
     return false
   end
   local player = utils.getLocalPlayer()
-  local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+  local _, _, humanoid = registry.getParts(player.UserId)
   if not humanoid or humanoid.Health <= 0 then
     stop()
     return false
@@ -196,11 +195,54 @@ function Dynamic.canSend()
   end
   return true
 end
+function Dynamic.step()
+  if not enabled() then
+    if held or active or session or binding then
+      held = nil
+      epoch += 1
+      stop()
+      restore()
+    end
+    return
+  end
+  if editing then
+    return
+  end
+  local ability = abilityAPI.getDeflectAbility()
+  if not ability then
+    stop()
+    restore()
+    return
+  end
+  if binding and binding.ability == ability then
+    if not binding.original.Parent or not binding.clone.Parent then
+      held = nil
+      epoch += 1
+      stop()
+      restore()
+    end
+  else
+    held = nil
+    epoch += 1
+    stop()
+    restore()
+  end
+  if not binding then
+    attach(ability)
+  end
+  if active then
+    Dynamic.canSend()
+  end
+  if binding then
+    local mobile = inputMode.get() == "touch" and utils.getConfigValue("ForcePCUI") ~= true
+    binding.view.setState(active or held ~= nil or os.clock() < pulseUntil, mobile)
+  end
+end
 function Dynamic.setup(deps)
-  inputState = deps.InputState
   Dynamic.teardown()
+  inputState = deps.InputState
 
-  abilityAPI, motionAPI, nativeAPI, latencyAPI = deps.Abilities, deps.Motion, deps.NativeAPI, deps.Latency
+  abilityAPI, motionAPI, nativeAPI, latencyAPI, registry = deps.Abilities, deps.Motion, deps.NativeAPI, deps.Latency, deps.PlayerRegistry
   utils, gameInfo, cooldownInfo, remote = deps.Utils, deps.GameInfo, deps.Cooldown, deps.Remote
   nativeAbility, inputMode = deps.NativeAbility, deps.InputMode
   local input = game:GetService("UserInputService")
@@ -243,49 +285,7 @@ function Dynamic.setup(deps)
       restore()
     end
   end)
-  connect(connections, utils.getRunService().Heartbeat, function()
-    if not enabled() then
-      if held or active or session or binding then
-        held = nil
-        epoch += 1
-        stop()
-        restore()
-      end
-      return
-    end
-    if editing then
-      return
-    end
-    local ability = abilityAPI.getDeflectAbility()
-    if not ability then
-      stop()
-      restore()
-      return
-    end
-    if binding and binding.ability == ability then
-      if not binding.original.Parent or not binding.clone.Parent then
-        held = nil
-        epoch += 1
-        stop()
-        restore()
-      end
-    else
-      held = nil
-      epoch += 1
-      stop()
-      restore()
-    end
-    if not binding then
-      attach(ability)
-    end
-    if active then
-      Dynamic.canSend()
-    end
-    if binding then
-      local mobile = inputMode.get() == "touch" and utils.getConfigValue("ForcePCUI") ~= true
-      binding.view.setState(active or held ~= nil or os.clock() < pulseUntil, mobile)
-    end
-  end)
+
   if enabled() and not editing then
     attach(abilityAPI.getDeflectAbility())
   end
@@ -298,7 +298,9 @@ function Dynamic.teardown()
   restore()
   disconnect(connections)
   utils, gameInfo, cooldownInfo, remote = nil, nil, nil, nil
-  abilityAPI, motionAPI, nativeAPI, latencyAPI = nil, nil, nil, nil
+  abilityAPI, motionAPI, nativeAPI, latencyAPI, registry = nil, nil, nil, nil, nil
+  nativeAbility, inputMode, protectedUntil, lastStopReason = nil, nil, nil, nil
+  editing, pulseUntil = false, 0
 end
 function Dynamic.getStatus()
   return { active = active, held = held ~= nil, protectedUntil = protectedUntil, attached = binding ~= nil, lastStopReason = lastStopReason }
@@ -306,6 +308,7 @@ end
 Dynamic.__contract = {
   access = { methods = { canSend = "combat.runtime" } },
   requires = {
+    PlayerRegistry = "playerregistry",
     Latency = "networklatency",
     NativeAPI = "nativeapi",
     Motion = "playermotion",
@@ -319,19 +322,20 @@ Dynamic.__contract = {
     NativeAbility = "uinativeability",
   },
   requiresMethods = {
+    PlayerRegistry = { "getPlayers", "getParts" },
     Latency = { "getAveragePing" },
     NativeAPI = { "getBallSpeedLimits" },
     Motion = { "getPlayerMotion" },
     Abilities = { "getNativeButtonAnimations", "getDeflectAbility" },
     InputMode = { "get", "isBlocked" },
     InputState = { "isDynamicSpamActive", "setDynamicSpamActive" },
-    Utils = { "getConfigValue", "isActive", "getLocalPlayer", "getPlayers", "getRunService", "observeConfig" },
+    Utils = { "getConfigValue", "isActive", "getLocalPlayer", "getPlayers", "observeConfig" },
     GameInfo = { "getSnapshotAt" },
     Cooldown = { "getDeflectCooldownState" },
     Remote = { "fireNativeParry" },
     NativeAbility = { "create", "reveal" },
   },
-  provides = { "setup", "teardown", "canSend", "getStatus" },
+  provides = { "setup", "teardown", "canSend", "step", "getStatus" },
 }
 
 return Dynamic

@@ -253,12 +253,10 @@ function Runtime.createAPI(loaded)
         if not match.inMatch or not match.alive then
           return false
         end
-        local physics = loaded.deflectgeometry.getDefensePhysics()
+        local inClash = loaded.matchstate.isNativeClash()
         local clash = info.getClashContext()
         local spam = loaded.autospam.getActivationContext()
-        return (physics and physics.inClash == true)
-          or (clash and type(clash.age) == "number" and clash.age >= 0 and clash.age <= 0.8)
-          or (spam and spam.active == true)
+        return inClash or (clash and type(clash.age) == "number" and clash.age >= 0 and clash.age <= 0.8) or (spam and spam.active == true)
       end,
     },
     miniVisibility = {
@@ -270,14 +268,7 @@ function Runtime.createAPI(loaded)
         if not match.inMatch or not match.alive or not match.roundActive then
           return false
         end
-        local count = 0
-        for _, candidate in ipairs(utils.getPlayers():GetPlayers()) do
-          local lives, model = candidate:GetAttribute("Lives"), candidate.Character
-          local humanoid = model and model:FindFirstChildOfClass("Humanoid")
-          if type(lives) == "number" and lives > 0 and candidate:GetAttribute("Playing") ~= false and humanoid and humanoid.Health > 0 then
-            count += 1
-          end
-        end
+        local count = loaded.playerregistry.getLivingCount()
         return count == 2
       end,
     },

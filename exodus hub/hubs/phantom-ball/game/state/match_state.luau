@@ -4,7 +4,7 @@
 local MatchState = {}
 local utils, native, registry, players, world, presenceTracker, constants
 local lifetime, scope, contactScope, contactRemote, nextContactBind
-local contacts, rallyObservers = {}, {}
+local contacts, rallyChanged = {}, nil
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
 local function bindContacts()
   local now = os.clock()
@@ -33,14 +33,7 @@ local function bindContacts()
       contacts.ownCycle = contacts.ownAt and at - contacts.ownAt or nil
       contacts.ownAt = at
     end
-    for token, callback in pairs(rallyObservers) do
-      if token.Connected then
-        local ok, err = pcall(callback)
-        if not ok then
-          utils.recordError("MatchState.contact", err)
-        end
-      end
-    end
+    rallyChanged.emit()
   end)
 end
 function MatchState.getRallyState()
@@ -56,15 +49,7 @@ function MatchState.getRallyState()
     ownCycle = contacts.ownCycle,
   }
 end
-function MatchState.observeRally(callback)
-  local token = { Connected = true }
-  function token:Disconnect()
-    self.Connected = false
-    rallyObservers[self] = nil
-  end
-  rallyObservers[token] = callback
-  return token
-end
+function MatchState.observeRally(callback) return rallyChanged.connect(callback) end
 function MatchState.getGameContext(training)
   presenceTracker.update()
   local presence, presenceHumanoid = presenceTracker.get()
@@ -211,9 +196,10 @@ function MatchState.teardown()
   end
   scope, lifetime, contactScope, contactRemote, nextContactBind = nil, nil, nil, nil, nil
   table.clear(contacts)
-  for token in pairs(rallyObservers) do
-    token:Disconnect()
+  if rallyChanged then
+    rallyChanged.clear()
   end
+  rallyChanged = nil
   if presenceTracker then
     presenceTracker.stop()
   end
@@ -223,6 +209,7 @@ function MatchState.setup(deps)
   MatchState.teardown()
   utils, native, registry, constants = deps.Utils, deps.Native, deps.PlayerRegistry, deps.Rules.constants
   lifetime = deps.Lifetime
+  rallyChanged = deps.Events.create("MatchState.contact")
   scope = lifetime.scope()
   players, world = utils.getPlayers(), utils.getWorkspace()
   scope.connect(world:GetAttributeChangedSignal("MatchStatus"), function() table.clear(contacts) end)
@@ -247,8 +234,17 @@ MatchState.__contract = {
     "getNativeClashContext",
     "getClashContext",
   },
-  requires = { Lifetime = "lifetime", Native = "nativeapi", Utils = "utils", PlayerRegistry = "playerregistry", Presence = "presence", Rules = "rules" },
+  requires = {
+    Events = "gameevents",
+    Lifetime = "lifetime",
+    Native = "nativeapi",
+    Utils = "utils",
+    PlayerRegistry = "playerregistry",
+    Presence = "presence",
+    Rules = "rules",
+  },
   requiresMethods = {
+    Events = { "create" },
     Lifetime = { "scope" },
     Native = { "getDefenseSource", "getRemote" },
     Utils = { "getPlayers", "getWorkspace", "getRunService", "isFiniteNumber", "trackGlobal", "untrackGlobal", "recordError" },

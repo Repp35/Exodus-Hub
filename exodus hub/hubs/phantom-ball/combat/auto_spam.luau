@@ -8,7 +8,7 @@ local motionAPI
 local utils
 local gameInfo
 local clashStatsModule
-local players
+local registry
 local localPlayer
 local current
 local generation = 0
@@ -26,7 +26,7 @@ local function vector(x) return typeof(x) == "Vector3" and finite(x.X) and finit
 local function userId(x) return finite(x) and x > 0 and x % 1 == 0 and x or nil end
 local function now() return utils.now() end
 local function playerIsAlive(id)
-  local _, _, humanoid = gameInfo.getPlayerParts(id)
+  local _, _, humanoid = registry.getParts(id)
   return humanoid ~= nil and finite(humanoid.Health) and humanoid.Health > 0
 end
 local function listen(state, signal, callback, pool)
@@ -192,59 +192,6 @@ local function evaluate(state, s, time, packet)
   observeTarget(state, s, time)
   observeStats(state, s, time, packet)
 end
-local function watchPlayer(state, player)
-  if state.sensors[player.UserId] then
-    return
-  end
-  local sensor = { player = player, characterConnections = {}, playerConnections = {}, lives = player:GetAttribute("Lives") }
-  state.sensors[player.UserId] = sensor
-  local world = utils.getWorkspace()
-  local function death()
-    if current ~= state or world:GetAttribute("MatchStatus") ~= 6 or sensor.reported or not sensor.participated then
-      return
-    end
-    sensor.reported = true
-    clashStatsModule.freeze(player.UserId, state)
-    if player == localPlayer or state.partner == player.UserId then
-      deactivate(state, player == localPlayer and "player_died" or "opponent_left_or_died", now())
-    end
-  end
-  local function updateLives()
-    local lives = player:GetAttribute("Lives")
-    if world:GetAttribute("MatchStatus") == 6 and finite(lives) and lives > 0 and player:GetAttribute("Playing") ~= false then
-      sensor.participated = true
-    end
-    if finite(sensor.lives) and sensor.lives > 0 and finite(lives) and lives <= 0 then
-      death()
-    end
-    sensor.lives = lives
-  end
-  local function watchCharacter(character)
-    disconnectPool(state, sensor.characterConnections)
-    sensor.character, sensor.humanoid, sensor.reported = character, nil, false
-    local function watchHumanoid(humanoid)
-      if current ~= state or player.Character ~= character or not humanoid:IsA("Humanoid") or sensor.humanoid == humanoid then
-        return
-      end
-      sensor.humanoid = humanoid
-      listen(state, humanoid.Died, death, sensor.characterConnections)
-    end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    if humanoid then
-      watchHumanoid(humanoid)
-    end
-    listen(state, character.ChildAdded, watchHumanoid, sensor.characterConnections)
-    updateLives()
-  end
-  listen(state, player:GetAttributeChangedSignal("Lives"), updateLives, sensor.playerConnections)
-  listen(state, player:GetAttributeChangedSignal("Playing"), updateLives, sensor.playerConnections)
-  listen(state, player.CharacterAdded, watchCharacter, sensor.playerConnections)
-  if player.Character then
-    watchCharacter(player.Character)
-  else
-    updateLives()
-  end
-end
 local function detach(reason)
   local state = current
   if not state then
@@ -260,7 +207,15 @@ local function detach(reason)
   disconnectPool(state, state.connections)
 end
 function AutoSpam.setup(deps)
-  if type(deps) ~= "table" or not deps.Utils or not deps.GameInfo or not deps.ClashStats or not deps.InputState or not deps.Motion then
+  if
+    type(deps) ~= "table"
+    or not deps.Utils
+    or not deps.GameInfo
+    or not deps.ClashStats
+    or not deps.InputState
+    or not deps.Motion
+    or not deps.PlayerRegistry
+  then
     return false, "dependências ausentes"
   end
   if current then
@@ -268,8 +223,8 @@ function AutoSpam.setup(deps)
   end
   motionAPI, inputState = deps.Motion, deps.InputState
   utils, gameInfo, clashStatsModule = deps.Utils, deps.GameInfo, deps.ClashStats
-  players, localPlayer = utils.getPlayers(), utils.getLocalPlayer()
-  if not players or not localPlayer then
+  registry, localPlayer = deps.PlayerRegistry, utils.getLocalPlayer()
+  if not localPlayer then
     return false, "serviços indisponíveis"
   end
   inputState.setAutoSpamActive(false)
@@ -285,7 +240,6 @@ function AutoSpam.bindCharacter(character)
     character = character,
     root = root,
     connections = {},
-    sensors = {},
     active = false,
     phase = "idle",
     reason = "waiting",
@@ -295,34 +249,22 @@ function AutoSpam.bindCharacter(character)
   current = state
   local initial = gameInfo.getSnapshotAt(now())
   state.ball = initial and initial.ball
-  for _, player in ipairs(gameInfo.getPlayers()) do
-    watchPlayer(state, player)
-  end
-  listen(state, players.PlayerAdded, function(player)
-    if current == state then
-      watchPlayer(state, player)
+  local change = registry.observe(function(kind, player)
+    if current ~= state then
+      return
+    end
+    if kind == "died" or kind == "removing" then
+      clashStatsModule.freeze(player.UserId, state)
+      if player == localPlayer or state.partner == player.UserId then
+        deactivate(state, player == localPlayer and "player_died" or "opponent_left_or_died", now())
+      end
     end
   end)
-  listen(state, players.PlayerRemoving, function(player)
-    local sensor = state.sensors[player.UserId]
-    if sensor then
-      disconnectPool(state, sensor.characterConnections)
-      disconnectPool(state, sensor.playerConnections)
-      state.sensors[player.UserId] = nil
-    end
-    clashStatsModule.freeze(player.UserId, state)
-    if state.partner == player.UserId then
-      deactivate(state, "opponent_left_or_died", now())
-    end
-  end)
+  state.connections[change] = true
+  utils.trackCharacter(change)
   local world = utils.getWorkspace()
   listen(state, world:GetAttributeChangedSignal("MatchStatus"), function()
     clearObservation(state)
-    for _, sensor in pairs(state.sensors) do
-      local lives = sensor.player:GetAttribute("Lives")
-      sensor.lives, sensor.reported = lives, false
-      sensor.participated = world:GetAttribute("MatchStatus") == 6 and finite(lives) and lives > 0 and sensor.player:GetAttribute("Playing") ~= false
-    end
     if world:GetAttribute("MatchStatus") ~= 6 then
       deactivate(state, "match_ended", now())
     end
@@ -354,13 +296,14 @@ function AutoSpam.step(dt)
     state.frameInterval = dt
   end
   local time = now()
-  evaluate(state, selectSnapshot(state, gameInfo.getSnapshotAt(time), time), time, false)
+  local snapshot = not lifecycleStopReason(state) and selectSnapshot(state, gameInfo.getSnapshotAt(time), time) or nil
+  evaluate(state, snapshot, time, false)
 end
 function AutoSpam.detachCharacter() detach("detach") end
 function AutoSpam.teardown()
   detach("teardown")
   utils, gameInfo, clashStatsModule = nil, nil, nil
-  players, localPlayer = nil, nil
+  registry, localPlayer = nil, nil
   motionAPI, inputState = nil, nil
 end
 function AutoSpam.onBallSync(data)
@@ -496,6 +439,7 @@ end
 AutoSpam.__contract = {
   access = { methods = { canSend = "combat.runtime", canSendManual = "combat.runtime", stopSpam = "combat.runtime" } },
   requires = {
+    PlayerRegistry = "playerregistry",
     Motion = "playermotion",
     InputState = "inputstate",
     Utils = "utils",
@@ -503,12 +447,12 @@ AutoSpam.__contract = {
     ClashStats = "clashstats",
   },
   requiresMethods = {
+    PlayerRegistry = { "getParts", "observe" },
     Motion = { "getLocalDashState" },
     InputState = { "isManualSpamActive", "setAutoSpamActive" },
     Utils = {
       "now",
       "getLocalPlayer",
-      "getPlayers",
       "getWorkspace",
       "isActive",
       "getConfigValue",
@@ -517,7 +461,7 @@ AutoSpam.__contract = {
       "untrackCharacter",
       "recordTransition",
     },
-    GameInfo = { "getPlayerParts", "getPlayers", "getSnapshotAt", "isSnapshotValid" },
+    GameInfo = { "getSnapshotAt", "isSnapshotValid" },
     ClashStats = { "getStatus", "begin", "finish", "observe", "freeze", "get", "waitForNextClash" },
   },
   provides = {

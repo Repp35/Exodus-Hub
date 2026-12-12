@@ -2,21 +2,24 @@
 --!optimize 2
 
 local Native = {}
-local utils, constants
+local utils, constants, scope
 local modules, results, failures, remotes = {}, {}, {}, {}
 local minimumSpeed, maximumSpeed, speedAt
+local deflectRemote, deflectUnreliable, deflectAt
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
 local function alive(value, class) return typeof(value) == "Instance" and value.Parent ~= nil and value:IsA(class) end
 local function storage() return utils and utils.getReplicatedStorage() end
 local function lookup(cache, key, class, find, ...)
   local time, entry = os.clock(), cache[key]
-  if entry and time >= entry.at and time - entry.at < 0.25 and entry.value ~= nil and alive(entry.value, class) then
+  if entry and time >= entry.at and time - entry.at < 0.25 and (entry.value == nil or alive(entry.value, class)) then
     return entry.value
   end
   local value = find(...)
   value = alive(value, class) and value or nil
-  cache[key] = { value = value, at = time }
+  entry = entry or {}
+  entry.value, entry.at = value, time
+  cache[key] = entry
   return value
 end
 local function findModule(branch, name)
@@ -92,7 +95,7 @@ function Native.getRemote(group, name, class)
   class = class or "RemoteEvent"
   return lookup(remotes, group .. "/" .. tostring(name) .. "/" .. class, class, findRemote, group, name, class)
 end
-function Native.getDeflectRemotes()
+local function discoverDeflectRemotes()
   local env = type(getrenv) == "function" and getrenv() or nil
   local globals = type(env) == "table" and rawget(env, "_G")
   local remote = type(globals) == "table" and rawget(globals, "pbq") or nil
@@ -119,6 +122,18 @@ function Native.getDeflectRemotes()
   end
   return nil
 end
+function Native.getDeflectRemotes()
+  local time = os.clock()
+  if deflectAt and time >= deflectAt and time - deflectAt < 0.25 and (deflectRemote == nil or alive(deflectRemote, "RemoteEvent")) then
+    if deflectUnreliable and deflectUnreliable.Parent ~= deflectRemote then
+      deflectUnreliable = nil
+    end
+    return deflectRemote, deflectUnreliable
+  end
+  deflectRemote, deflectUnreliable = discoverDeflectRemotes()
+  deflectAt = time
+  return deflectRemote, deflectUnreliable
+end
 function Native.getBallReplicator()
   local result = Native.load("BallReplicator", "BallReplicator")
   return result and (type(result.BallReplicator) == "table" and result.BallReplicator or result.syncData and result) or nil
@@ -144,17 +159,35 @@ function Native.getBallSpeedLimits()
 end
 function Native.usesSharedLayout() return child(storage(), "Shared") ~= nil end
 function Native.teardown()
+  if scope then
+    scope.destroy()
+  end
+  scope = nil
   table.clear(modules)
   table.clear(results)
   table.clear(failures)
   table.clear(remotes)
   utils, constants = nil, nil
   minimumSpeed, maximumSpeed, speedAt = nil, nil, nil
+  deflectRemote, deflectUnreliable, deflectAt = nil, nil, nil
 end
 function Native.setup(deps)
   Native.teardown()
   utils, constants = deps.Utils, deps.Rules.constants
   minimumSpeed, maximumSpeed, speedAt = constants.ball.MIN_SPEED, constants.ball.MAX_SPEED, 0
+  scope = deps.Lifetime.scope()
+  local function invalidate(item)
+    if item:IsA("ModuleScript") then
+      table.clear(modules)
+      results[item], failures[item] = nil, nil
+    elseif item:IsA("RemoteEvent") or item:IsA("UnreliableRemoteEvent") or item:IsA("RemoteFunction") then
+      table.clear(remotes)
+      deflectAt = nil
+    end
+  end
+  local replicated = storage()
+  scope.connect(replicated.DescendantAdded, invalidate)
+  scope.connect(replicated.DescendantRemoving, invalidate)
   return true
 end
 Native.__contract = {
@@ -170,8 +203,8 @@ Native.__contract = {
     "getBallSpeedLimits",
     "usesSharedLayout",
   },
-  requires = { Utils = "utils", Rules = "rules" },
-  requiresMethods = { Utils = { "getReplicatedStorage", "getLocalPlayer", "recordError" } },
+  requires = { Lifetime = "lifetime", Utils = "utils", Rules = "rules" },
+  requiresMethods = { Lifetime = { "scope" }, Utils = { "getReplicatedStorage", "getLocalPlayer", "recordError" } },
   requiresData = { Rules = { "constants" } },
   access = { references = { "getBallReplicator", "getDefenseSource" } },
 }

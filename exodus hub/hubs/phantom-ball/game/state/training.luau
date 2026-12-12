@@ -2,17 +2,18 @@
 --!optimize 2
 
 local Training = {}
-local lifetime, native, constants, rules
+local lifetime, native, constants, rules, events
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
 local function vector(value) return typeof(value) == "Vector3" and finite(value.X) and finite(value.Y) and finite(value.Z) end
 local function validRemote(value) return value and (value:IsA("RemoteEvent") or value:IsA("UnreliableRemoteEvent")) and value.Parent ~= nil end
 function Training.setup(deps)
-  lifetime, native, constants, rules = deps.Lifetime, deps.Native, deps.Rules.constants, deps.Rules
+  lifetime, native, constants, rules, events = deps.Lifetime, deps.Native, deps.Rules.constants, deps.Rules, deps.Events
   return true
 end
 function Training.create(deps)
-  local api, records, areas, observers = {}, {}, {}, {}
+  local api, records, areas = {}, {}, {}
+  local changed = events.create("Training.onState")
   local utils, world, players, registry = deps.utils, deps.world, deps.players, deps.registry
   local collection = game:GetService("CollectionService")
   local scope = lifetime.scope()
@@ -22,10 +23,7 @@ function Training.create(deps)
   utils.trackGlobal(cleanup)
   scope.add(function() utils.untrackGlobal(cleanup) end)
   scope.add(function()
-    for entry in pairs(observers) do
-      entry.Connected = false
-    end
-    table.clear(observers)
+    changed.clear()
     table.clear(records)
     table.clear(areas)
   end)
@@ -48,10 +46,10 @@ function Training.create(deps)
   end
   local function discover()
     local time = os.clock()
-    local sharedSource = shared()
     if time < searchAt then
       return
     end
+    local sharedSource = shared()
     searchAt, areas = time + 0.5, {}
     local seen = {}
     local function add(model)
@@ -120,25 +118,9 @@ function Training.create(deps)
       return
     end
     deps.changed()
-    for entry, callback in pairs(table.clone(observers)) do
-      if entry.Connected then
-        local ok, detail = pcall(callback)
-        if not ok then
-          utils.recordError("Training.onState", detail)
-        end
-      end
-    end
+    changed.emit()
   end
-  function api.observe(callback)
-    assert(type(callback) == "function", "training callback required")
-    local entry = { Connected = true }
-    function entry:Disconnect()
-      self.Connected = false
-      observers[self] = nil
-    end
-    observers[entry] = callback
-    return entry
-  end
+  function api.observe(callback) return changed.connect(callback) end
   local function reset(record, despawned)
     if not record then
       return
@@ -292,8 +274,8 @@ function Training.create(deps)
 end
 Training.__contract = {
   provides = { "setup", "create" },
-  requires = { Lifetime = "lifetime", Native = "nativeapi", Rules = "rules" },
-  requiresMethods = { Lifetime = { "scope" }, Native = { "load", "getRemote" }, Rules = { "getWindow" } },
+  requires = { Events = "gameevents", Lifetime = "lifetime", Native = "nativeapi", Rules = "rules" },
+  requiresMethods = { Events = { "create" }, Lifetime = { "scope" }, Native = { "load", "getRemote" }, Rules = { "getWindow" } },
   requiresData = { Rules = { "constants" } },
 }
 

@@ -118,14 +118,15 @@ local function step(q, dt, goal, h)
   q.p, q.speed, q.curve, q.flight = p, clamp(q.speed + q.accel * dt, 0, q.cap), min(q.curve + dt, q.curveMax), q.flight + dt
   return old, p
 end
-local function predict(f, age, own, velocity, radius, horizon, h)
+local function predict(f, age, own, velocity, radius, horizon, h, secondaryRadius)
   local s = f.sample
   age, horizon = clamp(age, 0, 1), clamp(horizon, 0, 1)
   local radiusSq = radius * radius
   if s.training then
     local p = s.position + s.velocity * age - own
     local hit = contact(p, p + (s.velocity - velocity) * horizon, radiusSq)
-    return hit and hit * horizon, s.position + s.velocity * age, s.velocity
+    local second = secondaryRadius and contact(p, p + (s.velocity - velocity) * horizon, secondaryRadius * secondaryRadius)
+    return hit and hit * horizon, s.position + s.velocity * age, s.velocity, second and second * horizon
   end
   local cache = f.cache
   if not cache then
@@ -163,21 +164,37 @@ local function predict(f, age, own, velocity, radius, horizon, h)
     step(q, remainder, own, h)
   end
   local delta = q.p - own
-  if delta:Dot(delta) <= radiusSq then
-    return 0, q.p, q.d * q.speed
+  local distanceSq = delta:Dot(delta)
+  local primary = distanceSq <= radiusSq and 0 or nil
+  local secondarySq = secondaryRadius and secondaryRadius * secondaryRadius
+  local secondary = secondarySq and distanceSq <= secondarySq and 0 or nil
+  if primary and (not secondarySq or secondary) then
+    return primary, q.p, q.d * q.speed, secondary
   end
   local t, startRoot = 0, own
   while t < horizon - 0.000001 do
     local dt = min(CONFIG.step, horizon - t)
     local endRoot = own + velocity * min(t + dt, 0.12)
     local a, b = step(q, dt, endRoot, h)
-    local hit = contact(a - startRoot, b - endRoot, radiusSq)
-    if hit then
-      return t + dt * hit, q.p, q.d * q.speed
+    local from, to = a - startRoot, b - endRoot
+    if not primary then
+      local hit = contact(from, to, radiusSq)
+      if hit then
+        primary = t + dt * hit
+      end
+    end
+    if secondarySq and not secondary then
+      local hit = contact(from, to, secondarySq)
+      if hit then
+        secondary = t + dt * hit
+      end
+    end
+    if primary and (not secondarySq or secondary) then
+      return primary, q.p, q.d * q.speed, secondary
     end
     t, startRoot = t + dt, endRoot
   end
-  return nil, q.p, q.d * q.speed
+  return primary, q.p, q.d * q.speed, secondary
 end
 
 local function prepare(value)
@@ -201,10 +218,11 @@ local function prepare(value)
     or current.sample.serverTime ~= s.serverTime
     or current.sample.training ~= s.training
     or current.area ~= value.trainingArea
+    or current.ball ~= value.ball
   then
     -- Checkpoint keys already include sample identity. Keep the bounded
     -- scratch tables allocated when a new packet arrives.
-    current.sample, current.area = s, value.trainingArea
+    current.sample, current.area, current.ball = s, value.trainingArea, value.ball
   end
   return current, math.max(0, age)
 end
@@ -216,11 +234,34 @@ function Physics.getTimeToImpact(value, own, velocity, radius, horizon)
   if not f then
     return nil
   end
-  local h = f.sample.training and {} or getHelpers()
+  local h = f.sample.training and true or getHelpers()
   if not h then
     return nil
   end
   return predict(f, age, own, velocity, radius, horizon, h)
+end
+function Physics.getImpactTimes(value, own, velocity, radius, secondaryRadius, horizon)
+  if
+    not vector(own)
+    or not vector(velocity)
+    or not finite(radius)
+    or radius <= 0
+    or not finite(secondaryRadius)
+    or secondaryRadius <= 0
+    or not finite(horizon)
+  then
+    return nil
+  end
+  local f, age = prepare(value)
+  if not f then
+    return nil
+  end
+  local h = f.sample.training and true or getHelpers()
+  if not h then
+    return nil
+  end
+  local first, _, _, second = predict(f, age, own, velocity, radius, horizon, h, secondaryRadius)
+  return first, second
 end
 function Physics.project(value, own)
   if not vector(own) then
@@ -230,7 +271,7 @@ function Physics.project(value, own)
   if not f then
     return nil
   end
-  local h = f.sample.training and {} or getHelpers()
+  local h = f.sample.training and true or getHelpers()
   if not h then
     return nil
   end
@@ -251,7 +292,7 @@ function Physics.setup(deps)
   return true
 end
 Physics.__contract = {
-  provides = { "setup", "teardown", "getTimeToImpact", "project" },
+  provides = { "setup", "teardown", "getTimeToImpact", "getImpactTimes", "project" },
   requires = { Native = "nativeapi", Utils = "utils", Rules = "rules" },
   requiresMethods = { Native = { "load", "getDefenseSource" }, Utils = { "getWorkspace" } },
   requiresData = { Rules = { "constants" } },

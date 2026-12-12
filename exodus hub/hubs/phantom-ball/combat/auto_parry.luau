@@ -51,6 +51,9 @@ local function finite(v) return type(v) == "number" and v == v and math.abs(v) <
 local function vector(v) return typeof(v) == "Vector3" and finite(v.X) and finite(v.Y) and finite(v.Z) end
 local function clock() return os.clock() end
 local function phase(reason)
+  if reason ~= "outside_window" then
+    cancelDeadline()
+  end
   state.phase, state.reason = state.bound and "waiting" or "detached", reason
 end
 local function track(c)
@@ -451,8 +454,8 @@ function AutoParry.isDeadlineDue()
     and clock() >= (state.timingAt or clock()) + t.timeToTrigger
 end
 function AutoParry.setup(deps)
-  inputState = deps.InputState
   AutoParry.teardown()
+  inputState = deps.InputState
 
   abilityAPI, matchAPI, latencyAPI = deps.Abilities, deps.MatchState, deps.Latency
   utils, gameInfo, geometry, cooldown, remote, targeting = deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.Cooldown, deps.Remote, deps.Targeting
@@ -467,6 +470,11 @@ function AutoParry.setup(deps)
   deadlineScope = deps.Lifetime.scope()
   abilityGuard = deps.AbilityGuard
   state.tracker = targeting.createParryTracker()
+  deadlineScope.add(utils.observeConfig(function(changes)
+    if changes.AutoParry ~= nil then
+      resetFlight("option_changed")
+    end
+  end))
   state.acceptedCalls, state.clashCalls, state.confirmedReturns = 0, 0, 0
   return true
 end
@@ -675,6 +683,7 @@ AutoParry.__contract = {
       "untrackCharacter",
       "recordError",
       "apiVersion",
+      "observeConfig",
     },
     GameInfo = { "getGameContext", "getParrySnapshot", "getSnapshotAt", "isSnapshotValid" },
     DeflectGeometry = { "getAutoParryTiming", "withAutoParryFactor" },

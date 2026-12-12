@@ -13,6 +13,13 @@ function Snapshots.create(deps)
   local sampledBall, sampledPosition, sampledAt, measuredVelocity, movedAt
   local finite = deps.utils.isFiniteNumber
   local CONFIG = deps.config
+  local function publish(result, time)
+    if result.motion then
+      table.freeze(result.motion)
+    end
+    builder.cached, builder.cachedAt, builder.missing = table.freeze(result), time, false
+    return builder.cached
+  end
   function builder.get(time)
     local utils, world, players = deps.utils, deps.world, deps.players
     time = finite(time) and time or utils.now()
@@ -70,8 +77,7 @@ function Snapshots.create(deps)
         targetSignals = deps.getTrainingSignals(model, sample.goal, players.LocalPlayer.UserId, sample.serverTime, sample.receivedAt, world:GetServerTimeNow()),
       }
 
-      builder.cached, builder.cachedAt = result, time
-      return result
+      return publish(result, time)
     end
     local currentBall = deps.getBall()
     if not currentBall then
@@ -162,9 +168,8 @@ function Snapshots.create(deps)
       highlightTargetId = sync and sync.HighlightTargetPlayerID,
     }
 
-    local targetPlayer = players:GetPlayerByUserId(target)
-    local targetRoot = targetPlayer and targetPlayer.Character and targetPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if targetRoot and syncFresh and sync.TargetPlayerID == target then
+    local _, _, _, targetRoot = deps.getPlayerParts(target)
+    if targetRoot and syncFresh and sync and sync.TargetPlayerID == target then
       local projected, projectedVelocity = physics.project(result, targetRoot.Position)
       if typeof(projected) == "Vector3" and typeof(projectedVelocity) == "Vector3" then
         result.visualPosition, result.visualVelocity = result.position, result.velocity
@@ -172,8 +177,7 @@ function Snapshots.create(deps)
         result.predictionSource, result.predicted = "shared_native_simulation", true
       end
     end
-    builder.cached, builder.cachedAt = result, time
-    return result
+    return publish(result, time)
   end
   function builder.invalidate()
     builder.cached, builder.cachedAt, builder.missing = nil, -math.huge, false

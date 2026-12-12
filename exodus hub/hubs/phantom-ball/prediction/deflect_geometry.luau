@@ -288,7 +288,7 @@ function Geometry.getAutoParryTiming(value, own, options)
     result.effectiveWindow = lead
   end
   local horizon = math.max(0.06, lead + math.max((options.frameLead or 1 / 60) * 2, 0.035))
-  local entry = physics.getTimeToImpact(value, own, ownVelocity, radius, horizon)
+  local entry, killTime = physics.getImpactTimes(value, own, ownVelocity, radius, constants.defense.KILL_RADIUS, horizon)
   entry = finite(entry) and entry or math.huge
   result.speed, result.distance, result.closingSpeed = speed, distance, closing
   result.fullRadius = radius + math.max(0, closing) * lead
@@ -296,7 +296,7 @@ function Geometry.getAutoParryTiming(value, own, options)
   result.timeToTrigger, result.ready = math.max(0, entry - lead), entry <= lead
   result.approaching = closing > 0
   result.killRadius = constants.defense.KILL_RADIUS
-  result.timeToKill = physics.getTimeToImpact(value, own, ownVelocity, result.killRadius, horizon) or math.huge
+  result.timeToKill = killTime or math.huge
   return result
 end
 function Geometry.getParryTiming(value, own, options)
@@ -326,7 +326,7 @@ function Geometry.getParryTiming(value, own, options)
     lead = math.min(lead, ping + math.max(0, options.maxWindowLead))
   end
   local distance, closing, _, entry = Geometry.getTrajectory(value.position, value.velocity, own, speed, g, nil, options.rootVelocity)
-  local killRadius = Geometry.getKillRadius(Geometry.getDefensePhysics())
+  local killRadius = Geometry.getKillRadius()
   local danger = Geometry.getDanger(value.position, value.velocity, own, speed, killRadius, 0, options.rootVelocity)
   local timing = table.clone(g)
   timing.speed, timing.velocity, timing.distance, timing.closingSpeed = speed, value.velocity, distance, closing
@@ -500,7 +500,14 @@ function Geometry.getWindow(speed, options)
   end
   return value.deflectWindow * value.windowFactor
 end
-function Geometry.getKillRadius(value) return type(value) == "table" and finite(value.killRadius) and value.killRadius or 4 end
+function Geometry.getKillRadius(value)
+  if type(value) == "table" then
+    return finite(value.killRadius) and value.killRadius or constants.defense.KILL_RADIUS
+  end
+  local source = nativeAPI.getDefenseSource()
+  local radius = source and type(source.GetKillDistance) == "function" and source:GetKillDistance()
+  return finite(radius) and radius or constants.defense.KILL_RADIUS
+end
 Geometry.__contract = {
   access = { default = "internal.read" },
   requires = {
@@ -515,7 +522,7 @@ Geometry.__contract = {
   },
   requiresData = { Rules = { "constants" } },
   requiresMethods = {
-    Physics = { "getTimeToImpact" },
+    Physics = { "getImpactTimes" },
     Latency = { "getAveragePing", "getJitter" },
     NativeAPI = { "getBallSpeedLimits", "getDefenseSource" },
     Abilities = { "getPlayerDeflectRange" },

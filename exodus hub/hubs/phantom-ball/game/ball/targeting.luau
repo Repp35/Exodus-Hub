@@ -5,24 +5,30 @@
 local Targeting = {}
 function Targeting.setup() return true end
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < math.huge end
+local RED = Color3.fromRGB(202, 56, 30)
+local NORMAL = Color3.fromRGB(153, 153, 153)
+local function same(a, b) return math.abs(a.R - b.R) < 0.005 and math.abs(a.G - b.G) < 0.005 and math.abs(a.B - b.B) < 0.005 end
+local function publish(report)
+  for _, signal in ipairs(report.signals) do
+    table.freeze(signal)
+  end
+  table.freeze(report.signals)
+  if report.positive then
+    table.freeze(report.positive)
+  end
+  if report.highlightedPlayerIds then
+    table.freeze(report.highlightedPlayerIds)
+  end
+  return table.freeze(report)
+end
 function Targeting.create(deps)
   local resolver = {}
   function resolver.resolve(context)
     local me = context.player and context.player.UserId
     local report = { mode = "match", targeted = false, known = false, targetId = -1, conflict = false, positive = {}, signals = {}, highlightedPlayerIds = {} }
-    local function add(name, family, read)
-      local signal = { name = name, family = family, available = false, state = "unavailable" }
+    local function add(name, family, value, reason)
+      local signal = { name = name, family = family, available = false, state = "unavailable", reason = reason }
       report.signals[#report.signals + 1] = signal
-      if context.active == false then
-        signal.reason = "round_inactive"
-        return
-      end
-      local ok, value, reason = pcall(read)
-      if not ok then
-        signal.reason = "read_failed"
-        return
-      end
-      signal.reason = reason
       if finite(value) and value % 1 == 0 then
         signal.targetId, signal.targeted = value, value > 0 and value == me
       elseif type(value) == "boolean" then
@@ -42,73 +48,73 @@ function Targeting.create(deps)
     report.serverNow, report.receivedAt, report.attributeAt = context.serverNow, context.receivedAt, context.attributeAt
     report.serverTime = context.sync and context.sync.ServerTime
     local sync, provider = context.sync, context.provider
-    local function freshSync() return context.syncFresh == true end
+    local fresh = context.syncFresh == true
+    if context.active == false then
+      add("replicator.IsLocalTarget", "network", nil, "round_inactive")
+      add("workspace.GameBallTarget", "attribute", nil, "round_inactive")
+      add("ball.targetColor", "visual", nil, "round_inactive")
+      add("sync.TargetPlayerID", "network", nil, "round_inactive")
+      add("sync.HighlightTargetPlayerID", "network", nil, "round_inactive")
+      add("character.PlayerBallHighlight", "visual", nil, "round_inactive")
+      report.source, report.apProviderSuppressed =
+        "round_inactive", fresh and sync and (sync.TargetPlayerID == me or sync.HighlightTargetPlayerID == me) or false
+      return publish(report)
+    end
     local history = provider and provider.history
     local latest = type(history) == "table" and history[#history]
-    local function freshProvider()
-      if not provider or provider.hasState ~= true then
-        return false
+    local providerFresh = provider and provider.hasState == true
+    if providerFresh and finite(context.sequence) and finite(provider.lastSeq) then
+      local delta = (context.sequence - provider.lastSeq) % 65536
+      if delta > 0 and delta < 32768 then
+        providerFresh = false
       end
-      if finite(context.sequence) and finite(provider.lastSeq) then
-        local delta = (context.sequence - provider.lastSeq) % 65536
-        if delta > 0 and delta < 32768 then
-          return false
-        end
-      end
+    end
+    if providerFresh then
       if latest and finite(latest.serverTime) and finite(context.serverNow) then
         local age = context.serverNow - latest.serverTime
-        return age >= -0.02 and age <= context.maxAge
+        providerFresh = age >= -0.02 and age <= context.maxAge
+      else
+        providerFresh = fresh
       end
-      return freshSync()
     end
-    report.apProviderSuppressed = freshSync() and sync and (sync.TargetPlayerID == me or sync.HighlightTargetPlayerID == me) or false
-    add("replicator.IsLocalTarget", "network", function()
-      if freshProvider() and type(provider.IsLocalTarget) == "function" then
-        return provider:IsLocalTarget()
+    report.apProviderSuppressed = fresh and sync and (sync.TargetPlayerID == me or sync.HighlightTargetPlayerID == me) or false
+    local providerTarget, providerError
+    if providerFresh and type(provider.IsLocalTarget) == "function" then
+      local ok, value = pcall(provider.IsLocalTarget, provider)
+      if ok then
+        providerTarget = value
+      else
+        providerError = "read_failed"
       end
-    end)
-    local rawAttribute
-    add("workspace.GameBallTarget", "attribute", function()
-      rawAttribute = context.world:GetAttribute("GameBallTarget")
-      return rawAttribute
-    end)
-    add("ball.targetColor", "visual", function()
-      local ball = context.ball
-      if not ball or not ball:IsA("BasePart") or ball.Transparency == 1 or ball.LocalTransparencyModifier == 1 then
-        return nil
+    end
+    add("replicator.IsLocalTarget", "network", providerTarget, providerError)
+    local rawAttribute = context.world:GetAttribute("GameBallTarget")
+    add("workspace.GameBallTarget", "attribute", rawAttribute)
+    local ball, ballTarget = context.ball, nil
+    if ball and ball:IsA("BasePart") and ball.Transparency ~= 1 and ball.LocalTransparencyModifier ~= 1 then
+      local color, normal = ball.Color, ball:GetAttribute("SkinNormalColor")
+      if typeof(normal) ~= "Color3" or not same(normal, RED) then
+        if same(color, RED) then
+          ballTarget = true
+        elseif same(color, typeof(normal) == "Color3" and normal or NORMAL) then
+          ballTarget = false
+        end
       end
-      local color = ball.Color
-      local red = Color3.fromRGB(202, 56, 30)
-      local function same(a, b) return math.abs(a.R - b.R) < 0.005 and math.abs(a.G - b.G) < 0.005 and math.abs(a.B - b.B) < 0.005 end
-      local normal = ball:GetAttribute("SkinNormalColor")
-      if typeof(normal) == "Color3" and same(normal, red) then
-        return nil
-      end
-      if same(color, red) then
-        return true
-      end
-      if same(color, typeof(normal) == "Color3" and normal or Color3.fromRGB(153, 153, 153)) then
-        return false
-      end
-      return nil
-    end)
-    add("sync.TargetPlayerID", "network", function() return freshSync() and sync and sync.TargetPlayerID or nil end)
-    add("sync.HighlightTargetPlayerID", "network", function() return freshSync() and sync and sync.HighlightTargetPlayerID or nil end)
-    add("character.PlayerBallHighlight", "visual", function()
-      local character = context.player and context.player.Character
-      local mark = character and character:FindFirstChild("PlayerBallHighlight")
-      if mark and mark:IsA("Highlight") and mark.Parent == character then
-        return mark.Enabled == true
-      end
-    end)
+    end
+    add("ball.targetColor", "visual", ballTarget)
+    add("sync.TargetPlayerID", "network", fresh and sync and sync.TargetPlayerID or nil)
+    add("sync.HighlightTargetPlayerID", "network", fresh and sync and sync.HighlightTargetPlayerID or nil)
+    local character = context.player and context.player.Character
+    local mark = character and character:FindFirstChild("PlayerBallHighlight")
+    local highlightedLocal
+    if mark and mark:IsA("Highlight") and mark.Parent == character then
+      highlightedLocal = mark.Enabled == true
+    end
+    add("character.PlayerBallHighlight", "visual", highlightedLocal)
     local function validId(id) return finite(id) and id > 0 and id % 1 == 0 and id or nil end
-    local packet = freshSync() and sync and validId(sync.TargetPlayerID) or nil
+    local packet = fresh and sync and validId(sync.TargetPlayerID) or nil
     local attribute = validId(rawAttribute)
     report.conflict = packet ~= nil and attribute ~= nil and packet ~= attribute
-    if context.active == false then
-      report.targeted, report.known, report.targetId, report.source = false, false, -1, "round_inactive"
-      return report
-    end
     local highlighted, multiple
     for _, player in ipairs(context.playerList or (context.players and context.players:GetPlayers()) or {}) do
       local character = player.Character
@@ -123,39 +129,31 @@ function Targeting.create(deps)
     end
     if finite(rawAttribute) and rawAttribute % 1 == 0 then
       report.targetId, report.targeted, report.known, report.source = rawAttribute, rawAttribute == me, true, "workspace.GameBallTarget"
-      return report
+      return publish(report)
     end
-    for _, signal in ipairs(report.signals) do
-      if signal.name == "ball.targetColor" and signal.available then
-        report.targeted, report.known, report.source = signal.targeted, true, signal.name
-        report.targetId = signal.targeted and me or (packet and packet ~= me and packet or -1)
-        return report
-      end
+    if type(ballTarget) == "boolean" then
+      report.targeted, report.known, report.source = ballTarget, true, "ball.targetColor"
+      report.targetId = ballTarget and me or (packet and packet ~= me and packet or -1)
+      return publish(report)
     end
     if packet then
       report.targetId, report.targeted, report.known, report.source = packet, packet == me, true, "sync.target"
-      return report
+      return publish(report)
     end
-    local redBall = false
-    for _, signal in ipairs(report.signals) do
-      if signal.name == "ball.targetColor" and signal.targeted then
-        redBall = true
-      end
-    end
+    local redBall = ballTarget == true
     report.targeted = not multiple and highlighted == me and redBall
     report.known = not multiple and highlighted ~= nil and (highlighted ~= me or redBall)
     report.targetId = report.known and highlighted or -1
     report.source = report.known and "visual.highlight_and_ball" or "unavailable"
-    return report
+    return publish(report)
   end
   function resolver.training(ball, goal, me, serverTime, receivedAt, serverNow)
     local signals = { { name = "sync.TargetPlayerID", available = finite(goal) and goal >= 0, targeted = goal == me } }
-    local function same(a, b) return math.abs(a.R - b.R) < 0.005 and math.abs(a.G - b.G) < 0.005 and math.abs(a.B - b.B) < 0.005 end
     local visible = ball and ball.Parent and ball.Transparency < 1 and ball.LocalTransparencyModifier < 1
     if visible then
-      local normal, red = ball:GetAttribute("SkinNormalColor"), Color3.fromRGB(202, 56, 30)
+      local normal, red = ball:GetAttribute("SkinNormalColor"), RED
       if typeof(normal) ~= "Color3" or not same(normal, red) then
-        local own, other = same(ball.Color, red), same(ball.Color, typeof(normal) == "Color3" and normal or Color3.fromRGB(153, 153, 153))
+        local own, other = same(ball.Color, red), same(ball.Color, typeof(normal) == "Color3" and normal or NORMAL)
         signals[#signals + 1] = { name = "ball.targetColor", available = own or other, targeted = own }
       end
       if not finite(goal) or goal < 0 then
@@ -183,7 +181,7 @@ function Targeting.create(deps)
         end
       end
     end
-    return { signals = signals, serverTime = serverTime, receivedAt = receivedAt, serverNow = serverNow, training = true }
+    return publish({ signals = signals, serverTime = serverTime, receivedAt = receivedAt, serverNow = serverNow, training = true })
   end
   return resolver
 end

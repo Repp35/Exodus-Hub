@@ -4,6 +4,7 @@
 -- module
 local Dash = {}
 local motionAPI
+local registry
 local utils
 local players
 local handler
@@ -27,18 +28,7 @@ local PROFILES = { normal = { speed = 120, duration = 0.2 } }
 -- helpers
 local function now() return utils and utils.now() or os.clock() end
 local function rootOf(player, record)
-  local character = player.Character
-  if not character then
-    return nil
-  end
-  local cached = record and record.root
-  if cached and cached.Parent == character then
-    return cached
-  end
-  local root = character:FindFirstChild("HumanoidRootPart")
-  if not root or not root:IsA("BasePart") then
-    return nil
-  end
+  local _, _, _, root = registry.getParts(player.UserId)
   if record then
     record.root = root
   end
@@ -185,7 +175,6 @@ local function removePlayer(player)
     end
   end
   resetCharacter(record, nil)
-  disconnect(record.characterConnection)
   records[player] = nil
 end
 local function addPlayer(player)
@@ -195,12 +184,7 @@ local function addPlayer(player)
   local record = { player = player, index = #recordList + 1, signalAt = -math.huge }
   records[player] = record
   recordList[#recordList + 1] = record
-  record.characterConnection = player.CharacterAdded:Connect(function(character)
-    if records[player] == record then
-      resetCharacter(record, character)
-    end
-  end)
-  utils.trackGlobal(record.characterConnection)
+
 end
 
 -- setup
@@ -210,25 +194,29 @@ function Dash.setup(deps)
   end
   Dash.teardown()
 
-  motionAPI = deps.Motion
+  motionAPI, registry = deps.Motion, deps.PlayerRegistry
   utils, players = deps.Utils, deps.Utils.getPlayers()
   if not players then
     return false, "Players indisponível"
   end
   local token = generation
-  connections.added = players.PlayerAdded:Connect(function(player)
-    if token == generation then
+  connections.registry = registry.observe(function(kind, player)
+    if token ~= generation then
+      return
+    end
+    if kind == "added" then
       addPlayer(player)
-    end
-  end)
-  connections.removing = players.PlayerRemoving:Connect(function(player)
-    if token == generation then
+    elseif kind == "removing" then
       removePlayer(player)
+    elseif kind == "character" then
+      local record = records[player]
+      if record then
+        resetCharacter(record, player.Character)
+      end
     end
   end)
-  utils.trackGlobal(connections.added)
-  utils.trackGlobal(connections.removing)
-  for _, player in ipairs(players:GetPlayers()) do
+  utils.trackGlobal(connections.registry)
+  for _, player in ipairs(registry.getPlayers()) do
     addPlayer(player)
   end
   return true
@@ -246,7 +234,7 @@ function Dash.tick(time, excludeLocal, center, radius)
     return
   end
   if type(center) == "number" then
-    local player = players:GetPlayerByUserId(center)
+    local player = registry.getParts(center)
     local record = player and records[player]
     if record and player.Parent and (not excludeLocal or player ~= players.LocalPlayer) then
       observe(player, record, time)
@@ -277,8 +265,7 @@ function Dash.tick(time, excludeLocal, center, radius)
 end
 function Dash.resetState()
   generation += 1
-  disconnect(connections.added)
-  disconnect(connections.removing)
+  disconnect(connections.registry)
   connections = {}
   while next(records) do
     removePlayer(next(records))
@@ -289,7 +276,7 @@ end
 function Dash.teardown()
   Dash.resetState()
   utils, handler = nil, nil
-  motionAPI = nil
+  motionAPI, registry = nil, nil
 end
 
 -- public-api
@@ -303,7 +290,7 @@ function Dash.getProfiles()
   }
 end
 function Dash.getEstimate(userId)
-  local player = players and players:GetPlayerByUserId(userId)
+  local player = players and registry.getParts(userId)
   local record = player and records[player]
   if not record then
     return nil
@@ -323,11 +310,13 @@ end
 -- contract
 Dash.__contract = {
   requires = {
+    PlayerRegistry = "playerregistry",
     Motion = "playermotion",
     Utils = "utils",
 
   },
   requiresMethods = {
+    PlayerRegistry = { "getParts", "getPlayers", "observe" },
     Motion = { "getPlayerDashKind", "isPlayerDashing" },
     Utils = { "apiVersion", "getPlayers", "now", "trackGlobal", "untrackGlobal" },
 

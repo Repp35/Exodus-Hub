@@ -4,15 +4,12 @@
 -- module
 local AutoDash = {}
 local abilityAPI, motionAPI, matchAPI
-local deflectGeometry
 local utils
 local gameInfo
 local dash
 local movement
 local localPlayer
-local runService
 local root
-local heartbeat
 local lastTickAt = -math.huge
 local inFlight, handledSignals = nil, {}
 local exchangePartner = nil
@@ -39,12 +36,11 @@ local function clearExchange()
 end
 local function clashPartner(packetTarget)
   local time = utils.now()
-  local physics = deflectGeometry.getDefensePhysics()
+  local inClash = matchAPI.isNativeClash()
   local context = matchAPI.getClashContext(true)
   local snapshot = gameInfo.getSnapshotAt(time)
   if
-    not physics
-    or physics.inClash ~= true
+    not inClash
     or not context
     or not gameInfo.isSnapshotValid(snapshot)
     or snapshot.targetUncertain
@@ -149,19 +145,15 @@ end
 
 -- setup
 function AutoDash.setup(deps)
-  if type(deps) ~= "table" or type(deps.DeflectGeometry) ~= "table" then
-    return false, "DeflectGeometry ausente"
-  end
   if type(deps) ~= "table" or not deps.Utils or not deps.GameInfo or not deps.Dash or not deps.Movement then
     return false, "dependências ausentes"
   end
   AutoDash.teardown()
 
   abilityAPI, motionAPI, matchAPI = deps.Abilities, deps.Motion, deps.MatchState
-  deflectGeometry = deps.DeflectGeometry
   utils, gameInfo, dash, movement = deps.Utils, deps.GameInfo, deps.Dash, deps.Movement
-  localPlayer, runService = utils.getLocalPlayer(), utils.getRunService()
-  if not localPlayer or not runService then
+  localPlayer = utils.getLocalPlayer()
+  if not localPlayer then
     return false, "serviços indisponíveis"
   end
   dash.setHandler(onDash)
@@ -176,26 +168,25 @@ function AutoDash.bindCharacter(character)
     return nil, "HumanoidRootPart indisponível"
   end
   root, lastTickAt = newRoot, -math.huge
-  heartbeat = runService.Heartbeat:Connect(function()
-    if not root or not root.Parent then
-      return
-    end
-    local time = utils.now()
-    if time >= lastTickAt and time - lastTickAt < CONFIG.TICK_INTERVAL then
-      return
-    end
-    lastTickAt = time
-    if not utils.isActive() or utils.getConfigValue("AutoClashUpDash") ~= true or not abilityAPI.areAbilitiesEnabled() then
-      clearExchange()
-      return
-    end
-    local partner = clashPartner()
-    if partner then
-      dash.tick(time, true, partner)
-    end
-  end)
-  utils.trackCharacter(heartbeat)
   return true
+end
+function AutoDash.step()
+  if not root or not root.Parent then
+    return
+  end
+  local time = utils.now()
+  if time >= lastTickAt and time - lastTickAt < CONFIG.TICK_INTERVAL then
+    return
+  end
+  lastTickAt = time
+  if not utils.isActive() or utils.getConfigValue("AutoClashUpDash") ~= true or not abilityAPI.areAbilitiesEnabled() then
+    clearExchange()
+    return
+  end
+  local partner = clashPartner()
+  if partner then
+    dash.tick(time, true, partner)
+  end
 end
 function AutoDash.onBallSync(data)
   if not root or not utils or not utils.isActive() or utils.getConfigValue("AutoClashUpDash") ~= true then
@@ -215,18 +206,14 @@ function AutoDash.detachCharacter()
   root, inFlight, lastTickAt = nil, nil, -math.huge
   table.clear(handledSignals)
   clearExchange()
-  if heartbeat then
-    utils.untrackCharacter(heartbeat)
-    heartbeat:Disconnect()
-    heartbeat = nil
-  end
+
 end
 function AutoDash.teardown()
   AutoDash.detachCharacter()
   if dash then
     dash.setHandler(nil)
   end
-  utils, gameInfo, dash, movement, localPlayer, runService = nil, nil, nil, nil, nil, nil
+  utils, gameInfo, dash, movement, localPlayer = nil, nil, nil, nil, nil
   abilityAPI, motionAPI, matchAPI = nil, nil, nil
 end
 
@@ -236,31 +223,26 @@ AutoDash.__contract = {
     MatchState = "matchstate",
     Motion = "playermotion",
     Abilities = "abilities",
-    DeflectGeometry = "deflectgeometry",
     Utils = "utils",
     GameInfo = "gameinfo",
     Dash = "dash",
     Movement = "movement",
   },
   requiresMethods = {
-    MatchState = { "getClashContext" },
+    MatchState = { "getClashContext", "isNativeClash" },
     Motion = { "isPlayerDashing" },
     Abilities = { "areAbilitiesEnabled" },
-    DeflectGeometry = { "getDefensePhysics" },
     Utils = {
       "getLocalPlayer",
-      "getRunService",
       "getConfigValue",
       "isActive",
       "now",
-      "trackCharacter",
-      "untrackCharacter",
     },
     GameInfo = { "getSnapshotAt", "isSnapshotValid" },
     Dash = { "setHandler", "tick" },
     Movement = { "upDash" },
   },
-  provides = { "setup", "bindCharacter", "detachCharacter", "teardown", "onBallSync" },
+  provides = { "setup", "bindCharacter", "detachCharacter", "teardown", "step", "onBallSync" },
   bindCharacter = true,
 }
 

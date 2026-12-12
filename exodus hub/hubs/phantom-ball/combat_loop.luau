@@ -9,6 +9,8 @@ local profiler
 local autoSpam
 local autoParry
 local autoDash
+local autoDark, dynamicParry
+local flags = {}
 local fierce
 local cooldown
 local matchState
@@ -40,21 +42,44 @@ local function dispatch(data, dt)
   -- Packets always start a fresh evaluation; ordinary pulses may reuse a
   -- snapshot inside its existing freshness budget.
   info.beginEvaluation(data == nil or data.Source == "target" or data.Source == "clash")
-  invoke("combat.cooldown", cd.step)
-  local automatic = utils.getConfigValue("AutoSpam") == true or spam.isActive()
+  cd.beginEvaluation()
+  local automatic = flags.AutoSpam or spam.isActive()
+  if flags.AutoParry or flags.AutoFierce or spam.isActive() or flags.DynamicParry then
+    invoke("combat.cooldown", cd.step)
+  end
   if data then
     if automatic then
       invoke("combat.autospam", spam.onBallSync, data)
     end
-    invoke("combat.autoparry", parry.onBallSync, data)
-    invoke("combat.autodash", dash.onBallSync, data)
+    if flags.AutoParry then
+      invoke("combat.autoparry", parry.onBallSync, data)
+    end
+    if flags.AutoClashUpDash then
+      invoke("combat.autodash", dash.onBallSync, data)
+    end
   else
     if automatic then
       invoke("combat.autospam", spam.step, dt)
     end
-    invoke("combat.autoparry", parry.step, dt)
+    if flags.AutoParry then
+      invoke("combat.autoparry", parry.step, dt)
+    end
+    if dt ~= nil then
+      if flags.AutoClashUpDash then
+        invoke("combat.autodash", dash.step)
+      end
+      if flags.DynamicParry then
+        invoke("combat.dynamicparry", dynamicParry.step)
+      end
+      if flags.AutoDark then
+        invoke("combat.autodark", autoDark.step)
+      end
+    end
   end
-  invoke("combat.fierce", rescue.onBallSync)
+  if flags.AutoFierce then
+    invoke("combat.fierce", rescue.onBallSync)
+  end
+  cd.endEvaluation()
   info.endEvaluation()
 end
 local function evaluate(data, dt)
@@ -67,6 +92,9 @@ local function evaluate(data, dt)
   local ok, reason = pcall(dispatch, data, dt)
   running = false
   if not ok then
+    if cooldown then
+      pcall(cooldown.endEvaluation)
+    end
     if info then
       pcall(info.endEvaluation)
     end
@@ -105,12 +133,18 @@ function CombatLoop.teardown()
   running, pendingPulse = false, nil
   table.clear(errorAt)
   utils, gameInfo, profiler, autoSpam, autoParry, fierce, cooldown, autoDash, matchState = nil, nil, nil, nil, nil, nil, nil, nil, nil
+  autoDark, dynamicParry = nil, nil
+  table.clear(flags)
 end
 function CombatLoop.setup(deps)
   CombatLoop.teardown()
   utils, gameInfo, profiler, matchState = deps.Utils, deps.GameInfo, deps.Profiler, deps.MatchState
   autoSpam, autoParry, fierce, cooldown, autoDash = deps.AutoSpam, deps.AutoParry, deps.AutoFierce, deps.Cooldown, deps.AutoDash
-  autoParry.setWakeHandler(autoParry.step)
+  autoDark, dynamicParry = deps.AutoDark, deps.DynamicParry
+  for _, key in ipairs({ "AutoSpam", "AutoParry", "AutoFierce", "AutoClashUpDash", "DynamicParry", "AutoDark" }) do
+    flags[key] = utils.getConfigValue(key) == true
+  end
+  autoParry.setWakeHandler(CombatLoop.pulse)
   scope = deps.Lifetime.scope()
   local service = utils.getRunService()
   scope.connect(service.PostSimulation or service.Heartbeat, CombatLoop.pulse)
@@ -124,7 +158,20 @@ function CombatLoop.setup(deps)
   scope.add(gameInfo.observeTraining(requestPulse))
   scope.add(cooldown.observeDeflect(requestPulse))
   scope.add(matchState.observeRally(requestPulse))
-  scope.add(utils.observeConfig(requestPulse))
+  scope.add(utils.observeConfig(function(changes)
+    local changed = false
+    for key in pairs(flags) do
+      if changes[key] ~= nil then
+        flags[key], changed = changes[key] == true, true
+      end
+    end
+    if changes.AutoClashUpDash == false then
+      autoDash.onBallSync()
+    end
+    if changed then
+      requestPulse()
+    end
+  end))
   return true
 end
 CombatLoop.__contract = {
@@ -136,6 +183,8 @@ CombatLoop.__contract = {
     AutoSpam = "autospam",
     AutoParry = "autoparry",
     AutoDash = "autodash",
+    AutoDark = "autodark",
+    DynamicParry = "dynamicparry",
     AutoFierce = "autofierce",
     Cooldown = "cooldown",
     MatchState = "matchstate",
@@ -147,9 +196,11 @@ CombatLoop.__contract = {
     Lifetime = { "scope" },
     AutoSpam = { "step", "onBallSync", "isActive" },
     AutoParry = { "setWakeHandler", "step", "isDeadlineDue", "onBallSync" },
-    AutoDash = { "onBallSync" },
+    AutoDash = { "onBallSync", "step" },
+    AutoDark = { "step" },
+    DynamicParry = { "step" },
     AutoFierce = { "onBallSync" },
-    Cooldown = { "step", "observeDeflect" },
+    Cooldown = { "step", "observeDeflect", "beginEvaluation", "endEvaluation" },
     MatchState = { "observeRally" },
   },
   provides = { "setup", "teardown", "pulse", "onBallSync" },

@@ -83,6 +83,7 @@ function GameInfo.setup(deps)
     world = world,
     players = players,
     config = config,
+    getPlayerParts = registry.getParts,
     getTrainingState = training.getState,
     getTrainingBall = training.getBall,
     getTrainingParryAt = training.getParryAt,
@@ -127,6 +128,7 @@ function GameInfo.installBallWatcher(track, callback)
   watcherScope = scope.child()
   local connection = observer.observeChange(function(data)
     if data and type(callback) == "function" then
+      invalidate()
       callback(data)
     end
   end)
@@ -183,21 +185,15 @@ function GameInfo.getTargetSignals(time)
     local state = training.getState()
     local id = state and state.goal
     local valid = finite(id) and id > 0
-    return {
+    return table.freeze({
       mode = "training",
       targetId = valid and id or -1,
       targeted = valid and players.LocalPlayer ~= nil and id == players.LocalPlayer.UserId,
       known = valid,
-      signals = {},
-    }
+      signals = table.freeze({}),
+    })
   end
-  local report = resolveTarget(time)
-  local copy = table.clone(report)
-  copy.positive, copy.signals = table.clone(report.positive), {}
-  for index, signal in ipairs(report.signals) do
-    copy.signals[index] = table.clone(signal)
-  end
-  return copy
+  return resolveTarget(time)
 end
 function GameInfo.getTargetId()
   if inTrainingArea() then
@@ -318,7 +314,20 @@ function GameInfo.spinCrate(...) return inventory.spinCrate(...) end
 
 GameInfo.__contract = {
   access = {
-    references = { "getDeflectAbility", "getDashAbility", "getFierceDeflectAbility", "getDarkSealAbility", "getDefenseSource" },
+    references = {
+      "getDeflectAbility",
+      "getDashAbility",
+      "getFierceDeflectAbility",
+      "getDarkSealAbility",
+      "getDefenseSource",
+      "getPlayers",
+      "getSnapshot",
+      "getSnapshotAt",
+      "getParrySnapshot",
+      "getDefenseSnapshot",
+      "getTargetSignals",
+      "getParryTargetStatus",
+    },
     default = "game.write",
     methods = {
       fireTrainingParry = "combat.execute",

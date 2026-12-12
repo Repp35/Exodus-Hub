@@ -5,6 +5,7 @@
 local Registry = {}
 local lifetime
 local scope
+local changes
 local records = {}
 local ordered = table.freeze({})
 local function publish(player, added)
@@ -20,6 +21,18 @@ local function publish(player, added)
   ordered = table.freeze(list)
 end
 function Registry.getPlayers() return ordered end
+function Registry.observe(callback) return changes.connect(callback) end
+function Registry.getLivingCount()
+  local count = 0
+  for _, player in ipairs(ordered) do
+    local _, _, humanoid = Registry.getParts(player.UserId)
+    local lives = player:GetAttribute("Lives")
+    if type(lives) == "number" and lives > 0 and player:GetAttribute("Playing") ~= false and humanoid and humanoid.Health > 0 then
+      count += 1
+    end
+  end
+  return count
+end
 function Registry.getParts(id)
   local record = records[id]
   if not record then
@@ -37,12 +50,18 @@ function Registry.teardown()
     scope.destroy()
     scope = nil
   end
+  if changes then
+    changes.clear()
+    changes = nil
+  end
   table.clear(records)
   ordered = table.freeze({})
+  lifetime = nil
 end
 function Registry.setup(deps)
   Registry.teardown()
   lifetime = deps.Lifetime
+  changes = deps.Events.create("PlayerRegistry")
   scope = lifetime.scope()
   local players = deps.Utils.getPlayers()
   local function remove(player)
@@ -50,6 +69,7 @@ function Registry.setup(deps)
     if not record then
       return
     end
+    changes.emit("removing", player)
     record.scope.destroy()
     records[player.UserId] = nil
     publish(player, false)
@@ -64,7 +84,8 @@ function Registry.setup(deps)
       if record.characterScope then
         record.characterScope.destroy()
       end
-      record.character, record.root, record.humanoid = character, nil, nil
+      record.characterScope = nil
+      record.character, record.root, record.humanoid, record.deathConnection = character, nil, nil, nil
       if not character then
         return
       end
@@ -74,8 +95,16 @@ function Registry.setup(deps)
         if child.Name == "HumanoidRootPart" and child:IsA("BasePart") then
           record.root = child
         end
-        if child:IsA("Humanoid") then
+        if child:IsA("Humanoid") and record.humanoid ~= child then
+          if record.deathConnection then
+            childScope.remove(record.deathConnection)
+          end
           record.humanoid = child
+          record.deathConnection = childScope.connect(child.Died, function()
+            if record.humanoid == child then
+              changes.emit("died", player)
+            end
+          end)
         end
       end
       childScope.connect(character.ChildAdded, added)
@@ -84,14 +113,28 @@ function Registry.setup(deps)
           record.root = nil
         end
         if record.humanoid == child then
-          record.humanoid = nil
+          if record.deathConnection then
+            childScope.remove(record.deathConnection)
+          end
+          record.humanoid, record.deathConnection = nil, nil
         end
       end)
       for _, child in ipairs(character:GetChildren()) do
         added(child)
       end
     end
-    record.scope.connect(player.CharacterAdded, bind)
+    local previousLives = player:GetAttribute("Lives")
+    record.scope.connect(player:GetAttributeChangedSignal("Lives"), function()
+      local lives = player:GetAttribute("Lives")
+      if type(previousLives) == "number" and previousLives > 0 and type(lives) == "number" and lives <= 0 then
+        changes.emit("died", player)
+      end
+      previousLives = lives
+    end)
+    record.scope.connect(player.CharacterAdded, function(character)
+      bind(character)
+      changes.emit("character", player)
+    end)
     record.scope.connect(player.CharacterRemoving, function(character)
       if character == record.character then
         bind(nil)
@@ -101,6 +144,7 @@ function Registry.setup(deps)
       bind(player.Character)
     end
     publish(player, true)
+    changes.emit("added", player)
   end
   scope.connect(players.PlayerAdded, add)
   scope.connect(players.PlayerRemoving, remove)
@@ -110,9 +154,10 @@ function Registry.setup(deps)
   return true
 end
 Registry.__contract = {
-  requires = { Lifetime = "lifetime", Utils = "utils" },
-  requiresMethods = { Lifetime = { "scope" }, Utils = { "getPlayers" } },
-  provides = { "setup", "teardown", "getPlayers", "getParts" },
+  access = { references = { "getPlayers" } },
+  requires = { Events = "gameevents", Lifetime = "lifetime", Utils = "utils" },
+  requiresMethods = { Events = { "create" }, Lifetime = { "scope" }, Utils = { "getPlayers" } },
+  provides = { "setup", "teardown", "getPlayers", "getParts", "observe", "getLivingCount" },
 }
 
 return Registry

@@ -22,7 +22,7 @@ local status = {
   lastErrorAt = -math.huge,
 }
 
-local samples = {}
+local samples, acceptedSamples = {}, {}
 local head = 1
 local tail = 0
 local attempts = 0
@@ -31,16 +31,17 @@ local accepted = 0
 -- statistics
 local function clearSamples()
   table.clear(samples)
+  table.clear(acceptedSamples)
   head, tail = 1, 0
   attempts, accepted = 0, 0
 end
 local function expireSamples(now)
-  while head <= tail and now - samples[head].at >= 1 do
-    local sample = samples[head]
-    sample.live = false
-    attempts -= sample.attempts
-    accepted -= sample.accepted
-    samples[head] = nil
+  while head <= tail and now - samples[head] >= 1 do
+    attempts -= 1
+    if acceptedSamples[head] then
+      accepted -= 1
+    end
+    samples[head], acceptedSamples[head] = nil, nil
     head += 1
   end
   if head > tail then
@@ -48,25 +49,22 @@ local function expireSamples(now)
   elseif head > 128 then
     local count = tail - head + 1
     table.move(samples, head, tail, 1)
+    table.move(acceptedSamples, head, tail, 1)
     for i = count + 1, tail do
-      samples[i] = nil
+      samples[i], acceptedSamples[i] = nil, nil
     end
     head, tail = 1, count
   end
 end
-local function newSample()
+local function recordSample(wasAccepted)
   local now = os.clock()
   expireSamples(now)
-  local sample = {
-    at = now,
-    attempts = 0,
-    accepted = 0,
-    live = true,
-  }
-
   tail += 1
-  samples[tail] = sample
-  return sample
+  samples[tail], acceptedSamples[tail] = now, wasAccepted
+  attempts += 1
+  if wasAccepted then
+    accepted += 1
+  end
 end
 
 -- configuration
@@ -156,15 +154,9 @@ local function run(token, mode, rate, U, R, G, A, D)
     if token ~= generation or (result == false and detail == "Deflect cancelado") then
       return false
     end
-    local sample = newSample()
-    sample.attempts += 1
-    attempts += 1
+    recordSample(result == true)
     status.lastRequestAt = math.max(status.lastRequestAt, requestedAt)
     if result == true then
-      if sample.live then
-        sample.accepted += 1
-        accepted += 1
-      end
       status.lastError = nil
     elseif result == false then
       status.lastError = nil

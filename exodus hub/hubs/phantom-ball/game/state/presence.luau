@@ -11,7 +11,7 @@ end
 function Presence.create(utils, registry)
   local players, world = utils.getPlayers(), utils.getWorkspace()
   local presence, presenceConnections, presenceDeath = {}, {}, nil
-  local presenceHumanoid, lobbyRegion, lobbySearchAt
+  local presenceHumanoid
   local function finite(value) return utils.isFiniteNumber(value) end
   local function stopPresence()
     if presenceDeath then
@@ -83,7 +83,8 @@ function Presence.create(utils, registry)
     presence.round, presence.character, presence.position, presence.lives = round, character, root and root.Position, lives
   end
   local function startPresence()
-    presence, lobbyRegion, lobbySearchAt = {}, nil, nil
+    stopPresence()
+    presence = {}
     updatePresence()
     local function track(connection)
       presenceConnections[#presenceConnections + 1] = connection
@@ -94,17 +95,7 @@ function Presence.create(utils, registry)
     if type(world.GetAttributeChangedSignal) == "function" then
       track(world:GetAttributeChangedSignal("MatchStatus"):Connect(updatePresence))
     end
-    local runService = type(utils.getRunService) == "function" and utils.getRunService()
-    if runService and runService.Heartbeat then
-      local elapsed = 0
-      track(runService.Heartbeat:Connect(function(dt)
-        elapsed += dt
-        if elapsed >= 0.1 then
-          elapsed = 0
-          updatePresence()
-        end
-      end))
-    end
+
   end
   return { start = startPresence, stop = stopPresence, update = updatePresence, get = function() return presence, presenceHumanoid end }
 end

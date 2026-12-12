@@ -20,17 +20,35 @@ function Motion.getPlayerMotion(id)
   return root.Position, root.AssemblyLinearVelocity, character
 end
 function Motion.getDeflectTargetPrediction(id)
-  local source = players:GetPlayerByUserId(id)
-  local root = source and source.Character and source.Character:FindFirstChild("HumanoidRootPart")
+  local source, _, _, root = registry.getParts(id)
   if not root then
     return nil
   end
   local mode = world:GetAttribute("CurGamemode")
   local teams = mode == 1 or mode == 2
-  local candidates = {}
+  local team = teams and source:GetAttribute("PlayerTeam")
+  local camera = source:GetAttribute("CamCFrame")
+  local observed = typeof(camera) == "CFrame"
+  if not observed then
+    camera = root.CFrame
+  end
+  local origin, look
+  if typeof(camera) == "CFrame" then
+    origin, look = camera.Position, camera.LookVector
+    local offset = origin - root.Position
+    if offset:Dot(offset) > 64 * 64 then
+      origin = root.Position
+    end
+    if not finiteVector(origin) or not finiteVector(look) or look.Magnitude < 0.5 then
+      origin = nil
+    end
+  end
+  if origin then
+    look = look.Unit
+  end
+  local winner, only, count, best, runner = nil, nil, 0, -math.huge, -math.huge
   for _, candidate in ipairs(registry.getPlayers()) do
-    local position, character = playerRoot(candidate.UserId)
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local _, _, humanoid, position = registry.getParts(candidate.UserId)
     local lives = candidate:GetAttribute("Lives")
     if
       candidate ~= source
@@ -40,47 +58,31 @@ function Motion.getDeflectTargetPrediction(id)
       and humanoid.Health > 0
       and (not finite(lives) or lives > 0)
       and candidate:GetAttribute("Playing") ~= false
-      and (not teams or source:GetAttribute("PlayerTeam") ~= candidate:GetAttribute("PlayerTeam"))
+      and (not teams or team ~= candidate:GetAttribute("PlayerTeam"))
     then
       if candidate:GetAttribute("DarkSealed") == true then
         return candidate.UserId, 1, 1, "dark_seal"
       end
-      if candidate:GetAttribute("IsCloaked") ~= true then
-        candidates[#candidates + 1] = { player = candidate, root = position }
+      count, only = count + 1, candidate.UserId
+      if origin then
+        local delta = position.Position - origin
+        local distance = delta.Magnitude
+        if distance > 0.001 then
+          local score = look:Dot(delta) / distance
+          if score > best then
+            winner, runner, best = candidate.UserId, best, score
+          elseif score > runner then
+            runner = score
+          end
+        end
       end
     end
   end
-  local camera = source:GetAttribute("CamCFrame")
-  local observed = typeof(camera) == "CFrame"
-  if not observed then
-    camera = root.CFrame
-  end
-  if typeof(camera) ~= "CFrame" then
+  if not origin then
     return nil
   end
-  local origin, look = camera.Position, camera.LookVector
-  if (origin - root.Position).Magnitude > 64 then
-    origin = root.Position
-  end
-  if not finiteVector(origin) or not finiteVector(look) or look.Magnitude < 0.5 then
-    return nil
-  end
-  if #candidates == 1 then
-    return candidates[1].player.UserId, 1, 1, "single_candidate"
-  end
-  look = look.Unit
-  local winner, best, runner = nil, -math.huge, -math.huge
-  for _, entry in ipairs(candidates) do
-    local candidate, position = entry.player, entry.root
-    local delta = position.Position - origin
-    if delta.Magnitude > 0.001 then
-      local score = look:Dot(delta.Unit)
-      if score > best then
-        winner, runner, best = candidate.UserId, best, score
-      elseif score > runner then
-        runner = score
-      end
-    end
+  if count == 1 then
+    return only, 1, 1, "single_candidate"
   end
   if winner then
     local separation = best - runner
@@ -93,7 +95,7 @@ function Motion.getDeflectTargetPrediction(id)
 end
 function Motion.getPlayerDistance(id)
   local own = players.LocalPlayer
-  local ownRoot = own and own.Character and own.Character:FindFirstChild("HumanoidRootPart")
+  local ownRoot = own and playerRoot(own.UserId)
   local otherRoot = playerRoot(id)
   if not ownRoot or not ownRoot.Parent or not otherRoot then
     return nil
@@ -123,8 +125,7 @@ function Motion.getPlayerDashKind(player)
     end
     return "unknown"
   end
-  local character = player.Character
-  local root = character and character:FindFirstChild("HumanoidRootPart")
+  local root, character = playerRoot(player.UserId)
   if not root then
     return "unknown"
   end
@@ -175,7 +176,7 @@ function Motion.isPlayerDashing(player)
   if character:GetAttribute("IsDashing") == true then
     return finish(true)
   end
-  local humanoid = character:FindFirstChildOfClass("Humanoid")
+  local _, _, humanoid = registry.getParts(player.UserId)
   local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
   if not dashAnimation or not dashAnimation.Parent then
     local replicated = utils.getReplicatedStorage()

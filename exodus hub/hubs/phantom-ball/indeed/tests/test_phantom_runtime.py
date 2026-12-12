@@ -116,3 +116,50 @@ assert(not pcall(own.setOption, { OtherOption = false }), "Other feature setting
         for path in HUB.rglob('*.luau'):
             result = subprocess.run([binary, '--null', str(path)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_game_event_subscription_api(self):
+        binary = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not binary: self.skipTest('Luau required')
+        helper().smoke(binary, hub_id='phantom-ball', assertions='''
+local event = loaded.gameevents.create("API check")
+local calls = 0
+local connection = event.connect(function() calls += 1 end)
+event.emit(); assert(calls == 1 and connection.Connected)
+connection:Disconnect(); connection:Disconnect()
+event.emit(); assert(calls == 1 and not connection.Connected)
+local second = event.connect(function() calls += 1 end)
+event.clear(); event.clear(); event.emit()
+assert(calls == 1 and not second.Connected)
+loaded.inputstate.setManualSpamActive(true)
+assert(loaded.inputstate.stopAllSpam() and not loaded.inputstate.isSpamActive())
+''')
+
+    def test_snapshot_reference_api_is_immutable(self):
+        binary = os.environ.get('LUAU_BIN') or shutil.which('luau')
+        if not binary: self.skipTest('Luau required')
+        helper().smoke(binary, hub_id='phantom-ball', assertions='''
+local position = { __kind = "Vector3", X = 1, Y = 0, Z = 0, Magnitude = 1 }
+local ball = { Parent = true, Position = position, AssemblyLinearVelocity = position }
+local report = table.freeze({ targetId = 1, known = true, targeted = true, source = "api" })
+local sync
+local builder = loaded.snapshots.create({
+  utils = { isFiniteNumber = function(v) return type(v) == "number" and v == v and math.abs(v) < math.huge end },
+  world = services.Workspace, players = services.Players, config = loaded.rules.constants.ball,
+  inEvaluation = function() return false end, inTrainingArea = function() return false end,
+  getBall = function() return ball end, getReplicator = function() return nil end,
+  syncData = function() return sync end, resolveTarget = function() return report end,
+  getReceivedAt = function() return 0.99 end, getBallFrozen = function() return false end,
+  syncSequence = function() return 1 end, getVersion = function() return 1 end,
+  getPlayerParts = function() return nil, nil, nil, {} end,
+})
+local first = builder.get(1)
+assert(first and table.isfrozen(first) and first.motion == nil)
+assert(builder.get(1) == first, "Cached snapshots must preserve identity")
+assert(not pcall(function() first.targetId = 99 end))
+builder.invalidate()
+sync = { Speed = 16, TargetPlayerID = 1, RealPosition = position, ForcedDirection = position }
+-- No target root: the immutable motion contract is independent of projection.
+local second = builder.get(1)
+assert(second ~= first and table.isfrozen(second) and table.isfrozen(second.motion))
+assert(not pcall(function() second.motion.speed = 99 end))
+''')
