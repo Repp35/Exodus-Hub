@@ -61,7 +61,7 @@ return {
   { name = "uiheader", path = "ui/header.luau", hash = "a7704fa0e3c077dd7a87957fca0f2e51b544b89b3aa7784869b1b9ecf2e28522" },
   { name = "uiicons", path = "ui/icons.luau", hash = "15c3c455c51c324a38c6ef7cd8c964c77e2527fa86d8475ff97232a8862c77f5" },
   { name = "uiinputmode", path = "ui/input_mode.luau", hash = "3b795d3bc14fd1ceb47c4dc8a15d05982061254c26c76000d7e3bc68e080484c" },
-  { name = "ui", path = "ui/interface.luau", hash = "2b2184e42d67011688ada9ff99b667d8ddf0c821c93566d52b01f7bf63571f1a" },
+  { name = "ui", path = "ui/interface.luau", hash = "7abaf61030de660cb21fff0e6a3915b84b9bcefec8b1cf34400854e3d3872e38" },
   { name = "uilocalization", path = "ui/localization.luau", hash = "126d00ea7971847b16ba8d191e28e8bb8992cc999b498b899e936a5a263f973e" },
   { name = "uipages", path = "ui/navigation/pages.luau", hash = "ced10bc627ce42049e0ed118db6cc01db0a7f541c6e128e14a67d92ddc3b4d6a" },
   { name = "uiruntime", path = "ui/runtime.luau", hash = "99f9e83cafffc221d948c8ec3c0bec53c39dd0ec573e0182df66ba9f676347c7" },
