@@ -13,10 +13,10 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Killstreak FFA carregado.",
     modules = {
-      { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "a76ad5f32f5a5f6e6165f380c16d646cb536debff4f3eb2fbda04fe19638d7ec" },
-      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "67cac244d7b10a6f684dfe6a39cf4b2081b0d51112cc6eac0d0bbc79764de40a" },
+      { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "9a91500b745b17c756f1ec57a1c5cbbe6d564b6ab9927f6219f6064bde403537" },
+      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "b61b5fda121edc7ea6984a993d634279d08ee82c341c4d4eea87c27a421e9c42" },
       { name = "gameruntime", path = "hubs/killstreak-ffa/game_runtime.luau", hash = "504fb691fa9156591a26cb79d0f5764361019ca48045d3efc6593dce8749cd43" },
-      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "58172b39953161b62a855124999de98993b893a87fdface778e6fd94a06d7d21" },
+      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "3d26962382b09138b74ddfe448a023ad70693213b5982117260f6f7986bc5f08" },
     },
   },
   {

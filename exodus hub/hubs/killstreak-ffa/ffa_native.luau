@@ -1,19 +1,14 @@
 --!optimize 2
 local Native = {}
-local utils, inputMode, package, watcher
+local utils, package, watcher
 local nextDiscovery = 0
 local failure = "O combate do jogo ainda está carregando."
-
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function readModule(parent, name)
   local source = child(parent, name)
-  if not source or not source:IsA("ModuleScript") then
-    error("Módulo nativo indisponível: " .. name)
-  end
+  assert(source and source:IsA("ModuleScript"), "Módulo nativo indisponível: " .. name)
   local value = require(source)
-  if type(value) ~= "table" then
-    error("API nativa inválida: " .. name)
-  end
+  assert(type(value) == "table", "API nativa inválida: " .. name)
   return value, source
 end
 local function methods(value, names)
@@ -21,47 +16,93 @@ local function methods(value, names)
     assert(type(value[name]) == "function", "Método nativo indisponível: " .. name)
   end
 end
-local function namedUpvalue(fn, name, getter)
-  local ok, values = pcall(getter, fn)
-  if not ok or type(values) ~= "table" then
-    return nil
-  end
-  for _, value in pairs(values) do
-    if type(value) == "function" then
-      local named, actual = pcall(debug.info, value, "n")
-      if named and actual == name then
-        return value
-      end
+local function upvalues(fn, env)
+  local executorDebug = env.debug or debug
+  local getter = env.getupvalues or executorDebug.getupvalues
+  if type(getter) == "function" then
+    local ok, values = pcall(getter, fn)
+    if ok and type(values) == "table" then
+      return values
     end
   end
-  return nil
+  getter = env.getupvalue or executorDebug.getupvalue
+  local values = {}
+  if type(getter) == "function" then
+    for index = 1, 128 do
+      local ok, first, second = pcall(getter, fn, index)
+      if not ok or first == nil and second == nil then
+        break
+      end
+      values[index] = second ~= nil and second or first
+    end
+  end
+  return values
+end
+local function liveInteraction(value)
+  return type(value) == "table"
+    and type(rawget(value, "clock")) == "number"
+    and rawget(value, "clock") > 0
+    and type(rawget(value, "tick")) == "function"
+    and type(rawget(value, "render")) == "function"
+    and type(rawget(value, "attackTicks")) == "function"
+    and type(rawget(value, "heldId")) == "function"
+    and type(rawget(value, "hotbar")) == "table"
 end
 local function discover()
   local player = utils.getLocalPlayer()
-  local scripts = child(player, "PlayerScripts")
-  local client = child(scripts, "Client")
+  local client = child(child(player, "PlayerScripts"), "Client")
   local shared = child(game:GetService("ReplicatedStorage"), "Shared")
-  local interaction, source = readModule(child(client, "Combat"), "Interaction")
-  local movement = readModule(child(client, "Character"), "Movement")
-  local animator = readModule(child(client, "Character"), "CharacterAnimator")
-  local input = readModule(child(client, "Core"), "Input")
-  local config = readModule(shared, "Config")
-  local items = readModule(shared, "Items")
-  methods(interaction, { "tick", "heldId", "attackStrength", "attackTicks", "entityReach", "pick", "isUsing" })
-  methods(animator, { "targets", "positionOf" })
-  methods(input, { "menuOpen" })
-  methods(items, { "isSword", "isAxe" })
-  assert(type(movement.state) == "table" and type(config.Physics) == "table" and type(config.SafeZone) == "table", "Estado nativo indisponível")
-  assert(type(config.BLOCK) == "number" and config.BLOCK > 0, "Escala nativa indisponível")
-  local combat = child(child(game:GetService("ReplicatedStorage"), "Remotes"), "Combat")
-  assert(combat and combat:IsA("RemoteEvent"), "Confirmação nativa de combate indisponível")
+  local combatFolder = child(client, "Combat")
+  local source = child(combatFolder, "Interaction")
+  local loaded, interaction = pcall(readModule, combatFolder, "Interaction")
   local env = type(getgenv) == "function" and getgenv() or _G
-  local executorDebug = env.debug or debug
-  local getter = env.getupvalues or executorDebug.getupvalues
-  assert(type(getter) == "function" and type(env.hookfunction) == "function", "O executor precisa de getupvalues e hookfunction para adaptar o ataque nativo.")
-  local attack = namedUpvalue(interaction.tick, "startAttack", getter)
-  local entityAttack = attack and namedUpvalue(attack, "attackEntity", getter)
-  assert(attack and entityAttack, "As funções nativas de ataque não foram encontradas.")
+  if not loaded or not liveInteraction(interaction) then
+    interaction = nil
+    if type(env.getgc) == "function" then
+      local scanned, objects = pcall(env.getgc, true)
+      if scanned and type(objects) == "table" then
+        for _, value in pairs(objects) do
+          if liveInteraction(value) then
+            local readable, environment = pcall(getfenv, value.tick)
+            if readable and environment.script ~= source then
+              continue
+            end
+            if not interaction or value.clock > interaction.clock then
+              interaction = value
+            end
+          end
+        end
+      end
+    end
+  end
+  assert(interaction, "A tabela Interaction em execução ainda não foi encontrada.")
+  local movement, animator, input
+  -- Resolve the tables captured by the running tick, rather than closure names
+  -- or a second uninitialized copy of the game's client modules.
+  for _, value in pairs(upvalues(interaction.tick, env)) do
+    if type(value) ~= "table" then
+      continue
+    end
+    if type(value.state) == "table" and type(value.teleport) == "function" and type(value.box) == "function" then
+      movement = value
+    elseif type(value.chars) == "table" and type(value.targets) == "function" then
+      animator = value
+    elseif type(value.consume) == "function" and type(value.press) == "function" and type(value.menuOpen) == "function" then
+      input = value
+    end
+  end
+  movement = movement or readModule(child(client, "Character"), "Movement")
+  animator = animator or readModule(child(client, "Character"), "CharacterAnimator")
+  input = input or readModule(child(client, "Core"), "Input")
+  local config = readModule(shared, "Config")
+  local combatRules = readModule(shared, "Combat")
+  local items = readModule(shared, "Items")
+  methods(interaction, { "tick", "render", "heldId", "attackStrength", "attackTicks", "entityReach", "pick", "isUsing" })
+  methods(input, { "consume", "press", "release", "isDown", "menuOpen" })
+  methods(combatRules, { "distToBox" })
+  assert(type(movement.state) == "table" and type(config.Physics) == "table" and type(config.SafeZone) == "table", "Estado nativo indisponível")
+  local combat = child(child(game:GetService("ReplicatedStorage"), "Remotes"), "Combat")
+  assert(combat and combat:IsA("RemoteEvent"), "Confirmação nativa indisponível")
   return {
     player = player,
     source = source,
@@ -71,18 +112,16 @@ local function discover()
     input = input,
     config = config,
     items = items,
-    attack = attack,
-    entityAttack = entityAttack,
-    hook = env.hookfunction,
+    combatRules = combatRules,
     combat = combat,
   }
 end
 function Native.setup(deps)
-  utils, inputMode = deps.Utils, deps.InputMode
+  utils = deps.Utils
   return true
 end
 function Native.ready()
-  if package and package.source.Parent then
+  if package and package.source and package.source.Parent then
     return true
   end
   if os.clock() < nextDiscovery then
@@ -101,32 +140,59 @@ local function protectedZone(value)
   local zone = package.config.SafeZone
   return value.y > zone.minY and (value.x - zone.x) ^ 2 + (value.z - zone.z) ^ 2 <= zone.radius ^ 2
 end
-function Native.snapshot()
-  if not package or not package.source.Parent or package.movement.dead or not utils.isActive() then
+local function candidate(uid)
+  if type(uid) ~= "number" or uid <= 0 or uid == package.player.UserId then
     return nil
   end
-  local state = package.movement.state
-  if not package.player.Character or type(state.x) ~= "number" or type(state.y) ~= "number" or type(state.z) ~= "number" then
+  local entity = package.animator.chars[uid]
+  if not entity or not entity.hasState or entity.dead or not game:GetService("Players"):GetPlayerByUserId(uid) then
     return nil
   end
-  return { character = package.player.Character, state = state, clock = package.interaction.clock }
+  return entity
 end
-function Native.candidate(uid)
-  if not package or type(uid) ~= "number" or uid <= 0 or uid == package.player.UserId then
+local function attackDirection(eye, uid)
+  local state, interaction = package.movement.state, package.interaction
+  if package.movement.dead or package.input.menuOpen() or interaction.isUsing() or protectedZone(state) or interaction.attackStrength() < 1 then
     return nil
   end
-  local player = game:GetService("Players"):GetPlayerByUserId(uid)
-  if not player or not player.Character or player.Character:FindFirstChildOfClass("ForceField") then
+  local definition = package.items.defs[interaction.heldId()]
+  -- These left-click branches use a consumable/ability instead of melee.
+  if definition and (definition.icicle or definition.grapple or definition.firework) then
     return nil
   end
-  for _, entity in ipairs(package.animator.targets()) do
-    if entity.uid == uid and not entity.dead and not entity.isLocal and not protectedZone(entity) then
-      return { entity = entity, character = player.Character }
-    end
+  local entity = candidate(uid)
+  if not entity or protectedZone(entity) then
+    return nil
   end
-  return nil
+  local physics = package.config.Physics
+  local height = entity.sneak and physics.sneakHeight or physics.height
+  local width, reach = physics.width, interaction.entityReach()
+  local distance = package.combatRules.distToBox(eye.X, eye.Y, eye.Z, entity.x, entity.y, entity.z, width, height)
+  if distance > reach then
+    return nil
+  end
+  local half = width * 0.5
+  local point = Vector3.new(
+    math.clamp(eye.X, entity.x - half + 0.01, entity.x + half - 0.01),
+    math.clamp(eye.Y, entity.y + 0.01, entity.y + height - 0.01),
+    math.clamp(eye.Z, entity.z - half + 0.01, entity.z + half - 0.01)
+  )
+  if (point - eye).Magnitude < 0.001 then
+    point = Vector3.new(entity.x, entity.y + height * 0.5, entity.z)
+  end
+  if (point - eye).Magnitude < 0.001 then
+    return nil
+  end
+  local direction = CFrame.lookAt(eye, point).LookVector
+  local kind, picked = interaction.pick(eye, direction, 1)
+  return kind == "entity" and picked and picked.uid == uid and direction or nil
 end
-function Native.watch(scope, observer)
+function Native.clearPending()
+  if watcher then
+    table.clear(watcher.pending)
+  end
+end
+function Native.watch(scope, observer, getTarget)
   local ready, reason = Native.ready()
   if not ready then
     return false, reason
@@ -134,45 +200,126 @@ function Native.watch(scope, observer)
   if watcher then
     watcher.restore()
   end
-  local native = package
-  local token = { active = true, automatic = false, pending = {} }
-  local function prune()
-    for uid, attempt in pairs(token.pending) do
-      if os.clock() - attempt.at > 3 then
-        token.pending[uid] = nil
+  local native, original = package, package.interaction.tick
+  local token = { active = true, pending = {}, order = 0, accepted = 0, errorAt = -math.huge }
+  local function report(reason)
+    if os.clock() - token.errorAt >= 5 then
+      token.errorAt = os.clock()
+      utils.recordError("killstreak-ffa.input", tostring(reason))
+    end
+  end
+  local function remember(entity)
+    if not entity or type(entity.uid) ~= "number" or entity.uid <= 0 then
+      return
+    end
+    token.order += 1
+    token.pending[entity.uid] = { order = token.order, at = os.clock() }
+  end
+  local function restoreAim()
+    local aim = token.aim
+    if aim then
+      token.aim = nil
+      if aim.state.yaw == aim.yaw then
+        aim.state.yaw = aim.previousYaw
+      end
+      if aim.state.pitch == aim.pitch then
+        aim.state.pitch = aim.previousPitch
       end
     end
   end
-  local function replacement(entity, ...)
-    if token.active and not token.automatic then
-      prune()
-      local player = game:GetService("Players"):GetPlayerByUserId(entity.uid)
-      token.pending[entity.uid] = {
-        uid = entity.uid,
-        entity = entity,
-        character = player and player.Character,
-        owner = native.player.Character,
-        at = os.clock(),
+  local function replacement(eye, look, ...)
+    if not token.active or not utils.isActive() then
+      return original(eye, look, ...)
+    end
+    local interaction, input = native.interaction, native.input
+    local savedEye, savedLook = interaction.eye or eye, interaction.look or look
+    local aim, injected, renderChanged, wasDown = look, false, false, false
+    local prepared, problem = pcall(function()
+      wasDown = input.isDown("attack")
+      local manualCount = input.consume("attack")
+      if manualCount > 0 then
+        -- Preserve every genuine click and its held state before the native tick.
+        for _ = 1, manualCount do
+          input.press("attack")
+        end
+        if not wasDown then
+          input.release("attack")
+        end
+        local entity = interaction.targetEntity
+        if not entity then
+          local kind, picked = interaction.pick(eye, look)
+          entity = kind == "entity" and picked or nil
+        end
+        remember(entity)
+        return
+      end
+      local uid = getTarget()
+      local direction = uid and attackDirection(eye, uid)
+      if not direction then
+        return
+      end
+      -- Main.gameTick calls this public tick every game tick. Its cached pick
+      -- comes from render, so update both the pick and the ray for this click.
+      renderChanged = true
+      interaction.render(eye, direction, 1)
+      if not interaction.targetEntity or interaction.targetEntity.uid ~= uid then
+        return
+      end
+      local state = native.movement.state
+      token.aim = {
+        state = state,
+        previousYaw = state.yaw,
+        previousPitch = state.pitch,
+        yaw = math.atan2(-direction.X, -direction.Z),
+        pitch = math.asin(math.clamp(direction.Y, -1, 1)),
       }
+      state.yaw, state.pitch = token.aim.yaw, token.aim.pitch
+      input.press("attack")
+      injected, aim = true, direction
+    end)
+    if not prepared then
+      report(problem)
     end
-    local result = table.pack(token.original(entity, ...))
-    return table.unpack(result, 1, result.n)
+    if renderChanged and not injected then
+      local restored, err = pcall(interaction.render, savedEye, savedLook, 1)
+      if not restored then
+        report(err)
+      end
+      renderChanged = false
+    end
+    local result = table.pack(pcall(original, eye, aim, ...))
+    restoreAim()
+    if injected then
+      -- Never leave a synthetic click queued or release an actual held attack.
+      pcall(input.consume, "attack")
+      if not wasDown then
+        pcall(input.release, "attack")
+      end
+    end
+    if renderChanged then
+      local restored, err = pcall(interaction.render, savedEye, savedLook, 1)
+      if not restored then
+        report(err)
+      end
+    end
+    if not result[1] then
+      error(result[2], 0)
+    end
+    return table.unpack(result, 2, result.n)
   end
-  local ok, original = pcall(native.hook, native.entityAttack, replacement)
-  if not ok or type(original) ~= "function" then
-    failure = "O executor não conseguiu observar o ataque nativo."
-    return false, failure
-  end
-  token.original = original
   function token.restore()
-    if not token.active then
-      return
-    end
     token.active = false
-    pcall(native.hook, native.entityAttack, original)
+    restoreAim()
+    if native.interaction.tick == replacement then
+      native.interaction.tick = original
+    end
     if watcher == token then
       watcher = nil
     end
+  end
+  local installed, err = pcall(function() native.interaction.tick = replacement end)
+  if not installed then
+    return false, "A tabela nativa de entrada não permite adaptação: " .. tostring(err)
   end
   watcher = token
   scope.add(token.restore)
@@ -191,99 +338,18 @@ function Native.watch(scope, observer)
     if not token.active or attacker ~= native.player.UserId then
       return
     end
-    prune()
-    local attempt = token.pending[victim]
+    local pending = token.pending[victim]
     token.pending[victim] = nil
-    -- A swing or local prediction is not a hit. Only server-confirmed damage
-    -- for a pending manual attack may create or switch the opponent.
-    if not attempt then
+    if not pending or os.clock() - pending.at > 5 or pending.order < token.accepted then
       return
     end
-    local current = Native.candidate(victim)
-    if not current or current.character ~= attempt.character or current.entity ~= attempt.entity or native.player.Character ~= attempt.owner then
-      return
-    end
-    local accepted, reason = pcall(observer, victim)
+    token.accepted = pending.order
+    local accepted, err = pcall(observer, victim)
     if not accepted then
-      utils.recordError("killstreak-ffa.manual", tostring(reason))
+      report(err)
     end
   end)
   return true
-end
-function Native.clearPending()
-  if watcher then
-    table.clear(watcher.pending)
-  end
-end
-local function onScreen(entity)
-  local camera = workspace.CurrentCamera
-  if not camera then
-    return false
-  end
-  local x, y, z = package.animator.positionOf(entity.uid)
-  if not x then
-    return false
-  end
-  local physics, block = package.config.Physics, package.config.BLOCK
-  local halfWidth = physics.width * 0.5
-  local height = entity.sneak and physics.sneakHeight or physics.height
-  local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
-  local inFront = false
-  for _, dx in ipairs({ -halfWidth, halfWidth }) do
-    for _, dy in ipairs({ 0, height }) do
-      for _, dz in ipairs({ -halfWidth, halfWidth }) do
-        local point = camera:WorldToViewportPoint(Vector3.new(x + dx, y + dy, z + dz) * block)
-        if point.Z > 0 then
-          inFront = true
-          minX, minY = math.min(minX, point.X), math.min(minY, point.Y)
-          maxX, maxY = math.max(maxX, point.X), math.max(maxY, point.Y)
-        end
-      end
-    end
-  end
-  local viewport = camera.ViewportSize
-  return inFront and maxX >= 0 and maxY >= 0 and minX <= viewport.X and minY <= viewport.Y
-end
-function Native.strike(snap, target)
-  if not watcher or not watcher.active or not snap or snap.character ~= package.player.Character then
-    return false
-  end
-  local interaction, state, physics = package.interaction, snap.state, package.config.Physics
-  if package.input.menuOpen() or inputMode.isBlocked() or interaction.isUsing() or protectedZone(state) then
-    return false
-  end
-  local held = interaction.heldId()
-  if not (package.items.isSword(held) or package.items.isAxe(held)) or interaction.attackStrength() < 1 then
-    return false
-  end
-  local entity = target.entity
-  if not onScreen(entity) then
-    return false
-  end
-  local eye = Vector3.new(state.x, state.y + (state.crouching and physics.sneakEyeHeight or physics.eyeHeight), state.z)
-  local height = entity.sneak and physics.sneakHeight or physics.height
-  local point = Vector3.new(entity.x, math.clamp(eye.Y, entity.y + 0.05, entity.y + height - 0.05), entity.z)
-  local offset = point - eye
-  if offset.Magnitude < 0.001 or offset.Magnitude > interaction.entityReach() + physics.width then
-    return false
-  end
-  local attackFrame = CFrame.lookAt(eye, point)
-  local direction = attackFrame.LookVector
-  -- The native picker checks voxel collisions and the actual entity hitbox in block units.
-  local kind, picked = interaction.pick(eye, direction)
-  if kind ~= "entity" or not picked or picked.uid ~= entity.uid then
-    return false
-  end
-  local before = interaction.attackTicks()
-  watcher.automatic = true
-  local ok, reason = pcall(package.attack, "entity", picked, eye, direction)
-  if watcher then
-    watcher.automatic = false
-  end
-  if not ok then
-    error(reason, 0)
-  end
-  return interaction.lastAttackUid == entity.uid and interaction.attackTicks() < before
 end
 function Native.teardown()
   if watcher then
@@ -293,8 +359,8 @@ function Native.teardown()
   return true
 end
 Native.__contract = {
-  provides = { "setup", "teardown", "ready", "snapshot", "candidate", "watch", "strike", "clearPending" },
-  requires = { Utils = "utils", InputMode = "uiinputmode" },
-  requiresMethods = { Utils = { "getLocalPlayer", "isActive", "recordError" }, InputMode = { "isBlocked" } },
+  provides = { "setup", "teardown", "ready", "watch", "clearPending" },
+  requires = { Utils = "utils" },
+  requiresMethods = { Utils = { "getLocalPlayer", "isActive", "recordError" } },
 }
 return Native

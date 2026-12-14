@@ -1,10 +1,10 @@
 --!optimize 2
 local Attack = {}
-local native, utils, lifetime, scheduler
-local scope, activation, target, character
-local lastClock, lastError = nil, -math.huge
+local native, utils, lifetime
+local scope, activation, target
+local lastError = -math.huge
 function Attack.reset()
-  target, character, lastClock = nil, nil, nil
+  target = nil
   if native then
     native.clearPending()
   end
@@ -15,36 +15,9 @@ local function stop()
     activation.destroy()
     activation = nil
   end
-  Attack.reset()
 end
-local function manual(uid)
-  local snap = native.snapshot()
-  local chosen = snap and native.candidate(uid)
-  if chosen then
-    target = { uid = uid, character = chosen.character, entity = chosen.entity }
-    character, lastClock = snap.character, snap.clock
-  end
-end
-local function step()
-  local snap = native.snapshot()
-  if not snap or character and character ~= snap.character then
-    Attack.reset()
-    return
-  end
-  if not target then
-    return
-  end
-  local current = native.candidate(target.uid)
-  if not current or current.character ~= target.character or current.entity ~= target.entity then
-    Attack.reset()
-    return
-  end
-  if snap.clock == lastClock then
-    return
-  end
-  lastClock = snap.clock
-  native.strike(snap, current)
-end
+local function manual(uid) target = uid end
+local function currentTarget() return target end
 local function activate()
   stop()
   if utils.getConfigValue("FFAAutoAttack") ~= true then
@@ -56,30 +29,19 @@ local function activate()
     if not current.alive then
       return
     end
-    local connected, reason = native.watch(current, manual)
+    local connected, reason = native.watch(current, manual, currentTarget)
     if not connected then
       if os.clock() - lastError >= 5 then
         lastError = os.clock()
         utils.recordError("killstreak-ffa.native", tostring(reason))
       end
       current.delay(1, connect)
-      return
     end
-    scheduler.connectPhysics(current, function()
-      local ok, reason = pcall(step)
-      if not ok then
-        Attack.reset()
-        if os.clock() - lastError >= 5 then
-          lastError = os.clock()
-          utils.recordError("killstreak-ffa.attack", tostring(reason))
-        end
-      end
-    end)
   end
   current.defer(connect)
 end
 function Attack.setup(deps)
-  native, utils, lifetime, scheduler = deps.Native, deps.Utils, deps.Lifetime, deps.Scheduler
+  native, utils, lifetime = deps.Native, deps.Utils, deps.Lifetime
   scope = lifetime.scope()
   scope.add(utils.observeConfig(function(changes)
     if changes.FFAAutoAttack ~= nil then
@@ -95,17 +57,17 @@ function Attack.teardown()
     scope.destroy()
     scope = nil
   end
+  Attack.reset()
   return true
 end
 Attack.__config = { schema = { FFAAutoAttack = "boolean" }, defaults = { FFAAutoAttack = false } }
 Attack.__contract = {
   provides = { "setup", "teardown", "reset" },
-  requires = { Native = "ffanative", Utils = "utils", Lifetime = "lifetime", Scheduler = "universalcontroller" },
+  requires = { Native = "ffanative", Utils = "utils", Lifetime = "lifetime" },
   requiresMethods = {
-    Native = { "snapshot", "candidate", "watch", "strike", "clearPending" },
+    Native = { "watch", "clearPending" },
     Utils = { "getConfigValue", "observeConfig", "recordError" },
     Lifetime = { "scope" },
-    Scheduler = { "connectPhysics" },
   },
 }
 return Attack
