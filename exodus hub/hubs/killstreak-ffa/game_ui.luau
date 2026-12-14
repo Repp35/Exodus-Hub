@@ -6,8 +6,8 @@ local miniBalls = {
 }
 local miniControls = {}
 GameUI.__config = {
-  schema = { FFAAutoAttackKeybind = "keyCode", FFAStopPvPKeybind = "keyCode" },
-  defaults = { FFAAutoAttackKeybind = Enum.KeyCode.Unknown, FFAStopPvPKeybind = Enum.KeyCode.Unknown },
+  schema = { FFAAutoAttackKeybind = "keyCode", FFAAutoCritKeybind = "keyCode", FFAStopPvPKeybind = "keyCode" },
+  defaults = { FFAAutoAttackKeybind = Enum.KeyCode.Unknown, FFAAutoCritKeybind = Enum.KeyCode.Unknown, FFAStopPvPKeybind = Enum.KeyCode.Unknown },
 }
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly, mini.defaultVisible, mini.textSize = true, false, 14
@@ -62,7 +62,15 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "FFAAutoAttack",
               shortcutKey = "FFAAutoAttackKeybind",
-              description = "Ataca o último jogador que você acertou sempre que ele entrar no alcance, inclusive fora da tela. Mantém o alvo até você acertar outro ou encerrar o PvP.",
+              description = "Ataca automaticamente os jogadores no alcance, priorizando quem estiver mais próximo do centro da sua mira. Não precisa clicar antes.",
+            },
+            {
+              kind = "toggle",
+              title = "Crítico automático",
+              key = "FFAAutoCrit",
+              parentKey = "FFAAutoAttack",
+              shortcutKey = "FFAAutoCritKeybind",
+              description = "Pula com a arma carregada e tenta atacar na queda. Requer Ataque automático.",
             },
             {
               kind = "button",
@@ -70,7 +78,7 @@ GameUI.definition = {
               action = "onStopPvP",
               shortcutKey = "FFAStopPvPKeybind",
               shortcutPriority = 0,
-              description = "Limpa o oponente atual. Ataque manualmente para iniciar outro PvP.",
+              description = "Desliga o ataque automático.",
             },
           },
         },
@@ -88,6 +96,8 @@ GameUI.translations = {
   ["en-US"] = {
     ["Combate"] = "Combat",
     ["Ataque automático"] = "Auto attack",
+    ["Crítico automático"] = "Auto critical",
+    ["Pula com a arma carregada e tenta atacar na queda. Requer Ataque automático."] = "Jump with a charged weapon and try to strike while falling. Requires Auto attack.",
     ["ATAQUE"] = "ATTACK",
     ["Encerrar PvP"] = "Stop PvP",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
@@ -96,8 +106,8 @@ GameUI.translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Ataca o último jogador que você acertou sempre que ele entrar no alcance, inclusive fora da tela. Mantém o alvo até você acertar outro ou encerrar o PvP."] = "Attack the last player you hit whenever they enter reach, including off screen. Keep the target until you hit someone else or stop PvP.",
-    ["Limpa o oponente atual. Ataque manualmente para iniciar outro PvP."] = "Clear the current opponent. Attack manually to start another fight.",
+    ["Ataca automaticamente os jogadores no alcance, priorizando quem estiver mais próximo do centro da sua mira. Não precisa clicar antes."] = "Automatically attack players within reach, prioritizing the closest to the center of your aim. No initial click is required.",
+    ["Desliga o ataque automático."] = "Turn off auto attack.",
   },
 }
 function GameUI.setup() return true end

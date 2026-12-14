@@ -3,6 +3,7 @@ local Native = {}
 local utils, package, watcher
 local nextDiscovery = 0
 local failure = "O combate do jogo ainda está carregando."
+local status = { phase = "idle", ticks = 0, clicks = 0 }
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function readModule(parent, name)
   local source = child(parent, name)
@@ -30,10 +31,13 @@ local function upvalues(fn, env)
   if type(getter) == "function" then
     for index = 1, 128 do
       local ok, first, second = pcall(getter, fn, index)
-      if not ok or first == nil and second == nil then
+      if not ok then
         break
       end
-      values[index] = second ~= nil and second or first
+      -- Existing upvalues may be nil; later slots can hold the live client tables.
+      if first ~= nil or second ~= nil then
+        values[index] = second ~= nil and second or first
+      end
     end
   end
   return values
@@ -63,10 +67,6 @@ local function discover()
       if scanned and type(objects) == "table" then
         for _, value in pairs(objects) do
           if liveInteraction(value) then
-            local readable, environment = pcall(getfenv, value.tick)
-            if readable and environment.script ~= source then
-              continue
-            end
             if not interaction or value.clock > interaction.clock then
               interaction = value
             end
@@ -83,7 +83,9 @@ local function discover()
     if type(value) ~= "table" then
       continue
     end
-    if type(value.state) == "table" and type(value.teleport) == "function" and type(value.box) == "function" then
+    if liveInteraction(value) and value.heldId == interaction.heldId and value.attackTicks == interaction.attackTicks then
+      interaction = value
+    elseif type(value.state) == "table" and type(value.teleport) == "function" and type(value.box) == "function" then
       movement = value
     elseif type(value.chars) == "table" and type(value.targets) == "function" then
       animator = value
@@ -99,10 +101,9 @@ local function discover()
   local items = readModule(shared, "Items")
   methods(interaction, { "tick", "render", "heldId", "attackStrength", "attackTicks", "entityReach", "pick", "isUsing" })
   methods(input, { "consume", "press", "release", "isDown", "menuOpen" })
+  methods(movement, { "tick" })
   methods(combatRules, { "distToBox" })
   assert(type(movement.state) == "table" and type(config.Physics) == "table" and type(config.SafeZone) == "table", "Estado nativo indisponível")
-  local combat = child(child(game:GetService("ReplicatedStorage"), "Remotes"), "Combat")
-  assert(combat and combat:IsA("RemoteEvent"), "Confirmação nativa indisponível")
   return {
     player = player,
     source = source,
@@ -113,7 +114,6 @@ local function discover()
     config = config,
     items = items,
     combatRules = combatRules,
-    combat = combat,
   }
 end
 function Native.setup(deps)
@@ -131,6 +131,7 @@ function Native.ready()
   local ok, result = pcall(discover)
   if not ok then
     failure = tostring(result)
+    status.phase, status.lastError = "unavailable", failure
     return false, failure
   end
   package = result
@@ -187,12 +188,28 @@ local function attackDirection(eye, uid)
   local kind, picked = interaction.pick(eye, direction, 1)
   return kind == "entity" and picked and picked.uid == uid and direction or nil
 end
-function Native.clearPending()
-  if watcher then
-    table.clear(watcher.pending)
+function Native.nearest(eye, look)
+  if not package then
+    return nil
   end
+  local best, bestScore, bestDistance
+  local physics = package.config.Physics
+  for _, entity in pairs(package.animator.chars) do
+    local uid = entity.uid
+    if attackDirection(eye, uid) then
+      local height = entity.sneak and physics.sneakHeight or physics.height
+      local offset = Vector3.new(entity.x, entity.y + height * 0.5, entity.z) - eye
+      local distance = offset.Magnitude
+      local score = distance > 0.001 and 1 - math.clamp(offset.Unit:Dot(look), -1, 1) or 0
+      if not best or score < bestScore or score == bestScore and (distance < bestDistance or distance == bestDistance and uid < best) then
+        best, bestScore, bestDistance = uid, score, distance
+      end
+    end
+  end
+  return best
 end
-function Native.watch(scope, observer, getTarget)
+function Native.getStatus() return table.clone(status) end
+function Native.watch(scope, getTarget)
   local ready, reason = Native.ready()
   if not ready then
     return false, reason
@@ -201,19 +218,14 @@ function Native.watch(scope, observer, getTarget)
     watcher.restore()
   end
   local native, original = package, package.interaction.tick
-  local token = { active = true, pending = {}, order = 0, accepted = 0, errorAt = -math.huge }
+  local originalMovement = native.movement.tick
+  local token = { active = true, errorAt = -math.huge }
   local function report(reason)
+    status.lastError = tostring(reason)
     if os.clock() - token.errorAt >= 5 then
       token.errorAt = os.clock()
       utils.recordError("killstreak-ffa.input", tostring(reason))
     end
-  end
-  local function remember(entity)
-    if not entity or type(entity.uid) ~= "number" or entity.uid <= 0 then
-      return
-    end
-    token.order += 1
-    token.pending[entity.uid] = { order = token.order, at = os.clock() }
   end
   local function restoreAim()
     local aim = token.aim
@@ -231,6 +243,9 @@ function Native.watch(scope, observer, getTarget)
     if not token.active or not utils.isActive() then
       return original(eye, look, ...)
     end
+    status.ticks += 1
+    status.phase = "running"
+    token.jumpRequested, token.critical = false, false
     local interaction, input = native.interaction, native.input
     local savedEye, savedLook = interaction.eye or eye, interaction.look or look
     local aim, injected, renderChanged, wasDown = look, false, false, false
@@ -245,18 +260,35 @@ function Native.watch(scope, observer, getTarget)
         if not wasDown then
           input.release("attack")
         end
-        local entity = interaction.targetEntity
-        if not entity then
-          local kind, picked = interaction.pick(eye, look)
-          entity = kind == "entity" and picked or nil
-        end
-        remember(entity)
         return
       end
-      local uid = getTarget()
+      local uid = getTarget(eye, look)
+      status.targetUserId = uid
+      if not uid then
+        token.jumpAt = nil
+      end
       local direction = uid and attackDirection(eye, uid)
       if not direction then
         return
+      end
+      local state = native.movement.state
+      if utils.getConfigValue("FFAAutoCrit") == true and not (state.inWater or state.inLava or state.flying) then
+        token.critical = true
+        if state.onGround then
+          if token.jumpAt and os.clock() - token.jumpAt > 0.9 then
+            token.jumpAt, token.critical = nil, false
+          else
+            token.jumpAt = token.jumpAt or os.clock()
+            token.jumpRequested = true
+            return
+          end
+        elseif state.vy >= 0 or state.fallDistance <= 0 then
+          return
+        else
+          token.jumpAt = nil
+        end
+      else
+        token.jumpAt = nil
       end
       -- Main.gameTick calls this public tick every game tick. Its cached pick
       -- comes from render, so update both the pick and the ray for this click.
@@ -265,7 +297,9 @@ function Native.watch(scope, observer, getTarget)
       if not interaction.targetEntity or interaction.targetEntity.uid ~= uid then
         return
       end
-      local state = native.movement.state
+      if token.critical then
+        state.sprinting = false
+      end
       token.aim = {
         state = state,
         previousYaw = state.yaw,
@@ -275,6 +309,7 @@ function Native.watch(scope, observer, getTarget)
       }
       state.yaw, state.pitch = token.aim.yaw, token.aim.pitch
       input.press("attack")
+      status.clicks += 1
       injected, aim = true, direction
     end)
     if not prepared then
@@ -307,48 +342,41 @@ function Native.watch(scope, observer, getTarget)
     end
     return table.unpack(result, 2, result.n)
   end
+  local function movementTick(inputs, ...)
+    if token.active and (token.jumpRequested or token.critical) then
+      inputs = table.clone(inputs)
+      inputs.jump = inputs.jump or token.jumpRequested
+      inputs.sprint = false
+      native.movement.state.sprinting = false
+      native.movement.state.sprintTriggerTime = 0
+      token.jumpRequested = false
+    end
+    return originalMovement(inputs, ...)
+  end
   function token.restore()
     token.active = false
     restoreAim()
     if native.interaction.tick == replacement then
       native.interaction.tick = original
     end
+    if native.movement.tick == movementTick then
+      native.movement.tick = originalMovement
+    end
     if watcher == token then
       watcher = nil
     end
   end
-  local installed, err = pcall(function() native.interaction.tick = replacement end)
+  local installed, err = pcall(function()
+    native.interaction.tick = replacement
+    native.movement.tick = movementTick
+  end)
   if not installed then
+    token.restore()
     return false, "A tabela nativa de entrada não permite adaptação: " .. tostring(err)
   end
   watcher = token
   scope.add(token.restore)
-  scope.connect(native.combat.OnClientEvent, function(kind, first, second, third, _, fifth, sixth)
-    local attacker, victim
-    if kind == "hit" then
-      if type(fifth) ~= "number" or fifth <= 0 or type(third) == "string" and string.find(third, "nodamage", 1, true) then
-        return
-      end
-      attacker, victim = first, second
-    elseif kind == "hurt" and sixth == "melee" then
-      victim, attacker = first, fifth
-    else
-      return
-    end
-    if not token.active or attacker ~= native.player.UserId then
-      return
-    end
-    local pending = token.pending[victim]
-    token.pending[victim] = nil
-    if not pending or os.clock() - pending.at > 5 or pending.order < token.accepted then
-      return
-    end
-    token.accepted = pending.order
-    local accepted, err = pcall(observer, victim)
-    if not accepted then
-      report(err)
-    end
-  end)
+  status.phase = "linked"
   return true
 end
 function Native.teardown()
@@ -356,11 +384,12 @@ function Native.teardown()
     watcher.restore()
   end
   package, nextDiscovery = nil, 0
+  status.phase = "stopped"
   return true
 end
 Native.__contract = {
-  provides = { "setup", "teardown", "ready", "watch", "clearPending" },
+  provides = { "setup", "teardown", "ready", "watch", "nearest", "getStatus" },
   requires = { Utils = "utils" },
-  requiresMethods = { Utils = { "getLocalPlayer", "isActive", "recordError" } },
+  requiresMethods = { Utils = { "getLocalPlayer", "isActive", "recordError", "getConfigValue" } },
 }
 return Native
