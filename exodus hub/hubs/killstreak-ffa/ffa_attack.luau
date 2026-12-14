@@ -3,17 +3,17 @@ local Attack = {}
 local native, utils, lifetime
 local scope, activation
 local lastError = -math.huge
-function Attack.reset() return utils.setConfig({ FFAAutoAttack = false }) end
+function Attack.reset() return utils.setConfig({ FFAAutoAttack = false, FFAAutoCrit = false }) end
 local function stop()
   if activation then
     activation.destroy()
     activation = nil
   end
 end
-local function currentTarget(eye, look) return native.nearest(eye, look) end
+local function settings() return utils.getConfigValue("FFAAutoAttack") == true, utils.getConfigValue("FFAAutoCrit") == true end
 local function activate()
   stop()
-  if utils.getConfigValue("FFAAutoAttack") ~= true then
+  if utils.getConfigValue("FFAAutoAttack") ~= true and utils.getConfigValue("FFAAutoCrit") ~= true then
     return
   end
   activation = scope.child()
@@ -22,7 +22,7 @@ local function activate()
     if not current.alive then
       return
     end
-    local connected, reason = native.watch(current, currentTarget)
+    local connected, reason = native.watch(current, settings)
     if not connected then
       if os.clock() - lastError >= 5 then
         lastError = os.clock()
@@ -37,7 +37,7 @@ function Attack.setup(deps)
   native, utils, lifetime = deps.Native, deps.Utils, deps.Lifetime
   scope = lifetime.scope()
   scope.add(utils.observeConfig(function(changes)
-    if changes.FFAAutoAttack ~= nil then
+    if changes.FFAAutoAttack ~= nil or changes.FFAAutoCrit ~= nil then
       activate()
     end
   end))
@@ -57,7 +57,7 @@ Attack.__contract = {
   provides = { "setup", "teardown", "reset" },
   requires = { Native = "ffanative", Utils = "utils", Lifetime = "lifetime" },
   requiresMethods = {
-    Native = { "watch", "nearest" },
+    Native = { "watch" },
     Utils = { "getConfigValue", "observeConfig", "recordError", "setConfig" },
     Lifetime = { "scope" },
   },
