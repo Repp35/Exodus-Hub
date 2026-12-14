@@ -62,7 +62,7 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "FFAAutoAttack",
               shortcutKey = "FFAAutoAttackKeybind",
-              description = "Continua contra o oponente que você atacar, respeitando alcance, obstáculos e recarga da espada ou machado.",
+              description = "Após um acerto confirmado, ataca enquanto o oponente estiver na tela, sem alinhar a mira. Fora da tela, pausa e mantém o alvo.",
             },
             {
               kind = "button",
@@ -96,7 +96,7 @@ GameUI.translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Continua contra o oponente que você atacar, respeitando alcance, obstáculos e recarga da espada ou machado."] = "Continue against the opponent you attack, respecting reach, obstacles and sword or axe cooldown.",
+    ["Após um acerto confirmado, ataca enquanto o oponente estiver na tela, sem alinhar a mira. Fora da tela, pausa e mantém o alvo."] = "After a confirmed hit, attack while the opponent is on screen without lining up your aim. Off screen, pause and retain the target.",
     ["Limpa o oponente atual. Ataque manualmente para iniciar outro PvP."] = "Clear the current opponent. Attack manually to start another fight.",
   },
 }

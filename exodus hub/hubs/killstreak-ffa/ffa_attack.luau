@@ -5,6 +5,9 @@ local scope, activation, target, character
 local lastClock, lastError = nil, -math.huge
 function Attack.reset()
   target, character, lastClock = nil, nil, nil
+  if native then
+    native.clearPending()
+  end
   return true
 end
 local function stop()
@@ -39,9 +42,8 @@ local function step()
   if snap.clock == lastClock then
     return
   end
-  if native.strike(snap, current) then
-    lastClock = snap.clock
-  end
+  lastClock = snap.clock
+  native.strike(snap, current)
 end
 local function activate()
   stop()
@@ -100,7 +102,7 @@ Attack.__contract = {
   provides = { "setup", "teardown", "reset" },
   requires = { Native = "ffanative", Utils = "utils", Lifetime = "lifetime", Scheduler = "universalcontroller" },
   requiresMethods = {
-    Native = { "snapshot", "candidate", "watch", "strike" },
+    Native = { "snapshot", "candidate", "watch", "strike", "clearPending" },
     Utils = { "getConfigValue", "observeConfig", "recordError" },
     Lifetime = { "scope" },
     Scheduler = { "connectPhysics" },
