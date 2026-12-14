@@ -137,6 +137,35 @@ local function nextFolder(name)
   return base .. "_" .. index
 end
 
+local function originalGameName(token, lookup)
+  local ok, result = timedCall(token, function()
+    local url = "https://games.roblox.com/v1/games?universeIds=" .. tostring(game.GameId)
+    local request = lookup("request") or lookup("http_request")
+    local body
+    if request then
+      local received, response = pcall(request, { Url = url, Method = "GET", Timeout = CONFIG.API_TIMEOUT })
+      if received and type(response) == "table" and response.StatusCode == 200 and type(response.Body) == "string" then
+        body = response.Body
+      end
+    end
+    if not body then
+      body = game:HttpGet(url)
+    end
+    local payload = game:GetService("HttpService"):JSONDecode(body)
+    for _, info in ipairs(payload.data or {}) do
+      if info.id == game.GameId then
+        local name = type(info.sourceName) == "string" and info.sourceName:match("%S") and info.sourceName or info.name
+        if type(name) == "string" and name:match("%S") then
+          return name
+        end
+      end
+    end
+    error("Original game name unavailable")
+  end)
+  -- A numeric fallback stays stable when metadata is unavailable in the executor.
+  return ok and result or "Place_" .. tostring(game.PlaceId)
+end
+
 local function run(token)
   if type(writefile) ~= "function" or type(makefolder) ~= "function" then
     error("writefile and makefolder are required", 0)
@@ -150,14 +179,7 @@ local function run(token)
       error("Cannot save " .. path .. ": " .. tostring(reason), 0)
     end
   end
-  local gameName = safeProperty(game, "Name", "Game")
-  local productOk, product = timedCall(token, function() return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId) end)
-  if productOk and type(product) == "table" and type(product.Name) == "string" then
-    gameName = product.Name
-  end
-  if gameName == "Game" or gameName == "game" then
-    gameName = "Place_" .. tostring(game.PlaceId)
-  end
+  local gameName = originalGameName(token, lookup)
   local base = nextFolder(gameName)
   token.status.folder = base
   -- Compare exact contents, not instance identities or filenames. A pending

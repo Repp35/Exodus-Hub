@@ -5,6 +5,21 @@
 -- generated
 return {
   {
+    id = "killstreak-ffa",
+    title = "Killstreak FFA",
+    placeIds = { 123238318158798 },
+    universeIds = { 10777546554 },
+    version = "1.0.0",
+    author = "deltapolinha_2915",
+    notification = "Exodus Hub · Killstreak FFA carregado.",
+    modules = {
+      { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "1ead3aaefd69d7658c50860d506319c3bfe523612dc75f5d26dac589da16816d" },
+      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "089c34841093e4f1287f809acea657acb4afdff4cb6681830c8226549be8a54d" },
+      { name = "gameruntime", path = "hubs/killstreak-ffa/game_runtime.luau", hash = "504fb691fa9156591a26cb79d0f5764361019ca48045d3efc6593dce8749cd43" },
+      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "e6704e0f02ff4c0e77ba1ce566b62a7d20d00b88bc2fc200a1e9086236b69786" },
+    },
+  },
+  {
     id = "mcpvp",
     title = "Kit PvP",
     placeIds = { 75260404327641 },
