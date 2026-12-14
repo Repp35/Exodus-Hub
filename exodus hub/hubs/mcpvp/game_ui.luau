@@ -86,7 +86,7 @@ GameUI.definition = {
   pages = {
     {
       id = "mcpvp",
-      title = "MCPvP",
+      title = "Kit PvP",
       columns = 2,
       sections = {
         {
@@ -547,9 +547,6 @@ GameUI.translations = {
     ["Golpeia na queda e mantém a elytra equipada."] = "Strike while falling and keep the elytra equipped.",
     ["Usa maçã conforme o dano e os golpes recebidos."] = "Time apples using damage and incoming hits.",
   },
-}
-GameUI.translations["pt-BR"] = {
-  ["MCPvP"] = "Combate",
 }
 for _, ball in ipairs(miniBalls) do
   local english = GameUI.translations["en-US"]

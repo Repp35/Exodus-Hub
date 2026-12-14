@@ -6,12 +6,12 @@
 return {
   {
     id = "mcpvp",
-    title = "MCPvP",
+    title = "Kit PvP",
     placeIds = { 75260404327641 },
     universeIds = { 10774244015 },
     version = "3.2.8",
     author = "deltapolinha_2915",
-    notification = "Exodus Hub · MCPvP carregado.",
+    notification = "Exodus Hub · Kit PvP carregado.",
     modules = {
       { name = "mcpaction", path = "hubs/mcpvp/actions/mcp_action.luau", hash = "5159df599ec4a097aa77910660a0f25a52f50ee7e0affab77e87dcb0db33475e" },
       { name = "mcpitemcycle", path = "hubs/mcpvp/actions/mcp_itemcycle.luau", hash = "39bf9e97c01ac8b13788303a8aa6b036c5aab16effea979a482eb26cd4e404fe" },
@@ -29,7 +29,7 @@ return {
       { name = "mcpunits", path = "hubs/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },
       { name = "mcpworld", path = "hubs/mcpvp/game/mcp_world.luau", hash = "5ac2372bdf4ead4b60ccd7cd47475e9654bbbd09714bb85e6339561e09d9471c" },
       { name = "gameruntime", path = "hubs/mcpvp/game_runtime.luau", hash = "fecc0db7707f7df87512f5464ac1dc8a5afbb7b78781c4a3556aa8d78a2ecf1b" },
-      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "7eb4349c08d9b04d66694c784275361cb72fcff532e7152e599be2042c21e9bc" },
+      { name = "gameui", path = "hubs/mcpvp/game_ui.luau", hash = "4015e1e960d012d699ec8e2ab5ffd5dfb91c200c322d46fe63aa190fbc195087" },
       { name = "mcpattackclock", path = "hubs/mcpvp/input/mcp_attackclock.luau", hash = "0370e2715dde9192c230ef9fae18d90356df756c61d51293bf3d2aa073abba94" },
       { name = "mcpbridge", path = "hubs/mcpvp/input/mcp_bridge.luau", hash = "c613e57d57c38cdb54610c8351003ce863469d6a8d57cdc9781f9918aec0b792" },
       { name = "mcpcamera", path = "hubs/mcpvp/input/mcp_camera.luau", hash = "71585a92d9a459903cd681d260f92f5cdb6ab739f447b524a6d9f6916d657c71" },
