@@ -6,7 +6,7 @@ local Dumper = {}
 local Options
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
-local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, WORKERS = 500, DECOMPILE_WORKERS = 500, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
+local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, PARTS = 3, MAX_CONCURRENT = 128, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 
 local function emit(callbacks, name, ...)
@@ -446,22 +446,28 @@ local function run(token)
       emit(callbacks, "onProgress", processed, #candidates, item.path)
     end
   end
-  local function extractRange(first, last, process, workers)
-    process = process or extract
+  local function extractRange(first, last, process)
+    local count = last - first + 1
+    if count <= 0 then
+      return
+    end
+    local concurrency = math.min(count, CONFIG.MAX_CONCURRENT, math.ceil(math.sqrt(count) * 4))
     local nextIndex, pending, failure = first, 0, nil
-    for _ = 1, math.min(workers or CONFIG.WORKERS, last - first + 1) do
+    for _ = 1, concurrency do
       pending += 1
       local worker = task.defer(function()
         local success, reason = xpcall(function()
-          while nextIndex <= last and not token.cancelled do
+          while nextIndex <= last and not token.cancelled and not failure do
             local index = nextIndex
             nextIndex += 1
             process(index)
+            checkpoint(token)
           end
         end, function(reason) return tostring(reason) end)
         if not success then
           failure = failure or reason
         end
+        token.workers[coroutine.running()] = nil
         pending -= 1
       end)
       token.workers[worker] = true
@@ -474,15 +480,39 @@ local function run(token)
       error(failure, 0)
     end
   end
-  token.status.total = #candidates
   local initial = #candidates
+  token.status.total, token.status.parts, token.status.part = initial, CONFIG.PARTS, 0
+  emit(callbacks, "onStatus", ("Found %d scripts. Preparing %d parts..."):format(initial, CONFIG.PARTS))
+  task.wait()
+  checkpoint(token)
+  local function extractAll(process, label)
+    -- Freeze the list once. Integer boundaries cover every index exactly
+    -- once, including remainders and lists smaller than three scripts.
+    local quotient, remainder = math.floor(initial / CONFIG.PARTS), initial % CONFIG.PARTS
+    local first = 1
+    for part = 1, CONFIG.PARTS do
+      local size = quotient + (part <= remainder and 1 or 0)
+      local last = first + size - 1
+      token.status.part = part
+      token.status.partTotal = size
+      emit(callbacks, "onStatus", ("%s %d/%d: %d scripts (%d total)"):format(label, part, CONFIG.PARTS, size, initial))
+      if size > 0 then
+        extractRange(first, last, process)
+      end
+      first = last + 1
+      emit(callbacks, "onProgress", token.status.processed, initial)
+      if part < CONFIG.PARTS then
+        task.wait()
+        checkpoint(token)
+      end
+    end
+  end
   local capturedAt = os.time()
   local scriptCaptureSeconds = 0
   local decompiled, decompileFailed, sourceAttempts, decompileSeconds = 0, 0, 0, 0
   if token.decompileLocal then
-    emit(callbacks, "onStatus", "Decompiling with executor...")
     local startedAt = os.clock()
-    extractRange(1, initial, function(index)
+    extractAll(function(index)
       local item = candidates[index]
       sourceAttempts += 1
       local ok, source = timedCall(token, token.decompiler, item.instance)
@@ -493,7 +523,8 @@ local function run(token)
       elseif type(source) ~= "string" or not source:match("%S") then
         problem = "Executor returned empty or invalid source"
       else
-        local prefix = source:lower():gsub("^%s*%-%-%[%[", ""):gsub("^%s*%-%-+%s*", ""):gsub("^%s+", "")
+        local first = source:find("%S") or 1
+        local prefix = source:sub(first, first + 255):lower():gsub("^%-%-%[%[", ""):gsub("^%s*%-%-+%s*", ""):gsub("^%s+", "")
         for _, message in ipairs({
           "failed to",
           "decompilation failed",
@@ -533,12 +564,11 @@ local function run(token)
       if completed == 1 or completed % CONFIG.PROGRESS_EVERY == 0 or completed == initial then
         emit(callbacks, "onProgress", completed, initial, item.path)
       end
-    end, CONFIG.DECOMPILE_WORKERS)
+    end, "Decompiling part")
     decompileSeconds = os.clock() - startedAt
   else
-    emit(callbacks, "onStatus", "Saving raw bytecode...")
     local startedAt = os.clock()
-    extractRange(1, initial)
+    extractAll(extract, "Saving part")
     scriptCaptureSeconds = os.clock() - startedAt
     emit(callbacks, "onProgress", processed, initial)
     -- Raw mode has one small game metadata file; no source files or inventories.
