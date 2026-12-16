@@ -890,7 +890,14 @@ end
 
 -- Revisions identify the exact downloaded package, not a moving Git branch.
 local function identifyBundle(bundle)
-  if bundle.scopeVersion == 1 and bundle.ref == runtimeRef() then
+  local placeId, universeId = game.PlaceId, game.GameId
+  if
+    bundle.scopeVersion == 1
+    and bundle.ref == runtimeRef()
+    and bundle.profileId ~= "universal"
+    and bundle.placeId == placeId
+    and bundle.universeId == universeId
+  then
     return bundle
   end
   local sources = bundle.sources
@@ -909,8 +916,8 @@ local function identifyBundle(bundle)
   local player = game:GetService("Players").LocalPlayer
   local profile, reason = registry.resolve(
     catalog,
-    game.PlaceId,
-    game.GameId,
+    placeId,
+    universeId,
     { userId = player and player.UserId, username = player and player.Name },
     access,
     function(name) return game:GetService(name) end
@@ -921,6 +928,7 @@ local function identifyBundle(bundle)
   bundle.packageRevision = bundle.packageRevision or bundle.revision
   bundle.revision = scopeRevision(bundle.scopes, profile.id) or bundle.packageRevision
   bundle.profileId, bundle.scopeVersion = profile.id, bundle.scopes and 1 or nil
+  bundle.placeId, bundle.universeId = placeId, universeId
   bundle.root = BASE_URL .. bundle.revision .. "/" .. PROJECT_PATH
   bundle.ref = runtimeRef()
   return bundle

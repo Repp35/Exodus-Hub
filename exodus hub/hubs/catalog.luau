@@ -9,7 +9,16 @@ return {
     title = "Killstreak FFA",
     placeIds = { 123238318158798 },
     universeIds = { 10777546554 },
-    version = "1.1.0",
+    version = "1.1.1",
+    fingerprint = {
+      all = {
+        { service = "ReplicatedStorage", path = { "Shared", "Config" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "Shared", "Combat" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "Shared", "Kits" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "Shared", "DuelRanks" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "Shared", "HubPads" }, class = "ModuleScript" },
+      },
+    },
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Killstreak FFA carregado.",
     modules = {
