@@ -71,7 +71,7 @@ return {
   { name = "antiafk", path = "universal/anti_afk.luau", hash = "deffa0400736d72e26dfaafc0add3210c7dd532d89cf66e2c489ee129ebab427" },
   { name = "autojump", path = "universal/autojump.luau", hash = "08be72bf203d2e6c86b6a16a1def0349a47c3381158da11423c647c392502544" },
   { name = "camera", path = "universal/camera.luau", hash = "211fb891c62f05419e7b771cc92c90b3c1bb25a049af37fb42de8e6f0068a1c6" },
-  { name = "dumper", path = "universal/dumper.luau", hash = "b75a0ab0b0209e2729b638f2cb896a25b652eeb254b040910c8c0dc2de61005d" },
+  { name = "dumper", path = "universal/dumper.luau", hash = "ad3b7031331a6dc95148549b530728efd015cf5e0433359aeb56ec6b6e247dab" },
   { name = "fly", path = "universal/fly.luau", hash = "efa0971aaacc9ab39bb13398d72d7a00bdf00f9b561d0579dd032c547a09184f" },
   { name = "fov", path = "universal/fov.luau", hash = "a99d0d340be9bbfa6ed92925144a0a9391cff869a88feb8116533fd43dcaa33b" },
   { name = "fullbright", path = "universal/fullbright.luau", hash = "95e76f5bcf106c107ce25552c0ce008e75b4c59e59a20ec178588226e0232bef" },

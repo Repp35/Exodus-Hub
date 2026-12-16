@@ -6,7 +6,7 @@ local Dumper = {}
 local Options
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
-local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, PARTS = 3, MAX_CONCURRENT = 128, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
+local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, PARTS = 3, MIN_PART_SIZE = 300, PART_DELAY = 0.05, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 
 local function emit(callbacks, name, ...)
@@ -445,17 +445,13 @@ local function run(token)
     if count <= 0 then
       return
     end
-    local concurrency = math.min(count, CONFIG.MAX_CONCURRENT, math.ceil(math.sqrt(count) * 4))
-    local nextIndex, pending, failure = first, 0, nil
-    for _ = 1, concurrency do
-      pending += 1
+    -- Queue the entire batch before yielding; no rolling worker pool.
+    local pending, failure = count, nil
+    for index = first, last do
       local worker = task.defer(function()
         local success, reason = xpcall(function()
-          while nextIndex <= last and not token.cancelled and not failure do
-            local index = nextIndex
-            nextIndex += 1
+          if not token.cancelled and not failure then
             process(index)
-            checkpoint(token)
           end
         end, function(reason) return tostring(reason) end)
         if not success then
@@ -475,28 +471,32 @@ local function run(token)
     end
   end
   local initial = #candidates
-  token.status.total, token.status.parts, token.status.part = initial, CONFIG.PARTS, 0
-  emit(callbacks, "onStatus", ("Found %d scripts. Preparing %d batches..."):format(initial, CONFIG.PARTS))
+  local parts = initial == 0 and 0 or math.min(CONFIG.PARTS, math.max(1, math.floor(initial / CONFIG.MIN_PART_SIZE)))
+  token.status.total, token.status.parts, token.status.part = initial, parts, 0
+  emit(callbacks, "onStatus", ("Found %d scripts. Preparing %d batches..."):format(initial, parts))
   task.wait()
   checkpoint(token)
   local function extractAll(process, label)
-    -- Freeze the list once. Integer boundaries cover every index exactly
-    -- once, including remainders and lists smaller than three scripts.
-    local quotient, remainder = math.floor(initial / CONFIG.PARTS), initial % CONFIG.PARTS
+    if parts == 0 then
+      return
+    end
+    -- Balance up to three full batches, keeping at least 300 scripts in
+    -- each whenever enough scripts exist.
+    local quotient, remainder = math.floor(initial / parts), initial % parts
     local first = 1
-    for part = 1, CONFIG.PARTS do
+    for part = 1, parts do
       local size = quotient + (part <= remainder and 1 or 0)
       local last = first + size - 1
       token.status.part = part
       token.status.partTotal = size
-      emit(callbacks, "onStatus", ("%s %d/%d: %d scripts (%d total)"):format(label, part, CONFIG.PARTS, size, initial))
+      emit(callbacks, "onStatus", ("%s %d/%d: %d scripts (%d total)"):format(label, part, parts, size, initial))
       if size > 0 then
         extractRange(first, last, process)
       end
       first = last + 1
       emit(callbacks, "onProgress", token.status.processed, initial)
-      if part < CONFIG.PARTS then
-        task.wait()
+      if part < parts then
+        task.wait(CONFIG.PART_DELAY)
         checkpoint(token)
       end
     end
