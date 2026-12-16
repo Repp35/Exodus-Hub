@@ -331,8 +331,11 @@ local Surface = (function()
     end
     return { show = show, clear = clear, finish = finish, layer = layer }
   end
-  Surface.__contract =
-    { provides = { "setup", "create" }, requires = { Appearance = "uiappearance" }, requiresMethods = { Appearance = { "notification", "updateNotification" } } }
+  Surface.__contract = {
+    provides = { "setup", "create" },
+    requires = { Appearance = "uiappearance" },
+    requiresMethods = { Appearance = { "notification", "updateNotification" } },
+  }
   return Surface
 
 end)()
