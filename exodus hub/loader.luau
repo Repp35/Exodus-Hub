@@ -1229,15 +1229,6 @@ local function startInternal()
   if not selected then
     return false, "Loader", selectionError
   end
-  printStartup(
-    ("Exodus: %s | runtime %s | PlaceId %s | GameId %s | integração %s"):format(
-      runtimeRef(),
-      tostring(bundle.packageRevision):sub(1, 12),
-      tostring(game.PlaceId),
-      tostring(game.GameId),
-      tostring(selectedHub.id)
-    )
-  )
   local urls = buildURLs(version)
   local prepared, prepareModule, prepareError = loadModules(urls)
   if not prepared then

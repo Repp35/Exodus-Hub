@@ -1,0 +1,11 @@
+{
+  "id": "upgrade-per-kill",
+  "title": "+1 Upgrade per Kill",
+  "placeIds": [
+    111681148421900
+  ],
+  "universeIds": [
+    10776896401
+  ],
+  "version": "1.0.0"
+}

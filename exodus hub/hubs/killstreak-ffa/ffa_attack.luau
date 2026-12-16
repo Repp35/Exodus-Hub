@@ -3,8 +3,7 @@ local Attack = {}
 local native, utils, lifetime
 local scope, activation
 local lastError = -math.huge
-function Attack.reset() return native.reset() end
-function Attack.stopPvP() return utils.setConfig({ FFAAutoAttack = false, FFAAutoCrit = false, FFAAimLock = false }) end
+function Attack.reset() return utils.setConfig({ FFAAutoAttack = false, FFAAutoCrit = false, FFAAimLock = false }) end
 local function stop()
   if activation then
     activation.destroy()
@@ -16,8 +15,8 @@ local function settings()
 end
 local function activate()
   stop()
-  local attack, critical, lock = settings()
-  if not (attack or critical or lock) then
+  local attack, critical, aim = settings()
+  if not (attack or critical or aim) then
     return
   end
   activation = scope.child()
@@ -61,10 +60,10 @@ Attack.__config = {
   defaults = { FFAAutoAttack = false, FFAAutoCrit = false, FFAAimLock = false },
 }
 Attack.__contract = {
-  provides = { "setup", "teardown", "reset", "stopPvP" },
+  provides = { "setup", "teardown", "reset" },
   requires = { Native = "ffanative", Utils = "utils", Lifetime = "lifetime" },
   requiresMethods = {
-    Native = { "watch", "reset" },
+    Native = { "watch" },
     Utils = { "getConfigValue", "observeConfig", "recordError", "setConfig" },
     Lifetime = { "scope" },
   },
