@@ -1,6 +1,6 @@
 --!optimize 2
 local Native = {}
-local utils, inputMode, watcher
+local utils, watcher
 local players, world, run, input, player
 local status = { phase = "idle", frames = 0, attacks = 0, queries = 0 }
 local function finite(value) return type(value) == "number" and value == value and value > 0 and value < 1000000 end
@@ -10,7 +10,7 @@ local function numberAttribute(object, name)
   return finite(value) and value or nil
 end
 function Native.setup(deps)
-  utils, inputMode = deps.Utils, deps.InputMode
+  utils = deps.Utils
   players, world, run, input = game:GetService("Players"), workspace, game:GetService("RunService"), game:GetService("UserInputService")
   player = utils.getLocalPlayer()
   return true
@@ -97,6 +97,19 @@ function Native.watch(parentScope, getSettings)
     apis.weapons = apis.weapons or loadAPI(child(storage, "VoxelWeapons"))
     apis.input = apis.input or loadAPI(child(child(client, "Core"), "Input"))
     apis.movement = apis.movement or loadAPI(child(child(client, "Character"), "Movement"))
+  end
+  local function inputBlocked()
+    if input:GetFocusedTextBox() then
+      return true
+    end
+    local gameInput = apis.input
+    if gameInput and type(gameInput.menuOpen) == "function" then
+      local ok, blocked = pcall(gameInput.menuOpen)
+      if not ok or blocked then
+        return true
+      end
+    end
+    return player:GetAttribute("MenuOpen") == true
   end
   local function scale()
     local value = apis.config and apis.config.BLOCK
@@ -190,8 +203,7 @@ function Native.watch(parentScope, getSettings)
     jump.requested = os.clock()
     local nativeInput = apis.input
     if
-      movement
-      and nativeInput
+      nativeInput
       and nativeInput.enabled == true
       and type(nativeInput.press) == "function"
       and type(nativeInput.release) == "function"
@@ -334,66 +346,28 @@ function Native.watch(parentScope, getSettings)
   local function dispatch()
     local nativeInput = apis.input
     if
-      nativeMovement()
-      and nativeInput
-      and nativeInput.enabled == true
-      and type(nativeInput.press) == "function"
-      and type(nativeInput.release) == "function"
+      not nativeInput
+      or nativeInput.enabled ~= true
+      or type(nativeInput.press) ~= "function"
+      or type(nativeInput.release) ~= "function"
+      or inputBlocked()
     then
-      nativeInput.press("attack")
-      nativeInput.release("attack")
-      status.route = "native-input"
-      return true
+      return false
     end
-    local controller = apis.controller
-    if controller and type(controller.BeginTouch) == "function" and type(controller.EndTouch) == "function" then
-      if type(controller.IsBlocked) == "function" and controller.IsBlocked() then
-        return false
-      end
-      local began, result = pcall(controller.BeginTouch, "Attack")
-      pcall(controller.EndTouch, "Attack")
-      if began and result ~= false then
-        status.route = "controller"
-        return true
-      end
+    local pressed = pcall(nativeInput.press, "attack")
+    if not pressed then
+      return false
     end
-    if tool then
-      if not tool.Enabled then
-        return false
-      end
-      tool:Activate()
-      tool:Deactivate()
-      status.route = "tool"
-      return true
-    end
-    if not input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-      if mouseClick then
-        mouseClick()
-        status.route = "mouse"
-        return true
-      end
-      if not virtualInput then
-        local ok, service = pcall(game.GetService, game, "VirtualInputManager")
-        virtualInput = ok and service or false
-      end
-      if virtualInput then
-        local size = world.CurrentCamera.ViewportSize
-        mouseHeld = Vector2.new(size.X * 0.5, size.Y * 0.5)
-        local sent = pcall(virtualInput.SendMouseButtonEvent, virtualInput, mouseHeld.X, mouseHeld.Y, 0, true, game, 0)
-        releaseMouse()
-        if not sent then
-          virtualInput = false
-          return false
-        end
-        status.route = "virtual-mouse"
-        return true
-      end
-    end
-    return false
+    pcall(nativeInput.release, "attack")
+    status.route = "native-input"
+    return true
   end
   local function frame(dt)
     if os.clock() < token.retryAt then
       return
+    end
+    if not apis.input or not apis.movement then
+      resolveAPIs()
     end
     refreshCharacter()
     local autoAttack, critical, aimLock = getSettings()
@@ -405,8 +379,7 @@ function Native.watch(parentScope, getSettings)
       or human.Health <= 0
       or not root
       or not camera
-      or inputMode.isBlocked()
-      or player:GetAttribute("MenuOpen") == true
+      or inputBlocked()
     then
       clear()
       return
