@@ -408,7 +408,7 @@ local function getRequestFunction()
   end
   add(function(options) return { StatusCode = 200, Body = game:HttpGet(options.Url) } end)
   add(function(options) return { StatusCode = 200, Body = game:HttpGetAsync(options.Url) } end)
-  add(function(options) return { StatusCode = 200, Body = HttpService:GetAsync(options.Url) } end)
+  add(function(options) return { StatusCode = 200, Body = HttpService:GetAsync(options.Url, true, options.Headers) } end)
   local preferred, running = {}, {}
   return function(options)
     local key = options.Url:match("^https://([^/]+)") or ""
@@ -591,26 +591,33 @@ end
 local function runtimeURLs(ref, path)
   local suffix = CONFIG.REPOSITORY_NAME .. "@" .. ref .. "/" .. PROJECT_PATH .. path
   local raw = BASE_URL .. ref .. "/" .. PROJECT_PATH .. path
+  local cdn = "https://cdn.jsdelivr.net/gh/" .. suffix
   if not (validRevision(ref) and #ref == 40) then
-    raw ..= "?_=" .. HttpService:GenerateGUID(false)
+    local query = "?exodus_version=" .. HttpService:GenerateGUID(false)
+    raw ..= query
+    cdn ..= query
   end
-  return { raw, "https://cdn.jsdelivr.net/gh/" .. suffix }
+  return { raw, cdn }
 end
-local function readJSON(ref, path)
+local function readJSON(ref, path, expectedRevision)
   if type(path) ~= "string" or not path:match("^dist/[%w%-%./]+%.json$") or path:find("..", 1, true) then
     return nil, "Caminho de distribuição inválido"
   end
   local reason
   for _, url in ipairs(runtimeURLs(ref, path)) do
-    local body, err = requestSingle(url)
+    local body, err = requestSingle(url, { ["Cache-Control"] = "no-cache", Pragma = "no-cache" })
     if body then
       yieldWork()
       local ok, value = pcall(HttpService.JSONDecode, HttpService, body)
       if ok and type(value) == "table" then
-        yieldWork()
-        return value
+        if not expectedRevision or value.revision == expectedRevision then
+          yieldWork()
+          return value
+        end
+        err = "Runtime recebido não corresponde ao índice atualizado"
+      else
+        err = "JSON de distribuição inválido"
       end
-      err = "JSON de distribuição inválido"
     end
     reason = err
   end
@@ -642,41 +649,57 @@ local function fetchRuntime(cached)
   if preparedBundle and preparedBundle.scopeVersion == 1 and preparedBundle.ref == runtimeRef() then
     cached = preparedBundle
   end
-  local commit = resolveCommit()
-  local immutable = validRevision(commit) and #commit == 40
-  if cached and cached.scopeVersion == 1 and immutable and cached.checkedCommit == commit and cached.ref == runtimeRef() then
+  local ref = runtimeRef()
+  local immutable = validRevision(ref) and #ref == 40
+  if cached and cached.scopeVersion == 1 and immutable and cached.checkedCommit == ref and cached.ref == ref then
     return cached
   end
-  if cached and cached.scopeVersion == 1 then
-    local index, reason = readJSON(commit, CONFIG.INDEX_PATH)
-    if not index or index.version ~= 1 then
-      return nil, reason or "Índice do runtime inválido"
+  -- A mutable branch's fresh index decides the published version. The Atom feed
+  -- only supplies an immutable download URL; an old feed cannot freeze updates.
+  local commit, reason
+  for attempt = 1, 2 do
+    local index, indexError = readJSON(ref, CONFIG.INDEX_PATH)
+    if not index or index.version ~= 1 or not validRevision(index.revision) then
+      return nil, indexError or "Índice do runtime inválido"
     end
-    local revision = scopeRevision(index.scopes, cached.profileId)
-    if revision == cached.revision then
-      cached.checkedCommit = commit
-      return cached
+    if cached and cached.scopeVersion == 1 and cached.ref == ref then
+      local revision = scopeRevision(index.scopes, cached.profileId)
+      if revision and revision == cached.revision then
+        cached.checkedRevision = index.revision
+        return cached
+      end
     end
-  end
-  local bundle, reason = readJSON(commit, CONFIG.BUNDLE_PATH)
-  if not bundle then
-    return nil, reason
-  end
-  if bundle.version ~= 1 or type(bundle.sources) ~= "table" or not validRevision(bundle.revision) then
-    return nil, "Runtime inválido"
-  end
-  for path, source in pairs(bundle.sources) do
-    if type(path) ~= "string" or type(source) ~= "string" then
-      return nil, "Fonte inválida no runtime"
+    commit = commit or resolveCommit()
+    local bundle, bundleError = readJSON(commit, CONFIG.BUNDLE_PATH, index.revision)
+    if not bundle and commit ~= ref then
+      bundle, bundleError = readJSON(ref, CONFIG.BUNDLE_PATH, index.revision)
     end
-  end
-  for _, path in ipairs({ CONFIG.REGISTRY_PATH, CONFIG.ACCESS_PATH, CONFIG.CATALOG_PATH, CONFIG.MANIFEST_PATH, CONFIG.ENTRY_POINT }) do
-    if type(bundle.sources[path]) ~= "string" then
-      return nil, "Fonte ausente: " .. path
+    if bundle then
+      if bundle.version ~= 1 or type(bundle.sources) ~= "table" then
+        return nil, "Runtime inválido"
+      end
+      for path, source in pairs(bundle.sources) do
+        if type(path) ~= "string" or type(source) ~= "string" then
+          return nil, "Fonte inválida no runtime"
+        end
+      end
+      for _, path in ipairs({ CONFIG.REGISTRY_PATH, CONFIG.ACCESS_PATH, CONFIG.CATALOG_PATH, CONFIG.MANIFEST_PATH, CONFIG.ENTRY_POINT }) do
+        if type(bundle.sources[path]) ~= "string" then
+          return nil, "Fonte ausente: " .. path
+        end
+      end
+      bundle.commit, bundle.checkedCommit, bundle.checkedRevision = commit, immutable and ref or nil, index.revision
+      return bundle
     end
+    reason = bundleError
+    -- Publication may advance between the index and archive requests. Refresh
+    -- their pair once instead of accepting an older archive as the latest.
+    if immutable or attempt == 2 then
+      break
+    end
+    commit = nil
   end
-  bundle.commit, bundle.checkedCommit = commit, commit
-  return bundle
+  return nil, reason
 end
 
 -- registry
@@ -1206,6 +1229,15 @@ local function startInternal()
   if not selected then
     return false, "Loader", selectionError
   end
+  printStartup(
+    ("Exodus: %s | runtime %s | PlaceId %s | GameId %s | integração %s"):format(
+      runtimeRef(),
+      tostring(bundle.packageRevision):sub(1, 12),
+      tostring(game.PlaceId),
+      tostring(game.GameId),
+      tostring(selectedHub.id)
+    )
+  )
   local urls = buildURLs(version)
   local prepared, prepareModule, prepareError = loadModules(urls)
   if not prepared then
