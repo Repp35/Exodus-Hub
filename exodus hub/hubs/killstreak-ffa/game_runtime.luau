@@ -6,7 +6,7 @@ function Runtime.createAPI(loaded)
   return {
     getUIConfig = function() return loaded.gameui.definition end,
     resetState = loaded.ffaattack.reset,
-    controls = { onStopPvP = loaded.ffaattack.reset },
+    controls = { onStopPvP = loaded.ffaattack.stopPvP },
   }
 end
 Runtime.__contract = { provides = { "setup", "bind", "createAPI" }, requires = {} }

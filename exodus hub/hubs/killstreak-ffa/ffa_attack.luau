@@ -3,17 +3,21 @@ local Attack = {}
 local native, utils, lifetime
 local scope, activation
 local lastError = -math.huge
-function Attack.reset() return utils.setConfig({ FFAAutoAttack = false, FFAAutoCrit = false }) end
+function Attack.reset() return native.reset() end
+function Attack.stopPvP() return utils.setConfig({ FFAAutoAttack = false, FFAAutoCrit = false, FFAAimLock = false }) end
 local function stop()
   if activation then
     activation.destroy()
     activation = nil
   end
 end
-local function settings() return utils.getConfigValue("FFAAutoAttack") == true, utils.getConfigValue("FFAAutoCrit") == true end
+local function settings()
+  return utils.getConfigValue("FFAAutoAttack") == true, utils.getConfigValue("FFAAutoCrit") == true, utils.getConfigValue("FFAAimLock") == true
+end
 local function activate()
   stop()
-  if utils.getConfigValue("FFAAutoAttack") ~= true and utils.getConfigValue("FFAAutoCrit") ~= true then
+  local attack, critical, lock = settings()
+  if not (attack or critical or lock) then
     return
   end
   activation = scope.child()
@@ -37,7 +41,7 @@ function Attack.setup(deps)
   native, utils, lifetime = deps.Native, deps.Utils, deps.Lifetime
   scope = lifetime.scope()
   scope.add(utils.observeConfig(function(changes)
-    if changes.FFAAutoAttack ~= nil or changes.FFAAutoCrit ~= nil then
+    if changes.FFAAutoAttack ~= nil or changes.FFAAutoCrit ~= nil or changes.FFAAimLock ~= nil then
       activate()
     end
   end))
@@ -52,12 +56,15 @@ function Attack.teardown()
   end
   return true
 end
-Attack.__config = { schema = { FFAAutoAttack = "boolean", FFAAutoCrit = "boolean" }, defaults = { FFAAutoAttack = false, FFAAutoCrit = false } }
+Attack.__config = {
+  schema = { FFAAutoAttack = "boolean", FFAAutoCrit = "boolean", FFAAimLock = "boolean" },
+  defaults = { FFAAutoAttack = false, FFAAutoCrit = false, FFAAimLock = false },
+}
 Attack.__contract = {
-  provides = { "setup", "teardown", "reset" },
+  provides = { "setup", "teardown", "reset", "stopPvP" },
   requires = { Native = "ffanative", Utils = "utils", Lifetime = "lifetime" },
   requiresMethods = {
-    Native = { "watch" },
+    Native = { "watch", "reset" },
     Utils = { "getConfigValue", "observeConfig", "recordError", "setConfig" },
     Lifetime = { "scope" },
   },
