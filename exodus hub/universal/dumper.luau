@@ -98,32 +98,53 @@ local function stopResources(token)
 end
 local function makeSave(token)
   local folders = {}
+  local function ensureFolder(directory)
+    local current = ""
+    for part in directory:gmatch("[^/]+") do
+      current = current == "" and part or current .. "/" .. part
+      while folders[current] == false do
+        if token.cancelled then
+          return false, "Dump canceled"
+        end
+        task.wait()
+      end
+      if token.cancelled then
+        return false, "Dump canceled"
+      end
+      if not folders[current] then
+        -- Reserve the folder before a filesystem API can yield. Every batch
+        -- shares this cache and writes to the same directory tree.
+        folders[current] = false
+        local ok, exists = false, false
+        if type(isfolder) == "function" then
+          ok, exists = pcall(isfolder, current)
+        end
+        if not ok or not exists then
+          local made, reason = pcall(makefolder, current)
+          if not made then
+            folders[current] = nil
+            return false, tostring(reason)
+          end
+        end
+        folders[current] = true
+      end
+    end
+    return true
+  end
   return function(path, content)
+    local directory = path:match("^(.*)/[^/]+$")
+    if not directory then
+      return false, "Invalid output path"
+    end
+    local ready, reason = ensureFolder(directory)
+    if not ready then
+      return false, reason
+    end
     if token.cancelled then
       return false, "Dump canceled"
     end
-    local directory = path:match("^(.*)/[^/]+$") or path
-    if not folders[directory] then
-      local current = ""
-      for part in directory:gmatch("[^/]+") do
-        current = current == "" and part or current .. "/" .. part
-        if not folders[current] then
-          local ok, exists = false, false
-          if type(isfolder) == "function" then
-            ok, exists = pcall(isfolder, current)
-          end
-          if not ok or not exists then
-            local made, reason = pcall(makefolder, current)
-            if not made then
-              return false, tostring(reason)
-            end
-          end
-          folders[current] = true
-        end
-      end
-    end
     return pcall(writefile, path, content)
-  end
+  end, ensureFolder
 end
 local function nextFolder(name)
   local base = CONFIG.PREFIX .. "_" .. filename(name)
@@ -171,7 +192,7 @@ local function run(token)
     error("writefile and makefolder are required", 0)
   end
   local lookup = environment()
-  local save = makeSave(token)
+  local save, ensureFolder = makeSave(token)
   local callbacks = token.callbacks
   local function requiredSave(path, content)
     local ok, reason = save(path, content)
@@ -182,35 +203,15 @@ local function run(token)
   local gameName = originalGameName(token, lookup)
   local base = nextFolder(gameName)
   token.status.folder = base
-  -- Compare exact contents, not instance identities or filenames. A pending
-  -- entry reserves its content while an executor's filesystem call yields.
-  local uniqueContents = {}
+  local ready, folderError = ensureFolder(base)
+  if not ready then
+    error("Cannot create " .. base .. ": " .. tostring(folderError), 0)
+  end
+  -- Keep one file per script instance, even when contents are identical.
+  -- Batch boundaries never participate in output paths.
   local duplicates = 0
-  local function saveUnique(relative, content)
-    while uniqueContents[content] == false do
-      if token.cancelled then
-        return false, "Dump canceled"
-      end
-      task.wait()
-    end
-    if token.cancelled then
-      return false, "Dump canceled"
-    end
-    local existing = uniqueContents[content]
-    if existing then
-      duplicates += 1
-      token.status.duplicates = duplicates
-      return true, existing, true
-    end
-    uniqueContents[content] = false
-    local called, written, reason = pcall(save, base .. "/" .. relative, content)
-    if not called or not written then
-      -- Let another copy retry if the first write failed.
-      uniqueContents[content] = nil
-      return false, called and reason or written
-    end
-    uniqueContents[content] = relative
-    return true, relative, false
+  local function saveScript(relative, content)
+    return save(base .. "/" .. relative, content)
   end
   local catalog, candidates, ids, discoveryErrors = {}, {}, {}, {}
   local observing = true
@@ -409,19 +410,13 @@ local function run(token)
       local name = ("%s__%s_%06d.bin"):format(filename(item.name), item.class, item.id)
       local relative = "bytecode/" .. (folder == "" and name or folder .. "/" .. name)
       -- Exact binary API result. No headers, encoding, decompression or source reconstruction.
-      local written, result, duplicate = saveUnique(relative, bytes)
+      local written, reason = saveScript(relative, bytes)
       entry.bytes, entry.method, entry.file = #bytes, method, relative
       if written then
-        entry.file = result
-        if duplicate then
-          entry.status = "duplicate"
-        else
-          saved += 1
-          entry.status = "saved"
-        end
-        item.bytecode = { file = result, bytes = #bytes, method = method }
+        saved += 1
+        entry.status = "saved"
+        item.bytecode = { file = relative, bytes = #bytes, method = method }
       else
-        local reason = result
         failed += 1
         entry.status, entry.error = "write_error", tostring(reason)
         errors[#errors + 1] = "[WRITE_ERROR] " .. line(item.path) .. " | " .. line(reason)
@@ -482,7 +477,7 @@ local function run(token)
   end
   local initial = #candidates
   token.status.total, token.status.parts, token.status.part = initial, CONFIG.PARTS, 0
-  emit(callbacks, "onStatus", ("Found %d scripts. Preparing %d parts..."):format(initial, CONFIG.PARTS))
+  emit(callbacks, "onStatus", ("Found %d scripts. Preparing %d batches..."):format(initial, CONFIG.PARTS))
   task.wait()
   checkpoint(token)
   local function extractAll(process, label)
@@ -544,11 +539,9 @@ local function run(token)
         local folder = folderFor(item)
         local name = ("%s__%s_%06d.luau"):format(filename(item.name), item.class, item.id)
         local relative = "scripts/" .. (folder == "" and name or folder .. "/" .. name)
-        local written, reason, duplicate = saveUnique(relative, source)
+        local written, reason = saveScript(relative, source)
         if written then
-          if not duplicate then
-            decompiled += 1
-          end
+          decompiled += 1
         else
           problem = "Cannot save source: " .. tostring(reason)
         end
@@ -558,17 +551,17 @@ local function run(token)
         errors[#errors + 1] = "[DECOMPILE_ERROR] " .. line(item.path) .. " | " .. line(problem)
       end
       token.status.decompiled, token.status.decompileFailed = decompiled, decompileFailed
-      local completed = decompiled + decompileFailed + duplicates
+      local completed = decompiled + decompileFailed
       token.status.processed = completed
       token.status.saved, token.status.failed = decompiled, decompileFailed
       if completed == 1 or completed % CONFIG.PROGRESS_EVERY == 0 or completed == initial then
         emit(callbacks, "onProgress", completed, initial, item.path)
       end
-    end, "Decompiling part")
+    end, "Decompiling batch")
     decompileSeconds = os.clock() - startedAt
   else
     local startedAt = os.clock()
-    extractAll(extract, "Saving part")
+    extractAll(extract, "Saving batch")
     scriptCaptureSeconds = os.clock() - startedAt
     emit(callbacks, "onProgress", processed, initial)
     -- Raw mode has one small game metadata file; no source files or inventories.
