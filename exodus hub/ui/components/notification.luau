@@ -79,8 +79,19 @@ function Notification.create(context)
     sequence += 1
     local id = options.id or sequence
     dismiss(id)
+    local duration = context.deps.Surface.duration(options.duration, 5)
     while #order >= 3 do
-      dismiss(order[#order])
+      local victim
+      for index = #order, 1, -1 do
+        if not cards[order[index]].manual then
+          victim = order[index]
+          break
+        end
+      end
+      if not victim then
+        break
+      end
+      dismiss(victim)
     end
     local text, plain, rich = render(options.segments or message)
     local width = math.max(1, math.min(286, context.viewport().X - 28))
@@ -155,38 +166,42 @@ function Notification.create(context)
       TextSize = 20,
       ZIndex = 113,
     }, root)
-    cards[id] = { Root = root, scope = owner, plain = plain }
+    cards[id] = { Root = root, scope = owner, plain = plain, manual = duration == false }
     table.insert(order, 1, id)
-    owner.connect(close.Activated, function() dismiss(id) end)
-    local duration = tonumber(options.duration) or 5
-    if duration ~= duration or math.abs(duration) == math.huge then
-      duration = 5
-    end
-    duration = math.clamp(duration, 0.5, 60)
-    local timer = task.delay(context.theme.MOTION.panel.duration, function()
-      owner.forget("timer")
-      if not cards[id] or cards[id].scope ~= owner then
-        return
+    local function dismissOwned()
+      if cards[id] and cards[id].scope == owner then
+        return dismiss(id)
       end
-      local tween = game:GetService("TweenService"):Create(line, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(0, 1) })
-      owner.add(function() tween:Cancel() end)
-      owner.connect(tween.Completed, function(status)
-        if status == Enum.PlaybackState.Completed and cards[id] and cards[id].scope == owner then
+      return false
+    end
+    close.Visible = duration ~= false
+    owner.connect(close.Activated, dismissOwned)
+    if duration then
+      local timer = task.delay(context.theme.MOTION.panel.duration, function()
+        owner.forget("timer")
+        if not cards[id] or cards[id].scope ~= owner then
+          return
+        end
+        local tween = game:GetService("TweenService"):Create(line, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(0, 1) })
+        owner.add(function() tween:Cancel() end)
+        owner.connect(tween.Completed, function(status)
+          if status == Enum.PlaybackState.Completed and cards[id] and cards[id].scope == owner then
+            dismiss(id)
+          end
+        end)
+        tween:Play()
+      end)
+      owner.add("timer", function() task.cancel(timer) end)
+      local expiry = task.delay(context.theme.MOTION.panel.duration + duration, function()
+        owner.forget("expiry")
+        if cards[id] and cards[id].scope == owner then
           dismiss(id)
         end
       end)
-      tween:Play()
-    end)
-    owner.add("timer", function() task.cancel(timer) end)
-    local expiry = task.delay(context.theme.MOTION.panel.duration + duration, function()
-      owner.forget("expiry")
-      if cards[id] and cards[id].scope == owner then
-        dismiss(id)
-      end
-    end)
-    owner.add("expiry", function() task.cancel(expiry) end)
+      owner.add("expiry", function() task.cancel(expiry) end)
+    end
     reflow()
-    return { id = id, dismiss = function() return dismiss(id) end }
+    return { id = id, dismiss = dismissOwned }
   end
   scope.connect(layer:GetPropertyChangedSignal("AbsoluteSize"), reflow)
   return { show = show, dismiss = dismiss, destroy = scope.destroy }

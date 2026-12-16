@@ -8,6 +8,17 @@ function Surface.setup(deps)
   Appearance = deps.Appearance
   return true
 end
+-- false is manual lifetime; nil selects the channel default.
+function Surface.duration(value, default)
+  if value == false then
+    return false
+  end
+  local seconds = tonumber(value)
+  if not seconds or seconds ~= seconds or seconds <= 0 or seconds == math.huge then
+    seconds = default
+  end
+  return math.clamp(seconds, 0.5, 60)
+end
 function Surface.create(appearance, options)
   appearance, options = appearance or Appearance, options or {}
   local service = game:GetService("TweenService")
@@ -95,24 +106,26 @@ function Surface.create(appearance, options)
     card:SetAttribute("ExodusNotificationMessage", tostring(message))
     card:SetAttribute("ExodusNotificationKind", kind or "info")
     card:SetAttribute("ExodusNotificationExiting", false)
-    if type(duration) ~= "number" or duration ~= duration or duration <= 0 or duration == math.huge then
-      duration = 2.5
-    end
-    duration = math.clamp(duration, 0.5, 60)
+    duration = Surface.duration(duration, 2.5)
     local generation = (card:GetAttribute("ExodusNotificationGeneration") or 0) + 1
     card:SetAttribute("ExodusNotificationGeneration", generation)
-    card:SetAttribute("ExodusNotificationExpiresAt", os.clock() + entering + duration)
-    -- Arm expiration before rendering, independently of animation completion.
-    task.delay(entering + duration, function()
+    card:SetAttribute("ExodusNotificationManual", duration == false)
+    card:SetAttribute("ExodusNotificationExpiresAt", duration and os.clock() + entering + duration or nil)
+    local function dismiss()
       if card.Parent and card:GetAttribute("ExodusNotificationGeneration") == generation then
         clear(id)
+        return true
       end
-    end)
+      return false
+    end
+    if duration then
+      task.delay(entering + duration, dismiss)
+    end
     local camera = workspace.CurrentCamera
     appearance.updateNotification(card, message, kind, camera and camera.ViewportSize or Vector2.new(1920, 1080))
     card.Visible = true
     reflow()
-    return true
+    return { id = id, dismiss = dismiss }
   end
   local function finish(id)
     local parent = layer()
@@ -132,13 +145,21 @@ function Surface.create(appearance, options)
   local parent = layer()
   if parent then
     for _, card in ipairs(parent:GetChildren()) do
-      if card:IsA("CanvasGroup") and card:GetAttribute("ExodusNotificationKey") and not card:GetAttribute("ExodusNotificationExpiresAt") then
+      if
+        card:IsA("CanvasGroup")
+        and card:GetAttribute("ExodusNotificationKey")
+        and not card:GetAttribute("ExodusNotificationExpiresAt")
+        and not card:GetAttribute("ExodusNotificationManual")
+      then
         card:Destroy()
       end
     end
   end
   return { show = show, clear = clear, finish = finish, layer = layer }
 end
-Surface.__contract =
-  { provides = { "setup", "create" }, requires = { Appearance = "uiappearance" }, requiresMethods = { Appearance = { "notification", "updateNotification" } } }
+Surface.__contract = {
+  provides = { "setup", "create", "duration" },
+  requires = { Appearance = "uiappearance" },
+  requiresMethods = { Appearance = { "notification", "updateNotification" } },
+}
 return Surface

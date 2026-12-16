@@ -33,12 +33,12 @@ function Actions.create(context)
   end
   local function persistent(message, kind, duration)
     if scope.alive then
-      context.persistent(message, "dumper", kind, duration or 5)
+      context.persistent(message, "dumper", kind, duration)
     end
   end
   local function dumpProgress(message)
     if Dumper.isRunning() then
-      persistent(message, "info", 5)
+      persistent(message, "info", false)
     end
   end
   local function invoke(name, ...)

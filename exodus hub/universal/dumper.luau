@@ -6,7 +6,8 @@ local Dumper = {}
 local Options
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
-local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10, PARTS = 3, MIN_PART_SIZE = 300, PART_DELAY = 0.05, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
+local CONFIG =
+  { PREFIX = "SrcDump", API_TIMEOUT = 10, PARTS = 3, MIN_PART_SIZE = 300, PART_DELAY = 0.05, CONCURRENT = 20, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 
 local function emit(callbacks, name, ...)
@@ -83,6 +84,41 @@ local function timedCall(token, fn, ...)
   end
   return success, result
 end
+local function optimizeGraphics(token)
+  local service = game:GetService("RunService")
+  local read, previous = pcall(function() return service:Is3dRenderingEnabled() end)
+  if not read or type(previous) ~= "boolean" then
+    previous = true
+  end
+  local disabled = pcall(function() service:Set3dRenderingEnabled(false) end)
+  if disabled then
+    token.restoreGraphics[#token.restoreGraphics + 1] = function() service:Set3dRenderingEnabled(previous) end
+    return
+  end
+  -- If rendering control is unavailable, reduce purely visual effects instead.
+  local function suppress(object, property)
+    local ok, original = pcall(function() return object[property] end)
+    if not ok or original ~= true then
+      return
+    end
+    if pcall(function() object[property] = false end) then
+      token.restoreGraphics[#token.restoreGraphics + 1] = function()
+        if object[property] == false then
+          object[property] = original
+        end
+      end
+    end
+  end
+  local lighting = game:GetService("Lighting")
+  suppress(lighting, "GlobalShadows")
+  for _, root in ipairs({ lighting, workspace.CurrentCamera }) do
+    for _, effect in ipairs(root:GetChildren()) do
+      if effect:IsA("PostEffect") then
+        suppress(effect, "Enabled")
+      end
+    end
+  end
+end
 local function stopResources(token)
   for _, connection in ipairs(token.connections) do
     pcall(function() connection:Disconnect() end)
@@ -95,6 +131,10 @@ local function stopResources(token)
     end
   end
   table.clear(token.workers)
+  for index = #token.restoreGraphics, 1, -1 do
+    pcall(token.restoreGraphics[index])
+  end
+  table.clear(token.restoreGraphics)
 end
 local function makeSave(token)
   local folders = {}
@@ -445,29 +485,32 @@ local function run(token)
     if count <= 0 then
       return
     end
-    -- Queue the entire batch before yielding; no rolling worker pool.
-    local pending, failure = count, nil
-    for index = first, last do
-      local worker = task.defer(function()
-        local success, reason = xpcall(function()
-          if not token.cancelled and not failure then
-            process(index)
+    -- Keep the three logical parts, but bound work issued in each wave.
+    for start = first, last, CONFIG.CONCURRENT do
+      local finish = math.min(last, start + CONFIG.CONCURRENT - 1)
+      local pending, failure = finish - start + 1, nil
+      for index = start, finish do
+        local worker = task.defer(function()
+          local success, reason = xpcall(function()
+            if not token.cancelled and not failure then
+              process(index)
+            end
+          end, function(reason) return tostring(reason) end)
+          if not success then
+            failure = failure or reason
           end
-        end, function(reason) return tostring(reason) end)
-        if not success then
-          failure = failure or reason
-        end
-        token.workers[coroutine.running()] = nil
-        pending -= 1
-      end)
-      token.workers[worker] = true
-    end
-    while pending > 0 and not token.cancelled do
-      task.wait()
-    end
-    checkpoint(token)
-    if failure then
-      error(failure, 0)
+          token.workers[coroutine.running()] = nil
+          pending -= 1
+        end)
+        token.workers[worker] = true
+      end
+      while pending > 0 and not token.cancelled do
+        task.wait()
+      end
+      checkpoint(token)
+      if failure then
+        error(failure, 0)
+      end
     end
   end
   local initial = #candidates
@@ -630,6 +673,8 @@ function Dumper.start(callbacks)
   local token = {
     cancelled = false,
     decompileLocal = decompileLocal,
+    extreme = Options.get("DumperExtremeOptimization") == true,
+    restoreGraphics = {},
     decompiler = decompiler,
     callbacks = type(callbacks) == "table" and callbacks or {},
     connections = {},
@@ -651,7 +696,16 @@ function Dumper.start(callbacks)
   }
   token.status, activeToken = status, token
   task.spawn(function()
-    local ok, result = xpcall(function() return run(token) end, function(reason) return debug.traceback(tostring(reason), 2) end)
+    local ok, result = xpcall(function()
+      if token.extreme then
+        emit(token.callbacks, "onStatus", "Optimizing rendering...")
+        checkpoint(token)
+        optimizeGraphics(token)
+        task.wait()
+        checkpoint(token)
+      end
+      return run(token)
+    end, function(reason) return debug.traceback(tostring(reason), 2) end)
     stopResources(token)
     if activeToken ~= token then
       return
@@ -679,8 +733,8 @@ function Dumper.isRunning() return activeToken ~= nil end
 function Dumper.getStatus() return table.clone(status) end
 function Dumper.teardown() return Dumper.stop() end
 Dumper.__config = {
-  schema = { DumperDecompileLocal = "boolean" },
-  defaults = { DumperDecompileLocal = false },
+  schema = { DumperDecompileLocal = "boolean", DumperExtremeOptimization = "boolean" },
+  defaults = { DumperDecompileLocal = false, DumperExtremeOptimization = true },
 }
 Dumper.__contract = {
   access = { default = "tooling.execute" },

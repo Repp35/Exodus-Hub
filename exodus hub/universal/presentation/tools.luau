@@ -27,6 +27,13 @@ Section.definition = {
       parentKey = "DumperSettingsExpanded",
     },
     {
+      kind = "toggle",
+      title = "Otimização extrema",
+      description = "Suspende a renderização 3D durante o dump, sem pausar a física.",
+      key = "DumperExtremeOptimization",
+      parentKey = "DumperSettingsExpanded",
+    },
+    {
       kind = "click",
       title = "Iniciar dump",
       description = "Salva somente o formato selecionado.",

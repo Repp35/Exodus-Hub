@@ -42,8 +42,8 @@ local __part_uinotificationview = (function()
     local layer, show, clear = surface.layer, surface.show, surface.clear
     local owned = {}
     context.scope.add(function()
-      for id in pairs(owned) do
-        clear(id)
+      for _, handle in pairs(owned) do
+        handle.dismiss()
       end
       table.clear(owned)
     end)
@@ -60,19 +60,19 @@ local __part_uinotificationview = (function()
       end
       local shown = show(message, id, kind, duration)
       if shown then
-        owned[id] = true
+        owned[id] = shown
       end
       return shown
     end
-    local function toast(message, important, event)
+    local function toast(message, important, event, duration)
       event = important and { category = "critical" } or event or { category = "interaction" }
       if not Policy.shouldShow(Utils.getConfig(), UIState.desktop, event) then
         return false
       end
       local off = tostring(message):find(" Off", 1, true)
-      local shown = show(message, "toast", important and "critical" or (off and "warning" or "info"), 2.5)
+      local shown = show(message, "toast", important and "critical" or (off and "warning" or "info"), duration)
       if shown then
-        owned.toast = true
+        owned.toast = shown
       end
       return shown
     end
