@@ -40,18 +40,18 @@ local __part_uinotificationview = (function()
     local surface = context.deps.Surface.create(Appearance)
     local function key(value) return tostring(value or "general"):gsub("[^%w_%-]", "_") end
     local layer, show, clear = surface.layer, surface.show, surface.clear
-    local indefinite = {}
+    local owned = {}
     context.scope.add(function()
-      for id in pairs(indefinite) do
+      for id in pairs(owned) do
         clear(id)
       end
-      table.clear(indefinite)
+      table.clear(owned)
     end)
     local function persistent(message, id, kind, duration)
       id = key(id or message)
       local category = kind == "critical" and "critical" or "system"
       if not Policy.shouldShow(Utils.getConfig(), UIState.desktop, { category = category, topic = id }) then
-        indefinite[id] = nil
+        owned[id] = nil
         clear(id)
         return false
       end
@@ -60,7 +60,7 @@ local __part_uinotificationview = (function()
       end
       local shown = show(message, id, kind, duration)
       if shown then
-        indefinite[id] = duration <= 0 or nil
+        owned[id] = true
       end
       return shown
     end
@@ -70,7 +70,11 @@ local __part_uinotificationview = (function()
         return false
       end
       local off = tostring(message):find(" Off", 1, true)
-      return show(message, "toast", important and "critical" or (off and "warning" or "info"), 2.5)
+      local shown = show(message, "toast", important and "critical" or (off and "warning" or "info"), 2.5)
+      if shown then
+        owned.toast = true
+      end
+      return shown
     end
     local root = layer()
     if root then

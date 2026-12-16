@@ -262,12 +262,15 @@ local Surface = (function()
       local generation = (card:GetAttribute("ExodusNotificationGeneration") or 0) + 1
       card:SetAttribute("ExodusNotificationGeneration", generation)
       card:SetAttribute("ExodusNotificationExiting", true)
-      return animate(card, { GroupTransparency = 1, Position = card.Position + UDim2.fromOffset(0, 12) }, function()
+      local function remove()
         if card.Parent and card:GetAttribute("ExodusNotificationGeneration") == generation then
           card:Destroy()
           reflow()
         end
-      end)
+      end
+      -- A canceled tween must not prevent the card from being destroyed.
+      task.delay(entering + 0.1, remove)
+      return animate(card, { GroupTransparency = 1, Position = card.Position + UDim2.fromOffset(0, 12) }, remove)
     end
     local function show(message, id, kind, duration)
       local parent = layer()
@@ -284,22 +287,23 @@ local Surface = (function()
       card:SetAttribute("ExodusNotificationMessage", tostring(message))
       card:SetAttribute("ExodusNotificationKind", kind or "info")
       card:SetAttribute("ExodusNotificationExiting", false)
-      local camera = workspace.CurrentCamera
-      appearance.updateNotification(card, message, kind, camera and camera.ViewportSize or Vector2.new(1920, 1080))
-      local generation = (card:GetAttribute("ExodusNotificationGeneration") or 0) + 1
-      card:SetAttribute("ExodusNotificationGeneration", generation)
-      card.Visible = true
-      reflow()
-      if duration == nil then
+      if type(duration) ~= "number" or duration ~= duration or duration <= 0 or duration == math.huge then
         duration = 2.5
       end
-      if duration > 0 then
-        task.delay(entering + duration, function()
-          if card.Parent and card:GetAttribute("ExodusNotificationGeneration") == generation then
-            clear(id)
-          end
-        end)
-      end
+      duration = math.clamp(duration, 0.5, 60)
+      local generation = (card:GetAttribute("ExodusNotificationGeneration") or 0) + 1
+      card:SetAttribute("ExodusNotificationGeneration", generation)
+      card:SetAttribute("ExodusNotificationExpiresAt", os.clock() + entering + duration)
+      -- Arm expiration before rendering, independently of animation completion.
+      task.delay(entering + duration, function()
+        if card.Parent and card:GetAttribute("ExodusNotificationGeneration") == generation then
+          clear(id)
+        end
+      end)
+      local camera = workspace.CurrentCamera
+      appearance.updateNotification(card, message, kind, camera and camera.ViewportSize or Vector2.new(1920, 1080))
+      card.Visible = true
+      reflow()
       return true
     end
     local function finish(id)
@@ -316,13 +320,19 @@ local Surface = (function()
         end
       end
     end
+    -- Remove cards left behind by earlier versions without an expiration.
+    local parent = layer()
+    if parent then
+      for _, card in ipairs(parent:GetChildren()) do
+        if card:IsA("CanvasGroup") and card:GetAttribute("ExodusNotificationKey") and not card:GetAttribute("ExodusNotificationExpiresAt") then
+          card:Destroy()
+        end
+      end
+    end
     return { show = show, clear = clear, finish = finish, layer = layer }
   end
-  Surface.__contract = {
-    provides = { "setup", "create" },
-    requires = { Appearance = "uiappearance" },
-    requiresMethods = { Appearance = { "notification", "updateNotification" } },
-  }
+  Surface.__contract =
+    { provides = { "setup", "create" }, requires = { Appearance = "uiappearance" }, requiresMethods = { Appearance = { "notification", "updateNotification" } } }
   return Surface
 
 end)()

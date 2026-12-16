@@ -33,7 +33,12 @@ function Actions.create(context)
   end
   local function persistent(message, kind, duration)
     if scope.alive then
-      context.persistent(message, "dumper", kind, duration or 0)
+      context.persistent(message, "dumper", kind, duration or 5)
+    end
+  end
+  local function dumpProgress(message)
+    if Dumper.isRunning() then
+      persistent(message, "info", 5)
     end
   end
   local function invoke(name, ...)
@@ -76,13 +81,12 @@ function Actions.create(context)
     context.rebuild(true)
   end
   callbacks.dumper = function()
-    persistent("Dumping...", "info")
     if Dumper.isRunning() then
       return
     end
     local accepted, reason = Dumper.start({
-      onStatus = function(message) persistent(tostring(message), "info") end,
-      onProgress = function(processed, total) persistent(("Dumping... %d/%d"):format(processed, total), "info") end,
+      onStatus = function(message) dumpProgress(tostring(message)) end,
+      onProgress = function(processed, total) dumpProgress(("Dumping... %d/%d"):format(processed, total)) end,
       onComplete = function(result)
         local message
         if result.decompileLocal then

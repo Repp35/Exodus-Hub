@@ -49,6 +49,7 @@ function Notification.create(context)
     cards[id] = nil
     table.remove(order, table.find(order, id))
     card.scope.remove("timer")
+    card.scope.remove("expiry")
     context.twPlay(card.Root, "panel", {
       Position = UDim2.new(1, card.Root.Size.X.Offset + 16, 1, card.Root.Position.Y.Offset),
       GroupTransparency = 1,
@@ -177,6 +178,13 @@ function Notification.create(context)
       tween:Play()
     end)
     owner.add("timer", function() task.cancel(timer) end)
+    local expiry = task.delay(context.theme.MOTION.panel.duration + duration, function()
+      owner.forget("expiry")
+      if cards[id] and cards[id].scope == owner then
+        dismiss(id)
+      end
+    end)
+    owner.add("expiry", function() task.cancel(expiry) end)
     reflow()
     return { id = id, dismiss = function() return dismiss(id) end }
   end
