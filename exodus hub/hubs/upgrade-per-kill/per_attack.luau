@@ -2,7 +2,6 @@
 local Attack = {}
 local native, utils, lifetime
 local scope, activation
-local lastError = -math.huge
 function Attack.reset() return utils.setConfig({ PERAutoAttack = false, PERAutoCrit = false, PERAimLock = false }) end
 local function stop()
   if activation then
@@ -20,21 +19,10 @@ local function activate()
     return
   end
   activation = scope.child()
-  local current = activation
-  local function connect()
-    if not current.alive then
-      return
-    end
-    local connected, reason = native.watch(current, settings)
-    if not connected then
-      if os.clock() - lastError >= 5 then
-        lastError = os.clock()
-        utils.recordError("upgrade-per-kill.native", tostring(reason))
-      end
-      current.delay(1, connect)
-    end
+  local connected, reason = native.watch(activation, settings)
+  if not connected then
+    utils.recordError("upgrade-per-kill.native", tostring(reason))
   end
-  current.defer(connect)
 end
 function Attack.setup(deps)
   native, utils, lifetime = deps.Native, deps.Utils, deps.Lifetime
