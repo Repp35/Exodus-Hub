@@ -144,7 +144,8 @@ local function makeSave(token)
       return false, "Dump canceled"
     end
     return pcall(writefile, path, content)
-  end, ensureFolder
+  end,
+    ensureFolder
 end
 local function nextFolder(name)
   local base = CONFIG.PREFIX .. "_" .. filename(name)
@@ -210,9 +211,7 @@ local function run(token)
   -- Keep one file per script instance, even when contents are identical.
   -- Batch boundaries never participate in output paths.
   local duplicates = 0
-  local function saveScript(relative, content)
-    return save(base .. "/" .. relative, content)
-  end
+  local function saveScript(relative, content) return save(base .. "/" .. relative, content) end
   local catalog, candidates, ids, discoveryErrors = {}, {}, {}, {}
   local observing = true
   local gameRoots, eligibility = {}, {}
