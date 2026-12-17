@@ -215,7 +215,6 @@ local Surface = (function()
     appearance, options = appearance or Appearance, options or {}
     local service = game:GetService("TweenService")
     local entering = 0.32
-    local minimumVisible = 0.75
     local function layer()
       local player = game:GetService("Players").LocalPlayer
       local parent = player and player:FindFirstChildOfClass("PlayerGui")
@@ -341,7 +340,7 @@ local Surface = (function()
       local card = parent and parent:FindFirstChild("Notification_" .. key(id))
       if card then
         local generation = card:GetAttribute("ExodusNotificationGeneration")
-        local remaining = (card:GetAttribute("ExodusNotificationEnteredAt") or os.clock()) + minimumVisible - os.clock()
+        local remaining = (card:GetAttribute("ExodusNotificationEnteredAt") or 0) - os.clock()
         if remaining > 0 then
           task.wait(remaining)
         end
