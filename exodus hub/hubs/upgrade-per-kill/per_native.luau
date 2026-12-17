@@ -6,8 +6,11 @@ local CONFIG = {
   QUERY_INTERVAL = 0.05,
   AIM_REACH_MULTIPLIER = 1.25,
   OUTSIDE_GRACE = 1,
-  TURN_SPEED = 1080,
-  SMOOTHING = 52,
+  RECENT_ATTACKER_WINDOW = 0.85,
+  NEAR_TURN_SPEED = 1200,
+  FAR_TURN_SPEED = 600,
+  NEAR_SMOOTHING = 60,
+  FAR_SMOOTHING = 22,
   RETRY_INTERVAL = 1,
 }
 
@@ -41,6 +44,7 @@ function Native.watch(parentScope, getSettings)
   local healState = { lastDamageAt = -math.huge, damage = 0, nextUse = 0, lastUse = -math.huge }
   local pendingHeal, pendingDamage
   local threats = {}
+  local recentAttacker, recentAttackAt = nil, -math.huge
   local resolving, nextResolve = false, 0
 
   local function releaseJump()
@@ -75,6 +79,7 @@ function Native.watch(parentScope, getSettings)
     healState.hp, healState.health, healState.damage, healState.lastDamageAt = nil, nil, 0, -math.huge
     healState.nextEstimate = 0
     table.clear(threats)
+    recentAttacker, recentAttackAt = nil, -math.huge
     pendingDamage = nil
   end
   local function load(parent, name)
@@ -210,6 +215,7 @@ function Native.watch(parentScope, getSettings)
         end
         if best and bestScore - second >= 0.35 then
           threats[best] = { damage = threatScore(best, now) + pendingDamage.amount, at = now }
+          recentAttacker, recentAttackAt = best, now
           pendingDamage = nil
           token.nextQuery = 0
         end
@@ -273,6 +279,9 @@ function Native.watch(parentScope, getSettings)
       pitch = desiredPitch,
       angle = yawError + math.abs(desiredPitch - phys.pitch),
       attackable = attackable,
+      distance = distance,
+      reach = reach * CONFIG.AIM_REACH_MULTIPLIER,
+      recent = attackable and id == recentAttacker and os.clock() - recentAttackAt <= CONFIG.RECENT_ATTACKER_WINDOW,
       rank = (front and 0 or 2) + (attackable and 0 or 1),
       threat = attackable and threatScore(id, os.clock()) or 0,
     }
@@ -283,6 +292,9 @@ function Native.watch(parentScope, getSettings)
     end
     if not best then
       return true
+    end
+    if candidate.recent ~= best.recent then
+      return candidate.recent
     end
     local danger = candidate.threat >= 3 and candidate.threat or 0
     local previousDanger = best.threat >= 3 and best.threat or 0
@@ -510,6 +522,13 @@ function Native.watch(parentScope, getSettings)
           targetId, candidate, lastInRange = attackId, attacked, now
         end
       end
+      -- Contact already under the crosshair need not wait for the periodic scan.
+      if current and current ~= targetId then
+        local aimed = measure(current, eye, camera, phys)
+        if better(aimed, candidate, current, targetId) then
+          targetId, candidate, lastInRange = current, aimed, now
+        end
+      end
       if now >= token.nextQuery then
         candidate = choose(eye, camera, phys, current, candidate)
         token.nextQuery = now + CONFIG.QUERY_INTERVAL
@@ -519,8 +538,11 @@ function Native.watch(parentScope, getSettings)
       end
       if candidate then
         local step = math.clamp(dt, 0, 1 / 30)
-        local alpha = 1 - math.exp(-CONFIG.SMOOTHING * step)
-        local cap = CONFIG.TURN_SPEED * step
+        local distanceFactor = math.clamp(candidate.distance / candidate.reach, 0, 1)
+        local easing = CONFIG.NEAR_SMOOTHING + (CONFIG.FAR_SMOOTHING - CONFIG.NEAR_SMOOTHING) * distanceFactor
+        local speed = CONFIG.NEAR_TURN_SPEED + (CONFIG.FAR_TURN_SPEED - CONFIG.NEAR_TURN_SPEED) * distanceFactor
+        local alpha = 1 - math.exp(-easing * step)
+        local cap = speed * step
         phys.yaw += math.clamp(angleDelta(candidate.yaw, phys.yaw) * alpha, -cap, cap)
         phys.pitch = math.clamp(phys.pitch + math.clamp((candidate.pitch - phys.pitch) * alpha, -cap, cap), -90, 90)
         current = contactId(controller.computeMouseOver(views.list))
@@ -536,7 +558,7 @@ function Native.watch(parentScope, getSettings)
     else
       releaseJump()
     end
-    if not autoAttack or not current or now < token.nextAttack then
+    if not autoAttack or not current or now < token.nextAttack or (candidate and candidate.recent and current ~= candidate.id) then
       return
     end
     -- Use ordinary attack input, not the game's separate AutoClick feature.

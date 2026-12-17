@@ -242,7 +242,7 @@ return {
       { name = "gameruntime", path = "hubs/upgrade-per-kill/game_runtime.luau", hash = "9a6dff1fb79ac42e99354b7c1b595376938631405bbb24e2949cf319368eeba9" },
       { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "3e1b5b7ba95f3fcc5ff272c3a9ae50d6a81b7bd634e1cb2162ed5f7b51e702a0" },
       { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "b17de0364e96f4efc940ccc997272752e0afff5e965555e1614df8f097f363d7" },
-      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "87be4593c85ff0c0533ab89b648254b46dfa10329dbda0b176f1493c1702e175" },
+      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "f098e2131143a3923e244e3d15b00b38da2781c8ed65da296c16249b5bbaa4e8" },
     },
   },
 }
