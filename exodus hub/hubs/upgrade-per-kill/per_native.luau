@@ -60,9 +60,6 @@ function Native.watch(parentScope, getSettings)
     apis.controller = apis.controller or load(client, "Controller")
     apis.views = apis.views or load(client, "Views")
     apis.camera = apis.camera or load(client, "CameraCtl")
-    apis.auto = apis.auto or load(client, "AutoClick")
-    apis.screens = apis.screens or load(client, "Screens")
-    apis.touch = apis.touch or load(client, "Touch")
     local controller = apis.controller
     if not scope.alive then
       return
@@ -185,7 +182,7 @@ function Native.watch(parentScope, getSettings)
     if now < token.retryAt then
       return
     end
-    if not (apis.controller and apis.views and apis.config and apis.camera and apis.auto and apis.screens and apis.touch) then
+    if not (apis.controller and apis.views and apis.config and apis.camera) then
       requestResolve(now)
     end
     local controller, views, config, cameraCtl = apis.controller, apis.views, apis.config, apis.camera
@@ -259,24 +256,17 @@ function Native.watch(parentScope, getSettings)
     else
       releaseJump()
     end
-    if not autoAttack or not current or now < token.nextAttack or controller.keyDown("attack") then
+    if not autoAttack or not current or now < token.nextAttack then
       return
     end
-    -- Respect the game's native entitlement rather than changing ownership flags.
-    local auto = apis.auto
-    if not auto or type(auto.aimOwned) ~= "function" or not auto.aimOwned() then
-      status.route = "native-autoattack-unavailable"
-      return
-    end
-    local touch, screens = apis.touch, apis.screens
-    if touch and touch.active and screens and screens.settings and screens.settings.autoAttack ~= false then
-      -- The game already runs the native auto-attack on touch. Do not duplicate it.
-      status.route = "native-autoattack"
+    -- Use ordinary attack input, not the game's separate AutoClick feature.
+    -- The controller performs its own target query when consuming the input.
+    if type(controller.pressAttack) ~= "function" then
+      status.route = "missing-controller-input"
       return
     end
     token.nextAttack = now + 1 / positive(config.AUTOATTACK_CPS, 16)
     controller.pressAttack()
-    attackId = current
     status.attacks += 1
     status.attackTargetName = tostring(current)
     status.route = "controller-input"

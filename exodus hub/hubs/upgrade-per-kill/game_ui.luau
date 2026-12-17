@@ -69,7 +69,7 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "PERAutoAttack",
               shortcutKey = "PERAutoAttackKeybind",
-              description = "Ataca o alvo na mira e no alcance nativo, quando o ataque automático está disponível no jogo.",
+              description = "Ataca continuamente o alvo na mira e no alcance real, usando a função normal de ataque.",
             },
             {
               kind = "toggle",
@@ -125,7 +125,7 @@ GameUI.translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Ataca o alvo na mira e no alcance nativo, quando o ataque automático está disponível no jogo."] = "Attack the target under your aim within native reach, when auto attack is available in the game.",
+    ["Ataca continuamente o alvo na mira e no alcance real, usando a função normal de ataque."] = "Continuously attack the target under your aim and within actual reach using normal attack input.",
     ["Desliga o ataque, o crítico e o aimlock automáticos."] = "Turn off auto attack, auto critical and aimlock.",
   },
 }
