@@ -69,7 +69,7 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "FFAAutoAttack",
               shortcutKey = "FFAAutoAttackKeybind",
-              description = "Ataca somente jogadores na mira e dentro do alcance do kit quando o golpe estiver carregado.",
+              description = "Ataca jogadores e bots de combate na mira e dentro do alcance do kit quando o golpe estiver carregado.",
             },
             {
               kind = "toggle",
@@ -125,7 +125,7 @@ GameUI.translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Ataca somente jogadores na mira e dentro do alcance do kit quando o golpe estiver carregado."] = "Attack only players under your crosshair and within kit reach when the attack is fully charged.",
+    ["Ataca jogadores e bots de combate na mira e dentro do alcance do kit quando o golpe estiver carregado."] = "Attack players and combat bots under your crosshair and within kit reach when the attack is fully charged.",
     ["Desliga o ataque, o crítico e o aimlock automáticos."] = "Turn off auto attack, auto critical and aimlock.",
   },
 }

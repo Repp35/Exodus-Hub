@@ -133,12 +133,13 @@ function Native.watch(parentScope, getSettings)
       end
     end)
   end
-  local function validActor(id, value)
+  local function validActor(id, value, allowBots)
     if type(value) ~= "table" or id == apis.views.localId or value.isLocal or value.mine or value.alive ~= true or value.seen ~= true then
       return false
     end
     local userId = value.folder and value.folder:GetAttribute("UserId")
-    if not (finite(userId) and userId > 0) then
+    local kind = allowBots and value.folder and value.folder:GetAttribute("Kind")
+    if not (finite(userId) and userId > 0 or kind == "bot" or kind == "zombie") then
       return false
     end
     if not (finite(value.x) and finite(value.y) and finite(value.z)) then
@@ -146,8 +147,8 @@ function Native.watch(parentScope, getSettings)
     end
     return not (type(apis.views.teammate) == "function" and apis.views.teammate(value))
   end
-  local function contactId(contact)
-    if type(contact) == "table" and contact.kind == "entity" and validActor(contact.id, apis.views.list[contact.id]) then
+  local function contactId(contact, allowBots)
+    if type(contact) == "table" and contact.kind == "entity" and validActor(contact.id, apis.views.list[contact.id], allowBots) then
       return contact.id
     end
     return nil
@@ -186,7 +187,7 @@ function Native.watch(parentScope, getSettings)
         local contact = compute(actors, yaw, pitch)
         -- The controller consumes this exact contact during the same tick.
         controller.computeMouseOver = compute
-        local id = contactId(contact)
+        local id = contactId(contact, true)
         if id then
           controller.pressAttack()
           token.nextAttack = now + 1 / positive(apis.config.AUTOATTACK_CPS, 16)

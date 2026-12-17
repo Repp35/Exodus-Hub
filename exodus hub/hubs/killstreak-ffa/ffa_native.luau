@@ -239,10 +239,14 @@ local function entityFor(native, player)
     character
 end
 local players = game:GetService("Players")
-local function playerContact(native, eye, look)
+local function attackContact(native, eye, look)
   local kind, entity = native.interaction.pick(eye, look)
-  if kind ~= "entity" or not entity or not finite(entity.uid) or entity.uid <= 0 or entity.dead or safeZone(native, entity) then
+  if kind ~= "entity" or not entity or not finite(entity.uid) or entity.uid == 0 or entity.dead or safeZone(native, entity) then
     return nil
+  end
+  if entity.uid < 0 then
+    -- The native picker already excludes dead bots and our own summons.
+    return entity
   end
   local player = players:GetPlayerByUserId(entity.uid)
   if not player or player == native.player then
@@ -288,7 +292,7 @@ local function evaluate(native, eye, look, ownCharacter, locked, selected)
     if path.Magnitude < 0.001 then
       continue
     end
-    local contact = distance <= reach and playerContact(native, eye, path.Unit)
+    local contact = distance <= reach and attackContact(native, eye, path.Unit)
     local attackable = contact and contact.uid == entity.uid
     if not attackable then
       if distance <= reach then
@@ -490,7 +494,7 @@ function Native.watch(scope, getSettings)
       return originalTick(eye, look, ...)
     end
     -- Use the same eye, direction and pick function as the attack tick.
-    local selected = playerContact(native, eye, look)
+    local selected = attackContact(native, eye, look)
     if not selected then
       return originalTick(eye, look, ...)
     end
@@ -571,7 +575,7 @@ function Native.watch(scope, getSettings)
     local eye = Vector3.new(state.x, state.y + (state.crouching and physics.sneakEyeHeight or physics.eyeHeight), state.z)
     local camera = workspace.CurrentCamera
     local look = camera and camera.CFrame.LookVector or CFrame.fromEulerAnglesYXZ(state.pitch, state.yaw, 0).LookVector
-    local selected = playerContact(native, eye, look)
+    local selected = attackContact(native, eye, look)
     local now = os.clock()
     if aimLock and now >= token.nextAim then
       token.nextAim = now + 0.05

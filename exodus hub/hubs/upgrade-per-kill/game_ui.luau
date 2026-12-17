@@ -77,7 +77,7 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "PERAutoAttack",
               shortcutKey = "PERAutoAttackKeybind",
-              description = "Ataca somente jogadores na mira e dentro do alcance nativo do jogo.",
+              description = "Ataca jogadores e bots de combate na mira e dentro do alcance nativo do jogo.",
             },
             {
               kind = "toggle",
@@ -144,7 +144,7 @@ GameUI.translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Ataca somente jogadores na mira e dentro do alcance nativo do jogo."] = "Attack only players under your crosshair and within the game’s native reach.",
+    ["Ataca jogadores e bots de combate na mira e dentro do alcance nativo do jogo."] = "Attack players and combat bots under your crosshair and within the game’s native reach.",
     ["Desliga o ataque, o crítico, a mira e a cura automáticos."] = "Turn off auto attack, auto critical, aimlock and auto healing.",
   },
 }
