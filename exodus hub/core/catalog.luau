@@ -65,7 +65,7 @@ return {
   { name = "uilocalization", path = "ui/localization.luau", hash = "126d00ea7971847b16ba8d191e28e8bb8992cc999b498b899e936a5a263f973e" },
   { name = "uipages", path = "ui/navigation/pages.luau", hash = "ced10bc627ce42049e0ed118db6cc01db0a7f541c6e128e14a67d92ddc3b4d6a" },
   { name = "uiruntime", path = "ui/runtime.luau", hash = "99f9e83cafffc221d948c8ec3c0bec53c39dd0ec573e0182df66ba9f676347c7" },
-  { name = "uisurface", path = "ui/startup.luau", hash = "8c2bbebe6b35e781333750d5d86428f14a0e9b4fd110da2876c2b096c9751b8e" },
+  { name = "uisurface", path = "ui/startup.luau", hash = "8bcd79c5a939c10b3366eda3cb797d1f651d998f86479ca4022c2d41a197d19d" },
   { name = "uitheme", path = "ui/theme.luau", hash = "aeeb8f116e80e4770c07a9304e5c287d4cbae52722ef02ef3b21187835df8c97" },
   { name = "uikit", path = "ui/toolkit.luau", hash = "3473b1a0c64e82198e40f325023975604811fe4a68c5809927dfc8a600b7f443" },
   { name = "antiafk", path = "universal/anti_afk.luau", hash = "deffa0400736d72e26dfaafc0add3210c7dd532d89cf66e2c489ee129ebab427" },
