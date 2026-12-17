@@ -330,8 +330,8 @@ local function create(options, scope)
       BackgroundTransparency = 1,
       ZIndex = 7,
     }, parent)
-    inst("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, root)
-    inst("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 10) }, root)
+    inst("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, Theme.HEADING_GAP) }, root)
+    inst("UIPadding", { PaddingTop = UDim.new(0, Theme.HEADING_TOP), PaddingBottom = UDim.new(0, Theme.HEADING_BOTTOM) }, root)
     for index, field in ipairs({ "title", "description" }) do
       local value = definition[field]
       if type(value) == "string" and value:match("%S") then

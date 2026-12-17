@@ -183,7 +183,7 @@ function Picker.install(context)
   end
   function context.components.colorPicker(parent, definition)
     local kit, C = context.kit, context.C
-    local handle = context.control(parent, definition, definition.description and 70 or 48)
+    local handle = context.control(parent, definition, definition.description and context.Theme.CARD_H + 22 or context.Theme.CARD_H)
     context.title(handle, definition, 110, handle.Root.Size.Y.Offset)
     local swatch = context.button(handle.Root, "", { Name = "Color", Size = UDim2.fromOffset(86, 28), Position = UDim2.new(1, -100, 0.5, -14), ZIndex = 14 })
     local value

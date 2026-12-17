@@ -167,7 +167,7 @@ function Pages.create(kit, parent, definitions, context)
       ZIndex = 6,
     }, root)
     inst("UIPadding", { PaddingBottom = UDim.new(0, T.CARD_GAP) }, scroll)
-    list(scroll, T.GAP * 2)
+    list(scroll, T.BLOCK_GAP)
     page.scrolls[1] = scroll
     local keyed, pending = {}, {}
     for blockIndex, block in ipairs(pageBlocks(definition)) do
