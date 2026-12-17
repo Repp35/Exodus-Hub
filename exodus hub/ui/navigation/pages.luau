@@ -23,51 +23,68 @@ local function isExpanded(owner, read)
   return owner.definition.key ~= nil and read and read(owner.definition.key) == true or false
 end
 
+-- A navigation page can append independently laid out blocks to its own content.
+local function pageBlocks(page)
+  local result = {}
+  if not page.blocks or #(page.sections or {}) > 0 then
+    result[1] = page
+  end
+  for _, block in ipairs(page.blocks or {}) do
+    result[#result + 1] = block
+  end
+  return result
+end
+
 -- validation
 function Pages.validate(definitions, components)
   assert(type(definitions) == "table" and #definitions > 0, "UI pages must be a non-empty ordered list")
   local ids, normal = {}, 0
   for _, page in ipairs(definitions) do
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
-    assert(type(page.title) == "string" and type(page.sections) == "table", "UI page requires title and sections: " .. page.id)
-    assert(CONFIG.COLUMNS[page.columns], "UI page columns must be 1 or 2: " .. page.id)
-    assert(page.description == nil or type(page.description) == "string", "Page description must be text: " .. page.id)
+    assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
+    assert(page.blocks == nil or type(page.blocks) == "table", "Page blocks must be an ordered list")
+    assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
+    assert(page.description == nil or type(page.description) == "string", "Page description must be text")
     ids[page.id] = true
     if not page.utility then
       normal += 1
     end
-    local keys, parents = {}, {}
-    for _, section in ipairs(page.sections) do
-      assert(section.title == nil or type(section.title) == "string", "Section title must be text: " .. page.id)
-      assert(section.description == nil or type(section.description) == "string", "Section description must be text: " .. page.id)
-      assert((section.column or 1) >= 1 and (section.column or 1) <= page.columns, "Invalid column in " .. page.id)
-      for _, definition in ipairs(section.components or {}) do
-        assert(type(components[definition.kind]) == "function", "Unknown UI component: " .. tostring(definition.kind) .. " in " .. page.id)
-        if definition.key then
-          assert(not keys[definition.key], "Duplicate UI key in " .. page.id .. ": " .. definition.key)
-          keys[definition.key] = true
-        end
-        if definition.action then
-          local key = actionKey(definition.action)
-          assert(not keys[key], "Duplicate UI action in " .. page.id .. ": " .. definition.action)
-          keys[key] = true
-        end
-        local parent = parentKey(definition)
-        if parent then
-          assert(not (definition.parentKey and definition.parentAction), "UI component requires one parent")
-          parents[definition.key or definition.action and actionKey(definition.action) or definition] = parent
-          if definition.key and definition.action then
-            parents[actionKey(definition.action)] = parent
+    local pageKeys = {}
+    for _, block in ipairs(pageBlocks(page)) do
+      assert(block == page or block.blocks == nil, "Page blocks cannot contain nested blocks")
+      assert(type(block.title) == "string", "Page block requires a title: " .. page.id)
+      assert(block.description == nil or type(block.description) == "string", "Block description must be text")
+      assert(CONFIG.COLUMNS[block.columns or 1], "UI block columns must be 1 or 2: " .. page.id)
+      assert(type(block.sections) == "table", "Page block requires sections")
+      local keys, parents = {}, {}
+      for _, section in ipairs(block.sections) do
+        assert(section.title == nil or type(section.title) == "string", "Section title must be text")
+        assert(section.description == nil or type(section.description) == "string", "Section description must be text")
+        assert((section.column or 1) >= 1 and (section.column or 1) <= (block.columns or 1), "Invalid column in " .. page.id)
+        for _, definition in ipairs(section.components or {}) do
+          assert(type(components[definition.kind]) == "function", "Unknown UI component: " .. tostring(definition.kind) .. " in " .. page.id)
+          for _, key in ipairs({ definition.key or false, definition.action and actionKey(definition.action) or false }) do
+            if key then
+              assert(not pageKeys[key], "Duplicate UI key/action in " .. page.id .. ": " .. key)
+              keys[key], pageKeys[key] = true, true
+            end
+          end
+          local parent = parentKey(definition)
+          if parent then
+            assert(not (definition.parentKey and definition.parentAction), "UI component requires one parent")
+            parents[definition.key or definition.action and actionKey(definition.action) or definition] = parent
+            if definition.key and definition.action then
+              parents[actionKey(definition.action)] = parent
+            end
           end
         end
       end
-    end
-    for key, parent in pairs(parents) do
-      local visited = { [key] = true }
-      while parent do
-        assert(keys[parent] and not visited[parent], "Missing or cyclic parentKey in " .. page.id)
-        visited[parent] = true
-        parent = parents[parent]
+      for key, parent in pairs(parents) do
+        local visited = { [key] = true }
+        while parent do
+          assert(keys[parent] and not visited[parent], "Missing, cyclic or cross-block parent in " .. page.id)
+          visited[parent], parent = true, parents[parent]
+        end
       end
     end
   end
@@ -131,131 +148,161 @@ function Pages.create(kit, parent, definitions, context)
       ClipsDescendants = true,
       ZIndex = 6,
     }, parent)
-    local columnCount = context.compactColumns and 1 or definition.columns
-    local page = { Root = root, definition = definition, columns = {}, rows = {}, disclosures = {}, columnCount = columnCount }
+    local page = { Root = root, definition = definition, columns = {}, rows = {}, disclosures = {}, scrolls = {} }
     registry[definition.id] = page
     if not definition.utility then
       normal[#normal + 1] = definition.id
     end
-    local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
-    local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
-    local heading = kit.heading(root, definition, "page", columnCount > 1 and Enum.TextXAlignment.Center or nil)
-    heading.Name = "PageHeading"
-    local headingLeft = columnCount > 1 and edge or math.max(0, edge + (width - pageWidth) / 2 - T.HEADING_OUTDENT)
-    heading.Size = UDim2.fromOffset(columnCount > 1 and width or math.min(pageWidth + T.HEADING_OUTDENT - 8, frameWidth - headingLeft - 8), 0)
-    heading.Position = UDim2.fromOffset(headingLeft, 0)
-    for column = 1, columnCount do
-      local scroll = inst("ScrollingFrame", {
-        Name = "Column" .. column,
-        Size = UDim2.fromOffset(columnWidth, height),
-        Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), 0),
-        BackgroundTransparency = 1,
-        CanvasSize = UDim2.new(),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ScrollBarThickness = T.SCROLLBAR,
-        ScrollBarImageColor3 = T.COLORS.accent,
-        ScrollingDirection = Enum.ScrollingDirection.Y,
-        ClipsDescendants = true,
-        Active = true,
-        ZIndex = 6,
-      }, root)
-      inst(
-        "UIPadding",
-        { PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, T.CARD_GAP) },
-        scroll
-      )
-      list(scroll, math.max(0, T.CARD_GAP - bleed * 2))
-      page.columns[column] = scroll
-    end
-    local function layoutHeading()
-      local scale = math.max(0.01, root.AbsoluteSize.X / frameWidth)
-      local top = math.ceil(heading.AbsoluteSize.Y / scale) + 4
-      for column, scroll in ipairs(page.columns) do
-        scroll.Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
-        scroll.Size = UDim2.fromOffset(columnWidth, math.max(1, height - top))
-      end
-    end
-    lifetime.connect(heading:GetPropertyChangedSignal("AbsoluteSize"), layoutHeading)
-    lifetime.connect(root:GetPropertyChangedSignal("AbsoluteSize"), layoutHeading)
-    layoutHeading()
+    local scroll = inst("ScrollingFrame", {
+      Name = "PageScroll",
+      Size = UDim2.fromScale(1, 1),
+      BackgroundTransparency = 1,
+      CanvasSize = UDim2.new(),
+      AutomaticCanvasSize = Enum.AutomaticSize.Y,
+      ScrollBarThickness = T.SCROLLBAR,
+      ScrollBarImageColor3 = T.COLORS.accent,
+      ScrollingDirection = Enum.ScrollingDirection.Y,
+      ClipsDescendants = true,
+      Active = true,
+      ZIndex = 6,
+    }, root)
+    inst("UIPadding", { PaddingBottom = UDim.new(0, T.CARD_GAP) }, scroll)
+    list(scroll, T.GAP * 2)
+    page.scrolls[1] = scroll
     local keyed, pending = {}, {}
-    for sectionIndex, section in ipairs(definition.sections) do
-      if included(section) then
-        local sectionRoot = stack(page.columns[context.compactColumns and 1 or section.column or 1], "Section" .. sectionIndex)
-        sections[sectionRoot] = {}
-        sectionRoot.LayoutOrder = sectionIndex
-        if section.title or section.description then
-          local heading = kit.heading(sectionRoot, section, "section")
-          heading.LayoutOrder = 0
-          sections[sectionRoot].contentOnly = #(section.components or {}) == 0
+    for blockIndex, block in ipairs(pageBlocks(definition)) do
+      if included(block) then
+        local columnCount = context.compactColumns and 1 or (block.columns or 1)
+        local centeredHeading = definition.blocks ~= nil or columnCount > 1
+        local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
+        local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
+        local blockRoot = inst("Frame", {
+          Name = "Block" .. blockIndex,
+          Size = UDim2.new(1, 0, 0, 0),
+          BackgroundTransparency = 1,
+          LayoutOrder = blockIndex,
+          ZIndex = 6,
+        }, scroll)
+        local heading = kit.heading(blockRoot, block, "page", centeredHeading and Enum.TextXAlignment.Center or nil)
+        local headingLeft = centeredHeading and edge or math.max(0, edge + (width - pageWidth) / 2 - T.HEADING_OUTDENT)
+        heading.Name = "BlockHeading"
+        heading.Size = UDim2.fromOffset(centeredHeading and width or math.min(pageWidth + T.HEADING_OUTDENT - 8, frameWidth - headingLeft - 8), 0)
+        heading.Position = UDim2.fromOffset(headingLeft, 0)
+        local columns = {}
+        local function layoutBlock()
+          local scale = math.max(0.01, root.AbsoluteSize.X / frameWidth)
+          local top = math.ceil(heading.AbsoluteSize.Y / scale) + 4
+          local contentHeight = 0
+          for column, frame in ipairs(columns) do
+            frame.Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
+            if frame.Visible then
+              contentHeight = math.max(contentHeight, frame.AbsoluteSize.Y / scale)
+            end
+          end
+          blockRoot.Size = UDim2.new(1, 0, 0, top + math.ceil(contentHeight))
         end
-        for index, source in ipairs(section.components or {}) do
-          if included(source) then
-            local options = table.clone(source)
-            local row = stack(sectionRoot, "Row_" .. tostring(source.key or source.action or index), true)
-            row.LayoutOrder = index
-            local ok, handle = pcall(function()
-              if context.resolve then
-                options = context.resolve(options) or options
-              end
-              if options.kind ~= "readout" and options.kind ~= "divider" and options.kind ~= "progressBar" then
-                local caption = options.title or options.text
-                assert(type(caption) == "string" and caption:match("%S"), "Component text is missing")
-              end
-              local control = kit.Components[options.kind](row, options)
-              assert(control and control.Root and control.Root.Parent == row, "Component did not mount")
-              if options.kind ~= "readout" and (options.title or options.text) then
-                local title = control.Root:FindFirstChild("Title")
-                assert(not title or title.Text ~= "", "Component title is empty")
-              end
-              return control
-            end)
-            if not ok then
-              local reason = handle
-              for _, child in ipairs(row:GetChildren()) do
-                if child:IsA("GuiObject") then
-                  child:Destroy()
+        for column = 1, columnCount do
+          local frame = inst("Frame", {
+            Name = "Column" .. column,
+            Size = UDim2.fromOffset(columnWidth, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            ZIndex = 6,
+          }, blockRoot)
+          inst("UIPadding", {
+            PaddingLeft = UDim.new(0, 2),
+            PaddingRight = UDim.new(0, 6),
+            PaddingTop = UDim.new(0, 4),
+            PaddingBottom = UDim.new(0, T.CARD_GAP),
+          }, frame)
+          list(frame, math.max(0, T.CARD_GAP - bleed * 2))
+          columns[column] = frame
+          page.columns[#page.columns + 1] = frame
+          lifetime.connect(frame:GetPropertyChangedSignal("AbsoluteSize"), layoutBlock)
+          lifetime.connect(frame:GetPropertyChangedSignal("Visible"), layoutBlock)
+        end
+        lifetime.connect(heading:GetPropertyChangedSignal("AbsoluteSize"), layoutBlock)
+        lifetime.connect(root:GetPropertyChangedSignal("AbsoluteSize"), layoutBlock)
+        layoutBlock()
+        for sectionIndex, section in ipairs(block.sections) do
+          if included(section) then
+            local sectionRoot = stack(columns[context.compactColumns and 1 or section.column or 1], "Section" .. sectionIndex)
+            sections[sectionRoot] = {}
+            sectionRoot.LayoutOrder = sectionIndex
+            if section.title or section.description then
+              local heading = kit.heading(sectionRoot, section, "section")
+              heading.LayoutOrder = 0
+              sections[sectionRoot].contentOnly = #(section.components or {}) == 0
+            end
+            for index, source in ipairs(section.components or {}) do
+              if included(source) then
+                local options = table.clone(source)
+                local row = stack(sectionRoot, "Row_" .. tostring(source.key or source.action or index), true)
+                row.LayoutOrder = index
+                local ok, handle = pcall(function()
+                  if context.resolve then
+                    options = context.resolve(options) or options
+                  end
+                  if options.kind ~= "readout" and options.kind ~= "divider" and options.kind ~= "progressBar" then
+                    local caption = options.title or options.text
+                    assert(type(caption) == "string" and caption:match("%S"), "Component text is missing")
+                  end
+                  local control = kit.Components[options.kind](row, options)
+                  assert(control and control.Root and control.Root.Parent == row, "Component did not mount")
+                  if options.kind ~= "readout" and (options.title or options.text) then
+                    local title = control.Root:FindFirstChild("Title")
+                    assert(not title or title.Text ~= "", "Component title is empty")
+                  end
+                  return control
+                end)
+                if not ok then
+                  local reason = handle
+                  for _, child in ipairs(row:GetChildren()) do
+                    if child:IsA("GuiObject") then
+                      child:Destroy()
+                    end
+                  end
+                  handle = kit.Components.readout(row, { kind = "readout" })
+                  handle.setValue("Erro: " .. tostring(source.title or source.key or source.kind) .. " não carregou.")
+                  if context.onError then
+                    context.onError(source.key or source.info or source.kind, reason, source.title or source.text or "componente")
+                  end
+                end
+                handle.Root.LayoutOrder = 0
+                local entry = { Root = row, handle = handle, definition = source, parentKey = parentKey(source) }
+                if source.action and handle.getValue and handle.setValue then
+                  local setValue = handle.setValue
+                  handle.setValue = function(value)
+                    setValue(value)
+                    if entry.children and refreshDisclosure then
+                      refreshDisclosure(actionKey(source.action), entry)
+                    end
+                  end
+                end
+                sections[sectionRoot][#sections[sectionRoot] + 1] = entry
+                rows[#rows + 1] = entry
+                page.rows[#page.rows + 1] = entry
+                if source.info then
+                  readouts[source.info] = handle
+                  readoutRows[source.info] = entry
+                end
+                if source.key then
+                  keyed[source.key] = entry
+                  bindings[source.key] = handle
+                end
+                if source.action then
+                  keyed[actionKey(source.action)] = entry
+                end
+                if entry.parentKey then
+                  pending[#pending + 1] = entry
+                end
+                if ok and context.onComponent then
+                  context.onComponent(source, handle)
+                end
+                if context.yieldWork then
+                  context.yieldWork()
                 end
               end
-              handle = kit.Components.readout(row, { kind = "readout" })
-              handle.setValue("Erro: " .. tostring(source.title or source.key or source.kind) .. " não carregou.")
-              if context.onError then
-                context.onError(source.key or source.info or source.kind, reason, source.title or source.text or "componente")
-              end
-            end
-            handle.Root.LayoutOrder = 0
-            local entry = { Root = row, handle = handle, definition = source, parentKey = parentKey(source) }
-            if source.action and handle.getValue and handle.setValue then
-              local setValue = handle.setValue
-              handle.setValue = function(value)
-                setValue(value)
-                if entry.children and refreshDisclosure then
-                  refreshDisclosure(actionKey(source.action), entry)
-                end
-              end
-            end
-            sections[sectionRoot][#sections[sectionRoot] + 1] = entry
-            rows[#rows + 1] = entry
-            page.rows[#page.rows + 1] = entry
-            if source.info then
-              readouts[source.info] = handle
-              readoutRows[source.info] = entry
-            end
-            if source.key then
-              keyed[source.key] = entry
-              bindings[source.key] = handle
-            end
-            if source.action then
-              keyed[actionKey(source.action)] = entry
-            end
-            if entry.parentKey then
-              pending[#pending + 1] = entry
-            end
-            if ok and context.onComponent then
-              context.onComponent(source, handle)
-            end
-            if context.yieldWork then
-              context.yieldWork()
             end
           end
         end
@@ -542,7 +589,7 @@ function Pages.create(kit, parent, definitions, context)
     local snapshot = { page = active, returnId = returnId, scroll = {} }
     for id, page in pairs(registry) do
       snapshot.scroll[id] = {}
-      for index, column in ipairs(page.columns) do
+      for index, column in ipairs(page.scrolls) do
         snapshot.scroll[id][index] = column.CanvasPosition
       end
     end
@@ -561,8 +608,8 @@ function Pages.create(kit, parent, definitions, context)
     for id, columns in pairs(snapshot.scroll or {}) do
       if registry[id] then
         for index, position in ipairs(columns) do
-          if registry[id].columns[index] and typeof(position) == "Vector2" then
-            registry[id].columns[index].CanvasPosition = position
+          if registry[id].scrolls[index] and typeof(position) == "Vector2" then
+            registry[id].scrolls[index].CanvasPosition = position
           end
         end
       end

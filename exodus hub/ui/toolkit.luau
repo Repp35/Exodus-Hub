@@ -31,6 +31,15 @@ local function finite(value)
   local number = tonumber(value)
   return number and number == number and number > -math.huge and number < math.huge and number or nil
 end
+local function orderedList(value, name)
+  assert(type(value) == "table", name .. " must be an ordered list")
+  local count = 0
+  for key in pairs(value) do
+    assert(type(key) == "number" and key % 1 == 0 and key >= 1 and key <= #value, name .. " must be an ordered list")
+    count += 1
+  end
+  assert(count == #value, name .. " cannot contain gaps")
+end
 local function choiceValue(choice)
   if type(choice) == "table" then
     return choice.value
@@ -635,9 +644,84 @@ local function create(options, scope)
     end
     return root
   end
-  function kit.openModal(definition)
+  function kit.openModal(definition, renderBody)
     assert(scope.alive, "Toolkit is destroyed")
     definition = definition or {}
+    assert(type(definition) == "table", "Modal definition must be a table")
+    local fields = {
+      title = true,
+      description = true,
+      name = true,
+      width = true,
+      height = true,
+      minWidth = true,
+      minHeight = true,
+      components = true,
+      actions = true,
+      onAction = true,
+      onConfirm = true,
+      onClose = true,
+      blur = true,
+      blurSize = true,
+      overlayTransparency = true,
+      dismissOnOutside = true,
+    }
+    for key in pairs(definition) do
+      assert(fields[key], "Unknown modal option: " .. tostring(key))
+    end
+    for _, field in ipairs({ "title", "description", "name" }) do
+      assert(definition[field] == nil or type(definition[field]) == "string", "Modal " .. field .. " must be text")
+    end
+    for _, field in ipairs({ "width", "height", "minWidth", "minHeight", "blurSize" }) do
+      assert(
+        definition[field] == nil or type(definition[field]) == "number" and finite(definition[field]) and definition[field] > 0,
+        "Modal " .. field .. " must be a positive number"
+      )
+    end
+    for _, field in ipairs({ "blur", "dismissOnOutside" }) do
+      assert(definition[field] == nil or type(definition[field]) == "boolean", "Modal " .. field .. " must be boolean")
+    end
+    assert(
+      definition.overlayTransparency == nil
+        or type(definition.overlayTransparency) == "number"
+          and finite(definition.overlayTransparency)
+          and definition.overlayTransparency >= 0
+          and definition.overlayTransparency <= 1,
+      "Invalid modal overlay transparency"
+    )
+    for _, field in ipairs({ "onAction", "onConfirm", "onClose" }) do
+      assert(definition[field] == nil or type(definition[field]) == "function", "Modal " .. field .. " must be a function")
+    end
+    if definition.components then
+      orderedList(definition.components, "Modal components")
+    end
+    local controlIds = {}
+    for index, component in ipairs(definition.components or {}) do
+      assert(type(component) == "table" and type(kit.Components[component.kind]) == "function", "Unknown modal component at " .. index)
+      if component.kind ~= "readout" and component.kind ~= "divider" and component.kind ~= "progressBar" then
+        local caption = component.title or component.text
+        assert(type(caption) == "string" and caption:match("%S"), "Modal component requires a title or text")
+      end
+      local id = component.id or component.key or tostring(index)
+      assert(type(id) == "string" and id ~= "" and not controlIds[id], "Duplicate or invalid modal component id")
+      controlIds[id] = true
+    end
+    local actions = definition.actions or {
+      { id = "cancel", label = "Cancelar" },
+      { id = "confirm", label = "Concluir", primary = true },
+    }
+    orderedList(actions, "Modal actions")
+    assert(#actions >= 1 and #actions <= 3, "Modal footer requires one to three actions")
+    local actionIds, primary = {}, 0
+    for _, action in ipairs(actions) do
+      assert(type(action) == "table" and type(action.id) == "string" and action.id ~= "" and not actionIds[action.id], "Duplicate or invalid modal action id")
+      assert(type(action.label) == "string" and action.label:match("%S"), "Modal action requires a label")
+      assert(action.primary == nil or type(action.primary) == "boolean", "Modal action primary must be boolean")
+      assert(action.width == nil or type(action.width) == "number" and finite(action.width) and action.width > 0, "Invalid modal action width")
+      actionIds[action.id] = true
+      primary += action.primary and 1 or 0
+    end
+    assert(primary <= 1, "Modal footer can have only one primary action")
     local previous = { close = modalClose, root = modalRoot, scope = modalScope }
     kit.suspend()
     local owner = (modalScope or scope).child()
@@ -684,7 +768,7 @@ local function create(options, scope)
     local ok, result = xpcall(function()
       local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
       local width = math.min(definition.width or 420, math.max(definition.minWidth or 280, viewport.X - 24))
-      local height = definition.height or (definition.render and 280 or 200)
+      local height = definition.height or 200
       local portal = inst("ScreenGui", {
         Name = definition.name or "ExodusModal",
         ResetOnSpawn = false,
@@ -715,7 +799,7 @@ local function create(options, scope)
         ZIndex = 3,
       }, portal)
       modalRoot = panel
-      inst("UIScale", { Scale = math.min(1, math.max(0.1, (viewport.X - 24) / width), math.max(0.1, (viewport.Y - 24) / height)) }, panel)
+      local panelScale = inst("UIScale", { Scale = math.min(1, math.max(0.1, (viewport.X - 24) / width), math.max(0.1, (viewport.Y - 24) / height)) }, panel)
       if definition.blur ~= false then
         -- Newer clients provide backdrop blur for 2D UI. Keep a scene blur
         -- fallback for executors/clients that do not expose this modifier.
@@ -782,7 +866,7 @@ local function create(options, scope)
         return values
       end
       local contentLayout
-      if definition.description or definition.components then
+      if definition.description or definition.components or renderBody then
         inst("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, content)
         contentLayout = inst(
           "UIListLayout",
@@ -817,11 +901,6 @@ local function create(options, scope)
           owner.add(control, control.destroy)
         end
       end
-      local actions = definition.actions
-        or {
-          { id = "cancel", label = "Cancelar" },
-          { id = "confirm", label = "Concluir", primary = true },
-        }
       local slot = math.max(1, math.floor((width - 36 - (#actions - 1) * 8) / math.max(1, #actions)))
       local actionWidths, totalWidth = {}, math.max(0, #actions - 1) * 8
       for index, action in ipairs(actions) do
@@ -870,8 +949,8 @@ local function create(options, scope)
           end
         end)
       end
-      if definition.render then
-        definition.render(content, handle)
+      if renderBody then
+        renderBody(content, owner, handle)
       end
       local function resize()
         if not owner.alive then
@@ -879,15 +958,15 @@ local function create(options, scope)
         end
         local camera = workspace.CurrentCamera
         local view = camera and camera.ViewportSize or viewport
-        if contentLayout and definition.height == nil and not definition.render then
+        if contentLayout and definition.height == nil then
           height = math.clamp(
-            contentLayout.AbsoluteContentSize.Y + 130,
+            math.ceil(contentLayout.AbsoluteContentSize.Y / math.max(0.01, panelScale.Scale)) + 130,
             definition.minHeight or 170,
             math.max(definition.minHeight or 170, math.min(520, view.Y - 32))
           )
           panel.Size = UDim2.fromOffset(width, height)
         end
-        panel:FindFirstChildOfClass("UIScale").Scale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height))
+        panelScale.Scale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height))
       end
       if contentLayout then
         owner.connect(contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"), resize)
@@ -905,201 +984,6 @@ local function create(options, scope)
       error(result, 0)
     end
     return result
-  end
-  local function hsvColor(hue, saturation, value) return Color3.fromHSV(math.clamp(hue, 0, 1), math.clamp(saturation, 0, 1), math.clamp(value, 0, 1)) end
-  local function safeHSV(value)
-    local colorValue = typeof(value) == "Color3" and value or Color3.new(1, 1, 1)
-    local ok, hue, saturation, brightness = pcall(function() return colorValue:ToHSV() end)
-    if not ok then
-      return 0, 0, 1
-    end
-    return hue, saturation, brightness
-  end
-  local function colorValue(value)
-    if type(value) ~= "table" then
-      value = { r = 1, g = 1, b = 1, a = 1 }
-    end
-    return Color3.new(math.clamp(tonumber(value.r) or 1, 0, 1), math.clamp(tonumber(value.g) or 1, 0, 1), math.clamp(tonumber(value.b) or 1, 0, 1)),
-      math.clamp(tonumber(value.a) or 1, 0, 1)
-  end
-  function kit.openColorModal(initial, onCommit)
-    local originalColor, originalAlpha = colorValue(initial)
-    local hue, saturation, brightness = safeHSV(originalColor)
-    local alpha, current = originalAlpha, nil
-    return kit.openModal({
-      title = "Cor",
-      width = 410,
-      height = 414,
-      minWidth = 410,
-      minHeight = 414,
-      actions = {
-        { id = "cancel", label = "Cancelar", width = 120 },
-        { id = "confirm", label = "Concluir", width = 120, primary = true },
-      },
-      onAction = function(id)
-        if id == "confirm" and onCommit then
-          kit.confirming = true
-          local ok, accepted = pcall(onCommit, current())
-          kit.confirming = false
-          if not ok then
-            error(accepted, 0)
-          end
-          return accepted
-        end
-      end,
-      render = function(_, modal)
-        local panel, scope = modal.panel, modal.scope
-        local panelWidth = panel.Size.X.Offset
-        local previewOld = inst(
-          "Frame",
-          { Name = "Previous", Position = UDim2.new(1, -116, 0, 58), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
-          panel
-        )
-        local previewNew = inst(
-          "Frame",
-          { Name = "Current", Position = UDim2.new(1, -70, 0, 58), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
-          panel
-        )
-        kit.corner(previewOld, 6)
-        kit.corner(previewNew, 6)
-        kit.stroke(previewOld)
-        kit.stroke(previewNew)
-        local hueTrack = inst("Frame", {
-          Name = "Hue",
-          Position = UDim2.fromOffset(18, 270),
-          Size = UDim2.new(1, -36, 0, 14),
-          BackgroundColor3 = Color3.new(1, 1, 1),
-          Active = true,
-          ZIndex = 6,
-        }, panel)
-        kit.corner(hueTrack, 7)
-        local spectrum = {}
-        for index = 0, 6 do
-          spectrum[#spectrum + 1] = ColorSequenceKeypoint.new(index / 6, hsvColor(index / 6, 1, 1))
-        end
-        inst("UIGradient", { Color = ColorSequence.new(spectrum) }, hueTrack)
-        text(panel, "Matiz", { Position = UDim2.fromOffset(18, 246), Size = UDim2.new(1, -36, 0, 18), TextColor3 = C.subtext, ZIndex = 5 })
-        local square = inst("Frame", {
-          Name = "SaturationValue",
-          Position = UDim2.fromOffset(18, 58),
-          Size = UDim2.fromOffset(230, 180),
-          BackgroundColor3 = hsvColor(hue, 1, 1),
-          Active = true,
-          ZIndex = 7,
-        }, panel)
-        local white = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0, ZIndex = 8 }, square)
-        local _whiteGradient = inst("UIGradient", {
-          Color = ColorSequence.new(Color3.new(1, 1, 1)),
-          Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
-          Rotation = 0,
-        }, white)
-        local black = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 9 }, square)
-        inst("UIGradient", {
-          Color = ColorSequence.new(Color3.new(0, 0, 0)),
-          Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
-          Rotation = 90,
-        }, black)
-        kit.corner(square, 5)
-        local squareCursor = inst(
-          "Frame",
-          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 11 },
-          square
-        )
-        kit.corner(squareCursor, 6)
-        kit.stroke(squareCursor, Color3.new(0, 0, 0), 2)
-        local hueCursor = inst(
-          "Frame",
-          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(8, 22), BackgroundColor3 = C.text, ZIndex = 12 },
-          hueTrack
-        )
-        kit.corner(hueCursor, 4)
-        kit.stroke(hueCursor, C.inputBg, 1)
-        local hex = inst("TextBox", {
-          Name = "Hex",
-          Text = "",
-          ClearTextOnFocus = false,
-          PlaceholderText = "#RRGGBB",
-          Position = UDim2.fromOffset(264, 120),
-          Size = UDim2.fromOffset(math.max(40, panelWidth - 282), 32),
-          BackgroundColor3 = C.inputBg,
-          TextColor3 = C.text,
-          TextSize = TEXT.body,
-          Font = FONT.strong,
-          ZIndex = 10,
-        }, panel)
-        kit.corner(hex)
-        kit.stroke(hex)
-        local opacityTrack = inst("Frame", {
-          Name = "Opacity",
-          Position = UDim2.fromOffset(18, 324),
-          Size = UDim2.fromOffset(panelWidth - 36, 18),
-          BackgroundColor3 = Color3.new(1, 1, 1),
-          Active = true,
-          ZIndex = 6,
-        }, panel)
-        kit.corner(opacityTrack, 9)
-        kit.stroke(opacityTrack)
-        local opacityGradient = inst("UIGradient", {
-          Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, originalColor), ColorSequenceKeypoint.new(1, originalColor) }),
-          Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
-        }, opacityTrack)
-        local opacityCursor = inst(
-          "Frame",
-          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(18, 26), BackgroundColor3 = C.text, ZIndex = 8 },
-          opacityTrack
-        )
-        kit.corner(opacityCursor, 9)
-        kit.stroke(opacityCursor, Color3.new(0, 0, 0), 1)
-        local opacityText =
-          text(panel, "Opacidade", { Position = UDim2.fromOffset(18, 298), Size = UDim2.new(1, -36, 0, 20), TextColor3 = C.subtext, ZIndex = 5 })
-        current = function()
-          local c = hsvColor(hue, saturation, brightness)
-          return { r = c.R, g = c.G, b = c.B, a = alpha }, c
-        end
-        local function refresh()
-          local _, c = current()
-          square.BackgroundColor3 = hsvColor(hue, 1, 1)
-          previewNew.BackgroundColor3 = c
-          previewNew.BackgroundTransparency = 1 - alpha
-          if UIS:GetFocusedTextBox() ~= hex then
-            hex.Text = "#" .. c:ToHex():upper()
-          end
-          squareCursor.Position = UDim2.fromScale(saturation, 1 - brightness)
-          hueCursor.Position = UDim2.new(hue, 0, 0.5, 0)
-          opacityCursor.Position = UDim2.new(alpha, 0, 0.5, 0)
-          opacityText.Text = string.format("Opacidade  %d%%", math.floor(alpha * 100 + 0.5))
-          opacityGradient.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, c), ColorSequenceKeypoint.new(1, c) })
-        end
-        scope.connect(hex.FocusLost, function()
-          local value = hex.Text:gsub("#", "")
-          if value:match("^%x%x%x%x%x%x$") then
-            hue, saturation, brightness = Color3.fromHex(value):ToHSV()
-          end
-          hex.Text = "#" .. hsvColor(hue, saturation, brightness):ToHex():upper()
-          refresh()
-        end)
-        local function drag(target, callback)
-          Runtime.bindDrag(scope, target, function(input) callback(input.Position) end)
-        end
-        drag(square, function(position)
-          local p, s = square.AbsolutePosition, square.AbsoluteSize
-          saturation = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
-          brightness = 1 - math.clamp((position.Y - p.Y) / math.max(1, s.Y), 0, 1)
-          refresh()
-        end)
-        drag(hueTrack, function(position)
-          local p, size = hueTrack.AbsolutePosition, hueTrack.AbsoluteSize
-          hue = math.clamp((position.X - p.X) / math.max(1, size.X), 0, 1)
-          refresh()
-        end)
-        drag(opacityTrack, function(position)
-          local p, s = opacityTrack.AbsolutePosition, opacityTrack.AbsoluteSize
-          alpha = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
-          refresh()
-        end)
-        refresh()
-      end,
-    })
   end
   local function hitbox(handle, callback, height)
     local root = button(handle.Root, "", {

@@ -223,8 +223,20 @@ function ExodusUI.setup(deps)
   configuredDependencies = deps
   return true
 end
-local function pageBuilder(definition, changed, state)
+local function pageBuilder(definition, changed, state, blockOnly)
   local page = {}
+  function page.addBlock(block)
+    assert(not blockOnly, "Page blocks cannot contain nested blocks")
+    assert(type(block) == "table" and type(block.title) == "string", "Page block requires a title")
+    block = table.clone(block)
+    assert(block.blocks == nil, "Page blocks cannot contain nested blocks")
+    block.columns = block.columns or 1
+    block.sections = table.clone(block.sections or {})
+    definition.blocks = table.clone(definition.blocks or {})
+    definition.blocks[#definition.blocks + 1] = block
+    changed()
+    return pageBuilder(block, changed, state, true)
+  end
   function page.addSection(section)
     section = table.clone(section or {})
     section.components = table.clone(section.components or {})
@@ -321,7 +333,7 @@ function ExodusUI.create(options)
     notify = function(...) return live().notifications.persistent(...) end,
     notifyCorner = function(...) return live().cornerNotifications.show(...) end,
     createMini = function(...) return live().floating.add(...) end,
-    openModal = function(...) return live().kit.openModal(...) end,
+    openModal = function(definition) return live().kit.openModal(definition) end,
     confirm = function(...)
       live()
       return ExodusUI.confirm(...)
@@ -430,6 +442,7 @@ function ExodusUI.confirm(definition)
       { id = "cancel", label = "Cancelar" },
       { id = "confirm", label = definition.confirmText or "Confirmar", primary = true },
     }
+  definition.confirmText = nil
   return ExodusUI.openModal(definition)
 end
 function ExodusUI.setIcon(image)

@@ -14,6 +14,15 @@ local function copy(value)
   end
   return result
 end
+local function sectionsOf(page)
+  local sections = table.clone(page.sections or {})
+  for _, block in ipairs(page.blocks or {}) do
+    for _, section in ipairs(block.sections or {}) do
+      sections[#sections + 1] = section
+    end
+  end
+  return sections
+end
 function UIConfig.configure(definitions, universal, locks)
   miniLocks = copy(locks or {})
   pages = copy(definitions)
@@ -59,7 +68,7 @@ function UIConfig.getPages(definition)
     explicitLocks[lockKey] = scaleKey
   end
   for _, page in ipairs(result) do
-    for _, section in ipairs(page.sections or {}) do
+    for _, section in ipairs(sectionsOf(page)) do
       for _, component in ipairs(section.components or {}) do
         local scaleKey = explicitLocks[component.key]
         if scaleKey then
@@ -92,7 +101,7 @@ function UIConfig.getPages(definition)
     }
   end
   for _, page in ipairs(result) do
-    for _, section in ipairs(page.sections or {}) do
+    for _, section in ipairs(sectionsOf(page)) do
       local anchors, scaleControls = {}, {}
       for index, component in ipairs(section.components or {}) do
         scaleControls[component.key or component] = true
@@ -136,7 +145,7 @@ function UIConfig.getPages(definition)
   end
   table.sort(remaining)
   for _, page in ipairs(result) do
-    for _, section in ipairs(page.sections or {}) do
+    for _, section in ipairs(sectionsOf(page)) do
       for _, component in ipairs(table.clone(section.components or {})) do
         if component.key == "MiniUISettings" then
           for _, key in ipairs(remaining) do
