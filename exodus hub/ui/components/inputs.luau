@@ -35,7 +35,7 @@ function Components.install(context)
     definition = definition or {}
     local height = definition.fullWidth and 82 or (definition.description and Theme.CARD_H + 22 or Theme.CARD_H)
     local handle = control(parent, definition, height)
-    title(handle, definition, definition.fullWidth and 0 or 76, definition.fullWidth and 28 or height)
+    local _, description = title(handle, definition, definition.fullWidth and 0 or 76, definition.fullWidth and 28 or height)
     local input = inst("TextBox", {
       Name = "Input",
       Selectable = true,
@@ -50,6 +50,26 @@ function Components.install(context)
       PlaceholderText = definition.placeholder or "",
       ZIndex = 11,
     }, handle.Root)
+    if definition.fullWidth and description then
+      description.AutomaticSize = Enum.AutomaticSize.Y
+      description.Size = UDim2.new(1, -28, 0, 0)
+      local function layout()
+        local ancestor, scale = handle.Root, 1
+        while ancestor do
+          local transform = ancestor:FindFirstChildOfClass("UIScale")
+          if transform then
+            scale *= transform.Scale
+          end
+          ancestor = ancestor.Parent
+        end
+        local y = description.Position.Y.Offset + description.AbsoluteSize.Y / math.max(0.01, scale) + 10
+        input.Position = UDim2.fromOffset(14, y)
+        handle.Root.Size = UDim2.new(1, -8, 0, y + 34 + 14)
+      end
+      handle.scope.connect(description:GetPropertyChangedSignal("AbsoluteSize"), layout)
+      handle.scope.connect(handle.Root:GetPropertyChangedSignal("AbsoluteSize"), layout)
+      layout()
+    end
     kit.corner(input)
     local border = kit.stroke(input)
     local value

@@ -900,9 +900,9 @@ local function create(options, scope)
     return kit.openModal({
       title = "Cor",
       width = 410,
-      height = 450,
+      height = 414,
       minWidth = 410,
-      minHeight = 450,
+      minHeight = 414,
       actions = {
         { id = "cancel", label = "Cancelar", width = 120 },
         { id = "confirm", label = "Concluir", width = 120, primary = true },
@@ -935,29 +935,25 @@ local function create(options, scope)
         kit.corner(previewNew, 6)
         kit.stroke(previewOld)
         kit.stroke(previewNew)
-        local wheel = inst(
-          "Frame",
-          { Name = "HueWheel", Position = UDim2.fromOffset(18, 58), Size = UDim2.fromOffset(210, 210), BackgroundTransparency = 1, Active = true, ZIndex = 4 },
-          panel
-        )
-        kit.corner(wheel, 105)
-        local wheelRadius = 91
-        for index = 0, 35 do
-          local angle = index / 36 * math.pi * 2
-          local dot = inst("Frame", {
-            Name = "Hue" .. index,
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromOffset(105 + math.cos(angle) * wheelRadius, 105 + math.sin(angle) * wheelRadius),
-            Size = UDim2.fromOffset(28, 28),
-            BackgroundColor3 = hsvColor(index / 36, 1, 1),
-            ZIndex = 5,
-          }, wheel)
-          kit.corner(dot, 14)
+        local hueTrack = inst("Frame", {
+          Name = "Hue",
+          Position = UDim2.fromOffset(18, 270),
+          Size = UDim2.new(1, -36, 0, 14),
+          BackgroundColor3 = Color3.new(1, 1, 1),
+          Active = true,
+          ZIndex = 6,
+        }, panel)
+        kit.corner(hueTrack, 7)
+        local spectrum = {}
+        for index = 0, 6 do
+          spectrum[#spectrum + 1] = ColorSequenceKeypoint.new(index / 6, hsvColor(index / 6, 1, 1))
         end
+        inst("UIGradient", { Color = ColorSequence.new(spectrum) }, hueTrack)
+        text(panel, "Matiz", { Position = UDim2.fromOffset(18, 246), Size = UDim2.new(1, -36, 0, 18), TextColor3 = C.subtext, ZIndex = 5 })
         local square = inst("Frame", {
           Name = "SaturationValue",
-          Position = UDim2.fromOffset(48, 88),
-          Size = UDim2.fromOffset(150, 150),
+          Position = UDim2.fromOffset(18, 58),
+          Size = UDim2.fromOffset(230, 180),
           BackgroundColor3 = hsvColor(hue, 1, 1),
           Active = true,
           ZIndex = 7,
@@ -982,20 +978,20 @@ local function create(options, scope)
         )
         kit.corner(squareCursor, 6)
         kit.stroke(squareCursor, Color3.new(0, 0, 0), 2)
-        local wheelCursor = inst(
+        local hueCursor = inst(
           "Frame",
-          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = originalColor, ZIndex = 12 },
-          wheel
+          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(8, 22), BackgroundColor3 = C.text, ZIndex = 12 },
+          hueTrack
         )
-        kit.corner(wheelCursor, 7)
-        kit.stroke(wheelCursor, Color3.new(1, 1, 1), 2)
+        kit.corner(hueCursor, 4)
+        kit.stroke(hueCursor, C.inputBg, 1)
         local hex = inst("TextBox", {
           Name = "Hex",
           Text = "",
           ClearTextOnFocus = false,
           PlaceholderText = "#RRGGBB",
-          Position = UDim2.fromOffset(242, 92),
-          Size = UDim2.fromOffset(math.max(40, panelWidth - 260), 32),
+          Position = UDim2.fromOffset(264, 120),
+          Size = UDim2.fromOffset(math.max(40, panelWidth - 282), 32),
           BackgroundColor3 = C.inputBg,
           TextColor3 = C.text,
           TextSize = TEXT.body,
@@ -1006,7 +1002,7 @@ local function create(options, scope)
         kit.stroke(hex)
         local opacityTrack = inst("Frame", {
           Name = "Opacity",
-          Position = UDim2.fromOffset(18, 292),
+          Position = UDim2.fromOffset(18, 324),
           Size = UDim2.fromOffset(panelWidth - 36, 18),
           BackgroundColor3 = Color3.new(1, 1, 1),
           Active = true,
@@ -1026,7 +1022,7 @@ local function create(options, scope)
         kit.corner(opacityCursor, 9)
         kit.stroke(opacityCursor, Color3.new(0, 0, 0), 1)
         local opacityText =
-          text(panel, "Opacidade", { Position = UDim2.fromOffset(18, 316), Size = UDim2.new(1, -36, 0, 20), TextColor3 = C.subtext, ZIndex = 5 })
+          text(panel, "Opacidade", { Position = UDim2.fromOffset(18, 298), Size = UDim2.new(1, -36, 0, 20), TextColor3 = C.subtext, ZIndex = 5 })
         current = function()
           local c = hsvColor(hue, saturation, brightness)
           return { r = c.R, g = c.G, b = c.B, a = alpha }, c
@@ -1034,13 +1030,13 @@ local function create(options, scope)
         local function refresh()
           local _, c = current()
           square.BackgroundColor3 = hsvColor(hue, 1, 1)
-          previewNew.BackgroundColor3, wheelCursor.BackgroundColor3 = c, c
+          previewNew.BackgroundColor3 = c
           previewNew.BackgroundTransparency = 1 - alpha
           if UIS:GetFocusedTextBox() ~= hex then
             hex.Text = "#" .. c:ToHex():upper()
           end
           squareCursor.Position = UDim2.fromScale(saturation, 1 - brightness)
-          wheelCursor.Position = UDim2.fromOffset(105 + math.cos(hue * math.pi * 2) * wheelRadius, 105 + math.sin(hue * math.pi * 2) * wheelRadius)
+          hueCursor.Position = UDim2.new(hue, 0, 0.5, 0)
           opacityCursor.Position = UDim2.new(alpha, 0, 0.5, 0)
           opacityText.Text = string.format("Opacidade  %d%%", math.floor(alpha * 100 + 0.5))
           opacityGradient.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, c), ColorSequenceKeypoint.new(1, c) })
@@ -1062,9 +1058,9 @@ local function create(options, scope)
           brightness = 1 - math.clamp((position.Y - p.Y) / math.max(1, s.Y), 0, 1)
           refresh()
         end)
-        drag(wheel, function(position)
-          local p, s = wheel.AbsolutePosition, wheel.AbsoluteSize
-          hue = (math.atan2(position.Y - p.Y - s.Y * 0.5, position.X - p.X - s.X * 0.5) / (math.pi * 2)) % 1
+        drag(hueTrack, function(position)
+          local p, size = hueTrack.AbsolutePosition, hueTrack.AbsoluteSize
+          hue = math.clamp((position.X - p.X) / math.max(1, size.X), 0, 1)
           refresh()
         end)
         drag(opacityTrack, function(position)
