@@ -13,10 +13,10 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Killstreak FFA carregado.",
     modules = {
-      { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "2597c65f1583044404dfa2dc138449e3a72421d6f450f98f526947d63f66f7a4" },
-      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "409c138272a249ad9702e4cfe8ee248a8f439814abaca1e9cac94a994e83ae07" },
+      { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "dc791bb3c74d61ef1915b0b9aaf6bed51c12a844f5f15ebe63a6e695f24cbd08" },
+      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "d65a97d3105dc119bc57fc17bfd9a66a0d1e4d1a04cdf2bc35fb81f2f961810a" },
       { name = "gameruntime", path = "hubs/killstreak-ffa/game_runtime.luau", hash = "504fb691fa9156591a26cb79d0f5764361019ca48045d3efc6593dce8749cd43" },
-      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "b1499a91ea859cebb47154ed7e8eca149a12bc4bbc3893600a48e3a844d36590" },
+      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "b46773997ce5a0636577f8244c967e95eacd3fb4546f19ce395e03d390583ed5" },
     },
   },
   {
@@ -240,9 +240,9 @@ return {
     notification = "Exodus Hub · +1 Upgrade per Kill carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/upgrade-per-kill/game_runtime.luau", hash = "9a6dff1fb79ac42e99354b7c1b595376938631405bbb24e2949cf319368eeba9" },
-      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "3e1b5b7ba95f3fcc5ff272c3a9ae50d6a81b7bd634e1cb2162ed5f7b51e702a0" },
-      { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "b17de0364e96f4efc940ccc997272752e0afff5e965555e1614df8f097f363d7" },
-      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "f098e2131143a3923e244e3d15b00b38da2781c8ed65da296c16249b5bbaa4e8" },
+      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "b6025c2df1da0c619dc56e6b41bd2cca8f3a333998ddbe21e22b8dc57953dbc7" },
+      { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "04ea99890fb41f1df874870008902a67db06f8a72851001667255b32e6d18f94" },
+      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "b50dfc7286a71b6329bad43547efea81681f9cefd2a15822495d39c9b40d8130" },
     },
   },
 }
