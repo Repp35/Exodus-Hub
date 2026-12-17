@@ -85,17 +85,8 @@ local function timedCall(token, fn, ...)
   return success, result
 end
 local function optimizeGraphics(token)
-  local service = game:GetService("RunService")
-  local read, previous = pcall(function() return service:Is3dRenderingEnabled() end)
-  if not read or type(previous) ~= "boolean" then
-    previous = true
-  end
-  local disabled = pcall(function() service:Set3dRenderingEnabled(false) end)
-  if disabled then
-    token.restoreGraphics[#token.restoreGraphics + 1] = function() service:Set3dRenderingEnabled(previous) end
-    return
-  end
-  -- If rendering control is unavailable, reduce purely visual effects instead.
+  -- Keep the renderer alive: disabling it globally can also blank UI.
+  -- Only suppress visual world properties, never simulation or ScreenGuis.
   local function suppress(object, property)
     local ok, original = pcall(function() return object[property] end)
     if not ok or original ~= true then
@@ -111,6 +102,22 @@ local function optimizeGraphics(token)
   end
   local lighting = game:GetService("Lighting")
   suppress(lighting, "GlobalShadows")
+  local visualClasses = {
+    ParticleEmitter = true,
+    Trail = true,
+    Beam = true,
+    Smoke = true,
+    Fire = true,
+    Sparkles = true,
+    PointLight = true,
+    SpotLight = true,
+    SurfaceLight = true,
+  }
+  token.suppressVisual = function(object, class)
+    if visualClasses[class] and object:IsDescendantOf(workspace) then
+      suppress(object, "Enabled")
+    end
+  end
   for _, root in ipairs({ lighting, workspace.CurrentCamera }) do
     for _, effect in ipairs(root:GetChildren()) do
       if effect:IsA("PostEffect") then
@@ -135,6 +142,7 @@ local function stopResources(token)
     pcall(token.restoreGraphics[index])
   end
   table.clear(token.restoreGraphics)
+  token.suppressVisual = nil
 end
 local function makeSave(token)
   local folders = {}
@@ -314,6 +322,9 @@ local function run(token)
       path = objectPath(object),
     }
     catalog[#catalog + 1], ids[object] = item, item.id
+    if token.suppressVisual then
+      token.suppressVisual(object, item.class)
+    end
     if SCRIPT_CLASSES[item.class] then
       candidates[#candidates + 1] = item
     end

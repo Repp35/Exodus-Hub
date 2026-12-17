@@ -29,7 +29,7 @@ Section.definition = {
     {
       kind = "toggle",
       title = "Otimização extrema",
-      description = "Suspende a renderização 3D durante o dump, sem pausar a física.",
+      description = "Reduz efeitos 3D durante o dump preservando a interface e a física.",
       key = "DumperExtremeOptimization",
       parentKey = "DumperSettingsExpanded",
     },

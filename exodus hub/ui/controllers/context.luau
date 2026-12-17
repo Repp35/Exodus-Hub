@@ -333,11 +333,12 @@ function Context.create(deps, deviceDesktop)
   bindCamera()
   context.updateResponsiveScale = updateResponsiveScale
   local destroying = false
-  function context.destroy()
+  function context.destroy(preserveNotifications)
     if destroying or not context.scope.alive then
       return
     end
     destroying, UIState.closing = true, true
+    context.preserveNotifications = preserveNotifications == true
     local function dispose(callback)
       local ok, reason = pcall(callback)
       if not ok then

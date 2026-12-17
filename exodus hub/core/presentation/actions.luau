@@ -31,16 +31,6 @@ function Actions.create(context)
       context.notify(message, important)
     end
   end
-  local function persistent(message, kind, duration)
-    if scope.alive then
-      context.persistent(message, "dumper", kind, duration)
-    end
-  end
-  local function dumpProgress(message)
-    if Dumper.isRunning() then
-      persistent(message, "info", false)
-    end
-  end
   local function invoke(name, ...)
     if type(controls[name]) == "function" then
       return controls[name](...)
@@ -84,6 +74,20 @@ function Actions.create(context)
     if Dumper.isRunning() then
       return
     end
+    local progress
+    local function dumpProgress(message)
+      if not progress or not progress.update(message, "info") then
+        progress = context.persistent(message, "dumper_progress", "info", false)
+      end
+    end
+    local function finish(message, kind, duration)
+      if progress then
+        progress.dismiss()
+        progress = nil
+      end
+      context.persistent(message, "dumper_result", kind, duration)
+    end
+    dumpProgress("Preparing dump...")
     local accepted, reason = Dumper.start({
       onStatus = function(message) dumpProgress(tostring(message)) end,
       onProgress = function(processed, total) dumpProgress(("Dumping... %d/%d"):format(processed, total)) end,
@@ -103,17 +107,17 @@ function Actions.create(context)
             result.unavailable or 0
           )
         end
-        persistent(message, (result.failed > 0 or (result.unavailable or 0) > 0 or (result.decompileFailed or 0) > 0) and "warning" or "success", 5)
+        finish(message, (result.failed > 0 or (result.unavailable or 0) > 0 or (result.decompileFailed or 0) > 0) and "warning" or "success", 5)
       end,
-      onCanceled = function() persistent("Dumping canceled.", "warning", 1.5) end,
+      onCanceled = function() finish("Dumping canceled.", "warning", 1.5) end,
       onError = function(message)
         warn("[Exodus Dumper] " .. tostring(message))
-        persistent("Dumper failed. Check the console.", "critical", 2.5)
+        finish("Dumper failed. Check the console.", "critical", 2.5)
       end,
     })
     if not accepted then
       warn("[Exodus Dumper] " .. tostring(reason))
-      persistent(tostring(reason or "Dumper indisponível."), "warning", 5)
+      finish(tostring(reason or "Dumper indisponível."), "warning", 5)
     end
   end
   local gameActions = GameInfo.createActions(context)

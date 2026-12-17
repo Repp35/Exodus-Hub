@@ -42,8 +42,11 @@ local __part_uinotificationview = (function()
     local layer, show, clear = surface.layer, surface.show, surface.clear
     local owned = {}
     context.scope.add(function()
-      for _, handle in pairs(owned) do
-        handle.dismiss()
+      if not context.preserveNotifications then
+        for _, handle in pairs(owned) do
+          handle.dismiss()
+        end
+        surface.clearManual()
       end
       table.clear(owned)
     end)

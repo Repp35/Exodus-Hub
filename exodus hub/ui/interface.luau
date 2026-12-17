@@ -25,7 +25,7 @@ local function mount(options, preview)
   deps.MiniLocked = options.miniLocked
   deps.MiniAllowed = options.miniAllowed
   if active then
-    active.destroy()
+    active.destroy(preview ~= nil)
     active = nil
   end
   local context = deps.Context.create(deps)
@@ -85,7 +85,7 @@ local function mount(options, preview)
     controls = deps.Controls,
     desktop = context.state.desktop,
     notify = context.notifications.toast,
-    persistent = context.notifications.persistent,
+    persistent = function(...) return ExodusUI.notify(...) end,
     setPrimaryActive = context.floating.setPrimaryActive,
     showPrimary = context.floating.showPrimary,
     rebuild = rebuild,
