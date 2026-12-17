@@ -14,9 +14,9 @@ return {
     notification = "Exodus Hub · Killstreak FFA carregado.",
     modules = {
       { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "dc791bb3c74d61ef1915b0b9aaf6bed51c12a844f5f15ebe63a6e695f24cbd08" },
-      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "d65a97d3105dc119bc57fc17bfd9a66a0d1e4d1a04cdf2bc35fb81f2f961810a" },
+      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "bd44362bda72cc36cafb32b67c642980cd73aeb13e6eb1e43ee50c0c9912e645" },
       { name = "gameruntime", path = "hubs/killstreak-ffa/game_runtime.luau", hash = "504fb691fa9156591a26cb79d0f5764361019ca48045d3efc6593dce8749cd43" },
-      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "b46773997ce5a0636577f8244c967e95eacd3fb4546f19ce395e03d390583ed5" },
+      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "f3516d3f36621844eab4f0ce64a1c96df3f6cf6e11feffb0ca850f0882af06a6" },
     },
   },
   {
@@ -240,9 +240,9 @@ return {
     notification = "Exodus Hub · +1 Upgrade per Kill carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/upgrade-per-kill/game_runtime.luau", hash = "9a6dff1fb79ac42e99354b7c1b595376938631405bbb24e2949cf319368eeba9" },
-      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "b6025c2df1da0c619dc56e6b41bd2cca8f3a333998ddbe21e22b8dc57953dbc7" },
+      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "dd44394521c182095dc508989f18a1ef7b76f29eacde8f892ac1276f15b354e8" },
       { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "04ea99890fb41f1df874870008902a67db06f8a72851001667255b32e6d18f94" },
-      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "b50dfc7286a71b6329bad43547efea81681f9cefd2a15822495d39c9b40d8130" },
+      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "792195baed4c93d30caebbe0ac911d180a636a102c9a9ba7d2d600be283919d3" },
     },
   },
 }
