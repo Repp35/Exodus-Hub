@@ -139,10 +139,10 @@ function Pages.create(kit, parent, definitions, context)
     end
     local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
     local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
-    local heading = kit.heading(root, definition, "page")
+    local heading = kit.heading(root, definition, "page", columnCount > 1 and Enum.TextXAlignment.Center or nil)
     heading.Name = "PageHeading"
-    local headingLeft = math.max(0, edge + (width - pageWidth) / 2 - T.HEADING_OUTDENT)
-    heading.Size = UDim2.fromOffset(math.min(pageWidth + T.HEADING_OUTDENT - 8, frameWidth - headingLeft - 8), 0)
+    local headingLeft = columnCount > 1 and edge or math.max(0, edge + (width - pageWidth) / 2 - T.HEADING_OUTDENT)
+    heading.Size = UDim2.fromOffset(columnCount > 1 and width or math.min(pageWidth + T.HEADING_OUTDENT - 8, frameWidth - headingLeft - 8), 0)
     heading.Position = UDim2.fromOffset(headingLeft, 0)
     for column = 1, columnCount do
       local scroll = inst("ScrollingFrame", {

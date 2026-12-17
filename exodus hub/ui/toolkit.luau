@@ -313,7 +313,7 @@ local function create(options, scope)
     end
     return text(parent, value, props)
   end
-  function kit.heading(parent, definition, role)
+  function kit.heading(parent, definition, role, alignment)
     local root = inst("Frame", {
       Name = "Heading",
       Size = UDim2.new(1, -8, 0, 0),
@@ -329,6 +329,7 @@ local function create(options, scope)
         kit.typography(root, Localization.translate(value, field == "description"), field == "title" and role or "description", {
           Name = field == "title" and "Title" or "Description",
           LayoutOrder = index,
+          TextXAlignment = alignment or Enum.TextXAlignment.Left,
           Size = UDim2.new(1, 0, 0, 0),
           AutomaticSize = Enum.AutomaticSize.Y,
           TextWrapped = true,
