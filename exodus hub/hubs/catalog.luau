@@ -14,9 +14,9 @@ return {
     notification = "Exodus Hub · Killstreak FFA carregado.",
     modules = {
       { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "2597c65f1583044404dfa2dc138449e3a72421d6f450f98f526947d63f66f7a4" },
-      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "637690b09ae032af8ce9895d12599094d1ca1eb69815849777c274651be4e24a" },
+      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "409c138272a249ad9702e4cfe8ee248a8f439814abaca1e9cac94a994e83ae07" },
       { name = "gameruntime", path = "hubs/killstreak-ffa/game_runtime.luau", hash = "504fb691fa9156591a26cb79d0f5764361019ca48045d3efc6593dce8749cd43" },
-      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "2162e042696338280aaf02d2dc513627ef0a38a973426730a6fd11ef15e0407f" },
+      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "b1499a91ea859cebb47154ed7e8eca149a12bc4bbc3893600a48e3a844d36590" },
     },
   },
   {
