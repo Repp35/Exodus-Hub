@@ -295,6 +295,7 @@ local function validEntity(native, entity)
     and finite(entity.z)
     and not safeZone(native, entity)
 end
+local function validAimEntity(native, entity) return validEntity(native, entity) and entity.uid > 0 and players:GetPlayerByUserId(entity.uid) ~= nil end
 local function targets(native)
   if native.animator and type(native.animator.targets) == "function" then
     local ok, result = pcall(native.animator.targets)
@@ -365,7 +366,7 @@ local function threatScore(threats, uid, now)
   return event.damage * math.exp(-age / 2)
 end
 local function measure(native, entity, eye, look, ownCharacter, recentAttacker, recentAttackAt, threats, now)
-  if not validEntity(native, entity) then
+  if not validAimEntity(native, entity) then
     return nil, "invalid"
   end
   local reach = native.interaction.entityReach()
@@ -512,7 +513,7 @@ function Native.watch(scope, getSettings)
       local swing = entity.swing
       local swingTime = swing and swing.time
       local yaw = entity.headYaw or entity.bodyYaw
-      if validEntity(native, entity) and swing and swing.swinging and finite(swingTime) and swingTime <= 3 and finite(yaw) then
+      if validAimEntity(native, entity) and swing and swing.swinging and finite(swingTime) and swingTime <= 3 and finite(yaw) then
         local delta = Vector3.new(state.x - entity.x, state.y - entity.y, state.z - entity.z)
         local distance = delta.Magnitude
         if distance <= reach and distance > 0.001 then
