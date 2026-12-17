@@ -69,7 +69,7 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "PERAutoAttack",
               shortcutKey = "PERAutoAttackKeybind",
-              description = "Ataca continuamente jogadores e bots no alcance real da arma e na mira, sem aguardar carga ou crítico.",
+              description = "Ataca o alvo na mira e no alcance nativo, quando o ataque automático está disponível no jogo.",
             },
             {
               kind = "toggle",
@@ -83,7 +83,7 @@ GameUI.definition = {
               title = "Aimlock",
               key = "PERAimLock",
               shortcutKey = "PERAimLockKeybind",
-              description = "Mira em jogadores e bots no alcance da arma, com giro suave de cerca de 100 ms.",
+              description = "Mira suavemente em alvos visíveis e no alcance, mantendo o alvo atacado sem girar para trás.",
             },
             {
               kind = "button",
@@ -117,7 +117,7 @@ GameUI.translations = {
     ["Aimlock"] = "Aimlock",
     ["Mini UI Crítico automático"] = "Auto critical Mini UI",
     ["Mini UI Aimlock"] = "Aimlock Mini UI",
-    ["Mira em jogadores e bots no alcance da arma, com giro suave de cerca de 100 ms."] = "Aim at players and bots within weapon reach, turning smoothly in about 100 ms.",
+    ["Mira suavemente em alvos visíveis e no alcance, mantendo o alvo atacado sem girar para trás."] = "Smoothly aim at visible targets within reach, retaining the attacked target without turning backward.",
     ["Encerrar PvP"] = "Stop PvP",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
     ["Botões flutuantes"] = "Floating buttons",
@@ -125,7 +125,7 @@ GameUI.translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Ataca continuamente jogadores e bots no alcance real da arma e na mira, sem aguardar carga ou crítico."] = "Continuously attack players and bots within weapon reach and your aim, without waiting for charge or criticals.",
+    ["Ataca o alvo na mira e no alcance nativo, quando o ataque automático está disponível no jogo."] = "Attack the target under your aim within native reach, when auto attack is available in the game.",
     ["Desliga o ataque, o crítico e o aimlock automáticos."] = "Turn off auto attack, auto critical and aimlock.",
   },
 }

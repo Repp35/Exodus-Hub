@@ -1,448 +1,285 @@
 --!optimize 2
 local Native = {}
-local utils, watcher
-local players, world, run, input, player
+local utils, inputMode, player, run, input, watcher
 local status = { phase = "idle", frames = 0, attacks = 0, queries = 0 }
-local function finite(value) return type(value) == "number" and value == value and value > 0 and value < 1000000 end
+local CONFIG = { QUERY_INTERVAL = 0.05, MAX_YAW = 65, TURN_SPEED = 240, SMOOTHING = 22, RETRY_INTERVAL = 1 }
+
+local function finite(value) return type(value) == "number" and value == value and math.abs(value) < 10000000 end
+local function positive(value, fallback) return finite(value) and value > 0 and value or fallback end
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
-local function numberAttribute(object, name)
-  local value = object and object:GetAttribute(name)
-  return finite(value) and value or nil
+local function angleDelta(target, current) return (target - current + 180) % 360 - 180 end
+local function angles(delta, yaw)
+  local horizontal = math.sqrt(delta.X * delta.X + delta.Z * delta.Z)
+  return horizontal > 0.0001 and math.deg(math.atan2(-delta.X, delta.Z)) or yaw, -math.deg(math.atan2(delta.Y, horizontal))
 end
 function Native.setup(deps)
-  utils = deps.Utils
-  players, world, run, input = game:GetService("Players"), workspace, game:GetService("RunService"), game:GetService("UserInputService")
+  utils, inputMode = deps.Utils, deps.InputMode
+  run, input = game:GetService("RunService"), game:GetService("UserInputService")
   player = utils.getLocalPlayer()
   return true
 end
 function Native.ready() return player ~= nil end
 function Native.getStatus() return table.clone(status) end
+
 function Native.watch(parentScope, getSettings)
   if watcher then
     watcher.destroy()
   end
   local scope = parentScope.child()
-  local token = { scope = scope, nextQuery = 0, lastAttack = -math.huge, errorAt = -math.huge, retryAt = 0 }
+  local token = { scope = scope, nextQuery = 0, nextAttack = 0, retryAt = 0, errorAt = -math.huge }
   watcher = token
-  local apis, modules = {}, {}
-  local actors = setmetatable({}, { __mode = "kv" })
-  local overlap, ray = OverlapParams.new(), RaycastParams.new()
-  overlap.FilterType, ray.FilterType = Enum.RaycastFilterType.Exclude, Enum.RaycastFilterType.Exclude
-  ray.IgnoreWater = true
-  local character, human, root, tool, toolScope, target, filteredCamera
-  local jump, jumpInput, jumpHuman, mouseHeld
-  local movementTick, movementAt = nil, -math.huge
-  local environment = type(getgenv) == "function" and getgenv() or _G
-  local mouseClick = type(environment.mouse1click) == "function" and environment.mouse1click or nil
-  local virtualInput
-  local function nativeMovement()
-    local movement = apis.movement
-    local state = movement and movement.state
-    if type(state) ~= "table" then
-      return nil
-    end
-    local tick = tonumber(state.ticks)
-    if tick and tick ~= movementTick then
-      movementTick, movementAt = tick, os.clock()
-    end
-    return tick and tick > 0 and os.clock() - movementAt < 0.25 and movement or nil
-  end
+  local apis = {}
+  local targetId, attackId, jumpOwner, jumpAt
+  local resolving, nextResolve = false, 0
+
   local function releaseJump()
-    if jumpInput then
-      pcall(jumpInput.release, "jump")
-      jumpInput = nil
-    end
-    if jumpHuman then
-      pcall(function() jumpHuman.Jump = false end)
-      jumpHuman = nil
-    end
-  end
-  local function releaseMouse()
-    if mouseHeld and virtualInput then
-      pcall(virtualInput.SendMouseButtonEvent, virtualInput, mouseHeld.X, mouseHeld.Y, 0, false, game, 0)
-      mouseHeld = nil
+    local controller = jumpOwner
+    jumpOwner, jumpAt = nil, nil
+    if controller and not input:IsKeyDown(Enum.KeyCode.Space) then
+      pcall(controller.setKey, "jump", false)
     end
   end
   local function clear()
-    target, jump = nil, nil
-    token.nextQuery = 0
+    targetId, attackId = nil, nil
+    token.nextQuery, token.nextAttack = 0, 0
     status.targetUserId, status.targetName = nil, nil
     releaseJump()
-    releaseMouse()
   end
-  local function loadAPI(source)
+  local function load(parent, name)
+    local source = child(parent, name)
     if not source or not source:IsA("ModuleScript") then
       return nil
     end
-    local cached = modules[source]
-    if cached ~= nil then
-      return cached or nil
-    end
     local ok, value = pcall(require, source)
-    if not scope.alive then
-      return nil
-    end
-    modules[source] = ok and type(value) == "table" and value or false
-    return modules[source] or nil
+    return ok and type(value) == "table" and value or nil
   end
-  -- Optional adapters are read by exact path, after the main loop is installed.
-  -- Target selection and Tool input never wait for an Interaction table or a GC scan.
-  local function resolveAPIs()
-    local storage = game:GetService("ReplicatedStorage")
-    local shared = child(storage, "Shared")
+  local function resolve()
+    local shared = child(game:GetService("ReplicatedStorage"), "Shared")
     local client = child(child(player, "PlayerScripts"), "Client")
-    apis.config = apis.config or loadAPI(child(shared, "Config"))
-    apis.kits = apis.kits or loadAPI(child(shared, "Kits"))
-    apis.controller = apis.controller or loadAPI(child(storage, "ControllerInput"))
-    apis.weapons = apis.weapons or loadAPI(child(storage, "VoxelWeapons"))
-    apis.input = apis.input or loadAPI(child(child(client, "Core"), "Input"))
-    apis.movement = apis.movement or loadAPI(child(child(client, "Character"), "Movement"))
-  end
-  local function inputBlocked()
-    if input:GetFocusedTextBox() then
-      return true
+    apis.config = apis.config or load(shared, "Config")
+    apis.controller = apis.controller or load(client, "Controller")
+    apis.views = apis.views or load(client, "Views")
+    apis.camera = apis.camera or load(client, "CameraCtl")
+    apis.auto = apis.auto or load(client, "AutoClick")
+    apis.screens = apis.screens or load(client, "Screens")
+    apis.touch = apis.touch or load(client, "Touch")
+    local controller = apis.controller
+    if not scope.alive then
+      return
     end
-    local gameInput = apis.input
-    if gameInput and type(gameInput.menuOpen) == "function" then
-      local ok, blocked = pcall(gameInput.menuOpen)
-      if not ok or blocked then
-        return true
-      end
-    end
-    return player:GetAttribute("MenuOpen") == true
-  end
-  local function scale()
-    local value = apis.config and apis.config.BLOCK
-    return finite(value) and value or 3
-  end
-  local function reach()
-    local blocks = numberAttribute(tool, "ReachBlocks")
-    if blocks then
-      return blocks * scale()
-    end
-    local studs = numberAttribute(tool, "ReachStuds") or numberAttribute(tool, "AttackRange")
-    if studs then
-      return studs
-    end
-    local weapons = apis.weapons
-    if tool and weapons and type(weapons.Stats) == "function" then
-      local ok, stats = pcall(weapons.Stats, tool)
-      if ok and type(stats) == "table" then
-        if finite(stats.reachBlocks) then
-          return stats.reachBlocks * scale()
-        elseif finite(stats.reach) then
-          return stats.reach
+    if controller and not token.swingConnected and typeof(controller.onSwing) == "Instance" then
+      token.swingConnected = true
+      scope.connect(controller.onSwing.Event, function()
+        local contact = controller.mouseOver
+        if not contact or contact.kind ~= "entity" then
+          return
         end
-      end
+        attackId = contact.id
+        status.attackTargetName = tostring(contact.id)
+      end)
     end
-    local kits = apis.kits and apis.kits.byId
-    local kit = type(kits) == "table" and kits[player:GetAttribute("Kit") or ""]
-    return (type(kit) == "table" and finite(kit.reach) and kit.reach or 3) * scale()
   end
-  local function chargeTime()
-    local speed = numberAttribute(tool, "AttackSpeed")
-    if speed then
-      return 1 / speed
-    end
-    local cooldown = numberAttribute(tool, "AttackCooldown")
-    return cooldown or 0.625
-  end
-  local function grounded()
-    local movement = nativeMovement()
-    if movement then
-      return movement.state.onGround == true
-    end
-    return human and human.FloorMaterial ~= Enum.Material.Air
-  end
-  local function planJump()
-    local _, critical = getSettings()
-    if not critical or jump or not human or not target or not grounded() then
+  local function requestResolve(now)
+    if resolving or now < nextResolve then
       return
     end
-    local movement, ascent = nativeMovement(), nil
-    if movement and apis.config and apis.config.Physics then
-      local physics = apis.config.Physics
-      if finite(physics.jumpVelocity) and finite(physics.gravity) then
-        ascent = physics.jumpVelocity / physics.gravity * (apis.config.TICK or 0.05)
+    resolving, nextResolve = true, now + CONFIG.RETRY_INTERVAL
+    scope.defer(function()
+      local ok, reason = pcall(resolve)
+      resolving = false
+      if not ok then
+        status.lastError = tostring(reason)
       end
-    end
-    if not ascent then
-      local gravity = math.max(1, world.Gravity)
-      ascent = human.UseJumpPower and human.JumpPower / gravity or math.sqrt(2 * human.JumpHeight / gravity)
-    end
-    jump = { due = os.clock() + math.max(0, chargeTime() - (os.clock() - token.lastAttack) - ascent) }
+    end)
   end
-  local function jumpStep()
-    if not jump then
-      return
+  local function validActor(id, value)
+    if type(value) ~= "table" or id == apis.views.localId or value.isLocal or value.mine or value.alive ~= true or value.seen ~= true then
+      return false
     end
-    local movement = nativeMovement()
-    local state = movement and movement.state
-    if not grounded() then
-      jump.airborne = true
-      releaseJump()
-      if state and (state.fallDistance or 0) > 0 and state.sprinting and type(movement.attackSlowdown) == "function" then
-        movement.attackSlowdown()
-      end
-      return
+    if not (finite(value.x) and finite(value.y) and finite(value.z)) then
+      return false
     end
-    if jump.airborne then
-      jump = nil
-      return
-    end
-    if os.clock() < jump.due then
-      return
-    end
-    if jump.requested then
-      if os.clock() - jump.requested > 0.4 then
-        releaseJump()
-        jump = nil
-      end
-      return
-    end
-    jump.requested = os.clock()
-    local nativeInput = apis.input
-    if
-      nativeInput
-      and nativeInput.enabled == true
-      and type(nativeInput.press) == "function"
-      and type(nativeInput.release) == "function"
-      and type(nativeInput.isDown) == "function"
-    then
-      if not nativeInput.isDown("jump") then
-        nativeInput.press("jump")
-        jumpInput = nativeInput
-      end
-    elseif not root.Anchored and not human.Sit and not human.PlatformStand then
-      if not human.Jump then
-        human.Jump = true
-        jumpHuman = human
-      end
-      human:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
-    scope.delay(0.1, releaseJump)
+    return not (type(apis.views.teammate) == "function" and apis.views.teammate(value))
   end
-  local function onAttack()
-    token.lastAttack = os.clock()
-    planJump()
-  end
-  local function refreshCharacter()
-    local current = player.Character
-    if current ~= character then
-      clear()
-      character, human, root = current, nil, nil
-      filteredCamera = nil
-    end
-    if filteredCamera ~= world.CurrentCamera then
-      filteredCamera = world.CurrentCamera
-      local excluded = current and { current } or {}
-      if filteredCamera then
-        excluded[#excluded + 1] = filteredCamera
-      end
-      overlap.FilterDescendantsInstances, ray.FilterDescendantsInstances = excluded, excluded
-    end
-    human = human and human.Parent == current and human or current and current:FindFirstChildOfClass("Humanoid")
-    root = root and root.Parent == current and root or current and (current:FindFirstChild("HumanoidRootPart") or current.PrimaryPart)
-    local currentTool = current and current:FindFirstChildOfClass("Tool")
-    if tool ~= currentTool then
-      clear()
-      if toolScope then
-        toolScope.destroy()
-      end
-      tool, toolScope = currentTool, nil
-      if tool then
-        toolScope = scope.child()
-        toolScope.connect(tool.Activated, onAttack)
-      end
-    end
-  end
-  local function actor(model)
-    if model == character or not model.Parent then
-      return nil
-    end
-    local value = actors[model]
-    if not value or not value.root.Parent or value.human and not value.human.Parent then
-      local humanoid = model:FindFirstChildOfClass("Humanoid")
-      local body = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-      if not humanoid or not body or not body:IsA("BasePart") then
-        return nil
-      end
-      value = { model = model, root = body, human = humanoid, player = players:GetPlayerFromCharacter(model) }
-      actors[model] = value
-    end
-    if value.human.Health <= 0 or model:FindFirstChildOfClass("ForceField") or model:GetAttribute("Dead") == true then
-      return nil
-    end
-    return value
-  end
-  local function pointInReach(value, eye, radius)
-    local body = value.root
-    local half = math.max(0.04, math.max(body.Size.X, body.Size.Z) * 0.5)
-    local bottom = body.Position.Y - value.human.HipHeight - body.Size.Y * 0.5
-    local head = value.model:FindFirstChild("Head")
-    local top = head and head:IsA("BasePart") and head.Position.Y + head.Size.Y * 0.5 or body.Position.Y + body.Size.Y * 0.5
-    local closest = Vector3.new(
-      math.clamp(eye.X, body.Position.X - half, body.Position.X + half),
-      math.clamp(eye.Y, bottom, top),
-      math.clamp(eye.Z, body.Position.Z - half, body.Position.Z + half)
-    )
-    local delta = closest - eye
-    local distance = delta.Magnitude
-    if distance > radius then
-      return nil
-    end
-    -- Aim inside the body, so smoothing crosses the hit box instead of
-    -- approaching its outer edge forever.
-    local point = Vector3.new(
-      math.clamp(eye.X, body.Position.X - half + 0.02, body.Position.X + half - 0.02),
-      math.clamp(eye.Y, bottom + 0.02, math.max(bottom + 0.02, top - 0.02)),
-      math.clamp(eye.Z, body.Position.Z - half + 0.02, body.Position.Z + half - 0.02)
-    )
-    delta = point - eye
-    if delta.Magnitude < 0.001 then
-      point = body.Position
-      delta = point - eye
-    end
-    local hit = world:Raycast(eye, delta, ray)
-    if hit and not hit.Instance:IsDescendantOf(value.model) then
-      return nil
-    end
-    return point, distance
-  end
-  local function ownerOf(part, seen)
-    local model = part:FindFirstAncestorOfClass("Model")
-    for _ = 1, 5 do
-      if not model then
-        break
-      end
-      if not seen or not seen[model] then
-        if seen then
-          seen[model] = true
-        end
-        local value = actor(model)
-        if value then
-          return value
-        end
-      end
-      model = model:FindFirstAncestorOfClass("Model")
+  local function contactId(contact)
+    if type(contact) == "table" and contact.kind == "entity" and validActor(contact.id, apis.views.list[contact.id]) then
+      return contact.id
     end
     return nil
   end
-  local function selectNearby(eye, radius)
+  local function measure(id, eye, camera, phys, requireVisible)
+    local value = apis.views.list[id]
+    if not validActor(id, value) then
+      return nil
+    end
+    local unit = positive(apis.config.BS, 3)
+    local reach = positive(apis.config.REACH_ENTITY, 3)
+    local size = positive(value.scale, 1)
+    local half = positive(value.boxW, positive(apis.config.PLAYER_WIDTH, 0.6)) * size / 2
+    local height = positive(value.boxH, positive(apis.config.PLAYER_HEIGHT, 1.8)) * size
+    local origin = Vector3.new(value.x, value.y, value.z)
+    local close = Vector3.new(
+      math.clamp(eye.X, origin.X - half, origin.X + half),
+      math.clamp(eye.Y, origin.Y, origin.Y + height),
+      math.clamp(eye.Z, origin.Z - half, origin.Z + half)
+    )
+    if (close - eye).Magnitude > reach then
+      return nil
+    end
+    local point = origin + Vector3.new(0, math.clamp(eye.Y - origin.Y, height * 0.3, height * 0.8), 0)
+    local desiredYaw, desiredPitch = angles(point - eye, phys.yaw)
+    if requireVisible then
+      local projected, visible = camera:WorldToViewportPoint(point * unit)
+      if not visible or projected.Z <= 0 or math.abs(angleDelta(desiredYaw, phys.yaw)) > CONFIG.MAX_YAW then
+        return nil
+      end
+    end
+    -- Only trust the game's own reach/occlusion query for the proposed aim.
+    if contactId(apis.controller.computeMouseOver(apis.views.list, desiredYaw, desiredPitch)) ~= id then
+      return nil
+    end
+    return { id = id, yaw = desiredYaw, pitch = desiredPitch, angle = math.abs(angleDelta(desiredYaw, phys.yaw)) + math.abs(desiredPitch - phys.pitch) }
+  end
+  local function choose(eye, camera, phys, current)
     status.queries += 1
-    local best, nearest, seen = nil, math.huge, {}
-    -- The physics broadphase rejects everything outside attack reach before Lua sees it.
-    for _, part in ipairs(world:GetPartBoundsInRadius(eye, radius, overlap)) do
-      local value = ownerOf(part, seen)
-      if value then
-        local _, distance = pointInReach(value, eye, radius)
-        if distance and distance < nearest then
-          best, nearest = value, distance
+    -- Prefer the actual opponent being attacked, then the existing lock.
+    for _, id in ipairs({ attackId or false, targetId or false, current or false }) do
+      if id then
+        local candidate = measure(id, eye, camera, phys, true)
+        if candidate then
+          return candidate
         end
+      end
+    end
+    local best
+    for id in pairs(apis.views.list) do
+      local candidate = measure(id, eye, camera, phys, true)
+      if candidate and (not best or candidate.angle < best.angle) then
+        best = candidate
       end
     end
     return best
   end
-  local function dispatch()
-    local nativeInput = apis.input
-    if
-      not nativeInput
-      or nativeInput.enabled ~= true
-      or type(nativeInput.press) ~= "function"
-      or type(nativeInput.release) ~= "function"
-      or inputBlocked()
-    then
-      return false
+  local function criticalStep(controller, phys, hasTarget, now)
+    if not hasTarget or controller.using or phys.inWater or phys.inLava or controller.carts and controller.carts.riding then
+      releaseJump()
+      return
     end
-    local pressed = pcall(nativeInput.press, "attack")
-    if not pressed then
-      return false
+    if jumpOwner and (not phys.onGround or now - jumpAt > 0.18) then
+      releaseJump()
     end
-    pcall(nativeInput.release, "attack")
-    status.route = "native-input"
-    return true
+    if not phys.onGround then
+      if finite(phys.my) and phys.my < 0 and phys.sprinting then
+        controller.setSprinting(false)
+      end
+      return
+    end
+    if jumpOwner or controller.keyDown("jump") or (phys.jumpTicks or 0) > 0 then
+      return
+    end
+    controller.setKey("jump", true)
+    jumpOwner, jumpAt = controller, now
   end
   local function frame(dt)
-    if os.clock() < token.retryAt then
+    local now = os.clock()
+    if now < token.retryAt then
       return
     end
-    if not apis.input or not apis.movement then
-      resolveAPIs()
+    if not (apis.controller and apis.views and apis.config and apis.camera and apis.auto and apis.screens and apis.touch) then
+      requestResolve(now)
     end
-    refreshCharacter()
+    local controller, views, config, cameraCtl = apis.controller, apis.views, apis.config, apis.camera
+    if not (controller and views and config and cameraCtl and type(views.list) == "table" and type(controller.phys) == "table") then
+      status.phase = "waiting-native"
+      return
+    end
     local autoAttack, critical, aimLock = getSettings()
-    local camera = world.CurrentCamera
+    local phys, camera = controller.phys, workspace.CurrentCamera
     if
       not utils.isActive()
-      or not character
-      or not human
-      or human.Health <= 0
-      or not root
+      or inputMode.isBlocked()
+      or controller.alive ~= true
+      or controller.inputLocked
+      or controller.frozen
+      or controller.noClicks
+      or controller.using
+      or cameraCtl.lobby
       or not camera
-      or inputBlocked()
+      or not (autoAttack or critical or aimLock)
     then
       clear()
+      status.phase = "idle"
       return
     end
-    if not (autoAttack or critical or aimLock) then
+    if not finite(phys.yaw) or not finite(phys.pitch) or not (finite(phys.x) and finite(phys.y) and finite(phys.z)) then
       clear()
       return
     end
+    status.phase = "combat"
     status.frames += 1
-    local eye = root.Position + Vector3.new(0, root.Size.Y * 0.25, 0)
-    if (camera.CFrame.Position - root.Position).Magnitude <= scale() * 2 then
-      eye = camera.CFrame.Position
-    end
-    local radius = reach()
-    local point = target and target.model.Parent and target.human.Health > 0 and pointInReach(target, eye, radius)
-    if target and not point then
-      target = nil
-      token.nextQuery = 0
-    end
-    if os.clock() >= token.nextQuery then
-      target = selectNearby(eye, radius)
-      token.nextQuery = os.clock() + 0.05
-      point = target and pointInReach(target, eye, radius)
-    end
-    status.targetUserId, status.targetName = target and target.player and target.player.UserId or nil, target and target.model.Name or nil
-    if not target or not point then
-      jump = nil
-      releaseJump()
+    local x, y, z = controller.eye()
+    if not (finite(x) and finite(y) and finite(z)) then
+      clear()
       return
     end
+    local eye = Vector3.new(x, y, z)
+    local current = contactId(controller.computeMouseOver(views.list))
+    local candidate
     if aimLock then
-      local position = camera.CFrame.Position
-      if (point - position).Magnitude > 0.001 then
-        local alpha = 1 - math.exp(-30 * math.clamp(dt, 0, 0.05))
-        camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(position, point), alpha)
-        local movement = nativeMovement()
-        if movement then
-          local look = camera.CFrame.LookVector
-          movement.state.yaw, movement.state.pitch = math.atan2(-look.X, -look.Z), math.asin(math.clamp(look.Y, -1, 1))
+      if attackId then
+        candidate = measure(attackId, eye, camera, phys, true)
+        if not candidate then
+          attackId = nil
         end
       end
-    end
-    if critical then
-      jumpStep()
+      if not candidate and targetId then
+        candidate = measure(targetId, eye, camera, phys, true)
+      end
+      if not candidate and now >= token.nextQuery then
+        candidate = choose(eye, camera, phys, current)
+        token.nextQuery = now + CONFIG.QUERY_INTERVAL
+      end
+      targetId = candidate and candidate.id or nil
+      if candidate then
+        local step = math.clamp(dt, 0, 0.05)
+        local alpha = 1 - math.exp(-CONFIG.SMOOTHING * step)
+        local cap = CONFIG.TURN_SPEED * step
+        phys.yaw += math.clamp(angleDelta(candidate.yaw, phys.yaw) * alpha, -cap, cap)
+        phys.pitch = math.clamp(phys.pitch + math.clamp((candidate.pitch - phys.pitch) * alpha, -cap, cap), -90, 90)
+        current = contactId(controller.computeMouseOver(views.list))
+      end
     else
-      jump = nil
+      targetId = nil
+    end
+    local target = views.list[targetId or current]
+    status.targetUserId = target and target.id or nil
+    status.targetName = target and target.folder and target.folder:GetAttribute("Name") or nil
+    if critical then
+      criticalStep(controller, phys, current ~= nil or candidate ~= nil, now)
+    else
       releaseJump()
     end
-    if not autoAttack then
+    if not autoAttack or not current or now < token.nextAttack or controller.keyDown("attack") then
       return
     end
-    -- Dispatch through the game's regular input path at its native acceptance rate.
-    -- Critical preparation never blocks or delays these attempts.
-    local hit = world:Raycast(eye, camera.CFrame.LookVector * radius, ray)
-    local contact = hit and ownerOf(hit.Instance)
-    if contact then
-      local sent = dispatch()
-      if sent then
-        status.attacks += 1
-        status.attackTargetName = contact.model.Name
-        onAttack()
-      end
+    -- Respect the game's native entitlement rather than changing ownership flags.
+    local auto = apis.auto
+    if not auto or type(auto.aimOwned) ~= "function" or not auto.aimOwned() then
+      status.route = "native-autoattack-unavailable"
+      return
     end
+    local touch, screens = apis.touch, apis.screens
+    if touch and touch.active and screens and screens.settings and screens.settings.autoAttack ~= false then
+      -- The game already runs the native auto-attack on touch. Do not duplicate it.
+      status.route = "native-autoattack"
+      return
+    end
+    token.nextAttack = now + 1 / positive(config.AUTOATTACK_CPS, 16)
+    controller.pressAttack()
+    attackId = current
+    status.attacks += 1
+    status.attackTargetName = tostring(current)
+    status.route = "controller-input"
   end
   function token.destroy() scope.destroy() end
   scope.add(function()
@@ -452,21 +289,22 @@ function Native.watch(parentScope, getSettings)
     end
     status.phase = "stopped"
   end)
-  local binding = "ExodusPERNearby_" .. tostring(scope)
+  local binding = "ExodusPERCombat_" .. tostring(scope)
   scope.add(function() run:UnbindFromRenderStep(binding) end)
-  run:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 2, function(dt)
-    local ok, err = pcall(frame, dt)
+  -- Apply the game's own look angles before its camera/tick loop consumes them.
+  run:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value, function(dt)
+    local ok, reason = pcall(frame, dt)
     if not ok then
+      releaseJump()
       token.retryAt = os.clock() + 0.25
-      status.lastError = tostring(err)
+      status.lastError = tostring(reason)
       if os.clock() - token.errorAt >= 10 then
         token.errorAt = os.clock()
         utils.recordError("upgrade-per-kill.native", status.lastError)
       end
     end
   end)
-  scope.defer(resolveAPIs)
-  status.phase = "nearby"
+  requestResolve(os.clock())
   return true
 end
 function Native.teardown()
