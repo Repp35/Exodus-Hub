@@ -3,6 +3,16 @@ local Native = {}
 local utils, package, watcher
 local nextDiscovery = 0
 local status = { phase = "idle", frames = 0, attacks = 0 }
+local CONFIG = {
+  QUERY_INTERVAL = 0.05,
+  AIM_REACH_MULTIPLIER = 1.25,
+  OUTSIDE_GRACE = 1,
+  RECENT_ATTACKER_WINDOW = 0.85,
+  NEAR_TURN_SPEED = 1200,
+  FAR_TURN_SPEED = 600,
+  NEAR_SMOOTHING = 60,
+  FAR_SMOOTHING = 22,
+}
 local function child(parent, name) return parent and parent:FindFirstChild(name) end
 local function finite(value) return type(value) == "number" and value == value and math.abs(value) < 10000000 end
 local function environment()
@@ -10,7 +20,7 @@ local function environment()
   for _, getter in ipairs({ getgenv or false, getfenv, getrenv or false }) do
     local ok, env = pcall(getter)
     if ok and type(env) == "table" then
-      for _, name in ipairs({ "getgc", "getreg", "getupvalues", "getupvalue", "require" }) do
+      for _, name in ipairs({ "getgc", "getreg", "getupvalues", "getupvalue", "hookfunction", "require" }) do
         result[name] = result[name] or env[name]
       end
       local dbg = env.debug
@@ -69,27 +79,34 @@ local function isInteraction(value)
     and (tonumber(rawget(value, "clock")) or 0) > 0
 end
 local function nativeGraph(interaction, env)
-  local found, seen = { interaction = interaction }, {}
+  local found, seen, records = { interaction = interaction }, {}, {}
   local function walk(fn, depth)
-    if type(fn) ~= "function" or seen[fn] or depth > 2 then
+    if type(fn) ~= "function" or seen[fn] or depth > 2 or #records >= 96 then
       return
     end
     seen[fn] = true
+    local record = { fn = fn, children = {} }
+    records[#records + 1] = record
     for _, value in pairs(upvalues(fn, env)) do
-      if type(value) == "function" then
-        walk(value, depth + 1)
-      elseif type(value) == "table" then
-        if value.heldId == interaction.heldId and isInteraction(value) then
-          found.interaction = value
+      if type(value) == "table" then
+        if type(value.heldId) == "function" and value.heldId == interaction.heldId and type(value.attackTicks) == "function" then
+          record.self = true
+          if isInteraction(value) then
+            found.interaction = value
+          end
         elseif type(value.state) == "table" and type(value.box) == "function" and type(value.teleport) == "function" then
-          found.movement = value
+          record.move, found.movement = true, value
         elseif type(value.chars) == "table" and type(value.targets) == "function" then
-          found.animator = value
+          record.actors, found.animator = true, value
         elseif type(value.consume) == "function" and type(value.press) == "function" then
           found.input = value
         end
+        record.remote = record.remote or typeof(value.Combat) == "Instance"
         if type(value.defs) == "table" and type(value.isSword) == "function" then
-          found.items = value
+          record.items, found.items = true, value
+        end
+        if type(value.strength) == "function" and type(value.rayBox) == "function" then
+          record.rules, found.rules = true, value
         end
         if type(value.Physics) == "table" and finite(value.BLOCK) then
           found.config = value
@@ -97,11 +114,37 @@ local function nativeGraph(interaction, env)
         if type(value.attackRate) == "function" then
           found.effects = value
         end
+      elseif type(value) == "function" then
+        record.children[value] = true
       end
+    end
+    local named, name = pcall(debug.info, fn, "n")
+    if record.self and record.move then
+      if named and name == "startAttack" then
+        found.startAttack = fn
+      end
+      if named and name == "attackEntity" then
+        found.attackEntity = fn
+      end
+      if fn ~= interaction.tick and record.actors and record.remote and record.items and record.rules then
+        found.attackEntity = fn
+      end
+    end
+    for nested in pairs(record.children) do
+      walk(nested, depth + 1)
     end
   end
   walk(interaction.tick, 0)
   walk(interaction.pick, 1)
+  walk(interaction.render, 1)
+  if not found.startAttack and found.attackEntity then
+    for _, record in ipairs(records) do
+      if record.fn ~= interaction.tick and record.self and record.move and record.remote and record.children[found.attackEntity] then
+        found.startAttack = record.fn
+        break
+      end
+    end
+  end
   return found
 end
 
@@ -169,6 +212,7 @@ local function discover()
   found.config = found.config or readModule(shared, "Config", env)
   found.items = found.items or readModule(shared, "Items", env)
   found.effects = found.effects or readModule(shared, "Effects", env)
+  found.rules = found.rules or readModule(shared, "Combat", env)
   assert(found.movement and type(found.movement.state) == "table" and found.config and found.items, "Estado nativo incompleto.")
   return found
 end
@@ -239,9 +283,57 @@ local function entityFor(native, player)
     character
 end
 local players = game:GetService("Players")
+local function validEntity(native, entity)
+  return type(entity) == "table"
+    and finite(entity.uid)
+    and entity.uid ~= 0
+    and not entity.isLocal
+    and entity.hasState ~= false
+    and not entity.dead
+    and finite(entity.x)
+    and finite(entity.y)
+    and finite(entity.z)
+    and not safeZone(native, entity)
+end
+local function targets(native)
+  if native.animator and type(native.animator.targets) == "function" then
+    local ok, result = pcall(native.animator.targets)
+    if ok and type(result) == "table" then
+      return result
+    end
+  end
+  local result = {}
+  for _, entity in pairs(native.animator and native.animator.chars or {}) do
+    if validEntity(native, entity) then
+      result[#result + 1] = entity
+    end
+  end
+  return result
+end
+local function entityById(native, uid)
+  local chars = native.animator and native.animator.chars
+  local entity = chars and (chars[uid] or chars[tostring(uid)])
+  if validEntity(native, entity) then
+    return entity
+  end
+  return nil
+end
+local function entityModel(native, entity)
+  if entity.uid > 0 then
+    local player = players:GetPlayerByUserId(entity.uid)
+    return player and player.Character
+  end
+  if native.animator and type(native.animator.modelOf) == "function" then
+    local ok, model = pcall(native.animator.modelOf, entity)
+    if ok then
+      return model
+    end
+  end
+  return entity.model
+end
 local function attackContact(native, eye, look)
   local kind, entity = native.interaction.pick(eye, look)
-  if kind ~= "entity" or not entity or not finite(entity.uid) or entity.uid == 0 or entity.dead or safeZone(native, entity) then
+  if kind ~= "entity" or not validEntity(native, entity) then
     return nil
   end
   if entity.uid < 0 then
@@ -260,60 +352,89 @@ local function aimPoint(native, entity, eye)
   return Vector3.new(entity.x, entity.y + math.clamp(eye.Y - entity.y, height * 0.3, height * 0.8), entity.z)
 end
 local function angleDelta(target, current) return (target - current + math.pi) % (2 * math.pi) - math.pi end
-local function evaluate(native, eye, look, ownCharacter, locked, selected)
+local function threatScore(threats, uid, now)
+  local event = threats[uid]
+  if not event then
+    return 0
+  end
+  local age = now - event.at
+  if age > 4 then
+    threats[uid] = nil
+    return 0
+  end
+  return event.damage * math.exp(-age / 2)
+end
+local function measure(native, entity, eye, look, ownCharacter, recentAttacker, recentAttackAt, threats, now)
+  if not validEntity(native, entity) then
+    return nil, "invalid"
+  end
   local reach = native.interaction.entityReach()
-  local aimReach = reach * 1.25
+  local aimReach = reach * CONFIG.AIM_REACH_MULTIPLIER
   local physics, block = native.config.Physics, native.config.BLOCK or 3
   local params = RaycastParams.new()
   params.FilterType = Enum.RaycastFilterType.Exclude
   params.FilterDescendantsInstances = ownCharacter and { ownCharacter } or {}
   params.IgnoreWater = true
-  local best
-  for _, player in ipairs(players:GetPlayers()) do
-    if player == native.player then
-      continue
+  local half = physics.width * 0.5
+  local height = entity.sneak and physics.sneakHeight or physics.height
+  local close = Vector3.new(
+    math.clamp(eye.X, entity.x - half, entity.x + half),
+    math.clamp(eye.Y, entity.y, entity.y + height),
+    math.clamp(eye.Z, entity.z - half, entity.z + half)
+  )
+  local distance = (close - eye).Magnitude
+  if distance > aimReach then
+    return nil, "outside"
+  end
+  local path = aimPoint(native, entity, eye) - eye
+  if path.Magnitude < 0.001 then
+    return nil, "invalid"
+  end
+  local contact = distance <= reach and attackContact(native, eye, path.Unit)
+  local attackable = contact and contact.uid == entity.uid
+  if not attackable then
+    if distance <= reach then
+      return nil, "blocked"
     end
-    local entity, character = entityFor(native, player)
-    if not entity or safeZone(native, entity) then
-      continue
-    end
-    local half = physics.width * 0.5
-    local height = entity.sneak and physics.sneakHeight or physics.height
-    local close = Vector3.new(
-      math.clamp(eye.X, entity.x - half, entity.x + half),
-      math.clamp(eye.Y, entity.y, entity.y + height),
-      math.clamp(eye.Z, entity.z - half, entity.z + half)
-    )
-    local distance = (close - eye).Magnitude
-    if distance > aimReach then
-      continue
-    end
-    local path = aimPoint(native, entity, eye) - eye
-    if path.Magnitude < 0.001 then
-      continue
-    end
-    local contact = distance <= reach and attackContact(native, eye, path.Unit)
-    local attackable = contact and contact.uid == entity.uid
-    if not attackable then
-      if distance <= reach then
-        continue
-      end
-      local hit = workspace:Raycast(eye * block, path * block, params)
-      if hit and not (character and hit.Instance:IsDescendantOf(character)) then
-        continue
-      end
-    end
-    local angle = 1 - path.Unit:Dot(look)
-    local rank = (angle <= 1 and 0 or 2) + (attackable and 0 or 1)
-    if
-      not best
-      or rank < best.rank
-      or rank == best.rank and best.entity.uid ~= locked and (entity.uid == locked or selected and entity.uid == selected.uid or angle < best.angle)
-    then
-      best = { entity = entity, distance = distance, reach = aimReach, rank = rank, angle = angle }
+    local model = entityModel(native, entity)
+    local hit = workspace:Raycast(eye * block, path * block, params)
+    if hit and not (model and hit.Instance:IsDescendantOf(model)) then
+      return nil, "blocked"
     end
   end
-  return best
+  local dot = math.clamp(path.Unit:Dot(look), -1, 1)
+  local angle = math.acos(dot)
+  local front = dot >= 0
+  return {
+    entity = entity,
+    distance = distance,
+    reach = aimReach,
+    angle = angle,
+    attackable = attackable,
+    recent = attackable and entity.uid == recentAttacker and now - recentAttackAt <= CONFIG.RECENT_ATTACKER_WINDOW,
+    rank = (front and 0 or 2) + (attackable and 0 or 1),
+    threat = attackable and threatScore(threats, entity.uid, now) or 0,
+  }
+end
+local function better(candidate, best, current, locked)
+  if not candidate then
+    return false
+  end
+  if not best then
+    return true
+  end
+  if candidate.recent ~= best.recent then
+    return candidate.recent
+  end
+  local danger = candidate.threat >= 3 and candidate.threat or 0
+  local previousDanger = best.threat >= 3 and best.threat or 0
+  if danger ~= previousDanger and (math.min(danger, previousDanger) == 0 or math.abs(danger - previousDanger) >= 1) then
+    return danger > previousDanger
+  end
+  if candidate.rank ~= best.rank then
+    return candidate.rank < best.rank
+  end
+  return best.entity.uid ~= locked and (candidate.entity.uid == current or candidate.angle < best.angle)
 end
 function Native.getStatus() return table.clone(status) end
 function Native.watch(scope, getSettings)
@@ -327,6 +448,10 @@ function Native.watch(scope, getSettings)
   local native = package
   local originalTick = native.interaction.tick
   local token = { active = true, nextAim = 0, errorAt = -math.huge }
+  local targetId, attackId, lastInRange = nil, nil, 0
+  local threats = {}
+  local recentAttacker, recentAttackAt = nil, -math.huge
+  local previousHealth, pendingDamage
   local function report(value)
     status.lastError = tostring(value)
     if os.clock() - token.errorAt >= 5 then
@@ -356,6 +481,83 @@ function Native.watch(scope, getSettings)
     local fn = native.effects and native.effects.attackRate
     local ok, value = pcall(function() return fn and fn(native.player) or 1 end)
     return ok and finite(value) and math.max(0.05, value) or 1
+  end
+  local function sampleHealth(now)
+    local health = native.player:GetAttribute("Health")
+    if not finite(health) or health <= 0 then
+      previousHealth, pendingDamage = nil, nil
+      return
+    end
+    local damage = previousHealth and previousHealth - health or 0
+    previousHealth = health
+    if damage > 0.05 then
+      if pendingDamage and now <= pendingDamage.untilAt then
+        pendingDamage.amount += damage
+      else
+        pendingDamage = { amount = damage, untilAt = now + 0.18 }
+      end
+    end
+    if not pendingDamage then
+      return
+    end
+    if now > pendingDamage.untilAt then
+      pendingDamage = nil
+      return
+    end
+    local state = native.movement.state
+    local reach = native.interaction.entityReach() + 0.65
+    local maxError = math.rad(55)
+    local best, bestScore, second = nil, -math.huge, -math.huge
+    for _, entity in ipairs(targets(native)) do
+      local swing = entity.swing
+      local swingTime = swing and swing.time
+      local yaw = entity.headYaw or entity.bodyYaw
+      if validEntity(native, entity) and swing and swing.swinging and finite(swingTime) and swingTime <= 3 and finite(yaw) then
+        local delta = Vector3.new(state.x - entity.x, state.y - entity.y, state.z - entity.z)
+        local distance = delta.Magnitude
+        if distance <= reach and distance > 0.001 then
+          local heading = math.atan2(-delta.X, -delta.Z)
+          local error = math.abs(angleDelta(heading, yaw))
+          if error <= maxError then
+            local score = (1 - distance / reach) * 2 + (1 - error / maxError) + (3 - swingTime) * 0.2
+            if score > bestScore then
+              best, second, bestScore = entity.uid, bestScore, score
+            elseif score > second then
+              second = score
+            end
+          end
+        end
+      end
+    end
+    if best and bestScore - second >= 0.35 then
+      threats[best] = { damage = threatScore(threats, best, now) + pendingDamage.amount, at = now }
+      recentAttacker, recentAttackAt = best, now
+      pendingDamage = nil
+      token.nextAim = 0
+    end
+  end
+  local function evaluateTarget(uid, eye, look, ownCharacter, now)
+    return measure(native, entityById(native, uid), eye, look, ownCharacter, recentAttacker, recentAttackAt, threats, now)
+  end
+  local function chooseTarget(eye, look, ownCharacter, current, locked, now)
+    status.queries = (status.queries or 0) + 1
+    local best = locked
+    local function consider(entity)
+      if not entity or best and best.entity.uid == entity.uid then
+        return
+      end
+      local candidate = measure(native, entity, eye, look, ownCharacter, recentAttacker, recentAttackAt, threats, now)
+      if better(candidate, best, current, targetId) then
+        best = candidate
+      end
+    end
+    consider(entityById(native, current))
+    for _, entity in ipairs(targets(native)) do
+      if entity.uid ~= current then
+        consider(entity)
+      end
+    end
+    return best
   end
   local function restoreJumpFlag()
     if token.jumpHuman then
@@ -466,6 +668,33 @@ function Native.watch(scope, getSettings)
       token.jump = nil
     end
   end
+  local function callNativeAttack(fn, entityOnly, selected, eye, look)
+    local state = native.movement.state
+    local contact = attackContact(native, eye, look)
+    if not contact or contact.uid ~= selected.uid then
+      return false
+    end
+    local yaw, pitch = state.yaw, state.pitch
+    state.yaw, state.pitch = math.atan2(-look.X, -look.Z), math.asin(math.clamp(look.Y, -1, 1))
+    local before = attackTicks()
+    local ok, reason = pcall(function()
+      if entityOnly then
+        fn(selected)
+      else
+        fn("entity", selected, eye, look)
+      end
+    end)
+    state.yaw, state.pitch = yaw, pitch
+    local after = attackTicks()
+    local sent = before and after and (after < before or after == 0 and native.interaction.lastAttackUid == selected.uid)
+    if sent and entityOnly and type(native.interaction.doSwing) == "function" then
+      pcall(native.interaction.doSwing)
+    end
+    if not ok then
+      report(reason)
+    end
+    return sent == true
+  end
   local function didAttack()
     status.attacks += 1
     token.observedTicks, token.observedClock = attackTicks(), native.interaction.clock
@@ -498,6 +727,7 @@ function Native.watch(scope, getSettings)
     if not selected then
       return originalTick(eye, look, ...)
     end
+    attackId = selected.uid
     local before = attackTicks()
     input.press("attack")
     local result = table.pack(pcall(originalTick, eye, look, ...))
@@ -535,6 +765,10 @@ function Native.watch(scope, getSettings)
       or native.interaction.isUsing()
     then
       token.aimTarget, token.jump = nil, nil
+      targetId, attackId, lastInRange = nil, nil, 0
+      previousHealth, pendingDamage = nil, nil
+      table.clear(threats)
+      recentAttacker, recentAttackAt = nil, -math.huge
       restoreJumpFlag()
       releaseSpace()
       return
@@ -555,6 +789,12 @@ function Native.watch(scope, getSettings)
       )
     then
       planJump()
+    end
+    if ticks and token.observedTicks and ticks < token.observedTicks then
+      local lastUid = native.interaction.lastAttackUid
+      if finite(lastUid) and entityById(native, lastUid) then
+        attackId = lastUid
+      end
     end
     token.observedTicks, token.observedClock = ticks, clock
     if critical then
@@ -577,22 +817,82 @@ function Native.watch(scope, getSettings)
     local look = camera and camera.CFrame.LookVector or CFrame.fromEulerAnglesYXZ(state.pitch, state.yaw, 0).LookVector
     local selected = attackContact(native, eye, look)
     local now = os.clock()
-    if aimLock and now >= token.nextAim then
-      token.nextAim = now + 0.05
-      local locked = token.aimTarget and token.aimTarget.entity.uid
-      token.aimTarget = evaluate(native, eye, look, ownCharacter, locked, selected)
-    elseif not aimLock then
+    if aimLock then
+      sampleHealth(now)
+      local candidate, targetReason
+      if targetId then
+        candidate, targetReason = evaluateTarget(targetId, eye, look, ownCharacter, now)
+        if candidate or targetReason == "blocked" then
+          lastInRange = now
+        elseif targetReason == "invalid" or now - lastInRange > CONFIG.OUTSIDE_GRACE then
+          targetId = nil
+        end
+      end
+      local current = selected and selected.uid
+      if attackId and attackId ~= targetId then
+        local attacked = evaluateTarget(attackId, eye, look, ownCharacter, now)
+        if better(attacked, candidate, current, targetId) then
+          targetId, candidate, lastInRange = attackId, attacked, now
+        end
+      end
+      if current and current ~= targetId then
+        local aimed = evaluateTarget(current, eye, look, ownCharacter, now)
+        if better(aimed, candidate, current, targetId) then
+          targetId, candidate, lastInRange = current, aimed, now
+        end
+      end
+      if now >= token.nextAim then
+        candidate = chooseTarget(eye, look, ownCharacter, current, candidate, now)
+        token.nextAim = now + CONFIG.QUERY_INTERVAL
+        if candidate then
+          targetId, lastInRange = candidate.entity.uid, now
+        end
+      end
+      token.aimTarget = candidate
+    else
       token.aimTarget = nil
+      targetId, lastInRange = nil, 0
     end
     local target = token.aimTarget
     status.targetUserId = target and target.entity.uid or selected and selected.uid or nil
+    local targetPlayer = target and target.entity.uid > 0 and players:GetPlayerByUserId(target.entity.uid)
+    status.targetName = targetPlayer and targetPlayer.Name or target and tostring(target.entity.uid) or nil
     if critical and melee and (selected and autoAttack or manualActive) then
       planJump()
+    end
+    if
+      autoAttack
+      and selected
+      and melee
+      and attackReady()
+      and not native.movement.dead
+      and not safeZone(native, state)
+      and not native.input.menuOpen()
+      and not native.interaction.isUsing()
+    then
+      local definition = native.items.defs[held]
+      if not definition or not (definition.icicle or definition.grapple or definition.firework) then
+        local sent = false
+        if native.startAttack then
+          sent = callNativeAttack(native.startAttack, false, selected, eye, look)
+        end
+        if not sent and native.attackEntity then
+          sent = callNativeAttack(native.attackEntity, true, selected, eye, look)
+        end
+        if sent then
+          attackId = selected.uid
+          didAttack()
+          status.route = "native-attack"
+        end
+      end
     end
   end
   function token.restore()
     token.active = false
     token.aimTarget, token.jump = nil, nil
+    targetId, attackId, lastInRange = nil, nil, 0
+    previousHealth, pendingDamage = nil, nil
+    table.clear(threats)
     if token.releaseAim then
       token.releaseAim()
     end
@@ -635,7 +935,7 @@ function Native.watch(scope, getSettings)
         or not camera
         or native.movement.dead
         or safeZone(native, state)
-        or target.entity.dead
+        or not validEntity(native, target.entity)
         or native.input and native.input.menuOpen()
         or native.interaction.isUsing()
       then
@@ -655,8 +955,8 @@ function Native.watch(scope, getSettings)
       local desiredYaw, desiredPitch = math.atan2(-desired.X, -desired.Z), math.asin(math.clamp(desired.Y, -1, 1))
       local step = math.clamp(dt, 0, 1 / 30)
       local distanceFactor = math.clamp(target.distance / target.reach, 0, 1)
-      local easing = 60 + (22 - 60) * distanceFactor
-      local cap = math.rad(1200 + (600 - 1200) * distanceFactor) * step
+      local easing = CONFIG.NEAR_SMOOTHING + (CONFIG.FAR_SMOOTHING - CONFIG.NEAR_SMOOTHING) * distanceFactor
+      local cap = math.rad(CONFIG.NEAR_TURN_SPEED + (CONFIG.FAR_TURN_SPEED - CONFIG.NEAR_TURN_SPEED) * distanceFactor) * step
       local alpha = 1 - math.exp(-easing * step)
       state.yaw = yaw + math.clamp(angleDelta(desiredYaw, yaw) * alpha, -cap, cap)
       state.pitch = math.clamp(pitch + math.clamp((desiredPitch - pitch) * alpha, -cap, cap), -math.pi / 2, math.pi / 2)
