@@ -434,6 +434,16 @@ function Native.watch(scope, getSettings)
     local ok, value = pcall(native.items.delay, native.interaction.heldId())
     return ok and finite(value) and value or 12.5
   end
+  local function attackReady()
+    if type(native.interaction.attackStrength) == "function" then
+      local ok, strength = pcall(native.interaction.attackStrength)
+      if ok and finite(strength) then
+        return strength >= 1
+      end
+    end
+    local ticks = attackTicks()
+    return ticks ~= nil and ticks + 0.5 >= delayTicks()
+  end
   local function rate()
     local fn = native.effects and native.effects.attackRate
     local ok, value = pcall(function() return fn and fn(native.player) or 1 end)
@@ -606,6 +616,7 @@ function Native.watch(scope, getSettings)
       or safeZone(native, native.movement.state)
       or native.input.menuOpen()
       or native.interaction.isUsing()
+      or not attackReady()
       or not rayDistance(native, eye, direction, pending.entity, reach)
     then
       return originalTick(eye, look, ...)
@@ -741,6 +752,9 @@ function Native.watch(scope, getSettings)
     end
     local definition = native.items.defs[held]
     if definition and (definition.icicle or definition.grapple or definition.firework) then
+      return
+    end
+    if not attackReady() then
       return
     end
     -- Critical preparation never holds, postpones or cancels an attack.

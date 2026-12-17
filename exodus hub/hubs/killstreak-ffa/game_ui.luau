@@ -69,14 +69,14 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "FFAAutoAttack",
               shortcutKey = "FFAAutoAttackKeybind",
-              description = "Ataca continuamente jogadores e bots no alcance real da arma e na mira, sem aguardar carga ou crítico.",
+              description = "Ataca jogadores e bots na mira e no alcance do kit quando o golpe estiver carregado.",
             },
             {
               kind = "toggle",
               title = "Crítico automático",
               key = "FFAAutoCrit",
               shortcutKey = "FFAAutoCritKeybind",
-              description = "Prepara o pulo e interrompe o sprint na queda para tentar crítico no próximo ataque, sem atrasar ataques automáticos ou manuais.",
+              description = "Prepara o pulo e interrompe o sprint na queda para tentar crítico no próximo ataque, sem atrasar ataques manuais.",
             },
             {
               kind = "toggle",
