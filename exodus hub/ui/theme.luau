@@ -19,7 +19,7 @@ local CONFIG = {
     red = Color3.fromRGB(239, 68, 68),
     redDark = Color3.fromRGB(153, 27, 27),
     text = Color3.fromRGB(240, 240, 255),
-    subtext = Color3.fromRGB(140, 140, 200),
+    subtext = Color3.fromRGB(166, 168, 189),
     border = Color3.fromRGB(55, 55, 100),
     btnBlue = Color3.fromRGB(45, 55, 130),
     btnDark = Color3.fromRGB(30, 30, 65),
@@ -64,6 +64,13 @@ CONFIG.COLORS.cardHover = Color3.fromRGB(24, 24, 50)
 CONFIG.RADIUS = { panel = 16, card = 12, control = 8, pill = 999 }
 CONFIG.FONT = { body = Enum.Font.Gotham, label = Enum.Font.GothamSemibold, strong = Enum.Font.GothamBold }
 CONFIG.TEXT = { body = 12, caption = 10, control = 13, title = 16 }
+CONFIG.TYPOGRAPHY = {
+  page = { size = 16, font = CONFIG.FONT.strong, color = CONFIG.COLORS.text },
+  section = { size = 14, font = CONFIG.FONT.strong, color = CONFIG.COLORS.text },
+  control = { size = CONFIG.TEXT.control, font = CONFIG.FONT.label, color = CONFIG.COLORS.text },
+  body = { size = CONFIG.TEXT.body, font = CONFIG.FONT.body, color = CONFIG.COLORS.text },
+  description = { size = 11, font = CONFIG.FONT.body, color = CONFIG.COLORS.subtext },
+}
 CONFIG.MOTION = {
   press = {
     duration = 0.08,

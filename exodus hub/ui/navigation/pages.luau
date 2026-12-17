@@ -31,12 +31,15 @@ function Pages.validate(definitions, components)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string" and type(page.sections) == "table", "UI page requires title and sections: " .. page.id)
     assert(CONFIG.COLUMNS[page.columns], "UI page columns must be 1 or 2: " .. page.id)
+    assert(page.description == nil or type(page.description) == "string", "Page description must be text: " .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
     end
     local keys, parents = {}, {}
     for _, section in ipairs(page.sections) do
+      assert(section.title == nil or type(section.title) == "string", "Section title must be text: " .. page.id)
+      assert(section.description == nil or type(section.description) == "string", "Section description must be text: " .. page.id)
       assert((section.column or 1) >= 1 and (section.column or 1) <= page.columns, "Invalid column in " .. page.id)
       for _, definition in ipairs(section.components or {}) do
         assert(type(components[definition.kind]) == "function", "Unknown UI component: " .. tostring(definition.kind) .. " in " .. page.id)
@@ -134,6 +137,10 @@ function Pages.create(kit, parent, definitions, context)
     end
     local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
     local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
+    local heading = kit.heading(root, definition, "page")
+    heading.Name = "PageHeading"
+    heading.Size = UDim2.fromOffset(pageWidth - 16, 0)
+    heading.Position = UDim2.fromOffset((width - pageWidth) / 2 + 6, 0)
     for column = 1, columnCount do
       local scroll = inst("ScrollingFrame", {
         Name = "Column" .. column,
@@ -157,15 +164,27 @@ function Pages.create(kit, parent, definitions, context)
       list(scroll, math.max(0, T.CARD_GAP - bleed * 2))
       page.columns[column] = scroll
     end
+    local function layoutHeading()
+      local scale = math.max(0.01, root.AbsoluteSize.X / width)
+      local top = math.ceil(heading.AbsoluteSize.Y / scale) + 4
+      for column, scroll in ipairs(page.columns) do
+        scroll.Position = UDim2.fromOffset((width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
+        scroll.Size = UDim2.fromOffset(columnWidth, math.max(1, height - top))
+      end
+    end
+    lifetime.connect(heading:GetPropertyChangedSignal("AbsoluteSize"), layoutHeading)
+    lifetime.connect(root:GetPropertyChangedSignal("AbsoluteSize"), layoutHeading)
+    layoutHeading()
     local keyed, pending = {}, {}
     for sectionIndex, section in ipairs(definition.sections) do
       if included(section) then
         local sectionRoot = stack(page.columns[context.compactColumns and 1 or section.column or 1], "Section" .. sectionIndex)
         sections[sectionRoot] = {}
         sectionRoot.LayoutOrder = sectionIndex
-        if section.title then
-          local label = kit.Components.label(sectionRoot, { text = section.title })
-          label.Root.LayoutOrder = 0
+        if section.title or section.description then
+          local heading = kit.heading(sectionRoot, section, "section")
+          heading.LayoutOrder = 0
+          sections[sectionRoot].contentOnly = #(section.components or {}) == 0
         end
         for index, source in ipairs(section.components or {}) do
           if included(source) then
@@ -476,7 +495,7 @@ function Pages.create(kit, parent, definitions, context)
     end
     if layoutChanged then
       for root, entries in pairs(sections) do
-        local visible = false
+        local visible = entries.contentOnly == true
         for _, entry in ipairs(entries) do
           visible = visible or entry.shown
         end
@@ -490,6 +509,11 @@ function Pages.create(kit, parent, definitions, context)
           if entry.shown and not entry.parentKey then
             local column = entry.Root.Parent and entry.Root.Parent.Parent
             occupied[column] = true
+          end
+        end
+        for root, entries in pairs(sections) do
+          if entries.contentOnly then
+            occupied[root.Parent] = true
           end
         end
         for _, column in ipairs(page.columns) do

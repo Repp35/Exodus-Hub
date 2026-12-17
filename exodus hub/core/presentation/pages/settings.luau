@@ -5,6 +5,7 @@ local UIPage = {}
 UIPage.definition = {
   id = "config",
   title = "Configurações",
+  description = "Personalize a interface e as preferências do Exodus.",
   columns = 1,
   utility = true,
   sections = {
@@ -24,6 +25,7 @@ UIPage.definition = {
     },
     {
       title = "Interface",
+      description = "Ajuste idioma, modo de interação e botões flutuantes.",
       components = {
         {
           kind = "dropdown",

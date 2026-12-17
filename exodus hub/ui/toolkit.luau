@@ -305,6 +305,40 @@ local function create(options, scope)
     end
     return inst("TextLabel", props, parent)
   end
+  function kit.typography(parent, value, role, properties)
+    local style = assert(Theme.TYPOGRAPHY[role], "Unknown text role: " .. tostring(role))
+    local props = { TextColor3 = style.color, TextSize = style.size, Font = style.font }
+    for key, property in pairs(properties or {}) do
+      props[key] = property
+    end
+    return text(parent, value, props)
+  end
+  function kit.heading(parent, definition, role)
+    local root = inst("Frame", {
+      Name = "Heading",
+      Size = UDim2.new(1, -8, 0, 0),
+      AutomaticSize = Enum.AutomaticSize.Y,
+      BackgroundTransparency = 1,
+      ZIndex = 7,
+    }, parent)
+    inst("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, root)
+    inst("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 10) }, root)
+    for index, field in ipairs({ "title", "description" }) do
+      local value = definition[field]
+      if type(value) == "string" and value:match("%S") then
+        kit.typography(root, Localization.translate(value, field == "description"), field == "title" and role or "description", {
+          Name = field == "title" and "Title" or "Description",
+          LayoutOrder = index,
+          Size = UDim2.new(1, 0, 0, 0),
+          AutomaticSize = Enum.AutomaticSize.Y,
+          TextWrapped = true,
+          TextTruncate = Enum.TextTruncate.None,
+          TextYAlignment = Enum.TextYAlignment.Top,
+        })
+      end
+    end
+    return root
+  end
   function kit.isCapturing(input) return capture ~= nil or (input ~= nil and capturedInput == input) end
   function kit.cancelCapture()
     local pending = capture
@@ -561,20 +595,18 @@ local function create(options, scope)
     definition.description = Localization.translate(definition.description, true)
     local root = handle.Root
     local hasDescription = definition.description and definition.description ~= ""
-    local caption = text(root, definition.title or definition.text, {
+    local caption = kit.typography(root, definition.title or definition.text, "control", {
       Name = "Title",
       Position = UDim2.fromOffset(14, hasDescription and 5 or 0),
       Size = UDim2.new(1, -(28 + (rightSpace or 0)), 0, hasDescription and 18 or height),
     })
     local description
     if hasDescription then
-      description = text(root, definition.description, {
+      description = kit.typography(root, definition.description, "description", {
         Name = "Description",
         Position = UDim2.fromOffset(14, definition.expandedDescription and 42 or 26),
         Size = UDim2.new(1, -(28 + (definition.expandedDescription and 0 or (rightSpace or 0))), 0, height - (definition.expandedDescription and 48 or 30)),
         TextColor3 = C.subtext,
-        TextSize = TEXT.caption,
-        Font = FONT.body,
         TextWrapped = true,
         TextTruncate = Enum.TextTruncate.None,
         TextYAlignment = Enum.TextYAlignment.Top,
@@ -715,7 +747,7 @@ local function create(options, scope)
       end)
       kit.corner(panel, Theme.RADIUS.panel)
       kit.stroke(panel)
-      text(panel, definition.title or "Modal", {
+      kit.typography(panel, definition.title or "Modal", "page", {
         Name = "Title",
         Position = UDim2.fromOffset(18, 14),
         Size = UDim2.new(1, -80, 0, 30),
@@ -758,13 +790,10 @@ local function create(options, scope)
           content
         )
         if definition.description then
-          text(content, definition.description, {
+          kit.typography(content, definition.description, "description", {
             Name = "Description",
             Size = UDim2.new(1, -8, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
-            TextSize = TEXT.control,
-            Font = FONT.body,
-            TextColor3 = C.subtext,
             TextWrapped = true,
             TextTruncate = Enum.TextTruncate.None,
             TextYAlignment = Enum.TextYAlignment.Top,

@@ -26,7 +26,7 @@ function Components.install(context)
     if outline then
       outline:Destroy()
     end
-    local label = text(handle.Root, definition.title or definition.text, { Size = UDim2.fromScale(1, 1), TextSize = TEXT.caption, TextColor3 = C.accent })
+    local label = kit.typography(handle.Root, definition.title or definition.text, "body", { Size = UDim2.fromScale(1, 1) })
     function handle.setText(value) label.Text = tostring(value) end
     return handle
   end
@@ -95,8 +95,9 @@ function Components.install(context)
   function components.paragraph(parent, definition)
     definition = definition or {}
     local handle = control(parent, definition, 70)
-    local heading = text(handle.Root, definition.title or "", { Name = "Title", Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -28, 0, 20) })
-    local body = text(handle.Root, definition.text or definition.description or "", {
+    local heading =
+      kit.typography(handle.Root, definition.title or "", "control", { Name = "Title", Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -28, 0, 20) })
+    local body = kit.typography(handle.Root, definition.text or definition.description or "", "description", {
       Position = UDim2.fromOffset(14, 34),
       Size = UDim2.new(1, -28, 0, 30),
       TextWrapped = true,
