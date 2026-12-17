@@ -82,7 +82,9 @@ function Pages.create(kit, parent, definitions, context)
   local T, inst = kit.Theme, kit.instance
   local width = T.PANEL_W - T.PAD * 2
   local height = T.PANEL_H - T.TITLE_H - 60
-  local origin = UDim2.fromOffset(T.PAD, T.TITLE_H + T.PAD)
+  local edge = math.min(10, math.max(0, T.PAD - 4))
+  local frameWidth = width + edge * 2
+  local origin = UDim2.fromOffset(T.PAD - edge, T.TITLE_H + T.PAD)
   local registry, normal, rows, bindings, readouts = {}, {}, {}, {}, {}
   local readoutRows, sections = {}, {}
   local active, returnId, generation = nil, nil, 0
@@ -122,7 +124,7 @@ function Pages.create(kit, parent, definitions, context)
     local root = inst("CanvasGroup", {
       GroupTransparency = 1,
       Name = "Page_" .. definition.id,
-      Size = UDim2.fromOffset(width, height),
+      Size = UDim2.fromOffset(frameWidth, height),
       Position = origin,
       BackgroundTransparency = 1,
       Visible = false,
@@ -139,13 +141,14 @@ function Pages.create(kit, parent, definitions, context)
     local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
     local heading = kit.heading(root, definition, "page")
     heading.Name = "PageHeading"
-    heading.Size = UDim2.fromOffset(pageWidth - 16, 0)
-    heading.Position = UDim2.fromOffset((width - pageWidth) / 2 + 6, 0)
+    local headingLeft = math.max(0, edge + (width - pageWidth) / 2 - T.HEADING_OUTDENT)
+    heading.Size = UDim2.fromOffset(math.min(pageWidth + T.HEADING_OUTDENT - 8, frameWidth - headingLeft - 8), 0)
+    heading.Position = UDim2.fromOffset(headingLeft, 0)
     for column = 1, columnCount do
       local scroll = inst("ScrollingFrame", {
         Name = "Column" .. column,
         Size = UDim2.fromOffset(columnWidth, height),
-        Position = UDim2.fromOffset((width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), 0),
+        Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), 0),
         BackgroundTransparency = 1,
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
@@ -165,10 +168,10 @@ function Pages.create(kit, parent, definitions, context)
       page.columns[column] = scroll
     end
     local function layoutHeading()
-      local scale = math.max(0.01, root.AbsoluteSize.X / width)
+      local scale = math.max(0.01, root.AbsoluteSize.X / frameWidth)
       local top = math.ceil(heading.AbsoluteSize.Y / scale) + 4
       for column, scroll in ipairs(page.columns) do
-        scroll.Position = UDim2.fromOffset((width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
+        scroll.Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
         scroll.Size = UDim2.fromOffset(columnWidth, math.max(1, height - top))
       end
     end
@@ -288,7 +291,7 @@ function Pages.create(kit, parent, definitions, context)
   end
   local shield = inst("TextButton", {
     Name = "PageInputShield",
-    Size = UDim2.fromOffset(width, height),
+    Size = UDim2.fromOffset(frameWidth, height),
     Position = origin,
     BackgroundTransparency = 1,
     Text = "",

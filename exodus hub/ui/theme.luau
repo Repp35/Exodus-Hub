@@ -64,12 +64,13 @@ CONFIG.COLORS.cardHover = Color3.fromRGB(24, 24, 50)
 CONFIG.RADIUS = { panel = 16, card = 12, control = 8, pill = 999 }
 CONFIG.FONT = { body = Enum.Font.Gotham, label = Enum.Font.GothamSemibold, strong = Enum.Font.GothamBold }
 CONFIG.TEXT = { body = 12, caption = 10, control = 13, title = 16 }
+CONFIG.HEADING_OUTDENT = 20
 CONFIG.TYPOGRAPHY = {
-  page = { size = 16, font = CONFIG.FONT.strong, color = CONFIG.COLORS.text },
-  section = { size = 14, font = CONFIG.FONT.strong, color = CONFIG.COLORS.text },
-  control = { size = CONFIG.TEXT.control, font = CONFIG.FONT.label, color = CONFIG.COLORS.text },
-  body = { size = CONFIG.TEXT.body, font = CONFIG.FONT.body, color = CONFIG.COLORS.text },
-  description = { size = 11, font = CONFIG.FONT.body, color = CONFIG.COLORS.subtext },
+  page = { size = 16, font = CONFIG.FONT.strong, color = CONFIG.COLORS.text, transparency = 0 },
+  section = { size = 12, font = CONFIG.FONT.label, color = CONFIG.COLORS.text, transparency = 0.25 },
+  control = { size = CONFIG.TEXT.control, font = CONFIG.FONT.label, color = CONFIG.COLORS.text, transparency = 0 },
+  body = { size = CONFIG.TEXT.body, font = CONFIG.FONT.body, color = CONFIG.COLORS.text, transparency = 0.1 },
+  description = { size = 11, font = CONFIG.FONT.body, color = CONFIG.COLORS.text, transparency = 0.4 },
 }
 CONFIG.MOTION = {
   press = {

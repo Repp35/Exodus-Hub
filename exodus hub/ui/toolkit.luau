@@ -307,7 +307,7 @@ local function create(options, scope)
   end
   function kit.typography(parent, value, role, properties)
     local style = assert(Theme.TYPOGRAPHY[role], "Unknown text role: " .. tostring(role))
-    local props = { TextColor3 = style.color, TextSize = style.size, Font = style.font }
+    local props = { TextColor3 = style.color, TextTransparency = style.transparency, TextSize = style.size, Font = style.font }
     for key, property in pairs(properties or {}) do
       props[key] = property
     end
@@ -606,7 +606,6 @@ local function create(options, scope)
         Name = "Description",
         Position = UDim2.fromOffset(14, definition.expandedDescription and 42 or 26),
         Size = UDim2.new(1, -(28 + (definition.expandedDescription and 0 or (rightSpace or 0))), 0, height - (definition.expandedDescription and 48 or 30)),
-        TextColor3 = C.subtext,
         TextWrapped = true,
         TextTruncate = Enum.TextTruncate.None,
         TextYAlignment = Enum.TextYAlignment.Top,
