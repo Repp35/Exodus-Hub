@@ -4,15 +4,23 @@ local miniBalls = {
   { id = "PERAttack", title = "Ataque automático", label = "ATAQUE", key = "PERAutoAttack" },
   { id = "PERCrit", title = "Crítico automático", label = "CRÍTICO", key = "PERAutoCrit" },
   { id = "PERAim", title = "Aimlock", label = "MIRA", key = "PERAimLock" },
+  { id = "PERHeal", title = "Cura de emergência", label = "CURA", key = "PERAutoHeal" },
   { id = "PERStopPvP", title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP" },
 }
 local miniControls = {}
 GameUI.__config = {
-  schema = { PERAutoAttackKeybind = "keyCode", PERAutoCritKeybind = "keyCode", PERAimLockKeybind = "keyCode", PERStopPvPKeybind = "keyCode" },
+  schema = {
+    PERAutoAttackKeybind = "keyCode",
+    PERAutoCritKeybind = "keyCode",
+    PERAimLockKeybind = "keyCode",
+    PERAutoHealKeybind = "keyCode",
+    PERStopPvPKeybind = "keyCode",
+  },
   defaults = {
     PERAutoAttackKeybind = Enum.KeyCode.Unknown,
     PERAutoCritKeybind = Enum.KeyCode.Unknown,
     PERAimLockKeybind = Enum.KeyCode.Unknown,
+    PERAutoHealKeybind = Enum.KeyCode.Unknown,
     PERStopPvPKeybind = Enum.KeyCode.Unknown,
   },
 }
@@ -83,7 +91,14 @@ GameUI.definition = {
               title = "Aimlock",
               key = "PERAimLock",
               shortcutKey = "PERAimLockKeybind",
-              description = "Mira suavemente em alvos visíveis e no alcance, mantendo o alvo atacado sem girar para trás.",
+              description = "Mira rapidamente em alvos no alcance, priorizando quem está à frente.",
+            },
+            {
+              kind = "toggle",
+              title = "Cura de emergência",
+              key = "PERAutoHeal",
+              shortcutKey = "PERAutoHealKeybind",
+              description = "Usa Golden Head ao prever risco de morte em até dois golpes, retornando ao item anterior.",
             },
             {
               kind = "button",
@@ -91,7 +106,7 @@ GameUI.definition = {
               action = "onStopPvP",
               shortcutKey = "PERStopPvPKeybind",
               shortcutPriority = 0,
-              description = "Desliga o ataque, o crítico e o aimlock automáticos.",
+              description = "Desliga o ataque, o crítico, a mira e a cura automáticos.",
             },
           },
         },
@@ -115,9 +130,13 @@ GameUI.translations = {
     ["CRÍTICO"] = "CRITICAL",
     ["MIRA"] = "AIM",
     ["Aimlock"] = "Aimlock",
+    ["Cura de emergência"] = "Emergency healing",
+    ["CURA"] = "HEAL",
+    ["Mini UI Cura de emergência"] = "Emergency healing Mini UI",
+    ["Usa Golden Head ao prever risco de morte em até dois golpes, retornando ao item anterior."] = "Uses a Golden Head when predicting lethal damage within two hits, then returns to the previous item.",
     ["Mini UI Crítico automático"] = "Auto critical Mini UI",
     ["Mini UI Aimlock"] = "Aimlock Mini UI",
-    ["Mira suavemente em alvos visíveis e no alcance, mantendo o alvo atacado sem girar para trás."] = "Smoothly aim at visible targets within reach, retaining the attacked target without turning backward.",
+    ["Mira rapidamente em alvos no alcance, priorizando quem está à frente."] = "Quickly aim at targets within range, prioritizing opponents in front.",
     ["Encerrar PvP"] = "Stop PvP",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
     ["Botões flutuantes"] = "Floating buttons",
@@ -126,7 +145,7 @@ GameUI.translations = {
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
     ["Ataca continuamente o alvo na mira e no alcance real, usando a função normal de ataque."] = "Continuously attack the target under your aim and within actual reach using normal attack input.",
-    ["Desliga o ataque, o crítico e o aimlock automáticos."] = "Turn off auto attack, auto critical and aimlock.",
+    ["Desliga o ataque, o crítico, a mira e a cura automáticos."] = "Turn off auto attack, auto critical, aimlock and auto healing.",
   },
 }
 function GameUI.setup() return true end

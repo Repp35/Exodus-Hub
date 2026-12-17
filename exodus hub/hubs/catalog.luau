@@ -240,9 +240,9 @@ return {
     notification = "Exodus Hub · +1 Upgrade per Kill carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/upgrade-per-kill/game_runtime.luau", hash = "9a6dff1fb79ac42e99354b7c1b595376938631405bbb24e2949cf319368eeba9" },
-      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "1b0cd7e547449e168da640e7db14765fc9a94bc128a2cbd99864e91c8a8436e2" },
-      { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "88f51bc6e8b47bf4076e380d3f645b2a55ab720d0cfa626be30ade0dd2ae5b82" },
-      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "63f4bf9e3254ffcdbd4d6f62ee4cd8ca02b142b42c76401db889b076d2402a1e" },
+      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "3e1b5b7ba95f3fcc5ff272c3a9ae50d6a81b7bd634e1cb2162ed5f7b51e702a0" },
+      { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "b17de0364e96f4efc940ccc997272752e0afff5e965555e1614df8f097f363d7" },
+      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "87be4593c85ff0c0533ab89b648254b46dfa10329dbda0b176f1493c1702e175" },
     },
   },
 }

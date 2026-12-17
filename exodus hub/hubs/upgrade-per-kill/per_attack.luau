@@ -2,7 +2,7 @@
 local Attack = {}
 local native, utils, lifetime
 local scope, activation
-function Attack.reset() return utils.setConfig({ PERAutoAttack = false, PERAutoCrit = false, PERAimLock = false }) end
+function Attack.reset() return utils.setConfig({ PERAutoAttack = false, PERAutoCrit = false, PERAimLock = false, PERAutoHeal = false }) end
 local function stop()
   if activation then
     activation.destroy()
@@ -10,12 +10,15 @@ local function stop()
   end
 end
 local function settings()
-  return utils.getConfigValue("PERAutoAttack") == true, utils.getConfigValue("PERAutoCrit") == true, utils.getConfigValue("PERAimLock") == true
+  return utils.getConfigValue("PERAutoAttack") == true,
+    utils.getConfigValue("PERAutoCrit") == true,
+    utils.getConfigValue("PERAimLock") == true,
+    utils.getConfigValue("PERAutoHeal") == true
 end
 local function activate()
   stop()
-  local attack, critical, aim = settings()
-  if not (attack or critical or aim) then
+  local attack, critical, aim, heal = settings()
+  if not (attack or critical or aim or heal) then
     return
   end
   activation = scope.child()
@@ -28,7 +31,7 @@ function Attack.setup(deps)
   native, utils, lifetime = deps.Native, deps.Utils, deps.Lifetime
   scope = lifetime.scope()
   scope.add(utils.observeConfig(function(changes)
-    if changes.PERAutoAttack ~= nil or changes.PERAutoCrit ~= nil or changes.PERAimLock ~= nil then
+    if changes.PERAutoAttack ~= nil or changes.PERAutoCrit ~= nil or changes.PERAimLock ~= nil or changes.PERAutoHeal ~= nil then
       activate()
     end
   end))
@@ -44,8 +47,8 @@ function Attack.teardown()
   return true
 end
 Attack.__config = {
-  schema = { PERAutoAttack = "boolean", PERAutoCrit = "boolean", PERAimLock = "boolean" },
-  defaults = { PERAutoAttack = false, PERAutoCrit = false, PERAimLock = false },
+  schema = { PERAutoAttack = "boolean", PERAutoCrit = "boolean", PERAimLock = "boolean", PERAutoHeal = "boolean" },
+  defaults = { PERAutoAttack = false, PERAutoCrit = false, PERAimLock = false, PERAutoHeal = false },
 }
 Attack.__contract = {
   provides = { "setup", "teardown", "reset" },
