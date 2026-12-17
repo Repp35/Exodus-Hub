@@ -57,7 +57,7 @@ function Attack.teardown()
 end
 Attack.__config = {
   schema = { FFAAutoAttack = "boolean", FFAAutoCrit = "boolean", FFAAimLock = "boolean" },
-  defaults = { FFAAutoAttack = false, FFAAutoCrit = false, FFAAimLock = false },
+  defaults = { FFAAutoAttack = true, FFAAutoCrit = true, FFAAimLock = true },
 }
 Attack.__contract = {
   provides = { "setup", "teardown", "reset" },

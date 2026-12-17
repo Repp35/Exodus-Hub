@@ -69,7 +69,7 @@ GameUI.definition = {
               title = "Ataque automático",
               key = "FFAAutoAttack",
               shortcutKey = "FFAAutoAttackKeybind",
-              description = "Ataca jogadores e bots na mira e no alcance do kit quando o golpe estiver carregado.",
+              description = "Ataca somente jogadores na mira e dentro do alcance do kit quando o golpe estiver carregado.",
             },
             {
               kind = "toggle",
@@ -83,7 +83,7 @@ GameUI.definition = {
               title = "Aimlock",
               key = "FFAAimLock",
               shortcutKey = "FFAAimLockKeybind",
-              description = "Mira em jogadores e bots no alcance da arma, com giro suave de cerca de 100 ms.",
+              description = "Prioriza jogadores à frente e ajusta a velocidade da mira pela distância.",
             },
             {
               kind = "button",
@@ -117,7 +117,7 @@ GameUI.translations = {
     ["Aimlock"] = "Aimlock",
     ["Mini UI Crítico automático"] = "Auto critical Mini UI",
     ["Mini UI Aimlock"] = "Aimlock Mini UI",
-    ["Mira em jogadores e bots no alcance da arma, com giro suave de cerca de 100 ms."] = "Aim at players and bots within weapon reach, turning smoothly in about 100 ms.",
+    ["Prioriza jogadores à frente e ajusta a velocidade da mira pela distância."] = "Prioritize players in front and adjust aiming speed based on distance.",
     ["Encerrar PvP"] = "Stop PvP",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
     ["Botões flutuantes"] = "Floating buttons",
@@ -125,7 +125,7 @@ GameUI.translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Ataca continuamente jogadores e bots no alcance real da arma e na mira, sem aguardar carga ou crítico."] = "Continuously attack players and bots within weapon reach and your aim, without waiting for charge or criticals.",
+    ["Ataca somente jogadores na mira e dentro do alcance do kit quando o golpe estiver carregado."] = "Attack only players under your crosshair and within kit reach when the attack is fully charged.",
     ["Desliga o ataque, o crítico e o aimlock automáticos."] = "Turn off auto attack, auto critical and aimlock.",
   },
 }

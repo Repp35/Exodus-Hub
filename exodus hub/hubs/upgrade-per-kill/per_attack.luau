@@ -48,7 +48,7 @@ function Attack.teardown()
 end
 Attack.__config = {
   schema = { PERAutoAttack = "boolean", PERAutoCrit = "boolean", PERAimLock = "boolean", PERAutoHeal = "boolean" },
-  defaults = { PERAutoAttack = false, PERAutoCrit = false, PERAimLock = false, PERAutoHeal = false },
+  defaults = { PERAutoAttack = true, PERAutoCrit = true, PERAimLock = true, PERAutoHeal = true },
 }
 Attack.__contract = {
   provides = { "setup", "teardown", "reset" },
