@@ -295,7 +295,7 @@ local function validEntity(native, entity)
     and finite(entity.z)
     and not safeZone(native, entity)
 end
-local function validAimEntity(native, entity) return validEntity(native, entity) and entity.uid > 0 and players:GetPlayerByUserId(entity.uid) ~= nil end
+local function validAimEntity(native, entity) return validEntity(native, entity) end
 local function targets(native)
   if native.animator and type(native.animator.targets) == "function" then
     local ok, result = pcall(native.animator.targets)
@@ -435,7 +435,10 @@ local function better(candidate, best, current, locked)
   if candidate.rank ~= best.rank then
     return candidate.rank < best.rank
   end
-  return best.entity.uid ~= locked and (candidate.entity.uid == current or candidate.angle < best.angle)
+  if candidate.entity.uid == current and best.entity.uid ~= current then
+    return true
+  end
+  return best.entity.uid ~= locked and candidate.angle < best.angle
 end
 function Native.getStatus() return table.clone(status) end
 function Native.watch(scope, getSettings)
