@@ -138,40 +138,45 @@ function Context.create(deps, deviceDesktop, scope)
       end))
     end))
   end
-  local function makeDraggable(handle, target, onDragEnd, disableOnMobile, coordinateScale, onDragMove, lifetime, canDrag)
+  local function makeDraggable(handles, target, onDragEnd, disableOnMobile, coordinateScale, onDragMove, lifetime, canDrag)
     local scope = lifetime or context.scope
+    handles = typeof(handles) == "Instance" and { handles } or handles
+    local activeHandle
     local function trackConn(connection) return scope.add(connection) end
     local dragInput, dragOffX, dragOffY = nil, 0, 0
     local state, wasDragged, startX, startY = "Idle", false, 0, 0
     local THRESH_SQ = CONFIG.DRAG_THRESHOLD_SQ
-    trackConn(handle.InputBegan:Connect(function(input)
-      if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
-        return
-      end
-      if not UIState.panelOpen and target == context.refs.configPanel then
-        return
-      end
-      if UIState.closing or not deps.Runtime.isVisible(handle) or canDrag and not canDrag() then
-        return
-      end
-      if disableOnMobile and not UIState.desktop then
-        return
-      end
-      if state ~= "Idle" then
-        return
-      end
-      state, wasDragged, dragInput = "Pressed", false, input
-      local abs = target.AbsolutePosition
-      local anchor = target.AnchorPoint
-      dragOffX, dragOffY = input.Position.X - abs.X - target.AbsoluteSize.X * anchor.X, input.Position.Y - abs.Y - target.AbsoluteSize.Y * anchor.Y
-      startX, startY = input.Position.X, input.Position.Y
-    end))
+    for _, handle in ipairs(handles) do
+      trackConn(handle.InputBegan:Connect(function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+          return
+        end
+        if not UIState.panelOpen and target == context.refs.configPanel then
+          return
+        end
+        if UIState.closing or not deps.Runtime.isVisible(handle) or canDrag and not canDrag() then
+          return
+        end
+        if disableOnMobile and not UIState.desktop then
+          return
+        end
+        if state ~= "Idle" then
+          return
+        end
+        activeHandle = handle
+        state, wasDragged, dragInput = "Pressed", false, input
+        local abs = target.AbsolutePosition
+        local anchor = target.AnchorPoint
+        dragOffX, dragOffY = input.Position.X - abs.X - target.AbsoluteSize.X * anchor.X, input.Position.Y - abs.Y - target.AbsoluteSize.Y * anchor.Y
+        startX, startY = input.Position.X, input.Position.Y
+      end))
+    end
     trackConn(UIS.InputChanged:Connect(function(input)
       if state == "Idle" or not dragInput then
         return
       end
-      if UIState.closing or not deps.Runtime.isVisible(handle) or canDrag and not canDrag() then
-        state, dragInput, wasDragged = "Idle", nil, false
+      if UIState.closing or not activeHandle or not deps.Runtime.isVisible(activeHandle) or canDrag and not canDrag() then
+        state, dragInput, wasDragged, activeHandle = "Idle", nil, false, nil
         return
       end
       local isMouseDrag = dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement
@@ -203,7 +208,7 @@ function Context.create(deps, deviceDesktop, scope)
       if state == "Idle" then
         return
       end
-      state, dragInput = "Idle", nil
+      state, dragInput, activeHandle = "Idle", nil, nil
       if wasDragged and onDragEnd then
         onDragEnd()
       end
@@ -214,7 +219,7 @@ function Context.create(deps, deviceDesktop, scope)
       end)
     end
     scope.add(function()
-      state, dragInput, wasDragged = "Idle", nil, false
+      state, dragInput, wasDragged, activeHandle = "Idle", nil, false, nil
     end)
     trackConn(UIS.InputEnded:Connect(function(input)
       if input == dragInput then
@@ -222,11 +227,13 @@ function Context.create(deps, deviceDesktop, scope)
       end
     end))
     trackConn(UIS.WindowFocusReleased:Connect(releaseDrag))
-    trackConn(handle:GetPropertyChangedSignal("Visible"):Connect(function()
-      if not handle.Visible then
-        releaseDrag()
-      end
-    end))
+    for _, handle in ipairs(handles) do
+      trackConn(handle:GetPropertyChangedSignal("Visible"):Connect(function()
+        if activeHandle == handle and not handle.Visible then
+          releaseDrag()
+        end
+      end))
+    end
     return function() return state == "Dragging" or wasDragged end
   end
   local function makeBtn(text, x, y, w, h, parent, bg)

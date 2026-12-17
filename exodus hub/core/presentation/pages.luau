@@ -147,10 +147,12 @@ function UIConfig.getPages(definition)
   for _, page in ipairs(result) do
     for _, section in ipairs(sectionsOf(page)) do
       for _, component in ipairs(table.clone(section.components or {})) do
-        if component.key == "MiniUISettings" then
+        if component.key == "MiniUIsAllowed" then
           for _, key in ipairs(remaining) do
             local caption = captions[key] or key:gsub("Scale$", "")
-            section.components[#section.components + 1] = lockControl(key, component.key, component, "Travar " .. caption)
+            local control = lockControl(key, component.key, component, "Travar " .. caption)
+            control.mobileOnly = true
+            section.components[#section.components + 1] = control
           end
         end
       end
@@ -160,7 +162,15 @@ function UIConfig.getPages(definition)
 end
 function UIConfig.migrateConfig(data)
   local changed = false
-  for _, key in ipairs({ "MiniUISquare", "MiniUIRoundDefaultRestored" }) do
+  if type(data.MiniUISettings) == "boolean" then
+    local expanded = type(data.ExpandedControls) == "table" and table.clone(data.ExpandedControls) or {}
+    if expanded["config/MiniUIsAllowed"] == nil then
+      expanded["config/MiniUIsAllowed"] = data.MiniUISettings
+    end
+    data.ExpandedControls = expanded
+    changed = true
+  end
+  for _, key in ipairs({ "MiniUISquare", "MiniUIRoundDefaultRestored", "MiniUISettings" }) do
     if data[key] ~= nil then
       data[key], changed = nil, true
     end
@@ -170,6 +180,10 @@ end
 UIConfig.pages = pages
 UIConfig.__config = {
   schema = {
+    AutoSave = "boolean",
+    AutoSaveGame = "boolean",
+    AutoSaveConfig = "boolean",
+    AutoSaveUniversal = "boolean",
     InterfaceLanguage = "text",
     MobileNotifications = "boolean",
     DesktopNotifications = "boolean",
@@ -178,15 +192,18 @@ UIConfig.__config = {
     ForcePCUI = "boolean",
     MiniUIScale = "miniScale",
     MiniUIsAllowed = "boolean",
-    MiniUISettings = "boolean",
+    ExpandedControls = "booleanMap",
     MiniUILocked = "boolean",
-    CameraSensitivity = "rate",
     BtnX = "position",
     BtnY = "position",
     PanelX = "position",
     PanelY = "position",
   },
   defaults = {
+    AutoSave = true,
+    AutoSaveGame = true,
+    AutoSaveConfig = true,
+    AutoSaveUniversal = true,
     InterfaceLanguage = "mixed",
     MobileNotifications = true,
     DesktopNotifications = true,
@@ -195,11 +212,10 @@ UIConfig.__config = {
     ForcePCUI = false,
     MiniUIScale = 1,
     MiniUIsAllowed = true,
-    MiniUISettings = false,
+    ExpandedControls = {},
     MiniUILocked = false,
-    CameraSensitivity = 1,
   },
-  constraints = { InterfaceLanguage = { choices = { "mixed", "auto", "pt-BR", "en-US" } }, CameraSensitivity = { min = 0, max = 10 } },
+  constraints = { InterfaceLanguage = { choices = { "mixed", "auto", "pt-BR", "en-US" } } },
 }
 UIConfig.__contract =
   { access = { methods = { configure = "infrastructure.write" } }, provides = { "configure", "getPages", "migrateConfig" }, data = { "pages" }, requires = {} }

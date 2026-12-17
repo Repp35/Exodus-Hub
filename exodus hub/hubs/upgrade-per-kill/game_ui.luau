@@ -44,7 +44,6 @@ for _, mini in ipairs(miniBalls) do
     title = "Tamanho",
     key = mini.scaleKey,
     parentKey = mini.visibleKey,
-    visibleWhen = mini.visibleKey,
     mobileOnly = true,
     min = 0.5,
     max = 2,
@@ -56,7 +55,6 @@ for _, mini in ipairs(miniBalls) do
     title = "Formato quadrado",
     key = mini.squareKey,
     parentKey = mini.visibleKey,
-    visibleWhen = mini.visibleKey,
     mobileOnly = true,
   }
 end

@@ -107,6 +107,7 @@ local function mountContent(options, preview, scope)
     inputMode = context.state.inputMode,
     compactColumns = context.viewport().X < 600,
     read = deps.State.getConfigValue,
+    write = deps.State.setConfig,
     resolve = context.actions.resolve,
     onComponent = context.actions.attach,
     onError = function(name, reason, title)

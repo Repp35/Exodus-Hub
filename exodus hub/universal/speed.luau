@@ -5,7 +5,6 @@
 local Speed = {}
 local controller, binding
 local CONFIG = {
-  persistent = { UniversalSpeedEnabled = false },
   schema = { UniversalSpeedEnabled = "boolean", UniversalSpeed = "rate" },
   defaults = { UniversalSpeedEnabled = false },
   resolveDefaults = function(context)

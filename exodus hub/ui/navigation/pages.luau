@@ -14,13 +14,14 @@ function Pages.setup() return true end
 local function actionKey(action) return "action:" .. action end
 local function parentKey(definition) return definition.parentKey or definition.parentAction and actionKey(definition.parentAction) end
 local function isExpanded(owner, read)
-  if owner.definition.childrenExpanded == true then
-    return true
+  if owner.localExpanded ~= nil then
+    return owner.localExpanded
   end
-  if owner.definition.action and owner.handle.getValue then
-    return owner.handle.getValue() == true
+  local saved = read and read("ExpandedControls")
+  if type(saved) == "table" and type(saved[owner.disclosureId]) == "boolean" then
+    return saved[owner.disclosureId]
   end
-  return owner.definition.key ~= nil and read and read(owner.definition.key) == true or false
+  return owner.definition.childrenExpanded == true
 end
 
 -- A navigation page can append independently laid out blocks to its own content.
@@ -80,8 +81,10 @@ function Pages.validate(definitions, components)
         end
       end
       for key, parent in pairs(parents) do
-        local visited = { [key] = true }
+        local visited, depth = { [key] = true }, 0
         while parent do
+          depth += 1
+          assert(depth <= 2, "UI children support at most two levels: " .. page.id)
           assert(keys[parent] and not visited[parent], "Missing, cyclic or cross-block parent in " .. page.id)
           visited[parent], parent = true, parents[parent]
         end
@@ -99,7 +102,7 @@ function Pages.create(kit, parent, definitions, context)
   local T, inst = kit.Theme, kit.instance
   local width = T.PANEL_W - T.PAD * 2
   local height = T.PANEL_H - T.TITLE_H - 60
-  local edge = math.min(10, math.max(0, T.PAD - 4))
+  local edge = math.min(10, math.max(0, T.PAD - T.DRAG_EDGE - 2))
   local frameWidth = width + edge * 2
   local origin = UDim2.fromOffset(T.PAD - edge, T.TITLE_H + T.PAD)
   local registry, normal, rows, bindings, readouts = {}, {}, {}, {}, {}
@@ -312,6 +315,22 @@ function Pages.create(kit, parent, definitions, context)
       local owner = keyed[entry.parentKey]
       assert(owner, "Visible child requires a visible parent: " .. entry.parentKey)
       if not owner.children then
+        owner.disclosureId = definition.id .. "/" .. (owner.definition.key or actionKey(owner.definition.action))
+        owner.disclosureIcon = kit.attachDisclosure(owner.handle, function()
+          local expanded = not isExpanded(owner, context.read)
+          local saved = table.clone(context.read("ExpandedControls") or {})
+          saved[owner.disclosureId] = expanded
+          if context.write then
+            if context.write({ ExpandedControls = saved }) == false then
+              return
+            end
+          else
+            owner.localExpanded = expanded
+          end
+          if refreshDisclosure then
+            refreshDisclosure(nil, owner)
+          end
+        end)
         owner.childRows = {}
         page.disclosures[#page.disclosures + 1] = owner
         owner.children = inst("Frame", {
@@ -470,6 +489,12 @@ function Pages.create(kit, parent, definitions, context)
   end
   refreshDisclosure = function(_key, owner, immediate)
     local expanded = isExpanded(owner, context.read)
+    local rotation = expanded and 180 or 0
+    if immediate then
+      owner.disclosureIcon.Rotation = rotation
+    elseif owner.disclosureIcon.Rotation ~= rotation then
+      owner.handle.motion.play(owner.disclosureIcon, "feedback", { Rotation = rotation })
+    end
     local height = expanded and disclosureHeight(owner) or 0
     if not immediate and owner.expanded == expanded and owner.targetHeight == height then
       return

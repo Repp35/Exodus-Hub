@@ -7,7 +7,7 @@ local Config = {}
 local Registry = {}
 local Keys = {}
 local SessionOnly = {}
-local Owners, Scopes, Constraints, Descriptors = {}, {}, {}, {}
+local Owners, Scopes, Categories, Constraints, Descriptors = {}, {}, {}, {}, {}
 local ResolvedDefaults
 
 -- configuration
@@ -42,6 +42,19 @@ local function validKeyCode(value)
 end
 local validationErrors = CONFIG.ERRORS
 local validators = {
+  booleanMap = function(value)
+    if type(value) ~= "table" then
+      return false
+    end
+    local count = 0
+    for key, item in pairs(value) do
+      count += 1
+      if count > 2048 or type(key) ~= "string" or key == "" or #key > 256 or type(item) ~= "boolean" then
+        return false
+      end
+    end
+    return true
+  end,
   selection = function(value)
     if type(value) ~= "table" or #value > 256 then
       return false
@@ -129,11 +142,12 @@ function Config.reset()
   table.clear(SessionOnly)
   table.clear(Owners)
   table.clear(Scopes)
+  table.clear(Categories)
   table.clear(Constraints)
   table.clear(Descriptors)
   ResolvedDefaults = nil
 end
-function Config.register(name, definition, scope)
+function Config.register(name, definition, scope, category)
   if Registry[name] then
     return false, "configuration already registered: " .. tostring(name)
   end
@@ -159,6 +173,10 @@ function Config.register(name, definition, scope)
     if not ({ schema = true, defaults = true, persistent = true, constraints = true, resolveDefaults = true, legacy = true })[field] then
       return false
     end
+  end
+  category = category or (scope and scope ~= "hub" and "game" or "config")
+  if category ~= "game" and category ~= "config" and category ~= "universal" then
+    return false, "invalid configuration category"
   end
   local schema = type(definition.schema) == "table" and definition.schema or {}
   local defaults = type(definition.defaults) == "table" and definition.defaults or {}
@@ -218,7 +236,7 @@ function Config.register(name, definition, scope)
     if bounds then
       Constraints[key] = table.freeze({ min = bounds.min, max = bounds.max, choices = bounds.choices and table.freeze(table.clone(bounds.choices)) })
     end
-    Keys[key], Owners[key], Scopes[key] = kind, name, scope or "hub"
+    Keys[key], Owners[key], Scopes[key], Categories[key] = kind, name, scope or "hub", category
     SessionOnly[key] = definition.persistent == false or type(definition.persistent) == "table" and definition.persistent[key] == false
   end
   ResolvedDefaults = nil
@@ -284,7 +302,7 @@ function Config.normalizePatch(patch)
   end
   local result = copy(patch)
   for key, value in pairs(result) do
-    if Keys[key] == "selection" then
+    if Keys[key] == "selection" or Keys[key] == "booleanMap" then
       result[key] = table.freeze(table.clone(value))
     elseif Keys[key] == "color" then
       result[key] = table.freeze({ r = value.r, g = value.g, b = value.b, a = value.a or 1 })
@@ -317,6 +335,7 @@ function Config.describe(key)
     kind = Keys[key],
     owner = Owners[key],
     scope = Scopes[key],
+    category = Categories[key],
     persistent = not SessionOnly[key],
     default = ResolvedDefaults and ResolvedDefaults[key],
     constraints = Constraints[key],

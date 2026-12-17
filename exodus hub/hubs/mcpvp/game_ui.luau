@@ -161,7 +161,6 @@ GameUI.definition = {
               key = "onStopPvPKeybind",
               shortcutKey = "onStopPvPKeybind",
               desktopOnly = true,
-              childrenExpanded = true,
             },
           },
         },
@@ -182,7 +181,6 @@ GameUI.definition = {
               key = "onEatAppleKeybind",
               shortcutKey = "onEatAppleKeybind",
               desktopOnly = true,
-              childrenExpanded = true,
               description = "Come uma maçã e volta ao item anterior. Toque novamente para cancelar.",
               kind = "keybind",
             },
@@ -280,7 +278,6 @@ GameUI.definition = {
               key = "onThrowPearlKeybind",
               shortcutKey = "onThrowPearlKeybind",
               desktopOnly = true,
-              childrenExpanded = true,
               description = "Lança na direção da mira.",
             },
             {
@@ -290,7 +287,6 @@ GameUI.definition = {
               key = "onPursueKeybind",
               shortcutKey = "onPursueKeybind",
               desktopOnly = true,
-              childrenExpanded = true,
               description = "Lança uma única pérola por toque para se aproximar do último oponente.",
             },
           },
@@ -306,7 +302,6 @@ GameUI.definition = {
               key = "onSpearLungeKeybind",
               shortcutKey = "onSpearLungeKeybind",
               desktopOnly = true,
-              childrenExpanded = true,
               description = "Usa Lunge na direção horizontal da sua mira.",
             },
             {
@@ -343,7 +338,6 @@ GameUI.definition = {
               key = "onWindFeetKeybind",
               shortcutKey = "onWindFeetKeybind",
               desktopOnly = true,
-              childrenExpanded = true,
               description = "Lança uma Carga de Vento no pé.",
             },
           },
@@ -415,7 +409,6 @@ for _, page in ipairs(GameUI.definition.pages) do
             description = "Ajusta o tamanho desta Mini UI.",
             key = ball.scaleKey,
             parentKey = ball.visibleKey,
-            visibleWhen = ball.visibleKey,
             mobileOnly = true,
             min = 0.5,
             max = 2,
@@ -428,7 +421,6 @@ for _, page in ipairs(GameUI.definition.pages) do
             description = "Alterna esta Mini UI entre redonda e quadrada.",
             key = ball.squareKey,
             parentKey = ball.visibleKey,
-            visibleWhen = ball.visibleKey,
             mobileOnly = true,
           }
           components[#components + 1] = {
@@ -437,7 +429,6 @@ for _, page in ipairs(GameUI.definition.pages) do
             description = "Fixa a posição sem desativar o botão.",
             key = ball.scaleKey .. "Locked",
             parentKey = ball.visibleKey,
-            visibleWhen = ball.visibleKey,
             mobileOnly = true,
           }
         end

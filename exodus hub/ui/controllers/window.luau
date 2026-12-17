@@ -234,10 +234,35 @@ function Controller.create(context)
   })
   corner(context.refs.titleBar, 16)
   local header = context.deps.Header.create(context, context.refs.titleBar)
+  local dragHandles = { header.title }
+  local edge = CONFIG.DRAG_EDGE
+  local borders = {
+    { "Top", UDim2.new(), UDim2.new(1, 0, 0, edge) },
+    { "Bottom", UDim2.new(0, 0, 1, -edge), UDim2.new(1, 0, 0, edge) },
+    { "Left", UDim2.fromOffset(0, edge), UDim2.new(0, edge, 1, -edge * 2) },
+    { "Right", UDim2.new(1, -edge, 0, edge), UDim2.new(0, edge, 1, -edge * 2) },
+  }
+  for _, border in ipairs(borders) do
+    dragHandles[#dragHandles + 1] = inst("Frame", {
+      Name = "PanelDrag" .. border[1],
+      Position = border[2],
+      Size = border[3],
+      BackgroundTransparency = 1,
+      Active = true,
+      Selectable = false,
+      ZIndex = 20,
+      Parent = context.refs.configPanel,
+    })
+  end
   makeDraggable(
-    header.title,
+    dragHandles,
     context.refs.configPanel,
-    function() Utils.setConfig({ PanelX = context.refs.configPanel.Position.X.Offset, PanelY = context.refs.configPanel.Position.Y.Offset }) end
+    function() Utils.setConfig({ PanelX = context.refs.configPanel.Position.X.Offset, PanelY = context.refs.configPanel.Position.Y.Offset }) end,
+    false,
+    nil,
+    nil,
+    nil,
+    function() return not context.kit.suspended end
   )
   context.refs.minimizeButton = inst("TextButton", {
     Name = "MinimizePanel",

@@ -89,7 +89,10 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   for _, name in ipairs(order) do
     local module = loaded[name]
     if module.__config then
-      local accepted, reason = loaded.config.register(name, module.__config, boundary.configScope(name))
+      local scope = boundary.configScope(name)
+      local path = assert(loaded.permissions.getPath(name))
+      local category = scope ~= "hub" and "game" or path:sub(1, 10) == "universal/" and "universal" or "config"
+      local accepted, reason = loaded.config.register(name, module.__config, scope, category)
       assert(accepted, "Invalid configuration schema: " .. name .. " (" .. tostring(reason or "invalid fields, keys or defaults") .. ")")
     end
   end

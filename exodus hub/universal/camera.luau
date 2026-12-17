@@ -106,6 +106,7 @@ function Camera.teardown()
   stopCamera()
   utils = nil
 end
+Camera.__config = { schema = { CameraSensitivity = "rate" }, defaults = { CameraSensitivity = 1 }, constraints = { CameraSensitivity = { min = 0, max = 10 } } }
 Camera.__contract = {
   requires = { Utils = "utils" },
   requiresMethods = {

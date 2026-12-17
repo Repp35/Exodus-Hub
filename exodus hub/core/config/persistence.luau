@@ -4,6 +4,8 @@
 
 -- code
 local Persistence = {}
+local policyKeys = { AutoSave = true, AutoSaveGame = true, AutoSaveConfig = true, AutoSaveUniversal = true }
+local categoryKeys = { game = "AutoSaveGame", config = "AutoSaveConfig", universal = "AutoSaveUniversal" }
 function Persistence.setup() return true end
 local function createStore(deps)
   local store = {}
@@ -33,10 +35,36 @@ local function createStore(deps)
     local descriptor = config and config.describe(key)
     return type(key) == "string" and descriptor ~= nil and descriptor.scope == deps.scope and config.isPersistentKey(key)
   end
-  local function serializeConfig(config)
+  local function canAutoSave(key)
+    if policyKeys[key] then
+      return true
+    end
+    if state.config.AutoSave == false then
+      return false
+    end
+    local config = deps.getConfigModule()
+    local descriptor = config and config.describe(key)
+    return descriptor ~= nil and state.config[categoryKeys[descriptor.category]] ~= false
+  end
+  local function hasSaveableKeys()
+    for key in pairs(state.config) do
+      if isPersistentConfigKey(key) and canAutoSave(key) then
+        return true
+      end
+    end
+    return false
+  end
+  local function serializeConfig(config, previous)
     local data = {}
+    -- Disabled categories retain their last saved values, including when a
+    -- different category or the save policy itself is written to this file.
+    for key, value in pairs(previous or {}) do
+      if isPersistentConfigKey(key) and not canAutoSave(key) then
+        data[key] = value
+      end
+    end
     for key, value in pairs(config) do
-      if isPersistentConfigKey(key) then
+      if isPersistentConfigKey(key) and canAutoSave(key) then
         if typeof(value) == "EnumItem" then
           data[key] = value.EnumType == Enum.KeyCode and { keyCode = value.Name } or { mouseButton = value.Name }
         else
@@ -140,16 +168,20 @@ local function createStore(deps)
     if not persistenceReady or not saveDirty then
       return
     end
+    if not hasSaveableKeys() then
+      saveDirty = false
+      return
+    end
     local revision = saveRevision
     local _, folder = store.ensureDataFolder()
     local path = folder .. "/config.json"
-    local body = serializeConfig(state.config)
+    local previous, previousValues, status = readSavedConfig(path)
+    local body = serializeConfig(state.config, previousValues)
     local decoded, data = pcall(function() return http:JSONDecode(body) end)
     if not decoded or type(data) ~= "table" or next(data) == nil then
       warn("Configuração vazia ou inválida; arquivo anterior preservado")
       return
     end
-    local previous, _, status = readSavedConfig(path)
     if status == "inaccessible" then
       warn("Configuração inacessível; salvamento suspenso")
       return
@@ -322,6 +354,8 @@ local function createStore(deps)
     return true
   end
   store.isPersistentKey = isPersistentConfigKey
+  function store.shouldSave(key) return isPersistentConfigKey(key) and canAutoSave(key) end
+  store.hasSaveableKeys = hasSaveableKeys
   store.queue = queueSave
   store.flush = flushSave
   function store.stop()
@@ -365,10 +399,14 @@ function Persistence.create(deps)
     return true
   end
   function store.queue(changes)
+    local policyChanged = false
+    for key in pairs(policyKeys) do
+      policyChanged = policyChanged or changes and changes[key] ~= nil
+    end
     for _, scoped in ipairs(stores) do
-      local relevant = changes == nil
+      local relevant = changes == nil or policyChanged and scoped.hasSaveableKeys()
       for key in pairs(changes or {}) do
-        relevant = relevant or scoped.isPersistentKey(key)
+        relevant = relevant or scoped.shouldSave(key)
       end
       if relevant then
         scoped.queue()

@@ -6,7 +6,7 @@ local Noclip = {}
 local controller, rootScope, physicsScope, bindingScope
 local utils, lifetime, scheduler, player, character
 local owners, parts = {}, {}
-local CONFIG = { persistent = { UniversalNoclip = false }, schema = { UniversalNoclip = "boolean" }, defaults = { UniversalNoclip = false } }
+local CONFIG = { schema = { UniversalNoclip = "boolean" }, defaults = { UniversalNoclip = false } }
 
 local function restorePart(part)
   local entry = parts[part]

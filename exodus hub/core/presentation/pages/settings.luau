@@ -10,6 +10,15 @@ UIPage.definition = {
   utility = true,
   sections = {
     {
+      title = "Salvamento",
+      components = {
+        { kind = "toggle", title = "Salvar automaticamente", key = "AutoSave", description = "Guarda suas escolhas para a próxima abertura." },
+        { kind = "toggle", title = "Jogo", key = "AutoSaveGame", parentKey = "AutoSave" },
+        { kind = "toggle", title = "Configurações", key = "AutoSaveConfig", parentKey = "AutoSave" },
+        { kind = "toggle", title = "Universal", key = "AutoSaveUniversal", parentKey = "AutoSave" },
+      },
+    },
+    {
       title = "Inicialização e atualizações",
       components = {
         { kind = "toggle", title = "Auto Execute", key = "AutoExecuteOnJoin", description = "Executa ao entrar. Depende do executor." },
@@ -45,20 +54,19 @@ UIPage.definition = {
           description = "Oculta botões de toque e usa atalhos.",
           touchOnly = true,
         },
-        { kind = "toggle", title = "Mini UI", key = "MiniUISettings", mobileOnly = true, description = "Configura os botões flutuantes de todos os jogos." },
         { kind = "toggle", title = "Mini UIs permitidas", key = "MiniUIsAllowed", description = "Oculta todas as Mini UIs sem alterar suas configurações." },
         {
           kind = "toggle",
           title = "Travar posição",
           key = "MiniUILocked",
           mobileOnly = true,
-          parentKey = "MiniUISettings",
+          parentKey = "MiniUIsAllowed",
           description = "Fixa a posição dos botões de toque.",
         },
         {
           kind = "slider",
           title = "Tamanho geral das Mini UIs",
-          parentKey = "MiniUISettings",
+          parentKey = "MiniUIsAllowed",
           key = "MiniUIScale",
           min = 0.5,
           max = 2,

@@ -644,6 +644,32 @@ local function create(options, scope)
     end
     return root
   end
+  function kit.attachDisclosure(handle, toggle)
+    local target = button(handle.Root, "", {
+      Name = "Disclosure",
+      AnchorPoint = Vector2.new(0, 0.5),
+      Position = UDim2.new(0, 4, 0.5, 0),
+      Size = UDim2.fromOffset(24, 28),
+      BackgroundTransparency = 1,
+      AutoButtonColor = false,
+      ZIndex = 14,
+    })
+    local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14, 14) })
+    for _, name in ipairs({ "Title", "Description" }) do
+      local label = handle.Root:FindFirstChild(name)
+      if label then
+        label.Position += UDim2.fromOffset(22, 0)
+        label.Size -= UDim2.fromOffset(22, 0)
+      end
+    end
+    handle.attachFeedback(target)
+    handle.scope.connect(target.Activated, function()
+      if handle.enabled and not kit.isBlocked(handle) then
+        toggle()
+      end
+    end)
+    return icon
+  end
   function kit.openModal(definition, renderBody)
     assert(scope.alive, "Toolkit is destroyed")
     definition = definition or {}

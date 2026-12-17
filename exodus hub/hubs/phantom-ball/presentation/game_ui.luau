@@ -5,7 +5,6 @@
 local GameUI = {}
 local function createActions(context)
   local utils, controls, hub = context.utils, context.controls, context.hub
-  local holdSettingsOpen = false
   return {
     callbacks = {
       panic = function()
@@ -25,7 +24,7 @@ local function createActions(context)
       manualSpam = function(enabled)
         if context.desktop then
           if utils.getConfigValue("ManualSpamMode") == "Hold" then
-            holdSettingsOpen = enabled == true
+            return false
           else
             context.setPrimaryActive(enabled)
           end
@@ -38,9 +37,6 @@ local function createActions(context)
     states = {
       manualSpam = function()
         if context.desktop then
-          if utils.getConfigValue("ManualSpamMode") == "Hold" then
-            return holdSettingsOpen
-          end
           return controls.isManualSpamActive()
         end
         return utils.getConfigValue("MiniSpamVisible") == true
