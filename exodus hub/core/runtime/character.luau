@@ -9,6 +9,7 @@ local spam
 local binds
 local added
 local removing
+local scope
 local currentLife
 local generation = 0
 local setupEpoch = 0
@@ -126,7 +127,7 @@ startWorker = function()
     return
   end
   workerRunning = true
-  task.spawn(function()
+  scope.defer(function()
     local life = currentLife
     local ok, reason = xpcall(function()
       if life then
@@ -141,7 +142,7 @@ startWorker = function()
     end
     if currentLife and not currentLife.attempted then
       local retryLife = currentLife
-      task.delay(0.25, function()
+      scope.delay(0.25, function()
         if currentLife == retryLife and utils then
           startWorker()
         end
@@ -217,6 +218,15 @@ function Character.setup(deps)
   end
   Character.teardown()
   utils, spam, binds = deps.Utils, deps.Hub, deps.characterBinds
+  scope = deps.Lifetime.scope()
+  setPhase("ready", "character_controller_ready")
+  return true
+end
+function Character.start()
+  assert(utils and binds, "Character controller is not initialized")
+  if added then
+    return true
+  end
   local player = utils.getLocalPlayer()
   if not player then
     setPhase("invalid", "player_unavailable")
@@ -224,18 +234,16 @@ function Character.setup(deps)
   end
   setPhase("ready", "character_controller_ready")
   local owner = setupEpoch
-  added = player.CharacterAdded:Connect(function(character)
+  added = scope.connect(player.CharacterAdded, function(character)
     if owner == setupEpoch then
       setupCharacter(character)
     end
   end)
-  removing = player.CharacterRemoving:Connect(function(character)
+  removing = scope.connect(player.CharacterRemoving, function(character)
     if owner == setupEpoch and currentLife and currentLife.character == character then
       deactivate(currentLife, "character_removing")
     end
   end)
-  utils.trackGlobal(added)
-  utils.trackGlobal(removing)
   if player.Character then
     setupCharacter(player.Character)
   end
@@ -244,20 +252,10 @@ end
 function Character.teardown()
   generation += 1
   setupEpoch += 1
-  if utils then
-    if added then
-      utils.untrackGlobal(added)
-    end
-    if removing then
-      utils.untrackGlobal(removing)
-    end
+  if scope then
+    scope.destroy()
   end
-  if added then
-    added:Disconnect()
-  end
-  if removing then
-    removing:Disconnect()
-  end
+  scope, workerRunning = nil, false
   added, removing = nil, nil
   setPhase("cleaning", "character_controller_teardown")
   clearLife()
@@ -271,14 +269,13 @@ function Character.getStatus() return { schema = utils and utils.apiVersion() or
 -- contract
 Character.__contract = {
   inputs = { "characterBinds" },
-  requires = { Hub = "hubapi", Utils = "utils" },
+  requires = { Hub = "hubapi", Utils = "utils", Lifetime = "lifetime" },
   requiresMethods = {
+    Lifetime = { "scope" },
     Utils = {
       "getLocalPlayer",
       "isActive",
       "apiVersion",
-      "trackGlobal",
-      "untrackGlobal",
       "trackCharacter",
       "disconnectCharacterConnections",
       "recordTransition",
@@ -286,7 +283,7 @@ Character.__contract = {
     },
     Hub = { "resetState" },
   },
-  provides = { "setup", "teardown", "getStatus" },
+  provides = { "setup", "start", "teardown", "getStatus" },
 }
 
 return Character

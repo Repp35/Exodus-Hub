@@ -110,9 +110,10 @@ function Mini.install(context)
         and definition.onText == nil
         and definition.offText == nil
       )
-    local scope = context.Runtime.scope()
+    local scope = context.scope()
     local motion = context.Runtime.motion(scope)
     local root, button, header, radius, outline = surface(context, parent, definition)
+    scope.add(root)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
     local groupFactor = 1
@@ -336,7 +337,7 @@ function Mini.install(context)
       paint(false)
     end
     function handle.isDragging() return dragged == true end
-    local function available() return handle.enabled and not kit.suspended and shown end
+    local function available() return handle.enabled and not kit.isBlocked(handle) and shown end
     if definition.draggable ~= false then
       context.Runtime.bindDrag(scope, header, function(input)
         if not dragStart then
@@ -440,8 +441,6 @@ function Mini.install(context)
       release(nil)
       scope.destroy()
     end)
-    scope.add(function() kit.scope.forget(handle) end)
-    kit.scope.add(handle, handle.destroy)
     return handle
   end
 end

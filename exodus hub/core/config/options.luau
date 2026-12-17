@@ -12,24 +12,7 @@ function Options.get(key)
   return utils.getConfigValue(key)
 end
 function Options.isEnabled(key) return Options.get(key) == true end
-function Options.describe(key)
-  local descriptor = config.describe(key)
-  if not descriptor then
-    return nil
-  end
-  if table.isfrozen(descriptor) then
-    return descriptor
-  end
-  if descriptor.constraints then
-    if descriptor.constraints.choices and not table.isfrozen(descriptor.constraints.choices) then
-      table.freeze(descriptor.constraints.choices)
-    end
-    if not table.isfrozen(descriptor.constraints) then
-      table.freeze(descriptor.constraints)
-    end
-  end
-  return table.freeze(descriptor)
-end
+function Options.describe(key) return config.describe(key) end
 function Options.observe(keys, callback)
   assert(type(callback) == "function", "Option observer required")
   keys = type(keys) == "string" and { keys } or keys
@@ -52,9 +35,16 @@ function Options.observe(keys, callback)
     end
   end)
 end
+function Options.bind(key)
+  assert(type(key) == "string" and key ~= "", "Option key required")
+  return table.freeze({
+    read = function() return Options.get(key) end,
+    observe = function(callback) return Options.observe(key, callback) end,
+  })
+end
 Options.__contract = {
   access = { default = "internal.read" },
-  provides = { "setup", "get", "isEnabled", "describe", "observe" },
+  provides = { "setup", "get", "isEnabled", "describe", "observe", "bind" },
   requires = { Utils = "utils", Config = "config" },
   requiresMethods = { Utils = { "getConfigValue", "observeConfig" }, Config = { "describe", "hasKey" } },
 }

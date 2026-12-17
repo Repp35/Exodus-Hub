@@ -43,16 +43,22 @@ local function compactTickers()
   end
 end
 function Runtime.every(scope, interval, callback)
-  assert(scope.alive and type(callback) == "function" and type(interval) == "number" and interval >= 0, "Invalid UI subscription")
+  assert(scope.alive and type(callback) == "function" and type(interval) == "number" and interval >= 0 and interval < math.huge, "Invalid UI subscription")
   local entry = { scope = scope, interval = interval, callback = callback, elapsed = 0, alive = true }
   tickers[#tickers + 1] = entry
-  scope.add(function()
-    entry.alive = false
+  local subscription = { Connected = true }
+  function subscription:Disconnect()
+    if not self.Connected then
+      return
+    end
+    self.Connected, entry.alive = false, false
+    scope.forget(self)
     tickersDirty = true
     if not ticking then
       compactTickers()
     end
-  end)
+  end
+  scope.add(subscription)
   if not tickConnection then
     tickConnection = RunService.Heartbeat:Connect(function(dt)
       ticking = true
@@ -78,6 +84,7 @@ function Runtime.every(scope, interval, callback)
       end
     end)
   end
+  return subscription
 end
 local function fieldsFor(object)
   local fields = fadeFields[object]
@@ -120,7 +127,7 @@ local function reorderLayers()
   end
   reorderQueued = true
   local owner = layerScope
-  task.defer(function()
+  owner.defer(function()
     if layerScope ~= owner or not owner.alive then
       return
     end
@@ -171,6 +178,9 @@ function Runtime.mountLayer(gui, parent, rank)
   assert(parent == layerParent, "Mixed PlayerGui layer owners")
   if gameLayers[gui] then
     gameLayers[gui].destroy()
+  end
+  if layers[gui] then
+    layers[gui]:Disconnect()
   end
   layerSequence += 1
   local entry = { gui = gui, rank = rank, sequence = layerSequence, Connected = true }

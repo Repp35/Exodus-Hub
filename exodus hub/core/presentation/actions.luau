@@ -25,7 +25,6 @@ function Actions.create(context)
   local GameInfo = context.hub or GameInfo
   local shortcuts = {}
   local handles, callbacks, states = {}, {}, {}
-  local resetPending, resetGeneration = false, 0
   local function notify(message, important)
     if scope.alive then
       context.notify(message, important)
@@ -45,27 +44,10 @@ function Actions.create(context)
     end
   end
   callbacks.resetSettings = function()
-    local handle = handles.resetSettings
-    if not resetPending then
-      resetPending = true
-      resetGeneration += 1
-      local revision = resetGeneration
-      handle.setText("Tap again to confirm")
-      task.delay(CONFIG.CONFIRM_SECONDS, function()
-        if scope.alive and revision == resetGeneration then
-          resetPending = false
-          handle.setText("Reset settings")
-        end
-      end)
-      return
-    end
-    resetPending = false
-    resetGeneration += 1
     local ok, result = pcall(Utils.resetConfig)
     if not ok or not result then
       notify("Reset failed", true)
       warn("[Exodus] Reset settings: " .. tostring(result))
-      handle.setText("Reset settings")
       return
     end
     context.rebuild(true)
@@ -222,9 +204,6 @@ function Actions.create(context)
       end
     end
   end
-  scope.add(function()
-    resetGeneration += 1
-  end)
   return result
 end
 

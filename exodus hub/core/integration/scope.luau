@@ -38,7 +38,7 @@ local sharedServices = {
   },
   hubapi = { getAbilityAvailability = true },
   universalcontroller = { connectPhysics = true },
-  options = { get = true, isEnabled = true, describe = true, observe = true },
+  options = { get = true, isEnabled = true, describe = true, observe = true, bind = true },
   lifetime = { scope = true, connections = true },
   profiler = { begin = true, finish = true, count = true },
   status = { get = true, collect = true },
@@ -52,6 +52,7 @@ local sharedServices = {
     createWorldHighlight = true,
     destroyWorldMarker = true,
     openModal = true,
+    confirm = true,
   },
   uinativeability = { create = true, reveal = true },
   propertybinding = { create = true, apply = true, release = true, getOriginal = true },
@@ -370,6 +371,7 @@ function GameScope.create(loaded, profile, bindings)
         if
           (
             field == "key"
+            or field == "colorKey"
             or field == "shortcutKey"
             or field == "visibleKey"
             or field == "bindingKey"

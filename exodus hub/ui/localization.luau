@@ -5,9 +5,19 @@
 local Locale = {}
 local locale = "mixed"
 local dictionaries = {}
-local observers = {}
+local changedEvent
 local fields = { title = true, description = true, text = true, placeholder = true, label = true, onText = true, offText = true }
-function Locale.setup() return true end
+function Locale.setup(deps)
+  Locale.teardown()
+  changedEvent = deps.Events.create("Localization")
+  return true
+end
+function Locale.teardown()
+  if changedEvent then
+    changedEvent.clear()
+  end
+  return true
+end
 function Locale.resolve(preference, systemLocale)
   local value = tostring(preference or "auto"):lower():gsub("_", "-")
   if value == "mixed" then
@@ -35,9 +45,7 @@ function Locale.configure(preference, catalogs)
   local changed = locale ~= nextLocale
   locale, dictionaries = nextLocale, nextDictionaries
   if changed then
-    for callback in pairs(observers) do
-      callback()
-    end
+    changedEvent.emit()
   end
   return locale
 end
@@ -67,17 +75,13 @@ function Locale.localize(value)
   end
   return copy(value)
 end
-function Locale.observe(callback)
-  observers[callback] = true
-  local connection = {}
-  function connection.Disconnect() observers[callback] = nil end
-  return connection
-end
+function Locale.observe(callback) return changedEvent.connect(callback) end
 Locale.__contract = {
   access = {
     methods = { configure = "infrastructure.write", resolve = "ui.use", getLocale = "ui.use", translate = "ui.use", localize = "ui.use", observe = "ui.use" },
   },
-  provides = { "setup", "resolve", "configure", "getLocale", "translate", "localize", "observe" },
-  requires = {},
+  provides = { "setup", "teardown", "resolve", "configure", "getLocale", "translate", "localize", "observe" },
+  requires = { Events = "events" },
+  requiresMethods = { Events = { "create" } },
 }
 return Locale

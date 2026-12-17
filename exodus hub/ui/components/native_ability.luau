@@ -3,8 +3,12 @@
 -- @modules uinativeability
 
 local Ability = {}
-function Ability.setup() return true end
-function Ability.create(ability, options)
+local lifetime
+function Ability.setup(deps)
+  lifetime = deps.Lifetime
+  return true
+end
+local function create(scope, ability, options)
   options = options or {}
   local interface = ability and ability.Interface
   local original = interface and interface.MobileUIAbilityFrame
@@ -22,6 +26,7 @@ function Ability.create(ability, options)
     return nil
   end
   local clone = original:Clone()
+  scope.add(clone)
   clone.Name = options.name or original.Name
   for _, item in ipairs(clone:GetDescendants()) do
     if item:IsA("LuaSourceContainer") then
@@ -52,6 +57,17 @@ function Ability.create(ability, options)
     return nil
   end
   local references, replacements = {}, {}
+  local wasVisible = original.Visible
+  scope.add(function()
+    for key, value in pairs(references) do
+      if interface[key] == replacements[key] then
+        interface[key] = value
+      end
+    end
+    if original.Parent then
+      original.Visible = wasVisible
+    end
+  end)
   for key, value in pairs(interface) do
     if typeof(value) == "Instance" and (value == original or value:IsDescendantOf(original)) then
       local target = counterpart(value)
@@ -81,14 +97,14 @@ function Ability.create(ability, options)
   state.TextColor3 = Color3.new(1, 1, 1)
   state.Text = "OFF"
   state.ZIndex, state.Visible = button.ZIndex + 5, true
-  local animations, connections = options.animations, {}
+  local animations = options.animations
   local function animate(method)
     if animations then
       pcall(animations[method], animations, button)
     end
   end
-  local function connect(signal, callback) connections[#connections + 1] = signal:Connect(callback) end
-  local wasVisible = original.Visible
+  local function connect(signal, callback) return scope.connect(signal, callback) end
+  scope.add(function() animate("Unbind") end)
   clone.Visible = false
   clone.Parent = original.Parent
   original.Visible = false
@@ -113,7 +129,7 @@ function Ability.create(ability, options)
   local allowed = options.miniAllowed
   local function refreshVisibility() clone.Visible = requestedMobile and (not allowed or not allowed.read or allowed.read() ~= false) end
   if allowed and allowed.observe then
-    connections[#connections + 1] = allowed.observe(refreshVisibility)
+    scope.add(allowed.observe(refreshVisibility))
   end
   if options.onPress then
     connect(button.InputBegan, function(input)
@@ -122,8 +138,10 @@ function Ability.create(ability, options)
       end
     end)
   end
-  local handle = { original = original, clone = clone }
+  local handle = { original = original, clone = clone, scope = scope }
   local destroyed = false
+  scope.add(function() destroyed = true end)
+  function handle.isAlive() return scope.alive end
   function handle.setState(active, mobile)
     if destroyed then
       return
@@ -140,25 +158,17 @@ function Ability.create(ability, options)
       button.BackgroundColor3 = button.BackgroundColor3:Lerp(color, 0.65)
     end
   end
-  function handle.destroy()
-    if destroyed then
-      return
-    end
-    destroyed = true
-    for _, connection in ipairs(connections) do
-      connection:Disconnect()
-    end
-    table.clear(connections)
-    animate("Unbind")
-    for key, value in pairs(references) do
-      if interface[key] == replacements[key] then
-        interface[key] = value
-      end
-    end
-    if original.Parent then
-      original.Visible = wasVisible
-    end
-    clone:Destroy()
+  function handle.destroy() scope.destroy() end
+  return handle
+end
+function Ability.create(ability, options)
+  local scope = lifetime.scope()
+  local ok, handle = pcall(create, scope, ability, options)
+  if not ok or not handle then
+    scope.destroy()
+  end
+  if not ok then
+    error(handle, 0)
   end
   return handle
 end
@@ -171,6 +181,7 @@ end
 Ability.__contract = {
   access = { methods = { create = "ui.use", reveal = "ui.use" } },
   provides = { "setup", "create", "reveal" },
-  requires = {},
+  requires = { Lifetime = "lifetime" },
+  requiresMethods = { Lifetime = { "scope" } },
 }
 return Ability

@@ -216,7 +216,7 @@ local function createStore(deps)
     savePending = true
     saveToken += 1
     local token = saveToken
-    task.delay(0.25, function()
+    deps.lifetime.delay(0.25, function()
       if token ~= saveToken then
         return
       end

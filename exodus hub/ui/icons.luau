@@ -86,6 +86,30 @@ end
 
 -- public-api
 function Icons.create(parent, name, properties)
+  if name == "close" or name == "check" then
+    local icon = Instance.new("Frame")
+    icon.Name = "Icon_" .. name
+    icon.BackgroundTransparency, icon.BorderSizePixel = 1, 0
+    icon.Active, icon.Selectable = false, false
+    icon.AnchorPoint, icon.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+    icon.Size, icon.ZIndex = UDim2.fromOffset(16, 16), parent.ZIndex + 1
+    for key, value in pairs(properties or {}) do
+      icon[key] = value
+    end
+    local lines = name == "close" and { { 0.5, 0.5, 0.85, 45 }, { 0.5, 0.5, 0.85, -45 } } or { { 0.29, 0.59, 0.43, 45 }, { 0.62, 0.48, 0.78, -45 } }
+    for _, data in ipairs(lines) do
+      local line = Instance.new("Frame")
+      line.AnchorPoint, line.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(data[1], data[2])
+      line.Size, line.Rotation = UDim2.new(data[3], 0, 0, 2), data[4]
+      line.BackgroundColor3, line.BorderSizePixel = Theme.COLORS.icon, 0
+      line.Active, line.ZIndex = false, icon.ZIndex
+      local corner = Instance.new("UICorner")
+      corner.CornerRadius, corner.Parent = UDim.new(0, 1), line
+      line.Parent = icon
+    end
+    icon.Parent = parent
+    return icon
+  end
   if name == "information" then
     local icon = Instance.new("Frame")
     icon.Name = "Icon_information"

@@ -36,11 +36,18 @@ e os membros consumidos em `requiresMethods`/`requiresData`. Uma API não declar
 políticas inválidas impedem a inicialização. A ordenação respeita dependências e
 usa uma ordem estável para desempates.
 
+`bootstrap.prepare(loaded, manifest)` completa configurações derivadas, valida os contratos e ordena o grafo antes de iniciar a sessão. O loader apenas executa as fontes verificadas e chama essa entrada. Metadados não mudam depois da validação.
+
 `setup(deps)` retorna `true`. Se o módulo possui recursos, exporta `teardown()`
 idempotente, registrado antes do setup para permitir limpeza de uma falha parcial.
 Conexões, tarefas e restaurações pertencem a um `lifetime.scope()`. `scope.child()`
 vincula recursos ao pai; `destroy()` libera-os uma vez, na ordem inversa.
 `scope.defer()` e `scope.delay()` cancelam tarefas pendentes no encerramento.
+O mesmo escopo possui funções de limpeza, conexões e Instances; `count()` informa os recursos ainda registrados e `forget()` remove a posse sem executar a limpeza. A sessão usa esses escopos para recursos globais e de personagem.
+
+O controlador de personagem recebe dependências em `setup` e ativa observação em `start`, após todos os módulos. Seu encerramento é registrado para desvincular o personagem antes de encerrar os recursos consumidores. A ordenação do linker permanece topológica.
+
+Sessão, localização e bindings da UI compartilham `events.create`. Assinaturas são notificadas na ordem de registro, com snapshot estável por emissão; remoções têm efeito imediato, inclusões começam na próxima emissão, e erros de um callback não interrompem os demais.
 
 ## Configuração e estado
 
@@ -86,6 +93,7 @@ fachada de leitura está disponível em `_G.Exodus.Options`:
 local enabled = options.isEnabled("AntiAFK")
 local value = options.get("UniversalFlySpeed")
 local metadata = options.describe("AntiAFK") -- tipo, proprietário, domínio, persistência
+local flySpeed = options.bind("UniversalFlySpeed") -- { read, observe }, somente leitura
 scope.add(options.observe({ "AntiAFK", "UniversalFullbright" }, function(changes)
   synchronize()
 end))
@@ -165,3 +173,13 @@ a interface informa indisponibilidade, e o diagnóstico registra a falha.
 Fontes: [ServerRegion](https://create.roblox.com/docs/reference/engine/classes/DataModel#ServerRegion),
 [ConnectionAccepted](https://create.roblox.com/docs/reference/engine/classes/NetworkClient#ConnectionAccepted),
 [formato da consulta IP](https://ipwhois.io/documentation).
+
+## Construção da biblioteca visual
+
+`ui/primitives.luau` possui os defaults básicos de Instances, aplica Parent por último e destrói a instância quando uma propriedade é inválida. O contexto e o toolkit usam a mesma fábrica. `ui/state.luau` normaliza estado local ou injetado; um estado injetado fornece `getConfigValue`, `setConfig` e `observeConfig`.
+
+A preferência de desktop chega como `desktop = { read, observe }`. A composição escolhe a opção do hub; o toolkit não conhece sua chave. Controles registrados são construídos sob um escopo de construção: falhas liberam raízes e assinaturas parciais. Seus handles oferecem `Root`, `scope`, `setEnabled`, `setVisible`, `isAlive` e `destroy`, além das operações do componente.
+
+Handles de builders alteram a definição declarativa; `setValue` escreve no estado quando há `key` e atualiza o valor local nos demais casos. `setText`, `setEnabled` e `destroy` também atualizam essa definição. Setters dos handles renderizados atualizam a representação visual sem repetir a gravação da configuração nem callbacks.
+
+Janelas, reconstruções e toolkit desfazem construções incompletas. Modais comuns e de cor usam a mesma estrutura e fechamento; o handle mantém o fechamento da própria instância. O cleanup acontece antes de `onClose`, inclusive se esse callback falhar. Tarefas de preload, confirmação e transição usam seus escopos. Cópias visuais de encerramento e notificações que precisam sobreviver à janela mantêm sua duração independente.

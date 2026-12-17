@@ -16,11 +16,13 @@ local Components = {}
 ExodusUI.Components = Components
 
 -- composition
-local function mount(options, preview)
+local mount
+local function mountContent(options, preview, scope)
   local deps = table.clone(assert(configuredDependencies, "UI library is not initialized"))
   deps.State, deps.Model, deps.Controls = options.state, options.model, options.controls
   deps.BeforePresent, deps.Information = options.beforePresent, options.information
   deps.YieldWork = options.yieldWork
+  deps.Desktop = options.desktop
   deps.MiniScale = options.miniScale
   deps.MiniLocked = options.miniLocked
   deps.MiniAllowed = options.miniAllowed
@@ -28,8 +30,9 @@ local function mount(options, preview)
     active.destroy(preview ~= nil)
     active = nil
   end
-  local context = deps.Context.create(deps)
-  context.options, context.handle = options, options.handle
+  local context = deps.Context.create(deps, preview and preview.deviceDesktop, scope)
+  context.options, context.handle, context.mount = options, options.handle, mount
+  table.clear(Components)
   for name in pairs(context.kit.Components) do
     Components[name] = function(parent, options)
       assert(active and active.scope.alive, "UI is not initialized")
@@ -38,6 +41,11 @@ local function mount(options, preview)
   end
   context.brand = { name = options.name or "Exodus", author = options.author or "", version = options.version }
   active = context
+  scope.add(function()
+    if active == context then
+      active = nil
+    end
+  end)
   local hubUI = table.clone(options.definition)
   hubUI.pages = deps.Localization.localize(hubUI.pages)
   hubUI.miniBalls = deps.Localization.localize(hubUI.miniBalls)
@@ -66,11 +74,11 @@ local function mount(options, preview)
     rebuildQueued = true
     local owner = context.refs.screenGui
     local wasOpen, snapshot = context.state.panelOpen, context.pages.snapshot()
-    task.defer(function()
+    context.scope.defer(function()
       if not context.scope.alive or not owner.Parent or context.state.closing then
         return
       end
-      local ok, reason = mount(options, { snapshot = not reset and snapshot or nil, open = wasOpen, deviceDesktop = context.state.deviceDesktop })
+      local ok, reason = context.mount(options, { snapshot = not reset and snapshot or nil, open = wasOpen, deviceDesktop = context.state.deviceDesktop })
       if not ok then
         warn("[Exodus] Falha ao atualizar interface: " .. tostring(reason))
       end
@@ -129,10 +137,10 @@ local function mount(options, preview)
   context.scope.add(deps.State.observeConfig(function(changes)
     context.floating.sync(changes)
     context.actions.refreshStates()
-    if changes.ForcePCUI ~= nil then
-      rebuild()
-    end
   end))
+  if options.desktop and options.desktop.observe then
+    context.scope.add(options.desktop.observe(function() rebuild() end))
+  end
   local compactColumns = context.viewport().X < 600
   context.onViewportChanged = function(size)
     if context.scope.alive and (size.X < 600) ~= compactColumns then
@@ -160,13 +168,28 @@ local function mount(options, preview)
   end
   context.scope.connect(context.services.UIS.LastInputTypeChanged, updateInputMode)
   context.scope.add(deps.Localization.observe(function() rebuild() end))
-  if not context.window.present(not preview and deps.BeforePresent or nil) then
+  if active ~= context or not context.scope.alive or not context.window.present(not preview and deps.BeforePresent or nil) then
     return false, "UI initialization canceled"
   end
   context.floating.sync()
   if preview and preview.open then
     context.window.toggle()
   end
+  return true
+end
+
+mount = function(options, preview)
+  local deps = assert(configuredDependencies, "UI library is not initialized")
+  local scope = deps.Runtime.scope()
+  local ok, result, reason = xpcall(
+    function() return mountContent(options, preview, scope) end,
+    function(failure) return debug.traceback(tostring(failure), 2) end
+  )
+  if not ok or result ~= true then
+    scope.destroy()
+    return false, ok and reason or result
+  end
+  active.mount = mount
   return true
 end
 
@@ -214,11 +237,37 @@ local function pageBuilder(definition, changed, state)
       component.kind = kind
       section.components[#section.components + 1] = component
       changed()
+      local alive = true
+      local function update(field, value)
+        assert(alive, "Control is destroyed")
+        component[field] = value
+        changed()
+        return true
+      end
       return {
-        getValue = function() return state.read(component.key, component.value) end,
-        setValue = function(value) return state.write(assert(component.key, "Control has no key"), value) end,
-        setText = function(value)
-          component.title = tostring(value)
+        isAlive = function() return alive end,
+        getValue = function()
+          assert(alive, "Control is destroyed")
+          return state.read(component.key, component.value)
+        end,
+        setValue = function(value)
+          assert(alive, "Control is destroyed")
+          if component.key then
+            return state.write(component.key, value)
+          end
+          return update("value", value)
+        end,
+        setEnabled = function(value) return update("enabled", value == true) end,
+        setText = function(value) return update("title", tostring(value)) end,
+        destroy = function()
+          if not alive then
+            return
+          end
+          alive = false
+          local index = table.find(section.components, component)
+          if index then
+            table.remove(section.components, index)
+          end
           changed()
         end,
       }
@@ -233,59 +282,8 @@ local function pageBuilder(definition, changed, state)
 end
 function ExodusUI.create(options)
   options = options or {}
-  local values, observers = { MobileNotifications = true, DesktopNotifications = true, DesktopShortcutNotifications = true, CornerNotifications = true }, {}
-  for key, value in pairs(options.defaults or {}) do
-    values[key] = value
-  end
-  local state = table.clone(options.state or {})
-  state.getConfigValue = state.getConfigValue or options.read or function(key) return values[key] end
-  state.getConfig = state.getConfig
-    or options.snapshot
-    or function()
-      local result = table.clone(values)
-      if options.read then
-        for _, key in ipairs({
-          "MobileNotifications",
-          "DesktopNotifications",
-          "DesktopShortcutNotifications",
-          "CornerNotifications",
-          "BtnX",
-          "BtnY",
-          "PanelX",
-          "PanelY",
-          "ForcePCUI",
-        }) do
-          local value = options.read(key)
-          if value ~= nil then
-            result[key] = value
-          end
-        end
-      end
-      return result
-    end
-  state.setConfig = state.setConfig
-    or function(patch)
-      if options.write and options.write(patch) == false then
-        return false
-      end
-      for key, value in pairs(patch) do
-        values[key] = value
-      end
-      for _, callback in pairs(observers) do
-        callback(table.freeze(table.clone(patch)))
-      end
-      return true
-    end
-  state.observeConfig = state.observeConfig
-    or options.observe
-    or function(callback)
-      local connection = {}
-      observers[connection] = callback
-      function connection:Disconnect() observers[self] = nil end
-      return connection
-    end
-  state.recordError = state.recordError or function(source, message) warn(tostring(source) .. ": " .. tostring(message)) end
-  state.isActive = state.isActive or function() return active and active.scope.alive or false end
+  options = table.clone(options)
+  local state, clearState = assert(configuredDependencies, "UI library is not initialized").StateAdapter.create(options)
   options.state = state
   local function emptyObserver()
     return { Disconnect = function() end }
@@ -298,7 +296,8 @@ function ExodusUI.create(options)
   model.conditionsEnabled = model.conditionsEnabled or function() return true end
   model.observeState = model.observeState or emptyObserver
   options.model, options.controls = model, options.controls or {}
-  options.definition = options.definition or { pages = options.pages or {}, miniBalls = options.mini or {} }
+  options.definition = table.clone(options.definition or { pages = options.pages or {}, miniBalls = options.mini or {} })
+  options.definition.pages = table.clone(options.definition.pages or {})
   for _, page in ipairs(pendingPages) do
     options.definition.pages[#options.definition.pages + 1] = page
   end
@@ -322,7 +321,13 @@ function ExodusUI.create(options)
     notify = function(...) return live().notifications.persistent(...) end,
     notifyCorner = function(...) return live().cornerNotifications.show(...) end,
     createMini = function(...) return live().floating.add(...) end,
+    openModal = function(...) return live().kit.openModal(...) end,
+    confirm = function(...)
+      live()
+      return ExodusUI.confirm(...)
+    end,
     destroy = function()
+      clearState()
       if active and active.options == options then
         active.destroy()
         active = nil
@@ -345,8 +350,12 @@ function ExodusUI.create(options)
     for _, page in ipairs(pages) do
       assert(page.id ~= definition.id, "Duplicate page: " .. definition.id)
     end
+    live()
+    definition = table.clone(definition)
+    definition.title, definition.columns = definition.title or definition.id, definition.columns or 1
+    definition.sections = table.clone(definition.sections or {})
     pages[#pages + 1] = definition
-    if active and active.scope.alive then
+    if active and active.options == options and active.scope.alive then
       active.rebuild()
     end
     return pageBuilder(definition, function()
@@ -367,6 +376,7 @@ function ExodusUI.teardown()
     active = nil
   end
   pendingPages, pendingValues = {}, {}
+  table.clear(Components)
   return true
 end
 function ExodusUI.addPage(definition)
@@ -387,7 +397,7 @@ function ExodusUI.addPage(definition)
   end, {
     read = function(key, fallback)
       if active then
-        return active.options.state.getConfigValue(key)
+        return active.options.state.getConfigValue(key, fallback)
       end
       local value = pendingValues[key]
       if value == nil then
@@ -412,6 +422,16 @@ function ExodusUI.openModal(definition)
   assert(active and active.scope.alive, "UI is not initialized")
   return active.kit.openModal(definition)
 end
+function ExodusUI.confirm(definition)
+  definition = table.clone(definition or {})
+  definition.title = definition.title or "Confirmar ação"
+  definition.actions = definition.actions
+    or {
+      { id = "cancel", label = "Cancelar" },
+      { id = "confirm", label = definition.confirmText or "Confirmar", primary = true },
+    }
+  return ExodusUI.openModal(definition)
+end
 function ExodusUI.setIcon(image)
   assert(image == nil or type(image) == "string" or type(image) == "number", "Icon must be an asset id or image URI")
   if type(image) == "number" or (type(image) == "string" and image:match("^%d+$")) then
@@ -431,6 +451,8 @@ end
 ExodusUI.__contract = {
   access = { default = "ui.use", methods = { setup = "lifecycle.write", create = "ui.use", createMini = "ui.use", addPage = "ui.use" } },
   requires = {
+    Primitives = "uiprimitives",
+    StateAdapter = "uistate",
     Localization = "uilocalization",
     InputMode = "uiinputmode",
     Markers = "uiworldmarkers",
@@ -455,6 +477,8 @@ ExodusUI.__contract = {
     NotificationPolicy = "uinotifications",
   },
   requiresMethods = {
+    Primitives = { "instance" },
+    StateAdapter = { "create" },
     Localization = { "localize", "observe", "translate" },
     InputMode = { "get" },
     Markers = { "label", "billboard", "highlight", "destroy" },
@@ -494,6 +518,7 @@ ExodusUI.__contract = {
     "createWorldHighlight",
     "destroyWorldMarker",
     "openModal",
+    "confirm",
   },
 }
 return ExodusUI

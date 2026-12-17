@@ -7,7 +7,7 @@ local Config = {}
 local Registry = {}
 local Keys = {}
 local SessionOnly = {}
-local Owners, Scopes, Constraints = {}, {}, {}
+local Owners, Scopes, Constraints, Descriptors = {}, {}, {}, {}
 local ResolvedDefaults
 
 -- configuration
@@ -42,6 +42,41 @@ local function validKeyCode(value)
 end
 local validationErrors = CONFIG.ERRORS
 local validators = {
+  selection = function(value)
+    if type(value) ~= "table" or #value > 256 then
+      return false
+    end
+    local count, seen = 0, {}
+    for key, item in pairs(value) do
+      if type(key) ~= "number" or key % 1 ~= 0 or key < 1 or key > #value then
+        return false
+      end
+      if type(item) ~= "string" and type(item) ~= "boolean" and not isFiniteNumber(item) then
+        return false
+      end
+      if seen[item] then
+        return false
+      end
+      seen[item], count = true, count + 1
+    end
+    return count == #value
+  end,
+  color = function(value)
+    if type(value) ~= "table" then
+      return false
+    end
+    for key in pairs(value) do
+      if key ~= "r" and key ~= "g" and key ~= "b" and key ~= "a" then
+        return false
+      end
+    end
+    for _, key in ipairs({ "r", "g", "b" }) do
+      if not isFiniteNumber(value[key]) or value[key] < 0 or value[key] > 1 then
+        return false
+      end
+    end
+    return value.a == nil or isFiniteNumber(value.a) and value.a >= 0 and value.a <= 1
+  end,
   text = function(value) return type(value) == "string" and #value <= 256 end,
   boolean = function(value) return type(value) == "boolean" end,
   rate = function(value) return isFiniteNumber(value) and value >= CONFIG.RATE_MIN end,
@@ -63,8 +98,16 @@ local function validateValue(key, kind, value, constraints)
     if (bounds.min and value < bounds.min) or (bounds.max and value > bounds.max) then
       return false, "valor fora do intervalo: " .. key
     end
-    if bounds.choices and not table.find(bounds.choices, value) then
-      return false, "opção inválida: " .. key
+    if bounds.choices then
+      if kind == "selection" then
+        for _, item in ipairs(value) do
+          if not table.find(bounds.choices, item) then
+            return false, "opção inválida: " .. key
+          end
+        end
+      elseif not table.find(bounds.choices, value) then
+        return false, "opção inválida: " .. key
+      end
     end
     return true
   end
@@ -87,6 +130,7 @@ function Config.reset()
   table.clear(Owners)
   table.clear(Scopes)
   table.clear(Constraints)
+  table.clear(Descriptors)
   ResolvedDefaults = nil
 end
 function Config.register(name, definition, scope)
@@ -158,7 +202,7 @@ function Config.register(name, definition, scope)
         return false
       end
       for _, value in ipairs(bounds.choices) do
-        if not validateValue(key, schema[key], value) then
+        if not validateValue(key, schema[key], schema[key] == "selection" and { value } or value) then
           return false
         end
       end
@@ -172,12 +216,13 @@ function Config.register(name, definition, scope)
   for key, kind in pairs(schema) do
     local bounds = constraints[key]
     if bounds then
-      Constraints[key] = { min = bounds.min, max = bounds.max, choices = bounds.choices and table.clone(bounds.choices) }
+      Constraints[key] = table.freeze({ min = bounds.min, max = bounds.max, choices = bounds.choices and table.freeze(table.clone(bounds.choices)) })
     end
     Keys[key], Owners[key], Scopes[key] = kind, name, scope or "hub"
     SessionOnly[key] = definition.persistent == false or type(definition.persistent) == "table" and definition.persistent[key] == false
   end
   ResolvedDefaults = nil
+  table.clear(Descriptors)
   Registry[name] = {
     schema = copy(schema),
     defaults = copy(defaults),
@@ -209,7 +254,9 @@ function Config.defaults(context)
     assert(Keys[key] and validateValue(key, Keys[key], value), "Invalid game default: " .. tostring(key))
     result[key] = value
   end
+  result = assert(Config.normalizePatch(result))
   ResolvedDefaults = copy(result)
+  table.clear(Descriptors)
   return result
 end
 
@@ -235,7 +282,15 @@ function Config.normalizePatch(patch)
   if not ok then
     return nil, reason
   end
-  return copy(patch)
+  local result = copy(patch)
+  for key, value in pairs(result) do
+    if Keys[key] == "selection" then
+      result[key] = table.freeze(table.clone(value))
+    elseif Keys[key] == "color" then
+      result[key] = table.freeze({ r = value.r, g = value.g, b = value.b, a = value.a or 1 })
+    end
+  end
+  return result
 end
 function Config.validate(config)
   if type(config) ~= "table" then
@@ -255,15 +310,19 @@ function Config.describe(key)
   if not Keys[key] then
     return nil
   end
-  return {
+  if Descriptors[key] then
+    return Descriptors[key]
+  end
+  local descriptor = table.freeze({
     kind = Keys[key],
     owner = Owners[key],
     scope = Scopes[key],
     persistent = not SessionOnly[key],
     default = ResolvedDefaults and ResolvedDefaults[key],
-    constraints = Constraints[key]
-      and { min = Constraints[key].min, max = Constraints[key].max, choices = Constraints[key].choices and table.clone(Constraints[key].choices) },
-  }
+    constraints = Constraints[key],
+  })
+  Descriptors[key] = descriptor
+  return descriptor
 end
 function Config.getRegistry()
   local result = {}

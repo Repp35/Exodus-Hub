@@ -84,7 +84,21 @@ UIPage.definition = {
         { kind = "button", title = "Server Hop", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
       },
     },
-    { title = "Preferências", components = { { kind = "button", title = "Reset settings", action = "resetSettings" } } },
+    {
+      title = "Preferências",
+      components = {
+        {
+          kind = "button",
+          title = "Reset settings",
+          action = "resetSettings",
+          confirm = {
+            title = "Restaurar preferências?",
+            description = "As configurações voltarão aos valores padrão. Deseja continuar?",
+            actions = { { id = "cancel", label = "Cancelar" }, { id = "confirm", label = "Restaurar", primary = true } },
+          },
+        },
+      },
+    },
   },
 }
 function UIPage.setup() return true end

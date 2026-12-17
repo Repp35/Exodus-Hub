@@ -381,6 +381,10 @@ for _, page in ipairs(GameUI.definition.pages) do
         end
       end
       if component.tint then
+        component.colorEditable = true
+        component.colorKey = component.key .. "Color"
+        GameUI.__config.schema[component.colorKey] = "color"
+        GameUI.__config.defaults[component.colorKey] = { r = component.tint[1] / 255, g = component.tint[2] / 255, b = component.tint[3] / 255, a = 1 }
         component.color = Color3.fromRGB(table.unpack(component.tint))
         component.tint = nil
       end

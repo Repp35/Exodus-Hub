@@ -11,12 +11,11 @@ local Context = {}
 function Context.setup() return true end
 
 -- context
-function Context.create(deps, deviceDesktop)
+function Context.create(deps, deviceDesktop, scope)
   local CONFIG = deps.Theme.tokens
   local C = CONFIG.COLORS
   local PW, PH = CONFIG.PANEL_W, CONFIG.PANEL_H
   local UIS, RunService, Players = game:GetService("UserInputService"), game:GetService("RunService"), game:GetService("Players")
-  local TweenService = game:GetService("TweenService")
   local Utils = deps.State
   local UIState = {
     connections = {},
@@ -38,15 +37,31 @@ function Context.create(deps, deviceDesktop)
 
   local context = { deps = deps, theme = CONFIG, state = UIState, refs = {} }
   context.services = { UIS = UIS, RunService = RunService, Players = Players }
-  context.scope = deps.Runtime.scope()
+  context.scope = scope or deps.Runtime.scope()
   context.every = function(interval, callback) return deps.Runtime.every(context.scope, interval, callback) end
   context.motion = deps.Runtime.motion(context.scope)
+  function context.destroy(preserveNotifications)
+    context.preserveNotifications = preserveNotifications == true
+    context.scope.destroy()
+  end
+  context.scope.add(function() table.clear(context.refs) end)
+  context.scope.add(function()
+    UIState.closing = true
+    if UIState.manualHoldInput then
+      UIState.manualHoldInput = nil
+      local primary = context.inputDefinition and context.inputDefinition.primary
+      if primary and deps.Controls[primary.write] then
+        deps.Controls[primary.write](false)
+      end
+    end
+  end)
   if type(deviceDesktop) ~= "boolean" then
     deviceDesktop = deps.InputMode.get() ~= "touch"
   end
   UIState.inputMode = deps.InputMode.get()
   UIState.deviceDesktop = deviceDesktop
-  UIState.desktop = Utils.getConfigValue("ForcePCUI") == true or deviceDesktop
+  UIState.forcedDesktop = deps.Desktop and deps.Desktop.read() == true or false
+  UIState.desktop = UIState.forcedDesktop or deviceDesktop
   local function trackConn(connection) return context.scope.add(connection) end
   local function untrackConn(connection) context.scope.forget(connection) end
   local function safeDisconnect(connection)
@@ -56,22 +71,7 @@ function Context.create(deps, deviceDesktop)
   end
   local pulseButton
   local function inst(cls, props, parent)
-    local o = Instance.new(cls)
-    if o:IsA("GuiObject") then
-      o.BorderSizePixel = 0
-      o.AutoLocalize = false
-    end
-    if o:IsA("GuiButton") then
-      o.AutoButtonColor = false
-    end
-    if props then
-      for k, v in pairs(props) do
-        o[k] = v
-      end
-    end
-    if parent then
-      o.Parent = parent
-    end
+    local o = deps.Primitives.instance(cls, props, parent)
     local buttonName = props and props.Name
     if cls == "TextButton" and pulseButton and buttonName ~= "CardHitbox" and buttonName ~= "SpamButton" and buttonName ~= "ExodusFloatingButton" then
       pulseButton(o)
@@ -84,16 +84,10 @@ function Context.create(deps, deviceDesktop)
     if not obj or obj.Parent == nil then
       return nil
     end
-    if context.motion and context.scope.alive then
-      if obj:IsA("CanvasGroup") and props.GroupTransparency ~= nil then
-        return context.motion.group(obj, duration, props)
-      end
-      return context.motion.play(obj, duration, props)
+    if obj:IsA("CanvasGroup") and props.GroupTransparency ~= nil then
+      return context.motion.group(obj, duration, props)
     end
-    local profile = CONFIG.MOTION[type(duration) == "string" and duration or "control"]
-    local tween = TweenService:Create(obj, TweenInfo.new(type(duration) == "number" and duration or profile.duration, profile.style, profile.direction), props)
-    tween:Play()
-    return tween
+    return context.motion.play(obj, duration, props)
   end
   local function safeCancel(t)
     if t then
@@ -213,7 +207,7 @@ function Context.create(deps, deviceDesktop)
       if wasDragged and onDragEnd then
         onDragEnd()
       end
-      task.defer(function()
+      scope.defer(function()
         if state == "Idle" then
           wasDragged = false
         end
@@ -276,8 +270,10 @@ function Context.create(deps, deviceDesktop)
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     Parent = playerGui,
   })
+  context.scope.add(context.refs.screenGui)
   context.scope.add(deps.Runtime.mountLayer(context.refs.screenGui, playerGui, CONFIG.SCREEN_LAYERS.window))
   context.kit = deps.UIKit.create({
+    scope = context.scope,
     parent = context.refs.screenGui,
     desktop = UIState.desktop,
     inputMode = UIState.inputMode,
@@ -332,44 +328,6 @@ function Context.create(deps, deviceDesktop)
   trackConn(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera))
   bindCamera()
   context.updateResponsiveScale = updateResponsiveScale
-  local destroying = false
-  function context.destroy(preserveNotifications)
-    if destroying or not context.scope.alive then
-      return
-    end
-    destroying, UIState.closing = true, true
-    context.preserveNotifications = preserveNotifications == true
-    local function dispose(callback)
-      local ok, reason = pcall(callback)
-      if not ok then
-        warn("[Exodus] UI cleanup failed: " .. tostring(reason))
-      end
-    end
-    if UIState.manualHoldInput then
-      UIState.manualHoldInput = nil
-      local primary = context.inputDefinition and context.inputDefinition.primary
-      if primary and deps.Controls[primary.write] then
-        dispose(function() deps.Controls[primary.write](false) end)
-      end
-    end
-    if context.pages then
-      dispose(context.pages.destroy)
-    end
-    if context.kit then
-      dispose(context.kit.destroy)
-    end
-    context.scope.destroy()
-    if context.refs.screenGui then
-      dispose(function() context.refs.screenGui:Destroy() end)
-    end
-    if context.refs.informationGui then
-      dispose(function() context.refs.informationGui:Destroy() end)
-    end
-    if context.notifications then
-      dispose(function() context.notifications.clear("closing") end)
-    end
-    table.clear(context.refs)
-  end
   return context
 end
 

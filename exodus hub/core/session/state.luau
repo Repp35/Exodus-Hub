@@ -8,8 +8,6 @@ function State.create()
     active = false,
     config = {},
     urls = {},
-    globalConnections = {},
-    characterConnections = {},
     lifecycle = {
       phase = "stopped",
       generation = 0,

@@ -14,6 +14,7 @@ function Controller.create(context)
     ZIndexBehavior = Enum.ZIndexBehavior.Global,
     Parent = context.playerGui,
   })
+  context.scope.add(gui)
   context.scope.add(context.deps.Runtime.mountLayer(gui, context.playerGui, context.theme.SCREEN_LAYERS.information))
   context.refs.informationGui = gui
   local textService = game:GetService("TextService")
@@ -78,22 +79,11 @@ function Controller.create(context)
     end
   end
   if #entries > 0 then
-    if context.every then
-      context.every(0.05, function()
-        if not context.state.closing then
-          refresh()
-        end
-      end)
-    else
-      local elapsed = 0
-      context.trackConn(context.services.RunService.Heartbeat:Connect(function(dt)
-        elapsed += dt
-        if elapsed >= 0.05 and not context.state.closing then
-          elapsed = 0
-          refresh()
-        end
-      end))
-    end
+    context.every(0.05, function()
+      if not context.state.closing then
+        refresh()
+      end
+    end)
     context.scope.add(utils.observeConfig(refresh))
     refresh()
   end

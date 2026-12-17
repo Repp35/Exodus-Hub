@@ -59,7 +59,7 @@ function Information.setup(deps)
   if not values.clientVersion then
     errors.clientVersion = "Roblox: não foi possível obter a versão."
   end
-  task.spawn(function()
+  owner.defer(function()
     if not owner.alive then
       return
     end
@@ -118,7 +118,7 @@ function Information.setup(deps)
       errors.game = "Jogo: não foi possível obter todos os dados."
     end
   end)
-  task.delay(8, function()
+  owner.delay(8, function()
     if owner.alive and (not values.game or not values.creator) then
       errors.game = "Jogo: a consulta não respondeu."
     end

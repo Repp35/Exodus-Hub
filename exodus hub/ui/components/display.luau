@@ -92,6 +92,57 @@ function Components.install(context)
     bind(handle, definition.key, handle.setValue)
     return handle
   end
+  function components.paragraph(parent, definition)
+    definition = definition or {}
+    local handle = control(parent, definition, 70)
+    local heading = text(handle.Root, definition.title or "", { Name = "Title", Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -28, 0, 20) })
+    local body = text(handle.Root, definition.text or definition.description or "", {
+      Position = UDim2.fromOffset(14, 34),
+      Size = UDim2.new(1, -28, 0, 30),
+      TextWrapped = true,
+      TextTruncate = Enum.TextTruncate.None,
+      TextYAlignment = Enum.TextYAlignment.Top,
+      TextColor3 = C.subtext,
+    })
+    local function resize()
+      local width = math.max(40, handle.Root.AbsoluteSize.X)
+      local scale = 1
+      local ancestor = handle.Root
+      while ancestor do
+        local transform = ancestor:FindFirstChildOfClass("UIScale")
+        if transform then
+          scale *= transform.Scale
+        end
+        ancestor = ancestor.Parent
+      end
+      width = math.max(40, width / math.max(0.01, scale) - 28)
+      local top = heading.Text ~= "" and 34 or 12
+      heading.Visible = heading.Text ~= ""
+      local bounds = game:GetService("TextService"):GetTextSize(body.Text, body.TextSize, body.Font, Vector2.new(width, 100000))
+      local height = math.max(18, math.ceil(bounds.Y))
+      body.Position, body.Size = UDim2.fromOffset(14, top), UDim2.new(1, -28, 0, height)
+      handle.Root.Size = UDim2.new(1, -8, 0, top + height + 12)
+    end
+    function handle.setText(value)
+      body.Text = tostring(value)
+      resize()
+    end
+    function handle.setTitle(value)
+      heading.Text = tostring(value)
+      resize()
+    end
+    handle.scope.connect(handle.Root:GetPropertyChangedSignal("AbsoluteSize"), resize)
+    resize()
+    return handle
+  end
+  function components.alert(parent, definition)
+    local handle = components.paragraph(parent, definition)
+    local tone = ({ info = C.accent, success = C.green, warning = Color3.fromRGB(234, 179, 8), error = C.red })[definition.severity or "info"] or C.accent
+    local stripe = inst("Frame", { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(4, 10), BackgroundColor3 = tone, ZIndex = 8 }, handle.Root)
+    kit.corner(stripe, 2)
+    handle.Root.Title.TextColor3 = tone
+    return handle
+  end
   function components.divider(parent, definition)
     local handle = components.label(parent, definition or {})
     handle.Root.Size = UDim2.new(1, -8, 0, 1)

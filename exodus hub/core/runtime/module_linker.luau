@@ -45,16 +45,7 @@ function Linker.order(manifest, loaded)
   for _, name in ipairs(MODULE_ORDER) do
     visit(name)
   end
-  table.clear(MODULE_ORDER)
-  for _, name in ipairs(ordered) do
-    if name ~= "character" then
-      MODULE_ORDER[#MODULE_ORDER + 1] = name
-    end
-  end
-  if loaded.character then
-    MODULE_ORDER[#MODULE_ORDER + 1] = "character"
-  end
-  return MODULE_ORDER
+  return ordered
 end
 Linker.__contract = { provides = { "setup", "order" }, requires = {} }
 return Linker

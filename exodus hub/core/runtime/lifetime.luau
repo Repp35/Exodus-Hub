@@ -7,13 +7,14 @@ local Lifetime = {}
 function Lifetime.setup() return true end
 function Lifetime.scope()
   local scope = { alive = true }
-  local resources, last = {}, nil
+  local resources, last, count = {}, nil, 0
   local function unlink(resource)
     local entry = resources[resource]
     if not entry then
       return nil
     end
     resources[resource] = nil
+    count -= 1
     if entry.previous then
       entry.previous.next = entry.next
     end
@@ -25,14 +26,19 @@ function Lifetime.scope()
     return entry.cleanup
   end
   function scope.add(resource, dispose)
+    assert(resource ~= nil, "Resource required")
     local cleanup = dispose
-      or function()
-        if type(resource) == "function" then
-          resource()
-        else
-          resource:Disconnect()
-        end
+    if not cleanup then
+      if type(resource) == "function" then
+        cleanup = resource
+      elseif typeof(resource) == "Instance" then
+        cleanup = function() resource:Destroy() end
+      else
+        assert(type(resource.Disconnect) == "function", "Resource needs a disposer")
+        cleanup = function() resource:Disconnect() end
       end
+    end
+    assert(type(cleanup) == "function", "Resource disposer required")
     if not scope.alive then
       cleanup()
       return resource
@@ -45,9 +51,11 @@ function Lifetime.scope()
       last.next = entry
     end
     resources[resource], last = entry, entry
+    count += 1
     return resource
   end
-  function scope.forget(resource) unlink(resource) end
+  function scope.count() return count end
+  function scope.forget(resource) return unlink(resource) ~= nil end
   function scope.remove(resource)
     local cleanup = unlink(resource)
     if cleanup then
@@ -128,9 +136,13 @@ function Lifetime.connections(utils)
   end
   function pool.connect(name, signal, callback)
     pool.disconnect(name)
-    local connection = signal:Connect(callback)
+    if not scope.alive then
+      return nil
+    end
+    local connection = scope.connect(signal, callback)
     pool.connections[name] = connection
     utils.trackGlobal(connection)
+    scope.forget(connection)
     scope.add(connection, function()
       utils.untrackGlobal(connection)
       connection:Disconnect()

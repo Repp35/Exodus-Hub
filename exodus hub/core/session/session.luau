@@ -12,10 +12,7 @@ local persistence
 local diagnostics
 local refreshNamespace
 local configModule, modules = nil, {}
-local connectionIndexes = { global = {}, character = {} }
-local observerIndexes = { config = {} }
-local configObservers = {}
-local observerSnapshot
+local lifetime, globalScope, characterScope, configEvent
 local CONFIG = {
   API_VERSION = 2,
   VERSION = "3.0.0",
@@ -31,88 +28,7 @@ local function setValues(target, source)
     target[key] = value
   end
 end
-local function connectObserver(list, indexMap, observer)
-  if type(observer) ~= "function" then
-    error("Observer precisa ser uma função", 2)
-  end
-  local connection = { Connected = true, callback = observer }
-  observerSnapshot = nil
-  list[#list + 1] = connection
-  indexMap[connection] = #list
-  function connection:Disconnect()
-    if not self.Connected then
-      return
-    end
-    self.Connected = false
-    observerSnapshot = nil
-    local index = indexMap[self]
-    if not index then
-      return
-    end
-    local lastIndex = #list
-    local last = list[lastIndex]
-    list[index] = last
-    list[lastIndex] = nil
-    indexMap[self] = nil
-    if last and last ~= self then
-      indexMap[last] = index
-    end
-  end
-  return connection
-end
-local function notify(list, value)
-  if #list == 0 then
-    return
-  end
-  if not observerSnapshot then
-    observerSnapshot = table.clone(list)
-  end
-  local dispatch = observerSnapshot
-  for _, observer in ipairs(dispatch) do
-    if observer.Connected then
-      local ok, err = pcall(observer.callback, value)
-      if not ok and type(warn) == "function" then
-        warn("Falha ao notificar observador: " .. tostring(err))
-      end
-    end
-  end
-end
-function Utils.observeConfig(observer) return connectObserver(configObservers, observerIndexes.config, observer) end
-local function track(list, indexMap, connection)
-  if not connection or type(connection.Disconnect) ~= "function" then
-    error("Conexão inválida", 2)
-  end
-  if not indexMap[connection] then
-    list[#list + 1] = connection
-    indexMap[connection] = #list
-  end
-  return connection
-end
-local function untrack(list, indexMap, connection)
-  local index = indexMap[connection]
-  if not index then
-    return false
-  end
-  local lastIndex = #list
-  local last = list[lastIndex]
-  list[index] = last
-  list[lastIndex] = nil
-  indexMap[connection] = nil
-  if last and last ~= connection then
-    indexMap[last] = index
-  end
-  return true
-end
-local function disconnectAll(list, indexMap)
-  while #list > 0 do
-    local connection = list[#list]
-    untrack(list, indexMap, connection)
-    local ok, err = pcall(connection.Disconnect, connection)
-    if not ok and type(warn) == "function" then
-      warn("Falha ao desconectar: " .. tostring(err))
-    end
-  end
-end
+function Utils.observeConfig(observer) return configEvent.connect(observer) end
 local function lifecycleSnapshot()
   local result = snapshot(state.lifecycle)
   result.schema, result.generatedAt = CONFIG.API_VERSION, os.clock()
@@ -127,8 +43,8 @@ local function stateSnapshot()
     config = snapshot(state.config),
     moduleURLs = snapshot(state.urls),
     connectionCounts = {
-      global = #state.globalConnections,
-      character = #state.characterConnections,
+      global = globalScope.count(),
+      character = characterScope.count(),
     },
   }
 end
@@ -162,14 +78,22 @@ function Utils.loadConfig()
   return true
 end
 function Utils.configure(deps)
+  if state and state.active then
+    Utils.stop()
+  end
   local profile = deps.GameContext.getProfile()
   CONFIG.AUTHOR = profile.author or "deltapolinha_2915"
   CONFIG.PROFILE = profile.id or "universal"
   CONFIG.LEGACY_FOLDER = CONFIG.PROFILE == "phantom-ball" and "Exodus Hub" or "Exodus Hub/hubs/" .. CONFIG.PROFILE
   CONFIG.FOLDER = "Exodus Hub"
+  lifetime = deps.Lifetime
+  globalScope, characterScope = lifetime.scope(), lifetime.scope()
+  configEvent = deps.Events.create("Config", function(source, reason) Utils.recordError(source, reason) end)
+  configModule, modules = nil, {}
   stateModule = deps.State
   state = stateModule.create()
   diagnostics = deps.Diagnostics.create({
+    scope = globalScope,
     state = state,
     config = CONFIG,
     snapshot = snapshot,
@@ -178,6 +102,7 @@ function Utils.configure(deps)
     refresh = function() refreshNamespace() end,
   })
   persistence = deps.Persistence.create({
+    lifetime = globalScope,
     state = state,
     config = CONFIG,
     getConfigModule = function() return configModule end,
@@ -210,16 +135,15 @@ function Utils.stop()
   end
   state.active = false
   state.lifecycle.generation += 1
-  state.active = false
   local saved, saveError = pcall(persistence.stop)
   if not saved then
     warn("Failed to save configuration: " .. tostring(saveError))
   end
   state.lifecycle.stoppedAt = os.clock()
-  disconnectAll(state.characterConnections, connectionIndexes.character)
-  disconnectAll(state.globalConnections, connectionIndexes.global)
+  characterScope.destroy()
+  globalScope.destroy()
   state.config, state.urls, modules = {}, {}, {}
-  disconnectAll(configObservers, observerIndexes.config)
+  configEvent.clear()
   if type(_G.Exodus) == "table" then
     local exodus = _G.Exodus
     exodus.Started, exodus.UIReady, exodus.Runtime, exodus.UI, exodus.Context, exodus.Options = false, false, nil, nil, nil, nil
@@ -290,11 +214,11 @@ function Utils.setConfig(patch)
   if next(changes) == nil then
     return true
   end
-  notify(configObservers, table.freeze(changes))
   refreshNamespace()
   if persistentChanged then
     persistence.queue(changes)
   end
+  configEvent.emit(table.freeze(changes))
   return true
 end
 function Utils.resetConfig()
@@ -307,10 +231,10 @@ function Utils.resetConfig()
     error("Config defaults inválidos: " .. tostring(reason), 2)
   end
   state.config = normalized
-  notify(configObservers, table.freeze(snapshot(normalized)))
   refreshNamespace()
   persistence.queue()
   persistence.flush()
+  configEvent.emit(table.freeze(snapshot(normalized)))
   return true
 end
 function Utils.setConfigModule(module)
@@ -335,11 +259,17 @@ function Utils.setModuleURLs(urls)
   refreshNamespace()
   return true
 end
-function Utils.trackGlobal(connection) return track(state.globalConnections, connectionIndexes.global, connection) end
-function Utils.untrackGlobal(connection) return untrack(state.globalConnections, connectionIndexes.global, connection) end
-function Utils.trackCharacter(connection) return track(state.characterConnections, connectionIndexes.character, connection) end
-function Utils.untrackCharacter(connection) return untrack(state.characterConnections, connectionIndexes.character, connection) end
-function Utils.disconnectCharacterConnections() disconnectAll(state.characterConnections, connectionIndexes.character) end
+function Utils.trackGlobal(connection) return globalScope.add(connection) end
+function Utils.untrackGlobal(connection) return globalScope.forget(connection) end
+function Utils.trackCharacter(connection) return characterScope.add(connection) end
+function Utils.untrackCharacter(connection) return characterScope.forget(connection) end
+function Utils.disconnectCharacterConnections()
+  characterScope.destroy()
+  characterScope = lifetime.scope()
+  if not state.active then
+    characterScope.destroy()
+  end
+end
 function Utils.getPlayers() return players end
 function Utils.getReplicatedStorage() return replicated end
 function Utils.getRunService() return runService end
@@ -374,6 +304,8 @@ Utils.__contract = {
     scoped = { "setConfig" },
   },
   requires = {
+    Lifetime = "lifetime",
+    Events = "events",
     GameContext = "gamecontext",
     Hub = "hubapi",
     State = "state",
@@ -381,6 +313,8 @@ Utils.__contract = {
     Diagnostics = "diagnostics",
   },
   requiresMethods = {
+    Lifetime = { "scope" },
+    Events = { "create" },
     GameContext = { "getProfile" },
     Hub = { "migrateConfig" },
     State = { "create", "copy" },

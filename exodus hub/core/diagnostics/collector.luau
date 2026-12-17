@@ -54,7 +54,7 @@ function Diagnostics.create(deps)
     if state.active and not refreshPending then
       refreshPending = true
       local generation = state.lifecycle.generation
-      task.delay(0.1, function()
+      deps.scope.delay(0.1, function()
         refreshPending = false
         if state.active and state.lifecycle.generation == generation then
           refreshNamespace()

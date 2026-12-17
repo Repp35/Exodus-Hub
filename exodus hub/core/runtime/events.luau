@@ -1,31 +1,54 @@
--- [[ owned subscriptions with stable dispatch snapshots ]]
--- @modules events
+-- [[ ordered subscriptions with stable dispatch snapshots ]]
 --!optimize 2
+-- @modules events
 local Events = {}
 function Events.setup() return true end
 function Events.create(name, report)
-  local callbacks, snapshot = {}, nil
+  local first, last, snapshot
   local event = {}
   function event.connect(callback)
-    assert(type(callback) == "function", "event callback required")
-    local connection = { Connected = true }
+    assert(type(callback) == "function", "Event callback required")
+    local connection = { Connected = true, callback = callback, previous = last }
     function connection:Disconnect()
-      if self.Connected then
-        self.Connected = false
-        callbacks[self], snapshot = nil, nil
+      if not self.Connected then
+        return
       end
+      self.Connected = false
+      if self.previous then
+        self.previous.next = self.next
+      else
+        first = self.next
+      end
+      if self.next then
+        self.next.previous = self.previous
+      else
+        last = self.previous
+      end
+      self.previous, self.next, self.callback, snapshot = nil, nil, nil, nil
     end
-    callbacks[connection], snapshot = callback, nil
+    if last then
+      last.next = connection
+    else
+      first = connection
+    end
+    last, snapshot = connection, nil
     return connection
   end
   function event.emit(...)
     if not snapshot then
-      snapshot = table.clone(callbacks)
+      snapshot = {}
+      local connection = first
+      while connection do
+        snapshot[#snapshot + 1] = connection
+        connection = connection.next
+      end
     end
+    -- Connections added during dispatch start with the next emission. Removed
+    -- connections are skipped, including when a callback clears the event.
     local dispatch = snapshot
-    for connection, callback in pairs(dispatch) do
+    for _, connection in ipairs(dispatch) do
       if connection.Connected then
-        local ok, reason = pcall(callback, ...)
+        local ok, reason = pcall(connection.callback, ...)
         if not ok then
           if report then
             pcall(report, name, reason)
@@ -37,11 +60,9 @@ function Events.create(name, report)
     end
   end
   function event.clear()
-    for connection in pairs(callbacks) do
-      connection.Connected = false
+    while last do
+      last:Disconnect()
     end
-    table.clear(callbacks)
-    snapshot = nil
   end
   return event
 end

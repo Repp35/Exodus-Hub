@@ -354,7 +354,7 @@ function Pages.create(kit, parent, definitions, context)
     if enter then
       tweens[#tweens + 1] = enter
     end
-    task.delay(0.8, function()
+    lifetime.delay(0.8, function()
       if alive and revision == generation and transitioning then
         cancel()
         settle()
@@ -443,7 +443,7 @@ function Pages.create(kit, parent, definitions, context)
     if not owner.disclosureTween then
       finish()
     else
-      task.delay(0.8, function()
+      lifetime.delay(0.8, function()
         if alive and revision == owner.revision and owner.disclosureTween then
           motion.cancel(owner.disclosureTween)
           finish()

@@ -73,12 +73,12 @@ function Controller.create(context)
         watched.connect(occludingScreen:GetPropertyChangedSignal("DisplayOrder"), refreshLayer)
         watched.connect(occludingScreen.DescendantAdded, function(child)
           if child.Name == definition.panel then
-            task.defer(bindScreen)
+            layerScope.defer(bindScreen)
           end
         end)
         watched.connect(occludingScreen.DescendantRemoving, function(child)
           if child == occludingPanel then
-            task.defer(bindScreen)
+            layerScope.defer(bindScreen)
           end
         end)
         local ancestor = occludingPanel

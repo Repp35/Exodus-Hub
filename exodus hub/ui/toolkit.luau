@@ -9,6 +9,8 @@ local Runtime
 local Icons
 local Appearance
 local InputMode
+local Events
+local Primitives
 local Localization
 local Installers = {}
 local UIS = game:GetService("UserInputService")
@@ -20,7 +22,7 @@ local RunService = game:GetService("RunService")
 function UIKit.configure(installers) Installers = table.clone(installers) end
 function UIKit.setup(deps)
   Theme, Runtime, Icons, Appearance = deps.Theme.tokens, deps.Runtime, deps.Icons, deps.Appearance
-  InputMode, Localization = deps.InputMode, deps.Localization
+  InputMode, Localization, Events, Primitives = deps.InputMode, deps.Localization, deps.Events, deps.Primitives
   return true
 end
 
@@ -29,7 +31,31 @@ local function finite(value)
   local number = tonumber(value)
   return number and number == number and number > -math.huge and number < math.huge and number or nil
 end
-local function choiceValue(choice) return type(choice) == "table" and choice.value or choice end
+local function choiceValue(choice)
+  if type(choice) == "table" then
+    return choice.value
+  end
+  return choice
+end
+local function equal(left, right)
+  if left == right then
+    return true
+  end
+  if type(left) ~= "table" or type(right) ~= "table" then
+    return false
+  end
+  for key, value in pairs(left) do
+    if right[key] ~= value then
+      return false
+    end
+  end
+  for key, value in pairs(right) do
+    if left[key] ~= value then
+      return false
+    end
+  end
+  return true
+end
 local function choiceLabel(choice, localize)
   local value = type(choice) == "table" and (choice.label or choice.value) or choice
   return tostring(localize ~= false and Localization and Localization.translate(value) or value)
@@ -71,34 +97,37 @@ local function keyName(value)
 end
 
 -- library
-function UIKit.create(options)
-  options = options or {}
-  local scope = Runtime.scope()
+local function create(options, scope)
   local inputMode = options.inputMode or InputMode.get()
   local desktop = inputMode ~= "touch"
   if type(options.desktop) == "boolean" then
     desktop = options.desktop
   end
-  if options.read and options.read("ForcePCUI") == true then
-    desktop = true
-  end
   local motion = Runtime.motion(scope, options.reducedMotion)
   local C, FONT, TEXT = Theme.COLORS, Theme.FONT, Theme.TEXT
-  local bindings, components, drags, observers = {}, {}, {}, {}
+  local bindings, components, drags = {}, {}, {}
+  local changedEvent = Events.create("UI bindings")
+  scope.add(changedEvent.clear)
   local feedback = {}
   local visibilityNodes = {}
   local controlOwners = setmetatable({}, { __mode = "k" })
   local popup, capture, capturedInput = {}, nil, nil
   local modalScope, modalClose, modalRoot
+  local constructing
   local kit = { icon = Icons.create, Theme = Theme, Components = components, scope = scope, motion = motion, suspended = false }
+  function kit.isBlocked(handle)
+    local root = type(handle) == "table" and handle.Root or handle
+    return kit.suspended and not (modalRoot and root and (root == modalRoot or root:IsDescendantOf(modalRoot)))
+  end
   function kit.isDesktop() return desktop end
   function kit.getInputMode() return inputMode end
+  function kit.getPopupLayer() return modalScope and Theme.SCREEN_LAYERS.modal + (modalScope.modalDepth or 0) + 0.5 or Theme.SCREEN_LAYERS.popup end
   function kit.getFocusRoot()
-    if modalRoot and modalRoot.Parent then
-      return modalRoot
-    end
     if popup.root and popup.root.Parent then
       return popup.root
+    end
+    if modalRoot and modalRoot.Parent then
+      return modalRoot
     end
     return options.parent
   end
@@ -110,20 +139,17 @@ function UIKit.create(options)
     return owned
   end
   local function read(key, fallback)
-    local value = key and options.read and options.read(key)
+    local value
+    if key and options.read then
+      value = options.read(key)
+    end
     if value == nil then
       return fallback
     end
     return value
   end
   kit.read = read
-  function kit.observe(callback)
-    local connection = {}
-    observers[connection] = callback
-    function connection.Disconnect() observers[connection] = nil end
-    return connection
-  end
-  scope.add(function() table.clear(observers) end)
+  function kit.observe(callback) return changedEvent.connect(callback) end
   -- Share ancestor subscriptions across outlines. Hidden pages stop their
   -- repeating tweens without a per-frame visibility scan or losing their phase.
   local observeVisibility
@@ -186,18 +212,11 @@ function UIKit.create(options)
     return connection
   end
   function kit.instance(class, properties, parent)
-    local object = Instance.new(class)
-    if object:IsA("GuiObject") then
-      object.BorderSizePixel = 0
-      object.AutoLocalize = false
+    local object = Primitives.instance(class, properties, parent)
+    if constructing and not constructing.root then
+      constructing.root = object
+      constructing.add(object)
     end
-    if object:IsA("GuiButton") then
-      object.AutoButtonColor = false
-    end
-    for key, value in pairs(properties or {}) do
-      object[key] = value
-    end
-    object.Parent = parent
     if object:IsA("GuiButton") or object:IsA("TextBox") then
       local ancestor = parent
       while ancestor do
@@ -302,12 +321,12 @@ function UIKit.create(options)
       kit.cancelCapture()
       return true
     end
-    if modalClose then
-      modalClose(false)
-      return true
-    end
     if popup.close then
       popup.close()
+      return true
+    end
+    if modalClose then
+      modalClose(false)
       return true
     end
     return false
@@ -379,15 +398,17 @@ function UIKit.create(options)
         refreshKey(key, listeners)
       end
     end
-    for _, observer in pairs(observers) do
-      observer(changes)
-    end
+    changedEvent.emit(changes)
   end
   if options.observe then
     scope.add(options.observe(kit.refresh))
   end
   scope.connect(UIS.InputBegan, function(input)
     if not capture then
+      if (modalScope or popup.close) and not UIS:GetFocusedTextBox() and (input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.ButtonB) then
+        capturedInput = input
+        kit.back()
+      end
       return
     end
     local binding
@@ -423,7 +444,7 @@ function UIKit.create(options)
   function kit.feedback(lifetime, target, paint, enabled)
     local hovered, held = false, nil
     local function refresh()
-      local allowed = not kit.suspended and (not enabled or enabled())
+      local allowed = not kit.isBlocked(target) and (not enabled or enabled())
       paint(allowed and (hovered or held ~= nil), allowed and held ~= nil)
     end
     local function reset()
@@ -450,7 +471,7 @@ function UIKit.create(options)
       refresh()
     end)
     lifetime.connect(target.InputBegan, function(input)
-      if held or kit.suspended or (enabled and not enabled()) then
+      if held or kit.isBlocked(target) or (enabled and not enabled()) then
         return
       end
       if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -473,6 +494,7 @@ function UIKit.create(options)
       reset()
     end
   end)
+  function kit.childScope() return (constructing or scope).child() end
   local function control(parent, definition, height, class)
     definition = definition or {}
     assert(not definition.desktopOnly or desktop, "Desktop-only UI is unavailable in mobile mode")
@@ -486,11 +508,10 @@ function UIKit.create(options)
     }, parent)
     kit.corner(root, Theme.RADIUS.card)
     local border = kit.stroke(root)
-    local childScope = Runtime.scope()
+    local childScope = kit.childScope()
     local childMotion = kit.createMotion(childScope)
     local handle = { Root = root, Border = border, scope = childScope, motion = childMotion, enabled = true }
-    scope.add(handle, function() handle.destroy() end)
-    childScope.add(function() scope.forget(handle) end)
+    childScope.add(root)
     childScope.connect(root.Destroying, childScope.destroy)
     local activeTargets = {}
     function handle.attachFeedback(target)
@@ -526,10 +547,8 @@ function UIKit.create(options)
       end
     end
     function handle.setVisible(visible) root.Visible = visible == true end
-    function handle.destroy()
-      childScope.destroy()
-      root:Destroy()
-    end
+    function handle.destroy() childScope.destroy() end
+    function handle.isAlive() return childScope.alive end
     if definition.enabled == false then
       handle.setEnabled(false)
     end
@@ -585,135 +604,278 @@ function UIKit.create(options)
     return root
   end
   function kit.openModal(definition)
+    assert(scope.alive, "Toolkit is destroyed")
     definition = definition or {}
-    if modalClose then
-      modalClose(false)
-    end
-    kit.dismiss()
+    local previous = { close = modalClose, root = modalRoot, scope = modalScope }
     kit.suspend()
-    local scope = Runtime.scope()
-    modalScope = scope
+    local owner = (modalScope or scope).child()
+    modalScope = owner
     local playerGui = options.parent and options.parent.Parent
     if not playerGui then
       modalScope = nil
-      scope.destroy()
+      owner.destroy()
       kit.resume()
       return nil
     end
-    local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
-    local modalWidth = math.min(definition.width or 420, math.max(280, viewport.X - 24))
-    local modalHeight = math.min(definition.height or 280, math.max(220, viewport.Y - 24))
-    local portal = inst("ScreenGui", {
-      Name = definition.name or "ExodusModal",
-      ResetOnSpawn = false,
-      IgnoreGuiInset = true,
-      DisplayOrder = Theme.DISPLAY_ORDER,
-      ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }, playerGui)
-    scope.add(Runtime.mountLayer(portal, playerGui, Theme.SCREEN_LAYERS.modal))
-    local _overlay = inst("TextButton", {
-      Name = "ModalBlocker",
-      Size = UDim2.fromScale(1, 1),
-      BackgroundColor3 = Color3.new(0, 0, 0),
-      BackgroundTransparency = definition.overlayTransparency or 0.35,
-      Text = "",
-      AutoButtonColor = false,
-      Active = true,
-      ZIndex = 1,
-    }, portal)
-    local panel = inst("CanvasGroup", {
-      Name = "Panel",
-      AnchorPoint = Vector2.new(0.5, 0.5),
-      Position = UDim2.fromScale(0.5, 0.5),
-      Size = UDim2.fromOffset(modalWidth, modalHeight),
-      BackgroundColor3 = C.card,
-      BackgroundTransparency = 0.02,
-      ZIndex = 3,
-    }, portal)
-    modalRoot = panel
-    scope.add(function()
-      if modalRoot == panel then
-        modalRoot = nil
-      end
-    end)
-    kit.corner(panel, Theme.RADIUS.panel)
-    kit.stroke(panel)
-    local _titleLabel = text(panel, definition.title or "Modal", {
-      Name = "Title",
-      Position = UDim2.fromOffset(18, 14),
-      Size = UDim2.new(1, -80, 0, 30),
-      TextSize = 20,
-      Font = FONT.strong,
-      ZIndex = 5,
-    })
-    local close = button(panel, "×", { Name = "Close", Position = UDim2.new(1, -48, 0, 12), Size = UDim2.fromOffset(32, 30), TextSize = 20, ZIndex = 6 })
-    local content = inst("Frame", {
-      Name = "Content",
-      Position = UDim2.fromOffset(18, 54),
-      Size = UDim2.new(1, -36, 1, -122),
-      BackgroundTransparency = 1,
-      ZIndex = 4,
-    }, panel)
-    local function closeModal(commitValue)
-      if modalClose then
-        modalClose(commitValue == true)
-      end
-    end
-    if definition.render then
-      definition.render(content, { scope = scope, close = closeModal, kit = kit })
-    end
-    local actions = definition.actions or {
-      { id = "cancel", label = "Cancelar" },
-      { id = "confirm", label = "Concluir", primary = true },
-    }
-    local actionButtonsWidth = math.max(96, math.floor((modalWidth - 36 - (#actions - 1) * 8) / math.max(1, #actions)))
-    for index, action in ipairs(actions) do
-      local buttonWidth = action.width or actionButtonsWidth
-      local actionButton = button(panel, action.label or action.id, {
-        Name = "Action_" .. tostring(action.id),
-        Position = UDim2.new(0, 18 + (index - 1) * (actionButtonsWidth + 8), 1, -52),
-        Size = UDim2.fromOffset(buttonWidth, 34),
-        BackgroundColor3 = action.primary and C.accent or C.inputBg,
-        ZIndex = 6,
-      })
-      scope.connect(actionButton.Activated, function()
-        local result = definition.onAction and definition.onAction(action.id, closeModal)
-        if result ~= false then
-          closeModal(action.primary == true)
-        end
-      end)
-    end
-    local closed = false
-    modalClose = function(commitValue)
+    local closed, presented, busy = false, false, false
+    local function closeModal(confirmed)
       if closed then
         return
       end
       closed = true
-      modalClose = nil
+      owner.destroy()
       if definition.onClose then
-        definition.onClose(commitValue == true)
+        definition.onClose(confirmed == true)
       end
-      if modalScope == scope then
-        modalScope = nil
-      end
-      scope.destroy()
-      portal:Destroy()
-      kit.resume()
     end
-    scope.add(function()
-      if not closed then
-        closed = true
-        if modalScope == scope then
-          modalScope = nil
+    modalClose = closeModal
+    owner.add(function()
+      local notify = presented and not closed
+      closed = true
+      if modalScope == owner then
+        if previous.scope and previous.scope.alive then
+          modalScope, modalClose, modalRoot = previous.scope, previous.close, previous.root
+          for owned in pairs(motions) do
+            owned.resume()
+          end
+        else
+          modalScope, modalClose, modalRoot = nil, nil, nil
+          if scope.alive then
+            kit.resume()
+          end
         end
-        if portal.Parent then
-          portal:Destroy()
-        end
-        kit.resume()
+      end
+      if notify and definition.onClose then
+        definition.onClose(false)
       end
     end)
-    scope.connect(close.Activated, function() closeModal(false) end)
-    return { close = closeModal, content = content, panel = panel }
+    local ok, result = xpcall(function()
+      local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
+      local width = math.min(definition.width or 420, math.max(definition.minWidth or 280, viewport.X - 24))
+      local height = definition.height or (definition.render and 280 or 200)
+      local portal = inst("ScreenGui", {
+        Name = definition.name or "ExodusModal",
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        DisplayOrder = Theme.DISPLAY_ORDER,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+      }, playerGui)
+      owner.add(portal)
+      local depth = previous.scope and (previous.scope.modalDepth or 0) + 1 or 0
+      owner.modalDepth = depth
+      owner.add(Runtime.mountLayer(portal, playerGui, Theme.SCREEN_LAYERS.modal + depth))
+      local backdrop = inst("TextButton", {
+        Name = "ModalBlocker",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = definition.overlayTransparency or 0.35,
+        Text = "",
+        Active = true,
+        ZIndex = 1,
+      }, portal)
+      local panel = inst("CanvasGroup", {
+        Name = "Panel",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(width, height),
+        BackgroundColor3 = C.card,
+        BackgroundTransparency = 0.02,
+        ZIndex = 3,
+      }, portal)
+      modalRoot = panel
+      inst("UIScale", { Scale = math.min(1, math.max(0.1, (viewport.X - 24) / width), math.max(0.1, (viewport.Y - 24) / height)) }, panel)
+      if definition.blur ~= false then
+        -- Newer clients provide backdrop blur for 2D UI. Keep a scene blur
+        -- fallback for executors/clients that do not expose this modifier.
+        local created, modifier = pcall(Instance.new, "UIBlur")
+        local supported = false
+        if created then
+          owner.add(modifier)
+          supported = pcall(function()
+            modifier.Strength = Enum.UIBlurStrength.Heavy
+            modifier.Color = Color3.new(1, 1, 1)
+            modifier.Transparency = 1
+            modifier.Parent = backdrop
+          end)
+          if not supported then
+            owner.remove(modifier)
+          end
+        end
+        if not supported then
+          local blur = Instance.new("BlurEffect")
+          owner.add(blur)
+          blur.Name, blur.Size = "ExodusModalBlur", definition.blurSize or 18
+          blur.Parent = game:GetService("Lighting")
+        end
+      end
+      owner.connect(backdrop.Activated, function()
+        if modalScope == owner and definition.dismissOnOutside == true then
+          closeModal(false)
+        end
+      end)
+      kit.corner(panel, Theme.RADIUS.panel)
+      kit.stroke(panel)
+      text(panel, definition.title or "Modal", {
+        Name = "Title",
+        Position = UDim2.fromOffset(18, 14),
+        Size = UDim2.new(1, -80, 0, 30),
+        TextSize = TEXT.title,
+        Font = FONT.strong,
+        ZIndex = 5,
+      })
+      local close = button(panel, "", { Name = "Close", Position = UDim2.new(1, -48, 0, 12), Size = UDim2.fromOffset(32, 30), TextSize = 20, ZIndex = 6 })
+      kit.icon(close, "close", { Size = UDim2.fromOffset(14, 14) })
+      owner.connect(close.Activated, function() closeModal(false) end)
+      local content = inst("ScrollingFrame", {
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = Theme.SCROLLBAR,
+        ScrollBarImageColor3 = C.accent,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+        BorderSizePixel = 0,
+        Name = "Content",
+        Position = UDim2.fromOffset(18, 54),
+        Size = UDim2.new(1, -36, 1, -122),
+        BackgroundTransparency = 1,
+        ZIndex = 4,
+      }, panel)
+      local handle = { scope = owner, close = closeModal, content = content, panel = panel, kit = kit, controls = {} }
+      function handle.getValues()
+        local values = {}
+        for id, control in pairs(handle.controls) do
+          if control.getValue then
+            values[id] = control.getValue()
+          end
+        end
+        return values
+      end
+      local contentLayout
+      if definition.description or definition.components then
+        inst("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, content)
+        contentLayout = inst(
+          "UIListLayout",
+          { Padding = UDim.new(0, Theme.CARD_GAP), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center },
+          content
+        )
+        if definition.description then
+          text(content, definition.description, {
+            Name = "Description",
+            Size = UDim2.new(1, -8, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            TextSize = TEXT.control,
+            Font = FONT.body,
+            TextColor3 = C.subtext,
+            TextWrapped = true,
+            TextTruncate = Enum.TextTruncate.None,
+            TextYAlignment = Enum.TextYAlignment.Top,
+            LayoutOrder = 0,
+            ZIndex = 5,
+          })
+        end
+        for index, component in ipairs(definition.components or {}) do
+          local id = component.id or component.key or tostring(index)
+          assert(not handle.controls[id], "Duplicate modal control: " .. id)
+          local draft = table.clone(component)
+          if component.live ~= true then
+            if draft.value == nil and draft.key then
+              draft.value = read(draft.key)
+            end
+            draft.key = nil
+          end
+          local control = assert(kit.Components[component.kind], "Unknown modal component")(content, draft)
+          control.Root.LayoutOrder = index
+          handle.controls[id] = control
+          owner.add(control, control.destroy)
+        end
+      end
+      local actions = definition.actions
+        or {
+          { id = "cancel", label = "Cancelar" },
+          { id = "confirm", label = "Concluir", primary = true },
+        }
+      local slot = math.max(1, math.floor((width - 36 - (#actions - 1) * 8) / math.max(1, #actions)))
+      local actionWidths, totalWidth = {}, math.max(0, #actions - 1) * 8
+      for index, action in ipairs(actions) do
+        actionWidths[index] = math.min(action.width or 112, slot)
+        totalWidth += actionWidths[index]
+      end
+      local actionX = width - 18 - totalWidth
+      for index, action in ipairs(actions) do
+        local size, x = actionWidths[index], actionX
+        actionX += size + 8
+        local item = button(panel, action.label or action.id, {
+          Name = "Action_" .. tostring(action.id),
+          Position = UDim2.new(0, x, 1, -52),
+          Size = UDim2.fromOffset(size, 34),
+          BackgroundColor3 = action.primary and C.accent or C.inputBg,
+          ZIndex = 6,
+        })
+        owner.connect(item.Activated, function()
+          if modalScope ~= owner or busy then
+            return
+          end
+          busy, item.Active = true, false
+          local ok, accepted = pcall(function()
+            local result = definition.onAction and definition.onAction(action.id, closeModal, handle)
+            if not owner.alive then
+              return false
+            end
+            if result ~= false and action.primary and definition.onConfirm then
+              result = definition.onConfirm(handle.getValues(), handle)
+            end
+            return result
+          end)
+          busy = false
+          if not owner.alive then
+            return
+          end
+          item.Active = true
+          if not ok then
+            if options.notify then
+              options.notify(tostring(accepted), true)
+            end
+            return
+          end
+          if accepted ~= false then
+            closeModal(action.primary == true)
+          end
+        end)
+      end
+      if definition.render then
+        definition.render(content, handle)
+      end
+      local function resize()
+        if not owner.alive then
+          return
+        end
+        local camera = workspace.CurrentCamera
+        local view = camera and camera.ViewportSize or viewport
+        if contentLayout and definition.height == nil and not definition.render then
+          height = math.clamp(
+            contentLayout.AbsoluteContentSize.Y + 130,
+            definition.minHeight or 170,
+            math.max(definition.minHeight or 170, math.min(520, view.Y - 32))
+          )
+          panel.Size = UDim2.fromOffset(width, height)
+        end
+        panel:FindFirstChildOfClass("UIScale").Scale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height))
+      end
+      if contentLayout then
+        owner.connect(contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"), resize)
+      end
+      if workspace.CurrentCamera then
+        owner.connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), resize)
+      end
+      resize()
+      owner.defer(resize)
+      presented = true
+      return handle
+    end, function(reason) return debug.traceback(tostring(reason), 2) end)
+    if not ok then
+      owner.destroy()
+      error(result, 0)
+    end
+    return result
   end
   local function hsvColor(hue, saturation, value) return Color3.fromHSV(math.clamp(hue, 0, 1), math.clamp(saturation, 0, 1), math.clamp(value, 0, 1)) end
   local function safeHSV(value)
@@ -732,251 +894,187 @@ function UIKit.create(options)
       math.clamp(tonumber(value.a) or 1, 0, 1)
   end
   function kit.openColorModal(initial, onCommit)
-    if modalClose then
-      modalClose(false)
-    end
-    kit.dismiss()
-    kit.suspend()
     local originalColor, originalAlpha = colorValue(initial)
     local hue, saturation, brightness = safeHSV(originalColor)
-    local alpha = originalAlpha
-    local scope = Runtime.scope()
-    modalScope = scope
-    local playerGui = options.parent and options.parent.Parent
-    if not playerGui then
-      modalScope = nil
-      scope.destroy()
-      kit.resume()
-      return nil
-    end
-    local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
-    local panelWidth = math.min(410, math.max(300, viewport.X - 24))
-    local panelHeight = math.min(450, math.max(380, viewport.Y - 24))
-    local portal = inst("ScreenGui", {
-      Name = "ExodusModal",
-      ResetOnSpawn = false,
-      IgnoreGuiInset = true,
-      DisplayOrder = Theme.DISPLAY_ORDER,
-      ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }, playerGui)
-    scope.add(Runtime.mountLayer(portal, playerGui, Theme.SCREEN_LAYERS.modal))
-    local _overlay = inst("TextButton", {
-      Name = "ModalBlocker",
-      Size = UDim2.fromScale(1, 1),
-      BackgroundColor3 = Color3.new(0, 0, 0),
-      BackgroundTransparency = 0.35,
-      Text = "",
-      AutoButtonColor = false,
-      Active = true,
-      ZIndex = 1,
-    }, portal)
-    local panel = inst("CanvasGroup", {
-      Name = "ColorPickerModal",
-      AnchorPoint = Vector2.new(0.5, 0.5),
-      Position = UDim2.fromScale(0.5, 0.5),
-      Size = UDim2.fromOffset(panelWidth, panelHeight),
-      BackgroundColor3 = C.card,
-      BackgroundTransparency = 0.02,
-      ZIndex = 3,
-    }, portal)
-    modalRoot = panel
-    scope.add(function()
-      if modalRoot == panel then
-        modalRoot = nil
-      end
-    end)
-    kit.corner(panel, Theme.RADIUS.panel)
-    kit.stroke(panel)
-    local _titleLabel = text(
-      panel,
-      "Cor",
-      { Name = "Title", Position = UDim2.fromOffset(18, 14), Size = UDim2.new(1, -80, 0, 30), TextSize = 20, Font = FONT.strong, ZIndex = 5 }
-    )
-    local close = button(panel, "×", { Name = "Close", Position = UDim2.new(1, -48, 0, 12), Size = UDim2.fromOffset(32, 30), TextSize = 20, ZIndex = 6 })
-    local previewOld = inst(
-      "Frame",
-      { Name = "Previous", Position = UDim2.new(1, -116, 0, 16), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
-      panel
-    )
-    local previewNew = inst(
-      "Frame",
-      { Name = "Current", Position = UDim2.new(1, -70, 0, 16), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
-      panel
-    )
-    kit.corner(previewOld, 6)
-    kit.corner(previewNew, 6)
-    kit.stroke(previewOld)
-    kit.stroke(previewNew)
-    local wheel = inst(
-      "Frame",
-      { Name = "HueWheel", Position = UDim2.fromOffset(18, 58), Size = UDim2.fromOffset(210, 210), BackgroundTransparency = 1, Active = true, ZIndex = 4 },
-      panel
-    )
-    kit.corner(wheel, 105)
-    local wheelRadius = 91
-    for index = 0, 35 do
-      local angle = index / 36 * math.pi * 2
-      local dot = inst("Frame", {
-        Name = "Hue" .. index,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromOffset(105 + math.cos(angle) * wheelRadius, 105 + math.sin(angle) * wheelRadius),
-        Size = UDim2.fromOffset(28, 28),
-        BackgroundColor3 = hsvColor(index / 36, 1, 1),
-        ZIndex = 5,
-      }, wheel)
-      kit.corner(dot, 14)
-    end
-    local square = inst("Frame", {
-      Name = "SaturationValue",
-      Position = UDim2.fromOffset(48, 88),
-      Size = UDim2.fromOffset(150, 150),
-      BackgroundColor3 = hsvColor(hue, 1, 1),
-      Active = true,
-      ZIndex = 7,
-    }, panel)
-    local white = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0, ZIndex = 8 }, square)
-    local _whiteGradient = inst("UIGradient", {
-      Color = ColorSequence.new(Color3.new(1, 1, 1)),
-      Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
-      Rotation = 0,
-    }, white)
-    local black = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 9 }, square)
-    inst("UIGradient", {
-      Color = ColorSequence.new(Color3.new(0, 0, 0)),
-      Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
-      Rotation = 90,
-    }, black)
-    kit.corner(square, 5)
-    local squareCursor = inst(
-      "Frame",
-      { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 11 },
-      square
-    )
-    kit.corner(squareCursor, 6)
-    kit.stroke(squareCursor, Color3.new(0, 0, 0), 2)
-    local wheelCursor = inst(
-      "Frame",
-      { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = originalColor, ZIndex = 12 },
-      wheel
-    )
-    kit.corner(wheelCursor, 7)
-    kit.stroke(wheelCursor, Color3.new(1, 1, 1), 2)
-    local opacityTrack = inst("Frame", {
-      Name = "Opacity",
-      Position = UDim2.fromOffset(18, 292),
-      Size = UDim2.fromOffset(panelWidth - 36, 18),
-      BackgroundColor3 = Color3.new(1, 1, 1),
-      Active = true,
-      ZIndex = 6,
-    }, panel)
-    kit.corner(opacityTrack, 9)
-    kit.stroke(opacityTrack)
-    local opacityGradient = inst("UIGradient", {
-      Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, originalColor), ColorSequenceKeypoint.new(1, originalColor) }),
-      Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
-    }, opacityTrack)
-    local opacityCursor = inst(
-      "Frame",
-      { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(18, 26), BackgroundColor3 = C.text, ZIndex = 8 },
-      opacityTrack
-    )
-    kit.corner(opacityCursor, 9)
-    kit.stroke(opacityCursor, Color3.new(0, 0, 0), 1)
-    local opacityText = text(panel, "Opacidade", { Position = UDim2.fromOffset(18, 316), Size = UDim2.new(1, -36, 0, 20), TextColor3 = C.subtext, ZIndex = 5 })
-    local cancel = button(panel, "Cancelar", { Position = UDim2.new(0, 18, 1, -52), Size = UDim2.fromOffset(120, 34), ZIndex = 6 })
-    local confirm =
-      button(panel, "Concluir", { Position = UDim2.new(1, -138, 1, -52), Size = UDim2.fromOffset(120, 34), BackgroundColor3 = C.accent, ZIndex = 6 })
-    local dragging
-    local function current()
-      local c = hsvColor(hue, saturation, brightness)
-      return { r = c.R, g = c.G, b = c.B, a = alpha }, c
-    end
-    local function refresh()
-      local _, c = current()
-      square.BackgroundColor3 = hsvColor(hue, 1, 1)
-      previewNew.BackgroundColor3, wheelCursor.BackgroundColor3 = c, c
-      squareCursor.Position = UDim2.fromScale(saturation, 1 - brightness)
-      wheelCursor.Position = UDim2.fromOffset(105 + math.cos(hue * math.pi * 2) * wheelRadius, 105 + math.sin(hue * math.pi * 2) * wheelRadius)
-      opacityCursor.Position = UDim2.new(alpha, 0, 0.5, 0)
-      opacityText.Text = string.format("Opacidade  %d%%", math.floor(alpha * 100 + 0.5))
-      opacityGradient.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, c), ColorSequenceKeypoint.new(1, c) })
-    end
-    local function drag(target, callback)
-      scope.connect(target.InputBegan, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-          dragging = { input = input, target = target }
-          callback(input.Position)
+    local alpha, current = originalAlpha, nil
+    return kit.openModal({
+      title = "Cor",
+      width = 410,
+      height = 450,
+      minWidth = 410,
+      minHeight = 450,
+      actions = {
+        { id = "cancel", label = "Cancelar", width = 120 },
+        { id = "confirm", label = "Concluir", width = 120, primary = true },
+      },
+      onAction = function(id)
+        if id == "confirm" and onCommit then
+          kit.confirming = true
+          local ok, accepted = pcall(onCommit, current())
+          kit.confirming = false
+          if not ok then
+            error(accepted, 0)
+          end
+          return accepted
         end
-      end)
-      scope.connect(UIS.InputChanged, function(input)
-        if not dragging or dragging.target ~= target then
-          return
+      end,
+      render = function(_, modal)
+        local panel, scope = modal.panel, modal.scope
+        local panelWidth = panel.Size.X.Offset
+        local previewOld = inst(
+          "Frame",
+          { Name = "Previous", Position = UDim2.new(1, -116, 0, 58), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
+          panel
+        )
+        local previewNew = inst(
+          "Frame",
+          { Name = "Current", Position = UDim2.new(1, -70, 0, 58), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = originalColor, ZIndex = 5 },
+          panel
+        )
+        kit.corner(previewOld, 6)
+        kit.corner(previewNew, 6)
+        kit.stroke(previewOld)
+        kit.stroke(previewNew)
+        local wheel = inst(
+          "Frame",
+          { Name = "HueWheel", Position = UDim2.fromOffset(18, 58), Size = UDim2.fromOffset(210, 210), BackgroundTransparency = 1, Active = true, ZIndex = 4 },
+          panel
+        )
+        kit.corner(wheel, 105)
+        local wheelRadius = 91
+        for index = 0, 35 do
+          local angle = index / 36 * math.pi * 2
+          local dot = inst("Frame", {
+            Name = "Hue" .. index,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromOffset(105 + math.cos(angle) * wheelRadius, 105 + math.sin(angle) * wheelRadius),
+            Size = UDim2.fromOffset(28, 28),
+            BackgroundColor3 = hsvColor(index / 36, 1, 1),
+            ZIndex = 5,
+          }, wheel)
+          kit.corner(dot, 14)
         end
-        if dragging.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.MouseMovement then
-          return
+        local square = inst("Frame", {
+          Name = "SaturationValue",
+          Position = UDim2.fromOffset(48, 88),
+          Size = UDim2.fromOffset(150, 150),
+          BackgroundColor3 = hsvColor(hue, 1, 1),
+          Active = true,
+          ZIndex = 7,
+        }, panel)
+        local white = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0, ZIndex = 8 }, square)
+        local _whiteGradient = inst("UIGradient", {
+          Color = ColorSequence.new(Color3.new(1, 1, 1)),
+          Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }),
+          Rotation = 0,
+        }, white)
+        local black = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 9 }, square)
+        inst("UIGradient", {
+          Color = ColorSequence.new(Color3.new(0, 0, 0)),
+          Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
+          Rotation = 90,
+        }, black)
+        kit.corner(square, 5)
+        local squareCursor = inst(
+          "Frame",
+          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 11 },
+          square
+        )
+        kit.corner(squareCursor, 6)
+        kit.stroke(squareCursor, Color3.new(0, 0, 0), 2)
+        local wheelCursor = inst(
+          "Frame",
+          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = originalColor, ZIndex = 12 },
+          wheel
+        )
+        kit.corner(wheelCursor, 7)
+        kit.stroke(wheelCursor, Color3.new(1, 1, 1), 2)
+        local hex = inst("TextBox", {
+          Name = "Hex",
+          Text = "",
+          ClearTextOnFocus = false,
+          PlaceholderText = "#RRGGBB",
+          Position = UDim2.fromOffset(242, 92),
+          Size = UDim2.fromOffset(math.max(40, panelWidth - 260), 32),
+          BackgroundColor3 = C.inputBg,
+          TextColor3 = C.text,
+          TextSize = TEXT.body,
+          Font = FONT.strong,
+          ZIndex = 10,
+        }, panel)
+        kit.corner(hex)
+        kit.stroke(hex)
+        local opacityTrack = inst("Frame", {
+          Name = "Opacity",
+          Position = UDim2.fromOffset(18, 292),
+          Size = UDim2.fromOffset(panelWidth - 36, 18),
+          BackgroundColor3 = Color3.new(1, 1, 1),
+          Active = true,
+          ZIndex = 6,
+        }, panel)
+        kit.corner(opacityTrack, 9)
+        kit.stroke(opacityTrack)
+        local opacityGradient = inst("UIGradient", {
+          Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, originalColor), ColorSequenceKeypoint.new(1, originalColor) }),
+          Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
+        }, opacityTrack)
+        local opacityCursor = inst(
+          "Frame",
+          { Name = "Cursor", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(18, 26), BackgroundColor3 = C.text, ZIndex = 8 },
+          opacityTrack
+        )
+        kit.corner(opacityCursor, 9)
+        kit.stroke(opacityCursor, Color3.new(0, 0, 0), 1)
+        local opacityText =
+          text(panel, "Opacidade", { Position = UDim2.fromOffset(18, 316), Size = UDim2.new(1, -36, 0, 20), TextColor3 = C.subtext, ZIndex = 5 })
+        current = function()
+          local c = hsvColor(hue, saturation, brightness)
+          return { r = c.R, g = c.G, b = c.B, a = alpha }, c
         end
-        if dragging.input.UserInputType == Enum.UserInputType.Touch and input ~= dragging.input then
-          return
+        local function refresh()
+          local _, c = current()
+          square.BackgroundColor3 = hsvColor(hue, 1, 1)
+          previewNew.BackgroundColor3, wheelCursor.BackgroundColor3 = c, c
+          previewNew.BackgroundTransparency = 1 - alpha
+          if UIS:GetFocusedTextBox() ~= hex then
+            hex.Text = "#" .. c:ToHex():upper()
+          end
+          squareCursor.Position = UDim2.fromScale(saturation, 1 - brightness)
+          wheelCursor.Position = UDim2.fromOffset(105 + math.cos(hue * math.pi * 2) * wheelRadius, 105 + math.sin(hue * math.pi * 2) * wheelRadius)
+          opacityCursor.Position = UDim2.new(alpha, 0, 0.5, 0)
+          opacityText.Text = string.format("Opacidade  %d%%", math.floor(alpha * 100 + 0.5))
+          opacityGradient.Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, c), ColorSequenceKeypoint.new(1, c) })
         end
-        callback(input.Position)
-      end)
-      scope.connect(UIS.InputEnded, function(input)
-        if dragging and input == dragging.input then
-          dragging = nil
+        scope.connect(hex.FocusLost, function()
+          local value = hex.Text:gsub("#", "")
+          if value:match("^%x%x%x%x%x%x$") then
+            hue, saturation, brightness = Color3.fromHex(value):ToHSV()
+          end
+          hex.Text = "#" .. hsvColor(hue, saturation, brightness):ToHex():upper()
+          refresh()
+        end)
+        local function drag(target, callback)
+          Runtime.bindDrag(scope, target, function(input) callback(input.Position) end)
         end
-      end)
-    end
-    scope.connect(UIS.WindowFocusReleased, function() dragging = nil end)
-    drag(square, function(position)
-      local p, s = square.AbsolutePosition, square.AbsoluteSize
-      saturation = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
-      brightness = 1 - math.clamp((position.Y - p.Y) / math.max(1, s.Y), 0, 1)
-      refresh()
-    end)
-    drag(wheel, function(position)
-      local p, s = wheel.AbsolutePosition, wheel.AbsoluteSize
-      hue = (math.atan2(position.Y - p.Y - s.Y * 0.5, position.X - p.X - s.X * 0.5) / (math.pi * 2)) % 1
-      refresh()
-    end)
-    drag(opacityTrack, function(position)
-      local p, s = opacityTrack.AbsolutePosition, opacityTrack.AbsoluteSize
-      alpha = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
-      refresh()
-    end)
-    local closed = false
-    modalClose = function(commitValue)
-      if closed then
-        return
-      end
-      closed = true
-      modalClose = nil
-      if commitValue and onCommit then
-        onCommit(current())
-      end
-      if modalScope == scope then
-        modalScope = nil
-      end
-      scope.destroy()
-      portal:Destroy()
-      kit.resume()
-    end
-    scope.add(function()
-      if modalClose then
-        modalClose = nil
-      end
-      if not closed then
-        closed = true
-        if modalScope == scope then
-          modalScope = nil
-        end
-        kit.resume()
-      end
-    end)
-    scope.connect(close.Activated, function() modalClose(false) end)
-    scope.connect(cancel.Activated, function() modalClose(false) end)
-    scope.connect(confirm.Activated, function() modalClose(true) end)
-    refresh()
-    return { close = function(commitValue) modalClose(commitValue == true) end }
+        drag(square, function(position)
+          local p, s = square.AbsolutePosition, square.AbsoluteSize
+          saturation = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
+          brightness = 1 - math.clamp((position.Y - p.Y) / math.max(1, s.Y), 0, 1)
+          refresh()
+        end)
+        drag(wheel, function(position)
+          local p, s = wheel.AbsolutePosition, wheel.AbsoluteSize
+          hue = (math.atan2(position.Y - p.Y - s.Y * 0.5, position.X - p.X - s.X * 0.5) / (math.pi * 2)) % 1
+          refresh()
+        end)
+        drag(opacityTrack, function(position)
+          local p, s = opacityTrack.AbsolutePosition, opacityTrack.AbsoluteSize
+          alpha = math.clamp((position.X - p.X) / math.max(1, s.X), 0, 1)
+          refresh()
+        end)
+        refresh()
+      end,
+    })
   end
   local function hitbox(handle, callback, height)
     local root = button(handle.Root, "", {
@@ -987,7 +1085,7 @@ function UIKit.create(options)
     })
     local scale = inst("UIScale", { Scale = 1 }, handle.Root)
     handle.scope.connect(root.Activated, function()
-      if not handle.enabled or kit.suspended then
+      if not handle.enabled or kit.isBlocked(handle) then
         return
       end
       handle.motion.play(scale, "press", { Scale = 0.97 }, function() handle.motion.play(scale, "feedback", { Scale = 1 }) end)
@@ -996,7 +1094,7 @@ function UIKit.create(options)
     return root
   end
   local function commit(handle, definition, value)
-    if not handle.enabled or kit.suspended then
+    if not handle.enabled or kit.isBlocked(handle) and not kit.confirming then
       return false
     end
     if definition.key and options.write and options.write(definition.key, value) == false then
@@ -1005,7 +1103,7 @@ function UIKit.create(options)
       end
       return false
     end
-    if definition.key and options.read and options.read(definition.key) ~= value then
+    if definition.key and options.read and not equal(options.read(definition.key), value) then
       return false
     end
     local result
@@ -1023,32 +1121,16 @@ function UIKit.create(options)
     end
     local cap = button(handle.Root, keyName(read(key)), {
       Name = "Shortcut_" .. key,
-      Position = topAligned and UDim2.new(1, xOffset or -126, 0, 10) or UDim2.new(1, xOffset or -126, 0.5, -13),
+      Position = topAligned and UDim2.new(1, xOffset or -108, 0, 10) or UDim2.new(1, xOffset or -108, 0.5, -13),
       Size = UDim2.fromOffset(40, 26),
       BackgroundColor3 = C.btnDark,
       TextSize = 11,
       ZIndex = 12,
     })
-    local clear = button(handle.Root, "×", {
-      Name = "ClearShortcut_" .. key,
-      Position = topAligned and UDim2.new(1, (xOffset or -126) + 42, 0, 13) or UDim2.new(1, (xOffset or -126) + 42, 0.5, -10),
-      Size = UDim2.fromOffset(18, 20),
-      BackgroundTransparency = 1,
-      TextSize = 14,
-    })
     local function paint(value) cap.Text = keyName(value) end
-    handle.scope.connect(clear.Activated, function()
-      if not handle.enabled or kit.suspended then
-        return
-      end
-      kit.cancelCapture()
-      if not options.write or options.write(key, Enum.KeyCode.Unknown) ~= false then
-        paint(Enum.KeyCode.Unknown)
-      end
-    end)
     bind(handle, key, paint)
     handle.scope.connect(cap.Activated, function()
-      if not handle.enabled or kit.suspended then
+      if not handle.enabled or kit.isBlocked(handle) then
         return
       end
       kit.cancelCapture()
@@ -1090,6 +1172,7 @@ function UIKit.create(options)
     end)
   end
   local context = {
+    scope = kit.childScope,
     drags = drags,
     kit = kit,
     Theme = Theme,
@@ -1126,6 +1209,34 @@ function UIKit.create(options)
     end
     for name, factory in pairs(components) do
       assert(type(name) == "string" and type(factory) == "function", "Invalid component factory")
+      if not previous[name] then
+        components[name] = function(parent, definition)
+          assert(scope.alive and parent, "Component parent and live toolkit required")
+          definition = table.clone(definition or {})
+          definition.kind = definition.kind or name
+          local previousOwner = constructing
+          local owner = (previousOwner or scope).child()
+          constructing = owner
+          local ok, result = pcall(function()
+            local handle = factory(parent, definition)
+            assert(type(handle) == "table" and handle.Root and handle.scope, "Invalid component handle: " .. name)
+            assert(
+              type(handle.setEnabled) == "function" and type(handle.setVisible) == "function" and type(handle.destroy) == "function",
+              "Incomplete component lifecycle: " .. name
+            )
+            handle.setEnabled(definition.enabled ~= false)
+            return handle
+          end)
+          constructing = previousOwner
+          if not ok then
+            owner.destroy()
+            error(result, 0)
+          end
+          result.scope.add(function() owner.destroy() end)
+          result.isAlive = result.isAlive or function() return result.scope.alive end
+          return result
+        end
+      end
     end
   end
   components.tabs = components.segmented
@@ -1139,11 +1250,24 @@ function UIKit.create(options)
   return kit
 end
 
+function UIKit.create(options)
+  options = options or {}
+  local scope = options.scope and options.scope.child() or Runtime.scope()
+  local ok, result = xpcall(function() return create(options, scope) end, function(reason) return debug.traceback(tostring(reason), 2) end)
+  if not ok then
+    scope.destroy()
+    error(result, 0)
+  end
+  return result
+end
+
 -- contract
 UIKit.__contract = {
   access = { methods = { configure = "infrastructure.write" } },
   provides = { "configure", "setup", "create" },
   requires = {
+    Primitives = "uiprimitives",
+    Events = "events",
     Localization = "uilocalization",
     InputMode = "uiinputmode",
     Theme = "uitheme",
@@ -1153,6 +1277,8 @@ UIKit.__contract = {
   },
   requiresData = { Theme = { "tokens" } },
   requiresMethods = {
+    Primitives = { "instance" },
+    Events = { "create" },
     Localization = { "translate" },
     InputMode = { "get" },
     Appearance = { "borderColor", "interactionColor", "borderGradient" },

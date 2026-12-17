@@ -152,6 +152,11 @@ function Runtime.bind(loaded)
   }
   for _, filter in ipairs({ "Murderer", "Sheriff", "Innocent", "CandyCoin", "Gun" }) do
     bindings["ESP" .. filter] = function(value) f.ESP:SetFilter(filter, value) end
+    bindings["ESP" .. filter .. "Color"] = function(value)
+      if value then
+        f.ESP.Colors[filter] = Color3.new(value.r, value.g, value.b)
+      end
+    end
   end
   local function apply(key, value)
     if not bindings[key] then

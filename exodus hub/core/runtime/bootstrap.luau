@@ -4,56 +4,50 @@
 
 local Bootstrap = {}
 function Bootstrap.setup() return true end
+function Bootstrap.prepare(loaded, manifest)
+  -- Complete owned configuration before permissions snapshot the contracts.
+  for _, entry in ipairs(manifest) do
+    local module = loaded[entry.name]
+    local config = module.__config
+    if config then
+      config = table.clone(config)
+      config.schema = table.clone(config.schema or {})
+      config.defaults = table.clone(config.defaults or {})
+      for key, kind in pairs(table.clone(config.schema)) do
+        if kind == "miniScale" and key:sub(-5) == "Scale" and key ~= "MiniUIScale" then
+          local lockKey = key .. "Locked"
+          assert(config.schema[lockKey] == nil or config.schema[lockKey] == "boolean", "Invalid Mini UI lock: " .. lockKey)
+          config.schema[lockKey] = "boolean"
+          if config.defaults[lockKey] == nil then
+            config.defaults[lockKey] = false
+          end
+        end
+      end
+      module.__config = config
+    end
+  end
+  loaded.permissions.configure()
+  for _, entry in ipairs(manifest) do
+    loaded.permissions.validate(entry.name, loaded[entry.name], entry.path)
+  end
+  return loaded.modulelinker.order(manifest, loaded)
+end
+
 function Bootstrap.start(loaded, order, urls, profile, transport)
   loaded.gamecontext.configure(profile)
   profile = loaded.gamecontext.getProfile()
   local utils = loaded.utils
   local miniLocks = {}
   for _, module in pairs(loaded) do
-    local config = module.__config
-    if config then
-      for key, kind in pairs(table.clone(config.schema or {})) do
-        if kind == "miniScale" and key:sub(-5) == "Scale" and key ~= "MiniUIScale" then
-          local lockKey = key .. "Locked"
-          assert(config.schema[lockKey] == nil or config.schema[lockKey] == "boolean", "Invalid Mini UI lock: " .. lockKey)
-          config.schema[lockKey] = "boolean"
-          config.defaults = config.defaults or {}
-          config.defaults[lockKey] = false
-          miniLocks[key] = lockKey
-        end
+    for key, kind in pairs(module.__config and module.__config.schema or {}) do
+      if kind == "miniScale" and key:sub(-5) == "Scale" and key ~= "MiniUIScale" then
+        miniLocks[key] = key .. "Locked"
       end
     end
   end
-  local miniScale = {
-    read = function() return utils.getConfigValue("MiniUIScale") end,
-    observe = function(callback)
-      return utils.observeConfig(function(changes)
-        if changes.MiniUIScale ~= nil then
-          callback()
-        end
-      end)
-    end,
-  }
-  local miniLocked = {
-    read = function() return utils.getConfigValue("MiniUILocked") end,
-    observe = function(callback)
-      return utils.observeConfig(function(changes)
-        if changes.MiniUILocked ~= nil then
-          callback()
-        end
-      end)
-    end,
-  }
-  local miniAllowed = {
-    read = function() return utils.getConfigValue("MiniUIsAllowed") ~= false end,
-    observe = function(callback)
-      return utils.observeConfig(function(changes)
-        if changes.MiniUIsAllowed ~= nil then
-          callback()
-        end
-      end)
-    end,
-  }
+  local miniScale = loaded.options.bind("MiniUIScale")
+  local miniLocked = loaded.options.bind("MiniUILocked")
+  local miniAllowed = loaded.options.bind("MiniUIsAllowed")
   local boundary = loaded.gamescope.create(loaded, profile, { miniScale = miniScale, miniLocked = miniLocked, miniAllowed = miniAllowed })
   boundary.validateDefaults(profile.defaults)
   loaded.hubapi.configure(loaded, boundary)
@@ -92,7 +86,8 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   end
   loaded.uiconfig.configure(definitions, universal, miniLocks)
   loaded.config.reset()
-  for name, module in pairs(loaded) do
+  for _, name in ipairs(order) do
+    local module = loaded[name]
     if module.__config then
       local accepted, reason = loaded.config.register(name, module.__config, boundary.configScope(name))
       assert(accepted, "Invalid configuration schema: " .. name .. " (" .. tostring(reason or "invalid fields, keys or defaults") .. ")")
@@ -101,6 +96,34 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   utils.setConfigModule(loaded.config)
   utils.setConfig(loaded.config.defaults({ player = utils.getLocalPlayer(), profile = boundary.profile }))
   utils.loadConfig()
+  utils.setModuleURLs(urls)
+  local binds = {}
+  for _, name in ipairs(order) do
+    local module = loaded[name]
+    if module.__contract.bindCharacter then
+      assert(type(module.bindCharacter) == "function" and type(module.detachCharacter) == "function", "Incomplete character contract: " .. name)
+      binds[#binds + 1] = { name = name, bind = module.bindCharacter, detach = module.detachCharacter }
+    end
+  end
+  utils.setLifecyclePhase("initializing")
+  for _, name in ipairs(order) do
+    local module = loaded[name]
+    if name ~= "utils" and name ~= "config" and name ~= "uiconfig" then
+      local deps = loaded.permissions.resolve(name, loaded)
+      deps = boundary.dependencies(name, deps)
+      if name == "character" then
+        deps.characterBinds = binds
+      end
+      if type(module.teardown) == "function" then
+        utils.trackGlobal(module.teardown)
+      end
+      local ok, reason = module.setup(deps)
+      assert(ok == true, name .. ".setup: " .. tostring(reason))
+      if transport.yieldWork then
+        transport.yieldWork()
+      end
+    end
+  end
   local catalogs = {}
   for _, name in ipairs(order) do
     if loaded[name].translations then
@@ -123,44 +146,13 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
       end
     end))
   end
-  utils.setModuleURLs(urls)
-  local binds = {}
-  for _, name in ipairs(order) do
-    local module = loaded[name]
-    if module.__contract.bindCharacter then
-      assert(type(module.bindCharacter) == "function" and type(module.detachCharacter) == "function", "Incomplete character contract: " .. name)
-      binds[#binds + 1] = { name = name, bind = module.bindCharacter, detach = module.detachCharacter }
-    end
-  end
-  utils.setLifecyclePhase("initializing")
-  for _, name in ipairs(order) do
-    local module = loaded[name]
-    if name ~= "utils" and name ~= "config" and name ~= "uiconfig" then
-      local deps = loaded.permissions.resolve(name, loaded)
-      deps = boundary.dependencies(name, deps)
-      if name == "character" then
-        deps.characterBinds = binds
-      end
-      if type(module.teardown) == "function" then
-        local cleanup = { Connected = true }
-        function cleanup:Disconnect()
-          if not self.Connected then
-            return
-          end
-          self.Connected = false
-          module.teardown()
-        end
-        utils.trackGlobal(cleanup)
-      end
-      local ok, reason = module.setup(deps)
-      assert(ok == true, name .. ".setup: " .. tostring(reason))
-      if transport.yieldWork then
-        transport.yieldWork()
-      end
-    end
-  end
+  -- Character callbacks activate after feature setup and detach before those
+  -- features tear down, without changing the dependency graph.
+  utils.untrackGlobal(loaded.character.teardown)
+  utils.trackGlobal(loaded.character.teardown)
+  assert(loaded.character.start() == true, "Character controller failed to start")
   utils.setDiagnosticsModules(loaded)
-  local runtime, reason = loaded.runtime.bind(loaded, order, game:GetService("HttpService"), transport.report)
+  local runtime, reason = loaded.runtime.bind(loaded, boundary, order, game:GetService("HttpService"), transport.report)
   assert(type(runtime) == "table", tostring(reason))
   local controls = loaded.hubapi.getControls()
   controls.onClose = function()
@@ -191,18 +183,13 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
     end
   end
   local view
-  local cleanup = { Connected = true }
-  function cleanup:Disconnect()
-    if not self.Connected then
-      return
-    end
-    self.Connected = false
+  utils.untrackGlobal(loaded.ui.teardown)
+  utils.trackGlobal(function()
     if view then
       view.fade()
     end
     loaded.ui.teardown()
-  end
-  utils.trackGlobal(cleanup)
+  end)
   local definition = loaded.hubapi.getUIConfig()
   local pages = loaded.uiconfig.getPages(definition)
   definition.pages = pages
@@ -212,6 +199,7 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
     author = utils.author(),
     version = profile.id == "universal" and utils.version() or profile.version,
     state = utils,
+    desktop = loaded.options.bind("ForcePCUI"),
     miniScale = miniScale,
     miniLocked = miniLocked,
     miniAllowed = miniAllowed,
@@ -234,7 +222,7 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   })
   if type(_G.Exodus) == "table" then
     local options = {}
-    for _, method in ipairs({ "get", "isEnabled", "describe", "observe" }) do
+    for _, method in ipairs({ "get", "isEnabled", "describe", "observe", "bind" }) do
       options[method] = loaded.options[method]
     end
     _G.Exodus.Options = table.freeze(options)
@@ -243,5 +231,5 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   loaded.autoexecute.start(transport)
   return true, runtime
 end
-Bootstrap.__contract = { provides = { "setup", "start" }, requires = {} }
+Bootstrap.__contract = { provides = { "setup", "prepare", "start" }, requires = {} }
 return Bootstrap

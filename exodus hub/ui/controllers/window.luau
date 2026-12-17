@@ -302,7 +302,7 @@ function Controller.create(context)
   corner(context.refs.killBtn, 6)
   stroke(context.refs.killBtn, nil, 1)
   trackConn(context.refs.killBtn.Activated:Connect(function() context.lifecycle.animateClose("close") end))
-  context.refs.reloadButton = makeBtn("Reload", 0, 0, 124, 26, context.refs.configPanel, C.btnBlue)
+  context.refs.reloadButton = makeBtn("Reiniciar", 0, 0, 124, 26, context.refs.configPanel, C.btnBlue)
   context.refs.reloadButton.Name = "ReloadWindow"
   context.refs.reloadButton.Visible = type(context.deps.Controls.onReload) == "function"
   context.refs.reloadButton.Position = UDim2.new(1, -PAD - 256, 1, -PAD - 26)
@@ -421,7 +421,7 @@ function Controller.create(context)
       Utils.recordError("UI.Icon", "Image failed to load: " .. image)
       context.notifications.toast("Ícone: não foi possível carregar a imagem.", true)
     end
-    task.spawn(function()
+    context.scope.defer(function()
       if generation ~= iconGeneration or not context.scope.alive then
         return
       end
@@ -440,7 +440,7 @@ function Controller.create(context)
         success()
       end
     end)
-    task.delay(8, function()
+    context.scope.delay(8, function()
       if context.scope.alive and generation == iconGeneration and not ready then
         failure()
       end

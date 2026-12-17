@@ -33,15 +33,15 @@ function Components.install(context)
   local finite = context.finite
   function components.textInput(parent, definition)
     definition = definition or {}
-    local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H
+    local height = definition.fullWidth and 82 or (definition.description and Theme.CARD_H + 22 or Theme.CARD_H)
     local handle = control(parent, definition, height)
-    title(handle, definition, 76, height)
+    title(handle, definition, definition.fullWidth and 0 or 76, definition.fullWidth and 28 or height)
     local input = inst("TextBox", {
       Name = "Input",
       Selectable = true,
       Active = true,
-      Size = UDim2.fromOffset(CONFIG.INPUT_WIDTH, 30),
-      Position = UDim2.new(1, -76, 0.5, -15),
+      Size = definition.fullWidth and UDim2.new(1, -28, 0, 34) or UDim2.fromOffset(CONFIG.INPUT_WIDTH, 30),
+      Position = definition.fullWidth and UDim2.fromOffset(14, 34) or UDim2.new(1, -76, 0.5, -15),
       BackgroundColor3 = C.inputBg,
       TextColor3 = C.text,
       TextSize = TEXT.control,
@@ -58,7 +58,7 @@ function Components.install(context)
       if UIS:GetFocusedTextBox() == input then
         return
       end
-      input.Text = tostring(definition.format and definition.format(value) or value or "")
+      input.Text = tostring(definition.format and definition.format(value) or (value == nil and "" or value))
     end
     function handle.getValue() return value end
     function handle.setText(nextText) input.Text = tostring(nextText) end
@@ -77,8 +77,14 @@ function Components.install(context)
           nextValue = nextValue / (definition.displayScale or 1)
         end
       end
-      if nextValue ~= nil and commit(handle, definition, nextValue) then
+      local valid, reason = nextValue ~= nil, nil
+      if valid and definition.validate then
+        valid, reason = definition.validate(nextValue)
+      end
+      if valid and commit(handle, definition, nextValue) then
         value = nextValue
+      elseif context.options.notify and reason then
+        context.options.notify(tostring(reason), true)
       end
       handle.setValue(read(definition.key, value))
       if definition.onSubmit then
@@ -149,11 +155,11 @@ function Components.install(context)
       if handle.enabled and track.AbsoluteSize.X > 0 then
         change(minimum + math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1) * (maximum - minimum))
       end
-    end, function() return handle.enabled and not kit.suspended end)
+    end, function() return handle.enabled and not kit.isBlocked(handle) end)
     drags[cancelDrag] = true
     handle.scope.add(function() drags[cancelDrag] = nil end)
     handle.scope.connect(UIS.InputBegan, function(input)
-      if kit.suspended or not handle.enabled or UIS:GetFocusedTextBox() or game:GetService("GuiService").SelectedObject ~= hit then
+      if kit.isBlocked(handle) or not handle.enabled or UIS:GetFocusedTextBox() or game:GetService("GuiService").SelectedObject ~= hit then
         return
       end
       if input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.DPadLeft then

@@ -1154,22 +1154,12 @@ local function loadModules(urls, prepared)
     end
     return results
   end
-  local linker = execute("modulelinker", results.modulelinker.chunk)
-  results.modulelinker.module = linker
-  local permissions = execute("permissions", assert(results.permissions, "Missing host permissions").chunk)
-  permissions.configure()
-  permissions.validate("permissions", permissions, MODULE_BY_NAME.permissions.path)
-  loaded.permissions = permissions
   for _, entry in ipairs(MODULE_MANIFEST) do
     local name = entry.name
-    if name ~= "permissions" then
-      local module = results[name].module or execute(name, results[name].chunk)
-      permissions.validate(name, module, entry.path)
-      loaded[name] = module
-    end
+    loaded[name] = results[name].module or execute(name, results[name].chunk)
     yieldWork()
   end
-  MODULE_ORDER = loaded.modulelinker.order(MODULE_MANIFEST, loaded)
+  MODULE_ORDER = loaded.bootstrap.prepare(loaded, MODULE_MANIFEST)
   return loaded
 end
 

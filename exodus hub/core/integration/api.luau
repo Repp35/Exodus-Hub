@@ -7,7 +7,7 @@ local migrateUI
 local boundary
 function HubAPI.setup() return true end
 function HubAPI.configure(loaded, scope)
-  boundary = scope or loaded.gamescope.create(loaded, loaded.gamecontext.getProfile())
+  boundary = assert(scope, "Integration boundary required")
   api = loaded.gameruntime and loaded.gameruntime.createAPI(boundary.modules) or {}
   assert(type(api) == "table", "Game adapter must be a table")
   local functions = {

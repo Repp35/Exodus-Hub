@@ -44,6 +44,7 @@ function Controller.create(context)
       if
         (input.KeyCode == Enum.KeyCode.ButtonSelect or input.KeyCode == Enum.KeyCode.Menu)
         and not UIState.keyCapture
+        and not context.kit.suspended
         and not UIS:GetFocusedTextBox()
         and not gui.MenuIsOpen
       then
@@ -60,6 +61,7 @@ function Controller.create(context)
       end
       if
         gameProcessed
+        or context.kit.suspended
         or gui.MenuIsOpen
         or gamepad and gui.SelectedObject ~= nil
         or UIState.keyCapture

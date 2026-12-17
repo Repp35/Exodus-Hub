@@ -36,6 +36,7 @@ function Components.install(context)
   function components.dropdown(parent, definition)
     definition = definition or {}
     local choices = definition.options or definition.choices or {}
+    local multi = definition.multi == true
     local handle = control(parent, definition, Theme.RATE_CARD_H)
     local hasDescription = type(definition.description) == "string" and definition.description ~= ""
     local _, description = title(handle, definition, 0, hasDescription and Theme.RATE_CARD_H or 24)
@@ -86,7 +87,7 @@ function Components.install(context)
         closing = true
         menuMotion.play(menuScale, "feedback", { Scale = 0.96 })
         menuMotion.group(menu, "feedback", { GroupTransparency = 1 }, function() finishClose(owner) end)
-        task.delay(0.5, function()
+        owner.delay(0.5, function()
           if openScope == owner and closing then
             finishClose(owner)
           end
@@ -106,30 +107,39 @@ function Components.install(context)
       function() return handle.enabled end
     )
     function handle.setValue(nextValue)
-      value = nextValue
-      local label = tostring(value or definition.placeholder or "Select")
+      value = multi and table.clone(type(nextValue) == "table" and nextValue or {}) or nextValue
+      local label = tostring(value == nil and (definition.placeholder or "Selecionar") or value)
       for _, choice in ipairs(choices) do
         if choiceValue(choice) == value then
           label = choiceLabel(choice, not definition.choiceSource)
           break
         end
       end
+      if multi then
+        local labels = {}
+        for _, choice in ipairs(choices) do
+          if table.find(value, choiceValue(choice)) then
+            labels[#labels + 1] = choiceLabel(choice, not definition.choiceSource)
+          end
+        end
+        label = #labels > 0 and table.concat(labels, ", ") or definition.placeholder or "Selecionar"
+      end
       selectedLabel.Text = label
       for _, refresh in ipairs(optionViews) do
         refresh()
       end
     end
-    function handle.getValue() return value end
+    function handle.getValue() return multi and table.clone(value) or value end
     local function open()
       if definition.choiceSource and options.choices then
         choices = options.choices(definition.choiceSource)
         handle.setValue(value)
       end
-      if not handle.enabled or kit.suspended or #choices == 0 or not options.parent or not Runtime.isVisible(handle.Root) then
+      if not handle.enabled or kit.isBlocked(handle) or #choices == 0 or not options.parent or not Runtime.isVisible(handle.Root) then
         return
       end
       kit.dismiss()
-      openScope = Runtime.scope()
+      openScope = handle.scope.child()
       popup.close = close
       local portal = inst("ScreenGui", {
         Name = "ExodusDropdown",
@@ -138,7 +148,7 @@ function Components.install(context)
         DisplayOrder = Theme.DISPLAY_ORDER,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
       }, options.parent.Parent)
-      openScope.add(Runtime.mountLayer(portal, options.parent.Parent, Theme.SCREEN_LAYERS.popup))
+      openScope.add(Runtime.mountLayer(portal, options.parent.Parent, kit.getPopupLayer()))
       menu = inst("CanvasGroup", { BackgroundColor3 = C.card, GroupTransparency = 1, ZIndex = 1 }, portal)
       popup.root = menu
       kit.corner(menu)
@@ -156,6 +166,25 @@ function Components.install(context)
       }, menu)
       menuMotion = kit.createMotion(openScope)
       openScope.add(portal, function() portal:Destroy() end)
+      local searchHeight = (multi or definition.searchable == true or #choices >= 8) and 36 or 0
+      local search
+      if searchHeight > 0 then
+        search = inst("TextBox", {
+          Name = "Search",
+          Text = "",
+          PlaceholderText = "Buscar...",
+          ClearTextOnFocus = false,
+          BackgroundColor3 = C.inputBg,
+          TextColor3 = C.text,
+          PlaceholderColor3 = C.subtext,
+          Font = context.FONT.body,
+          TextSize = TEXT.body,
+          Position = UDim2.fromOffset(6, 4),
+          Size = UDim2.new(1, -12, 0, 28),
+          ZIndex = 4,
+        }, menu)
+        kit.corner(search)
+      end
       local ensureRoom = true
       local lastGeometry
       local items = {}
@@ -201,7 +230,7 @@ function Components.install(context)
         local scale = math.max(0.1, size.Y / 28)
         local row, gap, pad = layout.rowHeight * scale, layout.rowGap * scale, layout.padding * scale
         local visibleRows = math.clamp(tonumber(definition.maxVisible) or CONFIG.DROPDOWN_ROWS, 1, #choices)
-        local desired = visibleRows * (row + gap) + pad * 2
+        local desired = visibleRows * (row + gap) + pad * 2 + searchHeight
         local bottom = math.max(pos.Y + size.Y, handle.Root.AbsolutePosition.Y + handle.Root.AbsoluteSize.Y)
         local margin, spacing = layout.margin, layout.gap * scale
         local below = math.max(0, view.Y - bottom - spacing - margin)
@@ -233,12 +262,26 @@ function Components.install(context)
         menu.Size = UDim2.fromOffset(width, height)
         menu.Position =
           UDim2.fromOffset(math.clamp(pos.X, margin, math.max(margin, view.X - width - margin)), upward and pos.Y - spacing - height or bottom + spacing)
-        list.CanvasSize = UDim2.fromOffset(0, #choices * (row + gap) + pad * 2)
+        list.Position, list.Size = UDim2.fromOffset(0, searchHeight), UDim2.new(1, 0, 1, -searchHeight)
+        local shown = 0
         for index, item in ipairs(items) do
+          local matches = not search or item.Text:lower():find(search.Text:lower(), 1, true) ~= nil
+          item.Visible = matches
+          if matches then
+            shown += 1
+          end
           item.Size = UDim2.new(1, -pad * 2 - Theme.SCROLLBAR, 0, row)
-          item.Position = UDim2.fromOffset(pad, pad + (index - 1) * (row + gap))
+          item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap))
           item.TextSize = math.max(10, TEXT.body * scale)
         end
+        list.CanvasSize = UDim2.fromOffset(0, shown * (row + gap) + pad * 2)
+      end
+      if search then
+        openScope.connect(search:GetPropertyChangedSignal("Text"), function()
+          lastGeometry = nil
+          list.CanvasPosition = Vector2.zero
+          position()
+        end)
       end
       local activeItem, resetActive
       for index, choice in ipairs(choices) do
@@ -264,7 +307,7 @@ function Components.install(context)
           elseif not active and activeItem == item then
             activeItem, resetActive = nil, nil
           end
-          local selectedNow = selecting and choiceValue(choice) == value
+          local selectedNow = multi and table.find(value, choiceValue(choice)) ~= nil or not multi and choiceValue(choice) == value
           item:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
           menuMotion.play(border, "feedback", { Transparency = (active or selectedNow) and 0 or 1 })
           menuMotion.play(item, "feedback", {
@@ -278,13 +321,26 @@ function Components.install(context)
           if selecting or closing then
             return
           end
-          if not commit(handle, definition, choiceValue(choice)) then
+          local requested = choiceValue(choice)
+          if multi then
+            requested = table.clone(value)
+            local found = table.find(requested, choiceValue(choice))
+            if found then
+              table.remove(requested, found)
+            else
+              requested[#requested + 1] = choiceValue(choice)
+            end
+          end
+          if not commit(handle, definition, requested) then
+            return
+          end
+          handle.setValue(requested)
+          if multi then
             return
           end
           selecting = true
-          handle.setValue(choiceValue(choice))
           local owner = openScope
-          task.delay(Theme.DROPDOWN.selectionDelay, function()
+          owner.delay(Theme.DROPDOWN.selectionDelay, function()
             if owner.alive and openScope == owner then
               close(true)
             end
@@ -328,6 +384,12 @@ function Components.install(context)
     bind(handle, definition.key, handle.setValue)
     return handle
   end
+  function components.multiSelect(parent, definition)
+    definition = table.clone(definition or {})
+    definition.multi = true
+    return components.dropdown(parent, definition)
+  end
+
 end
 
 -- contract
