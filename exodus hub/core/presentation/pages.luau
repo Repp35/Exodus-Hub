@@ -162,6 +162,25 @@ function UIConfig.getPages(definition)
 end
 function UIConfig.migrateConfig(data)
   local changed = false
+  local expanded = type(data.ExpandedControls) == "table" and table.clone(data.ExpandedControls) or {}
+  local oldDumper = expanded["indeed/DumperSettingsExpanded"]
+  if expanded["indeed/group:dumper"] == nil then
+    local value = oldDumper
+    if value == nil then
+      value = data.DumperSettingsExpanded
+    end
+    if type(value) == "boolean" then
+      expanded["indeed/group:dumper"] = value
+      changed = true
+    end
+  end
+  if oldDumper ~= nil then
+    expanded["indeed/DumperSettingsExpanded"] = nil
+    changed = true
+  end
+  if changed then
+    data.ExpandedControls = expanded
+  end
   if type(data.MiniUISettings) == "boolean" then
     local expanded = type(data.ExpandedControls) == "table" and table.clone(data.ExpandedControls) or {}
     if expanded["config/MiniUIsAllowed"] == nil then
@@ -170,7 +189,7 @@ function UIConfig.migrateConfig(data)
     data.ExpandedControls = expanded
     changed = true
   end
-  for _, key in ipairs({ "MiniUISquare", "MiniUIRoundDefaultRestored", "MiniUISettings" }) do
+  for _, key in ipairs({ "MiniUISquare", "MiniUIRoundDefaultRestored", "MiniUISettings", "DumperSettingsExpanded" }) do
     if data[key] ~= nil then
       data[key], changed = nil, true
     end

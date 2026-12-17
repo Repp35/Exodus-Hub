@@ -544,7 +544,7 @@ local function create(options, scope)
     assert(not definition.desktopOnly or desktop, "Desktop-only UI is unavailable in mobile mode")
     assert(not definition.mobileOnly or not desktop, "Mobile-only UI is unavailable in desktop mode")
     local root = inst(class or "Frame", {
-      Name = definition.name or definition.key or definition.kind or "Control",
+      Name = definition.name or definition.key or definition.id or definition.kind or "Control",
       Size = definition.size or UDim2.new(1, -8, 0, height),
       BackgroundColor3 = C.card,
       BackgroundTransparency = 0.1,
@@ -644,22 +644,33 @@ local function create(options, scope)
     end
     return root
   end
-  function kit.attachDisclosure(handle, toggle)
+  function kit.attachDisclosure(handle, toggle, definition)
+    local wholeRow = definition.kind == "group"
+    local headerOnly = definition.kind == "slider"
+      or definition.kind == "dropdown"
+      or definition.kind == "multiSelect"
+      or definition.kind == "scroll"
+      or definition.kind == "segmented"
+      or definition.kind == "tabs"
+      or definition.kind == "rate_selector"
+      or definition.fullWidth
     local target = button(handle.Root, "", {
       Name = "Disclosure",
-      AnchorPoint = Vector2.new(0, 0.5),
-      Position = UDim2.new(0, 4, 0.5, 0),
-      Size = UDim2.fromOffset(24, 28),
+      Position = UDim2.fromOffset(0, 0),
+      Size = wholeRow and UDim2.fromScale(1, 1) or (headerOnly and UDim2.fromOffset(40, 28) or UDim2.new(0, 40, 1, 0)),
       BackgroundTransparency = 1,
       AutoButtonColor = false,
       ZIndex = 14,
     })
-    local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14, 14) })
+    local icon = kit.icon(target, "chevron", {
+      Size = UDim2.fromOffset(14, 14),
+      Position = UDim2.new(0, 20, 0.5, 0),
+    })
     for _, name in ipairs({ "Title", "Description" }) do
       local label = handle.Root:FindFirstChild(name)
       if label then
-        label.Position += UDim2.fromOffset(22, 0)
-        label.Size -= UDim2.fromOffset(22, 0)
+        label.Position += UDim2.fromOffset(30, 0)
+        label.Size -= UDim2.fromOffset(30, 0)
       end
     end
     handle.attachFeedback(target)
@@ -724,6 +735,7 @@ local function create(options, scope)
     local controlIds = {}
     for index, component in ipairs(definition.components or {}) do
       assert(type(component) == "table" and type(kit.Components[component.kind]) == "function", "Unknown modal component at " .. index)
+      assert(component.kind ~= "group", "Groups require page children; modal components are flat")
       if component.kind ~= "readout" and component.kind ~= "divider" and component.kind ~= "progressBar" then
         local caption = component.title or component.text
         assert(type(caption) == "string" and caption:match("%S"), "Modal component requires a title or text")

@@ -60,6 +60,13 @@ function Components.install(context)
     function handle.setText(value) handle.Root.Title.Text = tostring(value) end
     return handle
   end
+  function components.group(parent, definition)
+    definition = definition or {}
+    local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H
+    local handle = control(parent, definition, height)
+    title(handle, definition, 0, height)
+    return handle
+  end
   function components.toggle(parent, definition)
     definition = definition or {}
     local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H

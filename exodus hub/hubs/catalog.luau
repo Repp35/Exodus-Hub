@@ -5,21 +5,6 @@
 -- generated
 return {
   {
-    id = "killstreak-ffa",
-    title = "Killstreak FFA",
-    placeIds = { 123238318158798 },
-    universeIds = { 10777546554 },
-    version = "1.2.0",
-    author = "deltapolinha_2915",
-    notification = "Exodus Hub · Killstreak FFA carregado.",
-    modules = {
-      { name = "ffaattack", path = "hubs/killstreak-ffa/ffa_attack.luau", hash = "dc791bb3c74d61ef1915b0b9aaf6bed51c12a844f5f15ebe63a6e695f24cbd08" },
-      { name = "ffanative", path = "hubs/killstreak-ffa/ffa_native.luau", hash = "a089670f3024d9aa97b4a322f062bc91398c87629cb52eafa70bb415d0745164" },
-      { name = "gameruntime", path = "hubs/killstreak-ffa/game_runtime.luau", hash = "504fb691fa9156591a26cb79d0f5764361019ca48045d3efc6593dce8749cd43" },
-      { name = "gameui", path = "hubs/killstreak-ffa/game_ui.luau", hash = "f095f670b66ca53f5cce5801d1e3ded2a8d7faf58c16016c32164dd752df88c4" },
-    },
-  },
-  {
     id = "mcpvp",
     title = "Kit PvP",
     placeIds = { 75260404327641 },
@@ -240,9 +225,9 @@ return {
     notification = "Exodus Hub · +1 Upgrade per Kill carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/upgrade-per-kill/game_runtime.luau", hash = "9a6dff1fb79ac42e99354b7c1b595376938631405bbb24e2949cf319368eeba9" },
-      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "89e11e7152513e4c15ff3706687e6ff82f2f8c0b478fdbe6e1859e464e1c50ba" },
-      { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "04ea99890fb41f1df874870008902a67db06f8a72851001667255b32e6d18f94" },
-      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "792195baed4c93d30caebbe0ac911d180a636a102c9a9ba7d2d600be283919d3" },
+      { name = "gameui", path = "hubs/upgrade-per-kill/game_ui.luau", hash = "1e83d746963ac37c564761c3639a2492e26db4571142b074ef77c301dc5a14b4" },
+      { name = "perattack", path = "hubs/upgrade-per-kill/per_attack.luau", hash = "b17de0364e96f4efc940ccc997272752e0afff5e965555e1614df8f097f363d7" },
+      { name = "pernative", path = "hubs/upgrade-per-kill/per_native.luau", hash = "f098e2131143a3923e244e3d15b00b38da2781c8ed65da296c16249b5bbaa4e8" },
     },
   },
 }

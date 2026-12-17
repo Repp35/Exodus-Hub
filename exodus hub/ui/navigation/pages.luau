@@ -12,7 +12,13 @@ local CONFIG = { COLUMNS = { [1] = true, [2] = true } }
 function Pages.setup() return true end
 
 local function actionKey(action) return "action:" .. action end
-local function parentKey(definition) return definition.parentKey or definition.parentAction and actionKey(definition.parentAction) end
+local function groupKey(id) return "group:" .. id end
+local function identity(definition)
+  return definition.key or definition.kind == "group" and groupKey(definition.id) or definition.action and actionKey(definition.action)
+end
+local function parentKey(definition)
+  return definition.parentKey or definition.parentId and groupKey(definition.parentId) or definition.parentAction and actionKey(definition.parentAction)
+end
 local function isExpanded(owner, read)
   if owner.localExpanded ~= nil then
     return owner.localExpanded
@@ -57,14 +63,19 @@ function Pages.validate(definitions, components)
       assert(block.description == nil or type(block.description) == "string", "Block description must be text")
       assert(CONFIG.COLUMNS[block.columns or 1], "UI block columns must be 1 or 2: " .. page.id)
       assert(type(block.sections) == "table", "Page block requires sections")
-      local keys, parents = {}, {}
+      local keys, parents, groups, childCounts = {}, {}, {}, {}
       for _, section in ipairs(block.sections) do
         assert(section.title == nil or type(section.title) == "string", "Section title must be text")
         assert(section.description == nil or type(section.description) == "string", "Section description must be text")
         assert((section.column or 1) >= 1 and (section.column or 1) <= (block.columns or 1), "Invalid column in " .. page.id)
         for _, definition in ipairs(section.components or {}) do
           assert(type(components[definition.kind]) == "function", "Unknown UI component: " .. tostring(definition.kind) .. " in " .. page.id)
-          for _, key in ipairs({ definition.key or false, definition.action and actionKey(definition.action) or false }) do
+          if definition.kind == "group" then
+            assert(type(definition.id) == "string" and definition.id ~= "", "UI group requires an id")
+            assert(not definition.key and not definition.action, "UI groups have no feature key or action")
+            groups[groupKey(definition.id)] = true
+          end
+          for _, key in ipairs({ identity(definition) or false, definition.key and definition.action and actionKey(definition.action) or false }) do
             if key then
               assert(not pageKeys[key], "Duplicate UI key/action in " .. page.id .. ": " .. key)
               keys[key], pageKeys[key] = true, true
@@ -72,13 +83,18 @@ function Pages.validate(definitions, components)
           end
           local parent = parentKey(definition)
           if parent then
-            assert(not (definition.parentKey and definition.parentAction), "UI component requires one parent")
-            parents[definition.key or definition.action and actionKey(definition.action) or definition] = parent
+            local count = (definition.parentKey and 1 or 0) + (definition.parentAction and 1 or 0) + (definition.parentId and 1 or 0)
+            assert(count == 1, "UI component requires one parent")
+            parents[identity(definition) or definition] = parent
+            childCounts[parent] = (childCounts[parent] or 0) + 1
             if definition.key and definition.action then
               parents[actionKey(definition.action)] = parent
             end
           end
         end
+      end
+      for key in pairs(groups) do
+        assert(childCounts[key], "UI group requires children: " .. key)
       end
       for key, parent in pairs(parents) do
         local visited, depth = { [key] = true }, 0
@@ -289,6 +305,9 @@ function Pages.create(kit, parent, definitions, context)
                   readouts[source.info] = handle
                   readoutRows[source.info] = entry
                 end
+                if source.kind == "group" then
+                  keyed[groupKey(source.id)] = entry
+                end
                 if source.key then
                   keyed[source.key] = entry
                   bindings[source.key] = handle
@@ -315,7 +334,7 @@ function Pages.create(kit, parent, definitions, context)
       local owner = keyed[entry.parentKey]
       assert(owner, "Visible child requires a visible parent: " .. entry.parentKey)
       if not owner.children then
-        owner.disclosureId = definition.id .. "/" .. (owner.definition.key or actionKey(owner.definition.action))
+        owner.disclosureId = definition.id .. "/" .. identity(owner.definition)
         owner.disclosureIcon = kit.attachDisclosure(owner.handle, function()
           local expanded = not isExpanded(owner, context.read)
           local saved = table.clone(context.read("ExpandedControls") or {})
@@ -330,7 +349,7 @@ function Pages.create(kit, parent, definitions, context)
           if refreshDisclosure then
             refreshDisclosure(nil, owner)
           end
-        end)
+        end, owner.definition)
         owner.childRows = {}
         page.disclosures[#page.disclosures + 1] = owner
         owner.children = inst("Frame", {

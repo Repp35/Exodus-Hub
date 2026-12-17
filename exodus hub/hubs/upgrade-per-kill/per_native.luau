@@ -72,7 +72,7 @@ function Native.watch(parentScope, getSettings)
   end
   local function clear()
     targetId, attackId, lastInRange = nil, nil, 0
-    token.nextQuery = 0
+    token.nextQuery, token.nextAttack = 0, 0
     status.targetUserId, status.targetName = nil, nil
     releaseJump()
     finishHeal(true)
@@ -90,7 +90,6 @@ function Native.watch(parentScope, getSettings)
     local ok, value = pcall(require, source)
     return ok and type(value) == "table" and value or nil
   end
-  local installAttackInput
   local function resolve()
     local shared = child(game:GetService("ReplicatedStorage"), "Shared")
     local client = child(child(player, "PlayerScripts"), "Client")
@@ -104,9 +103,6 @@ function Native.watch(parentScope, getSettings)
     local controller = apis.controller
     if not scope.alive then
       return
-    end
-    if controller and apis.config and apis.views then
-      installAttackInput(controller)
     end
     if controller and not token.swingConnected and typeof(controller.onSwing) == "Instance" then
       token.swingConnected = true
@@ -133,13 +129,8 @@ function Native.watch(parentScope, getSettings)
       end
     end)
   end
-  local function validActor(id, value, allowBots)
+  local function validActor(id, value)
     if type(value) ~= "table" or id == apis.views.localId or value.isLocal or value.mine or value.alive ~= true or value.seen ~= true then
-      return false
-    end
-    local userId = value.folder and value.folder:GetAttribute("UserId")
-    local kind = allowBots and value.folder and value.folder:GetAttribute("Kind")
-    if not (finite(userId) and userId > 0 or kind == "bot" or kind == "zombie") then
       return false
     end
     if not (finite(value.x) and finite(value.y) and finite(value.z)) then
@@ -147,72 +138,11 @@ function Native.watch(parentScope, getSettings)
     end
     return not (type(apis.views.teammate) == "function" and apis.views.teammate(value))
   end
-  local function contactId(contact, allowBots)
-    if type(contact) == "table" and contact.kind == "entity" and validActor(contact.id, apis.views.list[contact.id], allowBots) then
+  local function contactId(contact)
+    if type(contact) == "table" and contact.kind == "entity" and validActor(contact.id, apis.views.list[contact.id]) then
       return contact.id
     end
     return nil
-  end
-  installAttackInput = function(controller)
-    if token.attackInputInstalled or type(controller.tick) ~= "function" or type(controller.pressAttack) ~= "function" then
-      return
-    end
-    local tick = controller.tick
-    local function tickWithAttack(list, ...)
-      local autoAttack = getSettings()
-      local now = os.clock()
-      if
-        not scope.alive
-        or not autoAttack
-        or not utils.isActive()
-        or inputMode.isBlocked()
-        or controller.alive ~= true
-        or controller.inputLocked
-        or controller.frozen
-        or controller.noClicks
-        or controller.using
-        or not apis.camera
-        or apis.camera.lobby
-        or pendingHeal
-        or list ~= apis.views.list
-        or now < token.nextAttack
-      then
-        return tick(list, ...)
-      end
-      local compute = controller.computeMouseOver
-      if type(compute) ~= "function" then
-        return tick(list, ...)
-      end
-      local function checkContact(actors, yaw, pitch)
-        local contact = compute(actors, yaw, pitch)
-        -- The controller consumes this exact contact during the same tick.
-        controller.computeMouseOver = compute
-        local id = contactId(contact, true)
-        if id then
-          controller.pressAttack()
-          token.nextAttack = now + 1 / positive(apis.config.AUTOATTACK_CPS, 16)
-          status.attacks += 1
-          status.attackTargetName = tostring(id)
-          status.route = "controller-tick-input"
-        end
-        return contact
-      end
-      controller.computeMouseOver = checkContact
-      local ok, reason = pcall(tick, list, ...)
-      if controller.computeMouseOver == checkContact then
-        controller.computeMouseOver = compute
-      end
-      if not ok then
-        error(reason, 0)
-      end
-    end
-    controller.tick = tickWithAttack
-    token.attackInputInstalled = true
-    scope.add(function()
-      if controller.tick == tickWithAttack then
-        controller.tick = tick
-      end
-    end)
   end
   local function threatScore(id, now)
     local event = threats[id]
@@ -628,7 +558,20 @@ function Native.watch(parentScope, getSettings)
     else
       releaseJump()
     end
-
+    if not autoAttack or not current or now < token.nextAttack or (candidate and candidate.recent and current ~= candidate.id) then
+      return
+    end
+    -- Use ordinary attack input, not the game's separate AutoClick feature.
+    -- The controller performs its own target query when consuming the input.
+    if type(controller.pressAttack) ~= "function" then
+      status.route = "missing-controller-input"
+      return
+    end
+    token.nextAttack = now + 1 / positive(config.AUTOATTACK_CPS, 16)
+    controller.pressAttack()
+    status.attacks += 1
+    status.attackTargetName = tostring(current)
+    status.route = "controller-input"
   end
   function token.destroy() scope.destroy() end
   scope.add(function()

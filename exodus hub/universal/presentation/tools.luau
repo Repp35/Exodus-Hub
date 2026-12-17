@@ -14,37 +14,37 @@ Section.definition = {
       shortcutKey = "AntiAFKKeybind",
     },
     {
-      kind = "toggle",
+      kind = "group",
+      id = "dumper",
       title = "Dumper",
       description = "Configura e inicia a captura dos scripts.",
-      key = "DumperSettingsExpanded",
     },
     {
       kind = "toggle",
       title = "Decompilar pelo executor",
       description = "Ativado: salva apenas código decompilado, sem bytecode.",
       key = "DumperDecompileLocal",
-      parentKey = "DumperSettingsExpanded",
+      parentId = "dumper",
     },
     {
       kind = "toggle",
       title = "Otimização extrema",
       description = "Reduz efeitos 3D durante o dump preservando a interface e a física.",
       key = "DumperExtremeOptimization",
-      parentKey = "DumperSettingsExpanded",
+      parentId = "dumper",
     },
     {
       kind = "click",
       title = "Iniciar dump",
       description = "Salva somente o formato selecionado.",
       action = "dumper",
-      parentKey = "DumperSettingsExpanded",
+      parentId = "dumper",
     },
   },
 }
 Section.__config = {
-  schema = { DumperSettingsExpanded = "boolean" },
-  defaults = { DumperSettingsExpanded = false },
+  schema = {},
+  defaults = {},
 }
 for _, component in ipairs(Section.definition.components) do
   if component.shortcutKey then
