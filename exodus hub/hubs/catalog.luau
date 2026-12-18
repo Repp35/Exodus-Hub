@@ -40,7 +40,7 @@ return {
         path = "hubs/ball/blitz-ball/combat/blitz_dynamic.luau",
         hash = "fc5f65dd8ea7229b5f48a11dc83bb3a2c25ce78cf3655e1feed1c635e64f6197",
       },
-      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "767a745cbe3a3737cd50e272592ed4d0f83bbeaf4a34feedd5695f9e8f9226c8" },
+      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "13b429a7f586844214fb592b05410b49c7018c4bd11f02393a780f014a97d42b" },
       { name = "blitzrate", path = "hubs/ball/blitz-ball/combat/blitz_rate.luau", hash = "7ab88dd823b6cfa49767281ced296d1e447814992cffba8b93d6c25eb002aa04" },
       { name = "blitzstats", path = "hubs/ball/blitz-ball/combat/blitz_stats.luau", hash = "ea804397b661c99541ae429c83ab31ba092b1712e1a076ec79c10e6c37b5c355" },
       {
