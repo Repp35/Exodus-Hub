@@ -5,13 +5,11 @@ function AP.setup() return true end
 
 function AP.create(player, uid, T, input, predict)
   local attempted, armUntil, nextReady = nil, 0, 0
-  local ping, pingAt, jitter = 0, 0, 0
   local function finite(x) return type(x) == "number" and x == x and math.abs(x) < math.huge end
   local function legKey(s) return tostring(s.r) .. ":" .. tostring(s.l) .. ":" .. tostring(s.recovery) end
   local controller = {}
   function controller.reset()
     attempted, armUntil, nextReady = nil, 0, 0
-    ping, pingAt, jitter = 0, 0, 0
   end
   function controller.onSnapshot(old, s)
     if old and s.r ~= old.r then
@@ -59,17 +57,9 @@ function AP.create(player, uid, T, input, predict)
     if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then
       return
     end
-    if t >= pingAt then
-      pingAt = t + 0.5
-      local ok, value = pcall(player.GetNetworkPing, player)
-      if ok and finite(value) then
-        jitter = jitter * 0.75 + math.abs(value - ping) * 0.25
-        ping = value
-      end
-    end
-    local dynamic = math.clamp(s.s / T.ClashMaxSpeed, 0, 1) * 0.09
-    local lead = math.clamp(ping * 2 + jitter * 2 + 3 * T.Step + dynamic, 0.065, 0.28)
-    if predict(s, me, t, lead) and press(t, parryGap, "AP") then
+    -- Use the native rules at this input timestamp. They already handle
+    -- latency and late inputs; a future horizon can start the deflect too early.
+    if predict(s, me, t, 0) and press(t, parryGap, "AP") then
       attempted, armUntil = key, math.max(t, ready) + T.DeflectDuration
     end
   end

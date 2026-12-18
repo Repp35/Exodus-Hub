@@ -24,7 +24,7 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Blitz Ball carregado.",
     modules = {
-      { name = "blitzap", path = "hubs/ball/blitz-ball/combat/blitz_ap.luau", hash = "ea4486e18669b753d41247870488cc4d827ffaca5bc1a41f5014488edef06b51" },
+      { name = "blitzap", path = "hubs/ball/blitz-ball/combat/blitz_ap.luau", hash = "b5a2bc58569c253b475b9bdcdb3e3bc7c8067bc9128f42cf6c401b38468ccfc3" },
       {
         name = "blitzautospam",
         path = "hubs/ball/blitz-ball/combat/blitz_auto_spam.luau",
