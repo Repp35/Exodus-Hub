@@ -1,6 +1,7 @@
 {
   "id": "blitz-ball",
   "title": "Blitz Ball",
+  "placeIds": [110749104221136],
   "version": "1.0.0",
   "fingerprint": {
     "all": [
