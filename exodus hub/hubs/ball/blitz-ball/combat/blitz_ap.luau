@@ -17,9 +17,7 @@ function AP.create(player, uid, T, input, predict)
     local ceiling = math.max(0, window - math.max(frame * 2, inputGap))
     local base = math.min(window * 0.45, ceiling)
     local ping = 0
-    local ok, roundTrip = pcall(function()
-      return player:GetNetworkPing()
-    end)
+    local ok, roundTrip = pcall(function() return player:GetNetworkPing() end)
     if ok and finite(roundTrip) and roundTrip > 0 then
       ping = math.clamp(roundTrip * 0.5, 0, window)
     end
