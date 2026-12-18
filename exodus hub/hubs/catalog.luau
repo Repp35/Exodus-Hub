@@ -82,7 +82,7 @@ return {
       {
         name = "blitzprediction",
         path = "hubs/ball/blitz-ball/prediction/blitz_prediction.luau",
-        hash = "9976bf3bff77c1775dfa4d4535a084e0ed66c5f0243917aea01b4dc31389e2da",
+        hash = "8deaf5c584925188200f388724c6ecf3794f99fb6e77de0fc2307da9fde9f4f9",
       },
       {
         name = "blitztelemetry",
