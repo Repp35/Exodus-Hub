@@ -172,6 +172,34 @@ function Ability.create(ability, options)
   end
   return handle
 end
+-- Adds a non-interactive status to an existing game button without replacing it.
+function Ability.createStateIndicator(button)
+  assert(button and button:IsA("GuiButton"), "GuiButton required")
+  local scope = lifetime.scope()
+  local label = Instance.new("TextLabel")
+  label.Name = "ExodusNativeState"
+  label.BackgroundTransparency = 1
+  label.Size = UDim2.fromScale(0.8, 0.35)
+  label.Position = UDim2.fromScale(0.5, 0.5)
+  label.AnchorPoint = Vector2.new(0.5, 0.5)
+  label.Font = Enum.Font.GothamBold
+  label.TextScaled = true
+  label.TextStrokeTransparency = 0.2
+  label.Active = false
+  label.ZIndex = button.ZIndex + 5
+  label.Parent = button
+  scope.add(label)
+  local handle = {}
+  function handle.setState(active)
+    if scope.alive then
+      label.Text = active and "ON" or "OFF"
+      label.TextColor3 = active and Color3.fromRGB(60, 230, 115) or Color3.fromRGB(255, 100, 100)
+    end
+  end
+  function handle.destroy() scope.destroy() end
+  handle.setState(false)
+  return handle
+end
 function Ability.reveal(ability)
   local frame = ability and ability.Interface and ability.Interface.MobileUIAbilityFrame
   if frame and frame.Parent then
@@ -179,8 +207,8 @@ function Ability.reveal(ability)
   end
 end
 Ability.__contract = {
-  access = { methods = { create = "ui.use", reveal = "ui.use" } },
-  provides = { "setup", "create", "reveal" },
+  access = { methods = { create = "ui.use", reveal = "ui.use", createStateIndicator = "ui.use" } },
+  provides = { "setup", "create", "reveal", "createStateIndicator" },
   requires = { Lifetime = "lifetime" },
   requiresMethods = { Lifetime = { "scope" } },
 }

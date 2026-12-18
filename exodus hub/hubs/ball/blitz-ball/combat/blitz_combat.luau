@@ -1,8 +1,8 @@
 --!optimize 2
 -- AP Lab ALT combat engine (Repp35/random-), adapted for Exodus configuration and lifetime.
 local Combat = {}
-local utils, scope, inputModule, prediction, native
-local SPAM_GAP = 1 / 40
+local utils, scope, inputModule, prediction, native, rate, dynamicModule, statsModule, inputMode, nativeUI
+local stats, status = nil, {}
 
 local function watch(lifetime, player)
   local T, Flight, Rules, AbilityFlight, Preferences, Motion, Control = native.load()
@@ -24,11 +24,18 @@ local function watch(lifetime, player)
     for name, key in pairs(keys) do
       settings[name] = utils.getConfigValue(key) == true
     end
+    settings.rateMode = utils.getConfigValue("BlitzSpamRateMode")
+    settings.cps = utils.getConfigValue("BlitzCPS")
+    settings.cpf = utils.getConfigValue("BlitzCPF")
+    settings.ms = utils.getConfigValue("BlitzMS")
+    settings.method = utils.getConfigValue("BlitzClickMethod")
   end
   readSettings()
   local snapshot, attempted
   local armUntil, nextReady = 0, 0
   local input = inputModule.create(player, Preferences, T)
+  local dynamic = dynamicModule.create(lifetime, utils, player, input, inputMode, nativeUI)
+  local frameDuration = 1 / 60
   local stepBusy = false
   local ping, pingAt, jitter = 0, 0, 0
   local function now() return workspace:GetServerTimeNow() end
@@ -72,27 +79,46 @@ local function watch(lifetime, player)
       attempted, armUntil, nextReady = nil, 0, 0
     end
     snapshot = s
+    status.ballSpeed = finite(s.s) and s.s or nil
+    status.clash = finite(s.clash) and s.clash > 0 and (s.target == uid or s.other == uid)
     return true
   end
   lifetime.add(utils.observeConfig(readSettings))
   local function inClash(s) return finite(s.clash) and s.clash > 0 and (s.target == uid or s.other == uid) end
   -- One prediction per decision, native flight/curve/capture rules, no visual ball polling.
   local predict = prediction.create(T, Flight, Rules, AbilityFlight, root, uid)
+  local function press(t, gap, mode, method)
+    local sent = input.press(t, gap, mode, method or settings.method)
+    if sent then
+      stats.record(mode)
+    end
+    return sent
+  end
   local function tick()
     local t, me, s = now(), living(), snapshot
-    if not me or not s or not s.active or not table.find(s.players or {}, uid) or t - s.t > 0.45 then
+    local dynamicActive = dynamic.step(t, s)
+    if not me then
+      return
+    end
+    local clash = s and inClash(s) or false
+    local gap = rate.gap(settings.rateMode, settings.cps, settings.cpf, settings.ms, T, clash, frameDuration)
+    if settings.Spam then
+      press(t, gap, "Spam")
+      return
+    end
+    if not s or not s.active or not table.find(s.players or {}, uid) or t - s.t > 0.45 then
       return
     end
     if s.serveAt and t < s.serveAt then
       return
     end
-    local clash = inClash(s)
-    if settings.Spam then
-      input.press(t, SPAM_GAP, "Spam")
+    if dynamicActive then
+      -- Native dispatch prevents synthetic key input from retriggering the hold controller.
+      press(t, gap, "Dynamic", "Standard")
       return
     end
     if settings.AutoSpam and clash then
-      input.press(t, SPAM_GAP, "Auto Spam")
+      press(t, gap, "Auto Spam")
       return
     end
     if not settings.AP or s.target ~= uid or s.clashTrailing == uid then
@@ -102,7 +128,7 @@ local function watch(lifetime, player)
     if attempted == key and t < armUntil then
       return
     end
-    local gap = clash and SPAM_GAP or T.InputMinGap
+    local gap = clash and 1 / 40 or T.InputMinGap
     if t - input.lastPress() < gap then
       return
     end
@@ -124,7 +150,7 @@ local function watch(lifetime, player)
     end
     local dynamic = math.clamp(s.s / T.ClashMaxSpeed, 0, 1) * 0.09
     local lead = math.clamp(ping * 2 + jitter * 2 + 3 * T.Step + dynamic, 0.065, 0.28)
-    if predict(s, me, t, lead) and input.press(t, gap, "AP") then
+    if predict(s, me, t, lead) and press(t, gap, "AP") then
       attempted, armUntil = key, math.max(t, ready) + T.DeflectDuration
     end
   end
@@ -182,20 +208,35 @@ local function watch(lifetime, player)
   end
   lifetime.connect(player.CharacterAdded, function()
     snapshot, attempted, armUntil, nextReady = nil, nil, 0, 0
+    status.ballSpeed, status.clash = nil, false
     input.resetPress()
     input.resetBackend()
     sync()
   end)
-  lifetime.connect(Run.Heartbeat, safeTick)
+  lifetime.connect(Run.Heartbeat, function(dt)
+    if type(dt) == "number" and dt > 0 and dt < 1 then
+      frameDuration = dt
+    end
+    safeTick()
+  end)
   lifetime.connect(Run.RenderStepped, safeTick)
   sync()
 end
 
-function Combat.stop() return utils.setConfig({ BlitzAutoParry = false, BlitzAutoSpam = false, BlitzSpam = false }) end
+function Combat.stop() return utils.setConfig({ BlitzAutoParry = false, BlitzAutoSpam = false, BlitzSpam = false, BlitzDynamicParry = false }) end
+function Combat.setManualSpam(value) return utils.setConfig({ BlitzSpam = value == true }) end
+function Combat.isManualSpamActive() return utils and utils.getConfigValue("BlitzSpam") == true end
+function Combat.getStatus()
+  local result = stats and stats.read() or { apCps = 0, apMaxCps = 0, spamCps = 0 }
+  result.ballSpeed, result.clash = status.ballSpeed, status.clash
+  return result
+end
 function Combat.setup(deps)
   Combat.teardown()
   utils = deps.Utils
   inputModule, prediction, native = deps.BlitzInput, deps.BlitzPrediction, deps.BlitzNative
+  rate, dynamicModule, statsModule, inputMode, nativeUI = deps.BlitzRate, deps.BlitzDynamic, deps.BlitzStats, deps.InputMode, deps.NativeUI
+  stats, status = statsModule.create(), {}
   local player = utils.getLocalPlayer()
   local lifetime = deps.Lifetime.scope()
   scope = lifetime
@@ -224,14 +265,30 @@ Combat.__config = {
   defaults = { BlitzAutoParry = true, BlitzAutoSpam = true, BlitzSpam = false },
 }
 Combat.__contract = {
-  provides = { "setup", "teardown", "stop" },
-  requires = { Utils = "utils", Lifetime = "lifetime", BlitzInput = "blitzinput", BlitzPrediction = "blitzprediction", BlitzNative = "blitznative" },
+  provides = { "setup", "teardown", "stop", "setManualSpam", "isManualSpamActive", "getStatus" },
+  requires = {
+    Utils = "utils",
+    Lifetime = "lifetime",
+    BlitzInput = "blitzinput",
+    BlitzPrediction = "blitzprediction",
+    BlitzNative = "blitznative",
+    BlitzRate = "blitzrate",
+    BlitzDynamic = "blitzdynamic",
+    BlitzStats = "blitzstats",
+    InputMode = "uiinputmode",
+    NativeUI = "uinativeability",
+  },
   requiresMethods = {
     Utils = { "getLocalPlayer", "getConfigValue", "observeConfig", "isActive", "setConfig", "recordError" },
     Lifetime = { "scope" },
     BlitzInput = { "create" },
     BlitzPrediction = { "create" },
     BlitzNative = { "load" },
+    BlitzRate = { "gap" },
+    BlitzDynamic = { "create" },
+    BlitzStats = { "create" },
+    InputMode = { "isBlocked" },
+    NativeUI = { "createStateIndicator" },
   },
 }
 return Combat
