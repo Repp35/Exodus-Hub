@@ -88,7 +88,7 @@ function Runtime.createAPI(loaded)
         end,
       },
     },
-    controls = { onBlitzStop = combat.stop, setManualSpam = combat.setManualSpam, isManualSpamActive = combat.isManualSpamActive },
+    controls = { setManualSpam = combat.setManualSpam, isManualSpamActive = combat.isManualSpamActive },
     miniVisibility = {
       BlitzMiniSpamVisible = function() return loaded.utils.getConfigValue("BlitzManualUIOnDuel") == true and combat.getStatus().duel == true end,
     },

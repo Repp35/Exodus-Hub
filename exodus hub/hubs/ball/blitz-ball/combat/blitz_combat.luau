@@ -277,7 +277,6 @@ local function watch(lifetime, player)
   sync()
 end
 
-function Combat.stop() return utils.setConfig({ BlitzAutoParry = false, BlitzAutoSpam = false, BlitzSpam = false, BlitzDynamicParry = false }) end
 function Combat.setManualSpam(value) return utils.setConfig({ BlitzSpam = value == true }) end
 function Combat.isManualSpamActive() return utils and utils.getConfigValue("BlitzSpam") == true end
 function Combat.getStatus()
@@ -323,7 +322,7 @@ Combat.__config = {
   defaults = { BlitzAutoParry = true, BlitzAutoSpam = true, BlitzSpam = false },
 }
 Combat.__contract = {
-  provides = { "setup", "teardown", "stop", "setManualSpam", "isManualSpamActive", "getStatus" },
+  provides = { "setup", "teardown", "setManualSpam", "isManualSpamActive", "getStatus" },
   requires = {
     Utils = "utils",
     Lifetime = "lifetime",

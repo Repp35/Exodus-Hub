@@ -98,7 +98,7 @@ GameUI.definition = {
   pages = {
     {
       id = "blitz-combat",
-      title = "Blitz Ball",
+      title = "Main",
       columns = 2,
       sections = {
         {
@@ -106,11 +106,11 @@ GameUI.definition = {
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "BlitzAutoParry", shortcutKey = "BlitzAutoParryKeybind" },
-            { kind = "toggle", title = "Re-enable AP on death", key = "BlitzParryOnDeath", parentKey = "BlitzAutoParry" },
-            { kind = "toggle", title = "Mini Parry UI", key = "BlitzParryMiniVisible", mobileOnly = true },
+            { kind = "toggle", title = "Religar AP ao morrer", key = "BlitzParryOnDeath", parentKey = "BlitzAutoParry" },
+            { kind = "toggle", title = "Mini Parry UI", key = "BlitzParryMiniVisible", mobileOnly = true, parentKey = "BlitzAutoParry" },
             {
               kind = "slider",
-              title = "Mini Parry Size",
+              title = "Tamanho da Mini UI",
               key = "BlitzParryMiniScale",
               mobileOnly = true,
               parentKey = "BlitzParryMiniVisible",
@@ -119,7 +119,7 @@ GameUI.definition = {
               increment = 0.05,
               valueName = "x",
             },
-            { kind = "toggle", title = "Square shape", key = "BlitzParryMiniSquare", mobileOnly = true, parentKey = "BlitzParryMiniVisible" },
+            { kind = "toggle", title = "Formato quadrado", key = "BlitzParryMiniSquare", mobileOnly = true, parentKey = "BlitzParryMiniVisible" },
           },
         },
         {
@@ -134,7 +134,7 @@ GameUI.definition = {
               parentKey = "BlitzDynamicParry",
               options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
             },
-            { kind = "toggle", title = "Stop on miss cooldown", key = "BlitzDynamicDeactivation", parentKey = "BlitzDynamicParry" },
+            { kind = "toggle", title = "Dynamic Deactivation", key = "BlitzDynamicDeactivation", parentKey = "BlitzDynamicParry" },
             { kind = "keybind", title = "PC / Controller Button", key = "BlitzDynamicKey", desktopOnly = true, parentKey = "BlitzDynamicParry" },
           },
         },
@@ -163,11 +163,17 @@ GameUI.definition = {
                 { value = "Mouse", label = "Mouse click" },
               },
             },
+          },
+        },
+        {
+          title = "Auto Spam",
+          column = 2,
+          components = {
             { kind = "toggle", title = "Auto Spam", key = "BlitzAutoSpam", shortcutKey = "BlitzAutoSpamKeybind" },
-            { kind = "toggle", title = "Mini Clash UI", key = "BlitzClashMiniVisible", mobileOnly = true },
+            { kind = "toggle", title = "Mini Clash UI", key = "BlitzClashMiniVisible", mobileOnly = true, parentKey = "BlitzAutoSpam" },
             {
               kind = "slider",
-              title = "Mini Clash Size",
+              title = "Tamanho da Mini UI",
               key = "BlitzClashMiniScale",
               mobileOnly = true,
               parentKey = "BlitzClashMiniVisible",
@@ -176,7 +182,7 @@ GameUI.definition = {
               increment = 0.05,
               valueName = "x",
             },
-            { kind = "toggle", title = "Square shape", key = "BlitzClashMiniSquare", mobileOnly = true, parentKey = "BlitzClashMiniVisible" },
+            { kind = "toggle", title = "Formato quadrado", key = "BlitzClashMiniSquare", mobileOnly = true, parentKey = "BlitzClashMiniVisible" },
           },
         },
         {
@@ -186,14 +192,14 @@ GameUI.definition = {
             { kind = "toggle", title = "Manual Spam", action = "manualSpam", shortcutKey = "BlitzSpamKeybind" },
             {
               kind = "segmented",
-              title = "Activation Mode",
+              title = "Spam activation",
               key = "BlitzManualMode",
               parentAction = "manualSpam",
               options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
             },
             {
               kind = "slider",
-              title = "Spam Panel Size",
+              title = "Manual Spam Size",
               key = "BlitzMiniSpamScale",
               mobileOnly = true,
               parentAction = "manualSpam",
@@ -204,7 +210,7 @@ GameUI.definition = {
             },
             {
               kind = "slider",
-              title = "Spam Panel Width",
+              title = "Manual Spam Width",
               key = "BlitzMiniSpamWidth",
               mobileOnly = true,
               parentAction = "manualSpam",
@@ -215,7 +221,7 @@ GameUI.definition = {
             },
             {
               kind = "slider",
-              title = "Spam Panel Height",
+              title = "Manual Spam Height",
               key = "BlitzMiniSpamHeight",
               mobileOnly = true,
               parentAction = "manualSpam",
@@ -226,39 +232,38 @@ GameUI.definition = {
             },
             {
               kind = "toggle",
-              title = "Show spam panel in duels",
-              description = "Automatically shows the panel while two living players remain; it does not activate spam.",
+              title = "Mostrar GUI de spam no x1",
+              description = "Mostra o painel de spam no x1. Não ativa o spam.",
               key = "BlitzManualUIOnDuel",
               mobileOnly = true,
               parentAction = "manualSpam",
             },
-            { kind = "button", title = "Stop assists", action = "onBlitzStop", shortcutKey = "BlitzStopKeybind" },
           },
         },
       },
     },
     {
       id = "blitz-utilities",
-      title = "Utilities",
+      title = "Áudio",
       columns = 1,
       sections = {
-        { title = "Audio", components = { { kind = "toggle", title = "Mute sword sounds", key = "BlitzMuteSword" } } },
+        { title = "Áudio", components = { { kind = "toggle", title = "Remover som da espada", key = "BlitzMuteSword" } } },
       },
     },
     {
       id = "blitz-info",
-      title = "Info",
+      title = "Settings",
       columns = 1,
       sections = {
         {
-          title = "Indicators",
+          title = "Clash Indicators",
           components = {
             { kind = "toggle", title = "AP CPS and maximum", key = "BlitzAPInfoVisible" },
             { kind = "toggle", title = "Spam CPS", key = "BlitzSpamInfoVisible" },
             { kind = "toggle", title = "Ball and clash", key = "BlitzBallInfoVisible" },
-            { kind = "toggle", title = "Clash distance", key = "BlitzClashDistanceVisible", shortcutKey = "BlitzDistanceKeybind" },
+            { kind = "toggle", title = "Clash Distance", key = "BlitzClashDistanceVisible", shortcutKey = "BlitzDistanceKeybind" },
             { kind = "toggle", title = "Ball travel time", key = "BlitzTravelVisible", shortcutKey = "BlitzTravelKeybind" },
-            { kind = "toggle", title = "Auto Spam gates", key = "BlitzGateVisible", shortcutKey = "BlitzGateKeybind" },
+            { kind = "toggle", title = "AutoSpam Gates", key = "BlitzGateVisible", shortcutKey = "BlitzGateKeybind" },
           },
         },
       },
@@ -271,7 +276,6 @@ GameUI.__config = {
     BlitzAutoParryKeybind = "keyCode",
     BlitzAutoSpamKeybind = "keyCode",
     BlitzSpamKeybind = "keyCode",
-    BlitzStopKeybind = "keyCode",
     BlitzDistanceKeybind = "keyCode",
     BlitzTravelKeybind = "keyCode",
     BlitzGateKeybind = "keyCode",
@@ -316,7 +320,6 @@ GameUI.__config = {
     BlitzAutoParryKeybind = Enum.KeyCode.F6,
     BlitzAutoSpamKeybind = Enum.KeyCode.F7,
     BlitzSpamKeybind = Enum.KeyCode.F8,
-    BlitzStopKeybind = Enum.KeyCode.F9,
     BlitzDistanceKeybind = Enum.KeyCode.Unknown,
     BlitzTravelKeybind = Enum.KeyCode.Unknown,
     BlitzGateKeybind = Enum.KeyCode.Unknown,
@@ -362,5 +365,30 @@ GameUI.__config = {
   },
 }
 function GameUI.setup() return true end
-GameUI.__contract = { provides = { "setup" }, data = { "definition" }, requires = {} }
+GameUI.translations = {
+  ["en-US"] = {
+    ["Formato quadrado"] = "Square shape",
+    ["Mostra o painel de spam no x1. Não ativa o spam."] = "Show the spam panel in duels. Does not start spam.",
+    ["Mostrar GUI de spam no x1"] = "Show spam panel in duels",
+    ["Religar AP ao morrer"] = "Re-enable AP on death",
+    ["Remover som da espada"] = "Remove sword sound",
+    ["Tamanho da Mini UI"] = "Mini UI size",
+    ["Áudio"] = "Audio",
+  },
+  ["pt-BR"] = {
+    ["AP CPS and maximum"] = "CPS do AP e máximo",
+    ["Activation Mode"] = "Modo de ativação",
+    ["Ball and clash"] = "Bola e clash",
+    ["Clash Indicators"] = "Spam e clash",
+    ["Dynamic Deactivation"] = "Desativação automática",
+    ["Main"] = "Combate",
+    ["Mini Clash UI"] = "Mini UI do Auto Spam",
+    ["Mini Parry UI"] = "Mini UI do Parry",
+    ["Mouse click"] = "Clique do mouse",
+    ["PC / Controller Button"] = "Tecla / botão do controle",
+    ["Settings"] = "Informações",
+    ["Spam"] = "Configurações do spam",
+  },
+}
+GameUI.__contract = { provides = { "setup" }, data = { "definition", "translations" }, requires = {} }
 return GameUI
