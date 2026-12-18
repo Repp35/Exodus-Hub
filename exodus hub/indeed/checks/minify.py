@@ -13,8 +13,12 @@ LONG = re.compile(rb'\[(=*)\[')
 OPS = (b'...', b'..=', b'//=', b'==', b'~=', b'<=', b'>=', b'+=', b'-=', b'*=', b'/=', b'%=', b'^=', b'..', b'//', b'::', b'->')
 KEYWORDS = set('and break continue do else elseif end export false for function if in local nil not or repeat return then true type typeof until while'.split())
 _CACHE = {}
+_AST_CACHE = {}
 
 def ast(source):
+    cached = _AST_CACHE.get(source)
+    if cached is not None:
+        return cached
     binary = os.environ.get('LUAU_AST_BIN') or shutil.which('luau-ast')
     if not binary:
         raise RuntimeError('Luau AST parser required (LUAU_AST_BIN or luau-ast)')
@@ -24,7 +28,10 @@ def ast(source):
         result = subprocess.run([binary, str(path)], capture_output=True, text=True, timeout=30)
     if result.returncode:
         raise ValueError(result.stderr or result.stdout)
-    return json.loads(result.stdout)['root']
+    tree = json.loads(result.stdout)['root']
+    if len(_AST_CACHE) < 512:
+        _AST_CACHE[source] = tree
+    return tree
 
 def walk(value):
     if isinstance(value, dict):

@@ -5,6 +5,7 @@ import json
 import re
 import hashlib
 import math
+import os
 import subprocess
 import sys
 
@@ -166,7 +167,9 @@ def main():
     # The Action ships one bundle. Only distribution text is renamed/minified;
     # authored sources and public API names remain readable and unchanged.
     from minify import minify
-    sources = {path: minify(source) for path, source in sources.items()}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, (os.cpu_count() or 4))) as pool:
+        sources = dict(zip(sources, pool.map(minify, sources.values())))
     runtime_shared = [{**entry, 'hash': hashlib.sha256(sources[entry['path']].encode()).hexdigest()} for entry in shared()]
     runtime_profiles = [{**profile, 'modules': [{**entry, 'hash': hashlib.sha256(sources[entry['path']].encode()).hexdigest()} for entry in profile['modules']]} for profile in profiles]
     sources['core/catalog.luau'] = minify(render(runtime_shared))

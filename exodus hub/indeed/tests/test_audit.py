@@ -27,14 +27,19 @@ class StructuralAudit(unittest.TestCase):
         self.assertTrue(value,f'Required tool missing: {name}')
         return value
 
-    def test_every_authored_source_compiles(self):
-        binary=self.binary('LUAU_COMPILE_BIN','luau-compile')
-        paths=sorted(ROOT.rglob('*.luau'))
+    def compile_all(self,binary,paths,label):
+        # One invocation for the whole tree; per-file only to name failures.
+        result=subprocess.run([binary,'--null',*map(str,paths)],capture_output=True,text=True,timeout=120)
+        if not result.returncode: return
         def check(path):
             result=subprocess.run([binary,'--null',str(path)],capture_output=True,text=True,timeout=30)
-            return f'{path.relative_to(ROOT)}: {result.stdout}{result.stderr}' if result.returncode else None
-        with ThreadPoolExecutor(max_workers=4) as pool: errors=[value for value in pool.map(check,paths) if value]
-        self.assertEqual(errors,[],'\n'.join(errors))
+            return f'{path}: {result.stdout}{result.stderr}' if result.returncode else None
+        with ThreadPoolExecutor(max_workers=min(8,(os.cpu_count() or 4))) as pool: errors=[value for value in pool.map(check,paths) if value]
+        self.assertEqual(errors,[],'\n'.join(errors) or f'{label}: {result.stdout}{result.stderr}')
+
+    def test_every_authored_source_compiles(self):
+        binary=self.binary('LUAU_COMPILE_BIN','luau-compile')
+        self.compile_all(binary,sorted(ROOT.rglob('*.luau')),'authored sources')
 
     def test_resolved_internal_api_reads_and_aliases(self):
         errors=audit()
@@ -44,10 +49,15 @@ class StructuralAudit(unittest.TestCase):
         binary = self.binary('LUAU_BIN', 'luau')
         profiles = ['universal', *hub_profiles()]
         sources = json.loads((ROOT / 'dist/runtime.json').read_text())['sources']
-        for build, package in [('authored', None), ('packaged', sources)]:
-            for ident in profiles:
-                with self.subTest(build=build, profile=ident):
-                    smoke(binary, hub_id=ident, package=package)
+        jobs=[(build,package,ident) for build,package in [('authored',None),('packaged',sources)] for ident in profiles]
+        def run(job):
+            build,package,ident=job
+            try:
+                smoke(binary, hub_id=ident, package=package)
+            except AssertionError as error:
+                return f'{build}/{ident}: {error}'
+        with ThreadPoolExecutor(max_workers=min(8,(os.cpu_count() or 4))) as pool: errors=[value for value in pool.map(run,jobs) if value]
+        self.assertEqual(errors,[],'\n'.join(errors))
 
     def test_runtime_audit_reports_independent_faults(self):
         binary = self.binary('LUAU_BIN', 'luau')
@@ -259,11 +269,7 @@ rejected({{kind="unknown",key="feature"}},"Unknown UI component")
             paths=[]
             for relative,source in runtime['sources'].items():
                 path=Path(directory)/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(source);paths.append(path)
-            def check(path):
-                result=subprocess.run([binary,'--null',str(path)],capture_output=True,text=True,timeout=30)
-                return result.stdout+result.stderr if result.returncode else None
-            with ThreadPoolExecutor(max_workers=4) as pool: errors=[value for value in pool.map(check,paths) if value]
-        self.assertEqual(errors,[],'\n'.join(errors))
+        self.compile_all(binary,paths,'packaged sources')
 
     def test_validator_rejects_invalid_api_declarations(self):
         provider = """local API={}
@@ -297,8 +303,10 @@ return API"""
         self.assertEqual(violations(),[])
 
     def test_distribution_and_catalogs_are_current(self):
-        for filename in ('build_notification_surface.py','build_hub_catalog.py','build_ui_icons.py'):
+        def check(filename):
             result=subprocess.run([sys.executable,str(ROOT/'indeed/tools'/filename),'--check'],capture_output=True,text=True,timeout=120)
-            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            return None if result.returncode==0 else f'{filename}: {result.stdout}{result.stderr}'
+        with ThreadPoolExecutor(max_workers=3) as pool: errors=[value for value in pool.map(check,('build_notification_surface.py','build_hub_catalog.py','build_ui_icons.py')) if value]
+        self.assertEqual(errors,[],'\n'.join(errors))
 
 if __name__=='__main__': unittest.main()
