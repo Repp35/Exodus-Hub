@@ -61,7 +61,8 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
   local installers, pages, sections = {}, {}, {}
   for _, name in ipairs(order) do
     if loaded[name].__contract.section then
-      sections[#sections + 1] = { order = loaded[name].__contract.section, name = name, definition = loaded[name].definition }
+      sections[#sections + 1] =
+        { order = loaded[name].__contract.section, name = name, definition = loaded[name].definition, miniBalls = loaded[name].miniBalls }
     end
     if loaded[name].__contract.page then
       pages[#pages + 1] = { order = loaded[name].__contract.page, name = name, definition = loaded[name].definition }
@@ -80,9 +81,12 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
     definitions[#definitions + 1] = page.definition
   end
   table.sort(sections, function(a, b) return a.order < b.order or a.order == b.order and a.name < b.name end)
-  local universal = {}
+  local universal, universalMinis = {}, {}
   for _, section in ipairs(sections) do
     universal[#universal + 1] = section.definition
+    for _, mini in ipairs(section.miniBalls or {}) do
+      universalMinis[#universalMinis + 1] = mini
+    end
   end
   loaded.uiconfig.configure(definitions, universal, miniLocks)
   loaded.config.reset()
@@ -194,8 +198,21 @@ function Bootstrap.start(loaded, order, urls, profile, transport)
     loaded.ui.teardown()
   end)
   local definition = loaded.hubapi.getUIConfig()
-  local pages = loaded.uiconfig.getPages(definition)
-  definition.pages = pages
+  definition.miniBalls = definition.miniBalls or {}
+  local miniIds = {}
+  for _, mini in ipairs(definition.miniBalls) do
+    local id = assert(mini.id or mini.prefix, "Game Mini UI id required")
+    assert(not miniIds[id], "Duplicate Mini UI: " .. id)
+    miniIds[id] = true
+  end
+  for _, mini in ipairs(universalMinis) do
+    local id = assert(mini.id or mini.prefix, "Universal Mini UI id required")
+    assert(not miniIds[id], "Duplicate Mini UI: " .. id)
+    miniIds[id] = true
+    definition.miniBalls[#definition.miniBalls + 1] = mini
+  end
+  local composedPages = loaded.uiconfig.getPages(definition)
+  definition.pages = composedPages
   view = loaded.ui.create({
     yieldWork = transport.yieldWork,
     name = utils.name(),

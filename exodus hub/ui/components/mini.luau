@@ -413,7 +413,6 @@ function Mini.install(context)
     function handle.destroy()
       release(nil)
       scope.destroy()
-      root:Destroy()
     end
     handle.setShape(definition.shape or "square")
     local allowed = context.options.miniAllowed
@@ -439,6 +438,8 @@ function Mini.install(context)
     handle.setVisible(definition.visible ~= false)
     scope.connect(root.Destroying, function()
       release(nil)
+      -- The instance is already being destroyed by Roblox or its parent.
+      scope.forget(root)
       scope.destroy()
     end)
     return handle

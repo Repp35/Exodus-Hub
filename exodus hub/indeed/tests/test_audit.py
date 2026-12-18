@@ -157,6 +157,25 @@ rejected("API mutation",function() view.run=function() end end)
             result=subprocess.run([binary,str(path)],capture_output=True,text=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    def test_ui_contract_validator_rejects_invalid_references(self):
+        binary=self.binary('LUAU_BIN','luau')
+        source=(ROOT/'ui/navigation/pages.luau').read_text()
+        script='local pages=(function()\n'+source+'\nend)()\n'+"""
+local components={button=function() end,toggle=function() end}
+local function rejected(componentsList, expected)
+ local definition={{id="sample",title="Sample",sections={{components=componentsList}}}}
+ local ok,reason=pcall(pages.validate,definition,components)
+ assert(not ok and tostring(reason):find(expected,1,true),"Invalid UI declaration was not rejected: "..tostring(reason))
+end
+rejected({{kind="button",action="same"},{kind="button",key="shortcut",action="same"}},"Duplicate UI key/action")
+rejected({{kind="toggle",key="child",parentKey="missing"}},"Missing, cyclic or cross-block parent")
+rejected({{kind="unknown",key="feature"}},"Unknown UI component")
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'ui_contract.luau';path.write_text(script)
+            result=subprocess.run([binary,str(path)],capture_output=True,text=True,timeout=30)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+
     def test_generated_runtime_integrity_and_syntax(self):
         runtime=json.loads((ROOT/'dist/runtime.json').read_text())
         index=json.loads((ROOT/'dist/index.json').read_text())

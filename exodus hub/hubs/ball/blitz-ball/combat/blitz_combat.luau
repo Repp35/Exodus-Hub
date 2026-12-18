@@ -136,7 +136,8 @@ local function watch(lifetime, player)
     end
     local clash = s and inClash(s) or false
     local gap = rate.gap(settings.rateMode, settings.cps, settings.cpf, settings.ms, T, clash, frameDuration)
-    local validRound = s and s.active and table.find(s.players or {}, uid) and t - s.t <= 0.45 and not (s.serveAt and t < s.serveAt)
+    local inRoster = s and type(s.players) == "table" and table.find(s.players, uid) ~= nil
+    local validRound = s and s.active and inRoster and t - s.t <= 0.45 and not (s.serveAt and t < s.serveAt)
     local autoActive = validRound and not settings.Spam and not dynamicActive and settings.AutoSpam and clash and gap ~= math.huge or false
     local reason = settings.Spam and "manual spam priority"
       or not validRound and "waiting for an active round"
@@ -158,7 +159,7 @@ local function watch(lifetime, player)
       press(t, gap, "Spam")
       return
     end
-    if not s or not s.active or not table.find(s.players or {}, uid) or t - s.t > 0.45 then
+    if not s or not s.active or not inRoster or t - s.t > 0.45 then
       return
     end
     if s.serveAt and t < s.serveAt then
@@ -173,15 +174,15 @@ local function watch(lifetime, player)
       press(t, gap, "Auto Spam")
       return
     end
-    if not settings.AP or s.target ~= uid or s.clashTrailing == uid then
+    if not settings.AP or s.target ~= uid or s.clashTrailing == uid or not finite(s.s) then
       return
     end
     local key = legKey(s)
     if attempted == key and t < armUntil then
       return
     end
-    local gap = clash and 1 / 40 or T.InputMinGap
-    if t - input.lastPress() < gap then
+    local parryGap = clash and 1 / 40 or T.InputMinGap
+    if t - input.lastPress() < parryGap then
       return
     end
     local cooldown = clash and 0 or (player:GetAttribute("BlockCooldownEndsAt") or 0)
@@ -202,7 +203,7 @@ local function watch(lifetime, player)
     end
     local dynamic = math.clamp(s.s / T.ClashMaxSpeed, 0, 1) * 0.09
     local lead = math.clamp(ping * 2 + jitter * 2 + 3 * T.Step + dynamic, 0.065, 0.28)
-    if predict(s, me, t, lead) and press(t, gap, "AP") then
+    if predict(s, me, t, lead) and press(t, parryGap, "AP") then
       attempted, armUntil = key, math.max(t, ready) + T.DeflectDuration
     end
   end

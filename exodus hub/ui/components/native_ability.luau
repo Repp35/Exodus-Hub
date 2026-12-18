@@ -53,7 +53,7 @@ local function create(scope, ability, options)
   end
   local button, image = counterpart(sourceButton), counterpart(sourceImage)
   if not button or not image then
-    clone:Destroy()
+    scope.remove(clone)
     return nil
   end
   local references, replacements = {}, {}
@@ -159,6 +159,10 @@ local function create(scope, ability, options)
     end
   end
   function handle.destroy() scope.destroy() end
+  scope.connect(clone.Destroying, function()
+    scope.forget(clone)
+    scope.destroy()
+  end)
   return handle
 end
 function Ability.create(ability, options)
@@ -197,6 +201,10 @@ function Ability.createStateIndicator(button)
     end
   end
   function handle.destroy() scope.destroy() end
+  scope.connect(label.Destroying, function()
+    scope.forget(label)
+    scope.destroy()
+  end)
   handle.setState(false)
   return handle
 end

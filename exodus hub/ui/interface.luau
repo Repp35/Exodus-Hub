@@ -49,6 +49,8 @@ local function mountContent(options, preview, scope)
   local hubUI = table.clone(options.definition)
   hubUI.pages = deps.Localization.localize(hubUI.pages)
   hubUI.miniBalls = deps.Localization.localize(hubUI.miniBalls)
+  -- Reject invalid page declarations before creating floating controls.
+  deps.UIPages.validate(hubUI.pages, context.kit.Components)
   context.hasConditions = options.conditionsEnabled ~= false
   context.inputDefinition = hubUI.input or {}
   context.abilityKeys = hubUI.abilityKeys or {}
@@ -497,7 +499,7 @@ ExodusUI.__contract = {
     InputMode = { "get" },
     Markers = { "label", "billboard", "highlight", "destroy" },
     UIKit = { "create" },
-    UIPages = { "create" },
+    UIPages = { "create", "validate" },
     Commands = { "create" },
     Runtime = { "scope", "motion", "isVisible", "mountLayer", "every" },
     Appearance = { "notification", "updateNotification" },
