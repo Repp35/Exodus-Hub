@@ -6,6 +6,7 @@
 export type ModuleEntry = { name: string, path: string, hash: string? }
 export type HubProfile = {
   id: string,
+  category: string?,
   title: string,
   version: string?,
   developers: { string }?,
@@ -211,8 +212,10 @@ function Registry.resolve(
   return profile, nil
 end
 function Registry.manifest(common: { ModuleEntry }, profile: HubProfile): { ModuleEntry }
+  local category = profile.category
+  assert(category == nil or type(category) == "string" and category:match("^[a-z0-9][a-z0-9%-]*$"), "Invalid hub category")
+  local root = "hubs/" .. (category and category .. "/" or "") .. profile.id .. "/"
   for _, entry in ipairs(profile.modules or {}) do
-    local root = "hubs/" .. profile.id .. "/"
     assert(entry.path:sub(1, #root) == root, "Game module belongs to another integration")
   end
   return Registry.merge(common, profile.modules)

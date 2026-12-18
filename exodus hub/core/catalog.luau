@@ -13,7 +13,7 @@ return {
   { name = "hubapi", path = "core/integration/api.luau", hash = "60b43d92856de04029eb5d37bae4adedb5f22372f107b4d2c73c7cad01add42a" },
   { name = "gamecontext", path = "core/integration/context.luau", hash = "c51938051463f249a2a838450fba4868023b78cc7935fa16d29567d93f54c440" },
   { name = "runtime", path = "core/integration/runtime.luau", hash = "9cca2fdf0a8e1cf2f3a6df6567577055754fe9fb93a1ccc633e8ad8521c26da4" },
-  { name = "gamescope", path = "core/integration/scope.luau", hash = "b7e7542096c8cf0d502d360985658f6d480d2666f03075a8974797a50f7c3164" },
+  { name = "gamescope", path = "core/integration/scope.luau", hash = "2d23fb9c8d64bdf19e653d89f6eef4aad7cfab924dd8d9555ce0db51e87148cb" },
   { name = "uiactions", path = "core/presentation/actions.luau", hash = "05107f69b71a4a78de0326c47658635de203d94e6a6a4a7a3938c0873f6f89b0" },
   { name = "pageinformation", path = "core/presentation/pages/information.luau", hash = "c454bcd1cba6f733041db0eeffbf4c666eb024d3a6620576eebfcb63c7f740a9" },
   { name = "pagesettings", path = "core/presentation/pages/settings.luau", hash = "5059326f53fd22325a8feeb5700c31dba7fdf70f0f20d54f4876dbcd2d7904bf" },

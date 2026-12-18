@@ -80,7 +80,7 @@ end
 function GameScope.setup() return true end
 function GameScope.create(loaded, profile, bindings)
   local owned, keys, protected, legacy, views = {}, {}, {}, {}, {}
-  local root = "hubs/" .. profile.id .. "/"
+  local root = "hubs/" .. (profile.category and profile.category .. "/" or "") .. profile.id .. "/"
   for name, module in pairs(loaded) do
     local path = loaded.permissions.getPath(name)
     owned[name] = path ~= nil and path:sub(1, #root) == root

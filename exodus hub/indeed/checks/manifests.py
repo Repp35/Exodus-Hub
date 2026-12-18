@@ -1,15 +1,22 @@
 from pathlib import Path
-import json
 import re
+import sys
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'indeed/tools'))
+from build_hub_catalog import discover
 PATTERN = r'\{\s*name\s*=\s*"(\w+)",\s*path\s*=\s*"([^"]+)"(?:,\s*hash\s*=\s*"[a-f0-9]+")?\s*\}'
 def common(): return re.findall(PATTERN, (ROOT / 'core/catalog.luau').read_text())
-def hub_entries(folder):
-    return [(path.stem.replace("_", ""), path.relative_to(ROOT).as_posix()) for path in sorted((ROOT / 'hubs' / folder).rglob('*.luau')) if 'indeed' not in path.relative_to(ROOT).parts]
+def hub_profiles():
+    return {profile['id']: profile for profile in discover(ROOT)}
+
+def hub_entries(profile):
+    return [(entry['name'], entry['path']) for entry in profile['modules']]
+
 def all_entries():
-    return common() + [entry for info in sorted((ROOT / 'hubs').glob('*/hub.json')) for entry in hub_entries(info.parent.name)]
+    return common() + [entry for profile in hub_profiles().values() for entry in hub_entries(profile)]
+
 def manifest(universal=True, hub_id="universal"):
-    return list(dict(common() + ([] if universal else hub_entries(hub_id))).items())
+    return list(dict(common() + ([] if universal else hub_entries(hub_profiles()[hub_id]))).items())
 
 def source_for(name, path):
     source = (ROOT / path).read_text()

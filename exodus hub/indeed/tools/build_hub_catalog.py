@@ -28,9 +28,18 @@ def shared(root=ROOT):
 def discover(root=ROOT):
     profiles, ids, places, universes = [], set(), set(), set()
     reserved = {entry["name"] for entry in shared(root)}
-    for info in sorted((root / 'hubs').glob('*/hub.json')):
+    hubs = root / 'hubs'
+    for info in sorted(hubs.rglob('hub.json')):
+        folders = info.parent.relative_to(hubs).parts
+        if len(folders) not in (1, 2):
+            raise ValueError(f'{info}: use hubs/<game> or hubs/<category>/<game>')
+        category = folders[0] if len(folders) == 2 else None
+        if category and not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', category):
+            raise ValueError(f'{info}: invalid category folder')
+        if category and (hubs / category / 'hub.json').exists():
+            raise ValueError(f'{info}: category cannot also be a game')
         profile = json.loads(info.read_text())
-        forbidden = {'permissions', 'checkPermissions', 'permissionPolicy', 'dataFolder'} & profile.keys()
+        forbidden = {'permissions', 'checkPermissions', 'permissionPolicy', 'dataFolder', 'category'} & profile.keys()
         if forbidden: raise ValueError(f'{info}: host-owned fields: {sorted(forbidden)}')
         ident = profile.get('id', info.parent.name)
         if ident != info.parent.name or not re.fullmatch(r'[a-z0-9-]+', ident) or ident == 'universal' or ident in ids:
@@ -61,6 +70,8 @@ def discover(root=ROOT):
                 raise ValueError(f'{path}: module contract required')
             seen.add(name)
             modules.append({'name': name, 'path': path.relative_to(root).as_posix(), 'hash': hashlib.sha256(path.read_bytes()).hexdigest()})
+        if category:
+            profile['category'] = category
         profiles.append({**profile, 'id': ident, 'author': profile.get('author', DEFAULT_AUTHOR),
                          'notification': profile.get('notification', f"Exodus Hub · {profile['title']} carregado."), 'modules': modules})
     return profiles
@@ -85,10 +96,10 @@ def fingerprint(value):
 def scope_revisions(sources, profiles):
     common = {path: source for path, source in sources.items()
               if not path.startswith('hubs/') or path in ('hubs/access.luau', 'hubs/registry.luau')}
-    routing = [{key: value for key, value in profile.items() if key in ('id', 'placeIds', 'universeIds', 'fingerprint')} for profile in profiles]
+    routing = [{key: value for key, value in profile.items() if key in ('id', 'category', 'placeIds', 'universeIds', 'fingerprint')} for profile in profiles]
     games = {'universal': fingerprint({})}
     for profile in profiles:
-        owned = {path: source for path, source in sources.items() if path.startswith('hubs/' + profile['id'] + '/')}
+        owned = {entry['path']: sources[entry['path']] for entry in profile['modules']}
         games[profile['id']] = fingerprint({'sources': owned, 'profile': profile})
     return {'shared': fingerprint({'sources': common, 'routing': routing}), 'games': games}
 

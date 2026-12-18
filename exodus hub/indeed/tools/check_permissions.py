@@ -7,10 +7,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'indeed/checks'))
 from runtime_api import smoke
+from manifests import hub_profiles
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    profiles = ['universal'] + [p.parent.name for p in sorted((ROOT / 'hubs').glob('*/hub.json'))]
+    profiles = ['universal'] + list(hub_profiles())
     parser.add_argument('--hub', default='all', choices=['all', *profiles])
     args = parser.parse_args()
     binary = os.environ.get('LUAU_BIN') or shutil.which('luau')

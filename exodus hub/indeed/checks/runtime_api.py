@@ -3,15 +3,14 @@ from pathlib import Path
 import json
 import subprocess
 import tempfile
-from manifests import manifest, ROOT
+from manifests import common, hub_entries, hub_profiles, ROOT
 
 
 def smoke(binary, universal=True, hub_id=None):
     ident = hub_id or 'universal'
-    entries = manifest(ident == 'universal', ident)
-    fixture = (Path(__file__).with_name('engine_api.luau')).read_text()
-    profile_path = ROOT/'hubs'/ident/'hub.json'
-    profile = json.loads(profile_path.read_text()) if profile_path.exists() else {'id': ident}
+    profile = {'id': ident} if ident == 'universal' else hub_profiles()[ident]
+    entries = common() + ([] if ident == 'universal' else hub_entries(profile))
+    fixture = Path(__file__).with_name('engine_api.luau').read_text()
     def literal(value):
         if isinstance(value, dict): return '{'+','.join('['+json.dumps(k)+']='+literal(v) for k,v in value.items())+'}'
         if isinstance(value, list): return '{'+','.join(map(literal,value))+'}'

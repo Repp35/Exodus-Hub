@@ -4,7 +4,7 @@ from pathlib import Path
 import json
 import re
 from minify import ast, walk, position
-from manifests import common, hub_entries, source_for, ROOT
+from manifests import common, hub_entries, hub_profiles, source_for, ROOT
 
 
 def local_key(node):
@@ -253,7 +253,8 @@ def audit_models(models):
 
 
 def profiles():
-    return [('universal', common())] + [(p.parent.name, common() + hub_entries(p.parent.name)) for p in sorted((ROOT/'hubs').glob('*/hub.json'))]
+    shared = common()
+    return [('universal', shared)] + [(ident, shared + hub_entries(profile)) for ident, profile in hub_profiles().items()]
 
 
 def audit():

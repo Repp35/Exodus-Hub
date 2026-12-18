@@ -16,6 +16,7 @@ sys.path.insert(0,str(CHECKS))
 from audit import audit, audit_models, load_model
 from minify import ast, walk, minify, normalized
 from runtime_api import smoke
+from manifests import hub_profiles
 from ui_boundary import violations
 
 BUILTINS=set(('assert collectgarbage error getfenv getmetatable ipairs loadstring newproxy next pairs pcall print rawequal rawget rawlen rawset require select setfenv setmetatable tonumber tostring type typeof unpack xpcall _G _VERSION bit32 buffer coroutine debug math os string table task utf8 vector gcinfo').split())
@@ -41,7 +42,7 @@ class StructuralAudit(unittest.TestCase):
 
     def test_dependency_contracts_permissions_and_graphs(self):
         binary=self.binary('LUAU_BIN','luau')
-        profiles=['universal']+[p.parent.name for p in sorted((ROOT/'hubs').glob('*/hub.json'))]
+        profiles=['universal']+list(hub_profiles())
         for ident in profiles:
             with self.subTest(integration=ident): smoke(binary,hub_id=ident)
 
