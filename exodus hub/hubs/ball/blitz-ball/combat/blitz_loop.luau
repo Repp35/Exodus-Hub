@@ -71,8 +71,8 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
       return
     end
     if spam.isActive() then
-      if spam.isAnticipated() then
-        -- Before the native clash flag, the client accepts a normal defense only.
+      if spam.isObserved() then
+        -- React to the observed pair with a normal block until native clash inputs are available.
         ap.step(t, s, me, false, press, true)
       else
         press(t, gap, "Auto Spam")

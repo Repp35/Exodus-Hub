@@ -1,5 +1,5 @@
 --!optimize 2
--- Anticipate a clash from the same pair/range cues as RallyClient; keep native confirmation as a strong signal, not a permanent latch.
+-- React to the observed ball, pair and range; the native clash flag is one signal, not the whole state.
 local Spam = {}
 function Spam.setup() return true end
 
@@ -24,11 +24,11 @@ function Spam.create(status, T, Rules, uid)
     local speed = s and finite(s.s) and math.max(s.s, 0) or 0
     local minimum = math.clamp(speed * (T.ClashMinLegTime or 0.035) * 0.1, 0.45, 3)
     local maximum = math.min(T.ClashDistance, speed * T.ClashTimeout * 0.5 + T.BodyRadius + T.BallRadius)
-    -- These soft limits only arm a pre-clash defense. A real native clash overrides them.
-    local inPredictiveRange = distance and distance >= minimum and distance <= math.max(minimum, maximum)
+    -- Speed-dependent range filters the current pair before the native clash flag arrives; a confirmed clash overrides it.
+    local inObservedRange = distance and distance >= minimum and distance <= math.max(minimum, maximum)
     status.autoDistance, status.autoRangeMin, status.autoRangeMax = distance, minimum, maximum
     local nativePairRange = s and vec(s.aim) and vec(s.otherAim) and Rules.inClashRange(s.aim, s.otherAim)
-    local anticipated = not native and involved and s.hitter == s.other and nativePairRange and inPredictiveRange
+    local observed = not native and involved and s.hitter == s.other and nativePairRange and inObservedRange
 
     if native and key ~= pair then
       pair, outsideSamples, lastSample = key, 0, nil
@@ -69,15 +69,15 @@ function Spam.create(status, T, Rules, uid)
       reason = "outside clash range"
     elseif native and s.target ~= uid and finite(s.launched) and t - s.launched > T.ClashTimeout + 0.1 then
       reason = "return timed out"
-    elseif not native and not anticipated then
-      reason = status.autoActive and "clash no longer predicted" or "waiting for clash"
+    elseif not native and not observed then
+      reason = status.autoActive and "pair or ball path changed" or "waiting for clash"
     elseif not gates.rateAvailable then
       reason = "rate disabled"
     else
-      reason = native and "clash" or "anticipated clash"
+      reason = native and "clash" or "pair in clash range"
     end
 
-    local active = reason == "clash" or reason == "anticipated clash"
+    local active = reason == "clash" or reason == "pair in clash range"
     if status.autoActive ~= active then
       if active then
         status.lastActivation = reason
@@ -89,10 +89,12 @@ function Spam.create(status, T, Rules, uid)
     end
     if not active then
       status.autoInputGate = nil
+    elseif reason == "pair in clash range" then
+      status.autoInputGate = "native normal block"
     end
     status.autoGate = reason
-    status.autoAnticipated = reason == "anticipated clash"
-    if not native and not anticipated then
+    status.autoObserved = reason == "pair in clash range"
+    if not native and not observed then
       pair = nil
     end
     return active
@@ -103,12 +105,12 @@ function Spam.create(status, T, Rules, uid)
       status.lastDeactivation = reason
     end
     pair, lastSample, outsideSamples = nil, nil, 0
-    status.autoActive, status.autoAnticipated = false, false
+    status.autoActive, status.autoObserved = false, false
     status.autoDistance, status.autoRangeMin, status.autoRangeMax = nil, nil, nil
     status.autoGate, status.autoInputGate = reason, nil
   end
   function controller.isActive() return status.autoActive == true end
-  function controller.isAnticipated() return status.autoAnticipated == true end
+  function controller.isObserved() return status.autoObserved == true end
   return controller
 end
 Spam.__contract = { provides = { "setup", "create" }, requires = {} }
