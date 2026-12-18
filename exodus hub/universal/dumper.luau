@@ -545,18 +545,44 @@ end
 -- using one fixed pace that is slow for large games and rude for small ones.
 local function makePlan(instances, scripts)
   local scale = math.max(instances, scripts * 4)
-  local concurrency = math.clamp(math.floor(math.sqrt(math.max(scripts, 1)) * 2.5), 12, 128)
-  if scripts > 5000 then
-    concurrency = 192
-  elseif scripts > 2000 then
-    concurrency = math.max(concurrency, 128)
+  -- Workers grow with the amount of work: 500 scripts do not need a huge
+  -- pool (scheduling would cost more than it saves), 40k instances do.
+  local concurrency
+  if scripts <= 500 then
+    concurrency = 16
+  elseif scripts <= 2000 then
+    concurrency = 48
+  elseif scripts <= 5000 then
+    concurrency = 128
+  else
+    concurrency = 256
   end
+  local structureWorkers
+  if instances <= 1000 then
+    structureWorkers = 4
+  elseif instances <= 6000 then
+    structureWorkers = 16
+  elseif instances <= 20000 then
+    structureWorkers = 32
+  else
+    structureWorkers = 64
+  end
+  -- Batch = items claimed and processed in one go between checkpoints.
+  -- Sized so the whole job is a few hundred batches at any scale: small
+  -- games get small batches, large games swallow thousands at a time.
+  local batch = math.clamp(math.ceil(instances / 100), 32, 2048)
+  local scriptBatch = math.clamp(math.ceil(scripts / 200), 2, 64)
   return {
     concurrency = concurrency,
-    frameBudget = scale > 60000 and 0.014 or scale > 20000 and 0.01 or scale > 6000 and 0.007 or 0.004,
-    checkEvery = scale > 60000 and 1024 or scale > 20000 and 512 or scale > 6000 and 256 or 128,
-    progressEvery = math.clamp(math.floor(math.max(scripts, instances) / 100), 10, 500),
-    flushBytes = scale > 20000 and 1048576 or scale > 6000 and 524288 or 262144,
+    structureWorkers = structureWorkers,
+    batch = batch,
+    scriptBatch = scriptBatch,
+    -- Work budget between frame yields. Large dumps run long stretches
+    -- instead of spending most of the time waiting for the next frame.
+    frameBudget = scale > 60000 and 0.05 or scale > 20000 and 0.033 or scale > 6000 and 0.016 or scale > 1000 and 0.008 or 0.004,
+    checkEvery = batch,
+    progressEvery = batch,
+    flushBytes = scale > 20000 and 4194304 or scale > 6000 and 1048576 or 262144,
     maxNestedNodes = scale > 60000 and 30000 or 20000,
   }
 end
@@ -949,6 +975,8 @@ local function run(token)
   -- Discovery: every service the client has, every descendant, plus the
   -- executor views (nil instances, loaded modules, running scripts).
   local catalog, candidates, ids = {}, {}, {}
+  token.plan = makePlan(0, 0)
+  token.nextYield = os.clock()
   local observing = true
   local excludedCache = {}
   local function isExcluded(object)
@@ -995,6 +1023,9 @@ local function run(token)
       path = objectPath(object),
     }
     catalog[#catalog + 1], ids[object] = item, item.id
+    if #catalog % 2048 == 0 then
+      token.plan = makePlan(#catalog, #candidates)
+    end
     if token.suppressVisual then
       token.suppressVisual(object, item.class)
     end
@@ -1122,7 +1153,18 @@ local function run(token)
 
   token.plan = makePlan(#catalog, #candidates)
   token.nextYield = os.clock()
-  emit(callbacks, "onStatus", ("Found %d instances and %d scripts. Using %d workers..."):format(#catalog, #candidates, token.plan.concurrency))
+  emit(
+    callbacks,
+    "onStatus",
+    ("Found %d instances and %d scripts. Plan: %d script workers, %d structure workers, batches of %d/%d."):format(
+      #catalog,
+      #candidates,
+      token.plan.concurrency,
+      token.plan.structureWorkers,
+      token.plan.batch,
+      token.plan.scriptBatch
+    )
+  )
 
   -- Indexes shared by every organized output below.
   local children, classCounts = {}, {}
@@ -1260,7 +1302,7 @@ local function run(token)
   -- Complete structure: one JSON object per instance, plus a readable tree.
   emit(callbacks, "onStatus", ("Saving structure of %d instances..."):format(#catalog))
   local instancesStream = makeStream(token, save, appendFile, base .. "/index/instances.jsonl")
-  for index, item in ipairs(catalog) do
+  local function encodeRecord(item)
     local record = {
       id = item.id,
       parentId = item.parentId,
@@ -1278,50 +1320,112 @@ local function run(token)
     end
     local ok, encoded = pcall(function() return http:JSONEncode(record) end)
     if ok then
-      local written, reason = instancesStream.write(encoded .. "\n")
-      if not written then
+      return encoded
+    end
+    recordError("[STRUCTURE] " .. item.path .. ": " .. line(encoded))
+    return nil
+  end
+  -- Split the catalog into big chunks claimed by structure workers; the
+  -- writer flushes chunks in order as they land, so memory stays bounded
+  -- and the file order never changes.
+  local chunkSize = math.clamp(math.ceil(#catalog / (token.plan.structureWorkers * 8)), 256, 8192)
+  local chunkCount = math.max(1, math.ceil(#catalog / chunkSize))
+  local chunks, nextChunk, chunksDone = {}, 1, 0
+  local structureFailure = nil
+  for _ = 1, math.min(token.plan.structureWorkers, chunkCount) do
+    local worker = task.defer(function()
+      while not token.cancelled and not structureFailure do
+        local chunkIndex = nextChunk
+        nextChunk += 1
+        if chunkIndex > chunkCount then
+          break
+        end
+        local first = (chunkIndex - 1) * chunkSize + 1
+        local last = math.min(#catalog, first + chunkSize - 1)
+        local lines = {}
+        local ok, reason = xpcall(function()
+          for index = first, last do
+            local encoded = encodeRecord(catalog[index])
+            if encoded then
+              lines[#lines + 1] = encoded
+            end
+            if index % token.plan.batch == 0 then
+              checkpoint(token)
+            end
+          end
+        end, function(err) return tostring(err) end)
+        if ok then
+          chunks[chunkIndex] = table.concat(lines, "\n") .. (#lines > 0 and "\n" or "")
+        else
+          structureFailure = structureFailure or reason
+          chunks[chunkIndex] = ""
+        end
+        chunksDone += 1
+      end
+      token.workers[coroutine.running()] = nil
+    end)
+    token.workers[worker] = true
+  end
+  local written = 0
+  for chunkIndex = 1, chunkCount do
+    while chunks[chunkIndex] == nil and not token.cancelled do
+      task.wait(0.01)
+    end
+    if token.cancelled then
+      error("Dump canceled", 0)
+    end
+    local content = chunks[chunkIndex]
+    chunks[chunkIndex] = nil
+    if content ~= "" then
+      local okWrite, reason = instancesStream.write(content)
+      if not okWrite then
         error("Cannot save instances index: " .. tostring(reason), 0)
       end
-    else
-      recordError("[STRUCTURE] " .. item.path .. ": " .. line(encoded))
     end
-    if index % token.plan.progressEvery == 0 or index == #catalog then
-      emit(callbacks, "onProgress", index, #catalog, item.path)
-    end
-    checkpoint(token)
+    written = math.min(#catalog, chunkIndex * chunkSize)
+    emit(callbacks, "onProgress", written, #catalog)
+  end
+  if structureFailure then
+    error(structureFailure, 0)
   end
   local closedOk, closeReason = instancesStream.close()
   if not closedOk then
     error("Cannot save instances index: " .. tostring(closeReason), 0)
   end
-  local treeStream = token.saveTree and makeStream(token, save, appendFile, base .. "/index/tree.txt") or nil
-  local function writeTree(item, depth)
-    if not treeStream then
-      return
-    end
-    local indent = string.rep("  ", math.min(depth, 40))
-    treeStream.write(("%s%s [%s] #%d\n"):format(indent, item.name, item.class, item.id))
-    local siblings = children[item.id]
-    if siblings then
-      local sorted = table.clone(siblings)
-      table.sort(sorted, function(a, b)
+  if token.saveTree then
+    for _, siblings in pairs(children) do
+      table.sort(siblings, function(a, b)
         if a.name == b.name then
           return a.id < b.id
         end
         return a.name < b.name
       end)
-      for _, child in ipairs(sorted) do
-        writeTree(child, depth + 1)
+    end
+    local treeStream = makeStream(token, save, appendFile, base .. "/index/tree.txt")
+    local treeLines, treeCount = {}, 0
+    local function writeTree(item, depth)
+      treeLines[#treeLines + 1] = ("%s%s [%s] #%d"):format(string.rep("  ", math.min(depth, 40)), item.name, item.class, item.id)
+      treeCount += 1
+      if treeCount % token.plan.batch == 0 then
+        treeStream.write(table.concat(treeLines, "\n") .. "\n")
+        table.clear(treeLines)
         checkpoint(token)
       end
+      local siblings = children[item.id]
+      if siblings then
+        for _, child in ipairs(siblings) do
+          writeTree(child, depth + 1)
+        end
+      end
     end
-  end
-  for _, item in ipairs(catalog) do
-    if not item.parentId then
-      writeTree(item, 0)
+    for _, item in ipairs(catalog) do
+      if not item.parentId then
+        writeTree(item, 0)
+      end
     end
-  end
-  if treeStream then
+    if #treeLines > 0 then
+      treeStream.write(table.concat(treeLines, "\n") .. "\n")
+    end
     treeStream.close()
   end
   local classList = {}
@@ -1344,16 +1448,19 @@ local function run(token)
     for _ = 1, workers do
       local worker = task.defer(function()
         while not token.cancelled and not failure do
-          local index = nextIndex
-          nextIndex += 1
-          if index > total then
+          local first = nextIndex
+          nextIndex += token.plan.scriptBatch
+          if first > total then
             break
           end
-          local ok, reason = xpcall(function() process(index) end, function(err) return tostring(err) end)
-          completed += 1
-          if completed % token.plan.progressEvery == 0 or completed == total then
-            emit(callbacks, "onProgress", completed, total)
-          end
+          local last = math.min(total, first + token.plan.scriptBatch - 1)
+          local ok, reason = xpcall(function()
+            for index = first, last do
+              process(index)
+            end
+          end, function(err) return tostring(err) end)
+          completed += last - first + 1
+          emit(callbacks, "onProgress", math.min(completed, total), total)
           if not ok then
             failure = failure or reason
             break
@@ -1794,6 +1901,9 @@ local function run(token)
     decompileSeconds = token.decompileLocal and scriptSeconds or 0,
     extraction = token.decompileLocal and "decompiled_source" or "raw_bytecode",
     workers = token.plan.concurrency,
+    structureWorkers = token.plan.structureWorkers,
+    batch = token.plan.batch,
+    scriptBatch = token.plan.scriptBatch,
     options = {
       saveUI = token.saveUI,
       saveModels = token.saveModels,
