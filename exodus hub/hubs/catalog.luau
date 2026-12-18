@@ -24,11 +24,11 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Blitz Ball carregado.",
     modules = {
-      { name = "blitzap", path = "hubs/ball/blitz-ball/combat/blitz_ap.luau", hash = "229b322dcea860480d0356cbdf9cac55e6f00221096693a4f883e3598ac76c86" },
+      { name = "blitzap", path = "hubs/ball/blitz-ball/combat/blitz_ap.luau", hash = "3f09172587b5f22e448de154f85061e5265478fe3bd87f63054f8165568f6d9b" },
       {
         name = "blitzautospam",
         path = "hubs/ball/blitz-ball/combat/blitz_auto_spam.luau",
-        hash = "abeab7e48171d22699ca5e3ded19df7c473845689ff63141ad7f57d4cd3ad914",
+        hash = "647221dd9457ffdf7fdfc86efe1233f64862ec7157107b8876eb2d29fa74e1fe",
       },
       {
         name = "blitzcombat",
@@ -40,8 +40,8 @@ return {
         path = "hubs/ball/blitz-ball/combat/blitz_dynamic.luau",
         hash = "fc5f65dd8ea7229b5f48a11dc83bb3a2c25ce78cf3655e1feed1c635e64f6197",
       },
-      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "13b429a7f586844214fb592b05410b49c7018c4bd11f02393a780f014a97d42b" },
-      { name = "blitzrate", path = "hubs/ball/blitz-ball/combat/blitz_rate.luau", hash = "7ab88dd823b6cfa49767281ced296d1e447814992cffba8b93d6c25eb002aa04" },
+      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "e606d0d8af5d35ad10769bd2196c9cf08a41f9144f184bb4d49a5b4b40430f5e" },
+      { name = "blitzrate", path = "hubs/ball/blitz-ball/combat/blitz_rate.luau", hash = "dd5544a09f04db43cbaf930113cc31fc8dda4fe02ef2f97dda9346ca17eea935" },
       { name = "blitzstats", path = "hubs/ball/blitz-ball/combat/blitz_stats.luau", hash = "ea804397b661c99541ae429c83ab31ba092b1712e1a076ec79c10e6c37b5c355" },
       {
         name = "blitzaudio",
@@ -51,7 +51,7 @@ return {
       {
         name = "blitzinput",
         path = "hubs/ball/blitz-ball/game/native/blitz_input.luau",
-        hash = "d7415ff4924f6b0202eb26af42cc37e928ffbe38f15d4a01eccfa37806a2f5a9",
+        hash = "ae42343646029a23e7e7ef3b14ca1cfcf4f8322c0dbf9921ed334fe32f334e62",
       },
       {
         name = "blitznative",
@@ -66,7 +66,7 @@ return {
       {
         name = "blitzmatch",
         path = "hubs/ball/blitz-ball/game/state/blitz_match.luau",
-        hash = "47194ed29df3db2c91558be3af4172dba221f7c6253cd65c0687466dc420ae3f",
+        hash = "846087b519257b89c09da30bbc2766959505f05658440de11b52a47fd867c3e1",
       },
       {
         name = "blitzrespawn",
@@ -82,7 +82,7 @@ return {
       {
         name = "blitzprediction",
         path = "hubs/ball/blitz-ball/prediction/blitz_prediction.luau",
-        hash = "a0b6ef8f39f95af052713dd6fcff3a18c2c7d46f2385a64836bc00131ca90319",
+        hash = "50adc423f99d9174de38c78a4ac38f0571e53679ae3c8d25f12124d97abe2cb4",
       },
       {
         name = "blitztelemetry",
