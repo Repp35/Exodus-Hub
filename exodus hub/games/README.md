@@ -43,7 +43,10 @@ jogo em `core/registry.luau` (id + módulo) e rode a validação.
 
 ## A api que o jogo recebe
 
-`api.config.get/set/observe`, `api.notify`, `api.scope`, `api.character`,
+`api.config.get/set/observe`, `api.notify(title, body, opts)` (body é string
+ou `segments = { { text, color?, size?, bold?, transparency? }, ... }` para
+hierarquia de texto; `opts.channel = "corner" | "toast"`), `api.scope`,
+`api.character`,
 `api.scheduler`, `api.services`, `api.player`, `api.env.get("globalDoExecutor")`,
 `api.import(id)`, `api.ui` (capacidades prontas: markers, native ability/mouse
 lock, isInputCaptured) e `api.log`. Jogo não cria GUI — só declara. Componente

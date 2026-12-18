@@ -16,7 +16,7 @@ local function create(API)
     retryAfter = retryAfter or {}
     local now = os.clock()
     local nearest, nearestDistance, nearestPosition = nil, math.huge, nil
-    for _, coin in ipairs(container:GetChildren()) do
+    for _, coin in ipairs(coinService:GetCollectableParts(container)) do
       if
         coin:IsA("BasePart")
         and (retryAfter[coin] or 0) <= now

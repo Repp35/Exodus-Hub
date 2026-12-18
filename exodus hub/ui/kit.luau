@@ -1542,7 +1542,7 @@ function Kit.create(options)
         if not definition.silentShortcut then
           local message = tostring(Locale.translate(definition.title or definition.key or "Option"))
           if definition.kind == "toggle" or definition.kind == "checkbox" then
-            message ..= handle.getValue() and " On" or " Off"
+            message = { message .. " ", { text = handle.getValue() and "On" or "Off", bold = true } }
           end
           kit.notify(message, false, { category = "shortcut", topic = definition.action or definition.key })
         end

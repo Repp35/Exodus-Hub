@@ -857,7 +857,7 @@ local function onUnload()
 end
 
 return {
-  title = "Murder Mystery 2 / MMV",
+  title = "Murder Mystery",
   places = { 142823291, 115744583613781, 89259651049585, 131563127340874, 137173049886119, 127066479584274, 12928877533, 107863754821263 },
   universes = { 66654135, 7330597503 },
   fingerprint = fingerprint,

@@ -107,7 +107,7 @@ function Toggle.install(context)
       if commit(handle, definition, requested) then
         handle.setValue(kit.hasState(definition) and kit.getStateOf(definition) == true or requested)
         if definition.toast == true then
-          kit.notify(tostring(definition.title or definition.text or "Option") .. (handle.getValue() and " On" or " Off"))
+          kit.notify({ tostring(definition.title or definition.text or "Option") .. " ", { text = handle.getValue() and "On" or "Off", bold = true } })
         end
         return true
       end

@@ -31,8 +31,22 @@ local function create(API)
     return nil
   end
 
+  -- The 2026 dump has no MapID/CoinContainer evidence: the round map is a
+  -- Workspace model (e.g. Mansion2) beside RegularLobby. Accept the old
+  -- markers, or any other model holding spawns or tagged coins.
   local function isRoundMap(map)
-    return map ~= nil and map:IsA("Model") and (map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer") ~= nil)
+    if map == nil or not map:IsA("Model") or map.Name == "RegularLobby" or map.Name == "EffectLoader" or map.Name == "ServerStatus" then
+      return false
+    end
+    if map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer") ~= nil or map:FindFirstChild("Spawns") ~= nil then
+      return true
+    end
+    for _, coin in ipairs(services.CollectionService:GetTagged("CoinVisual")) do
+      if coin:IsDescendantOf(map) then
+        return true
+      end
+    end
+    return false
   end
 
   local function roundMap()
@@ -108,7 +122,9 @@ local function create(API)
     if container and not (container:IsA("Folder") or container:IsA("Model")) then
       container = nil
     end
-    return true, map, container
+    -- No CoinContainer (2026 dump): coins are CoinVisual-tagged parts in the
+    -- map, so the map itself is the container.
+    return true, map, container or map
   end
 
   function Match:Poll()

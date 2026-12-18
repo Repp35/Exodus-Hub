@@ -13,7 +13,7 @@ local Registry = {}
 Registry.games = {
   { id = "blitz-ball", title = "Blitz Ball", module = "games/ball/blitz-ball/init", fingerprint = true },
   { id = "phantom-ball", title = "Phantom Ball", module = "games/ball/phantom-ball/init" },
-  { id = "mm2", title = "Murder Mystery 2 / MMV", module = "games/mm2/init", fingerprint = true },
+  { id = "mm2", title = "Murder Mystery", module = "games/mm2/init", fingerprint = true },
   { id = "prison-life", title = "Prison Life", module = "games/prison-life" },
   { id = "mcpvp", title = "Kit PvP", module = "games/pvp/mcpvp/init" },
   { id = "upgrade-per-kill", title = "+1 Upgrade per Kill", module = "games/pvp/upgrade-per-kill/init" },

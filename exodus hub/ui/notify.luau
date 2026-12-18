@@ -8,8 +8,22 @@
 --   show(title, body, opts?) -> handle { id, dismiss(), update(body, kind?) } | false
 --     opts: channel = "corner" (default) | "toast", id, kind
 --     ("info"|"success"|"warning"|"critical"), duration (seconds | false =
---     manual), color, segments (rich text parts), important, category,
---     topic, force (skip policy)
+--     manual), color, segments, important, category, topic, force
+--     (skip policy)
+--   Text API (standard): body is a string, or segments = { part, ... }
+--     where part is a string or
+--     { text, color = Color3?, size = px?, bold = bool?,
+--       transparency = 0..1? }
+--     size is absolute TextSize px (clamped 8..24; channel defaults are
+--     corner 12, toast 11), so hierarchy reads the same in both channels:
+--       segments = {
+--         { text = "Exodus Hub\n", size = 10, bold = true,
+--           transparency = 0.25 },
+--         { text = "Murder Mystery", size = 13, bold = true },
+--       }
+--     Text is always escaped; measurement uses the largest part size so
+--     the card/bubble never cuts text. toast/persistent accept the same
+--     string-or-segments message.
 --   toast(message, important?, event?, duration?)  -- interaction balloon
 --   persistent(message, id?, kind?, duration?)     -- toast channel, by id
 --   clear(id) dismiss(id) clearManual() exitAll(onComplete?) destroy()
@@ -30,26 +44,47 @@ local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")
   text = text:gsub(">", "&gt;")
-  text = text:gsub("\"", "&quot;")
+  text = text:gsub('"', "&quot;")
   return text
 end
 
+-- Returns richText, plainText, isRich, largestPartSize (nil when no part
+-- declares a size, so channels keep their default).
 local function render(message)
   if type(message) ~= "table" then
-    return tostring(message or ""), tostring(message or ""), false
+    return tostring(message or ""), tostring(message or ""), false, nil
   end
-  local rich, plain = {}, {}
+  local rich, plain, largest = {}, {}, nil
   for _, part in ipairs(message) do
     local value = type(part) == "table" and tostring(part.text or "") or tostring(part)
     plain[#plain + 1] = value
     local text = escape(value)
-    if type(part) == "table" and typeof(part.color) == "Color3" then
-      local color = part.color
-      text = string.format("<font color=\"rgb(%d,%d,%d)\">%s</font>", math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255), text)
+    if type(part) == "table" then
+      local attrs = {}
+      if typeof(part.color) == "Color3" then
+        local color = part.color
+        attrs[#attrs + 1] = string.format('color="rgb(%d,%d,%d)"', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
+      end
+      local size = tonumber(part.size)
+      if size and size == size then
+        size = math.clamp(math.round(size), 8, 24)
+        largest = math.max(largest or 0, size)
+        attrs[#attrs + 1] = string.format('size="%d"', size)
+      end
+      local transparency = tonumber(part.transparency)
+      if transparency and transparency == transparency then
+        attrs[#attrs + 1] = string.format('transparency="%.2f"', math.clamp(transparency, 0, 1))
+      end
+      if #attrs > 0 then
+        text = "<font " .. table.concat(attrs, " ") .. ">" .. text .. "</font>"
+      end
+      if part.bold then
+        text = "<b>" .. text .. "</b>"
+      end
     end
     rich[#rich + 1] = text
   end
-  return table.concat(rich), table.concat(plain), true
+  return table.concat(rich), table.concat(plain), true, largest
 end
 
 local function durationOf(value, default)
@@ -159,15 +194,16 @@ function Notify.create(options)
   local function measure(card)
     local view = viewport()
     if card.channel == "toast" then
+      local textSize = math.max(11, card.textSize or 11)
       local maxWidth = math.max(24, math.min(280, view.X - 24))
-      local bounds = TextService:GetTextSize(card.plain, 11, Enum.Font.GothamMedium, Vector2.new(math.max(1, maxWidth - 20), 100000))
+      local bounds = TextService:GetTextSize(card.plain, textSize, Enum.Font.GothamMedium, Vector2.new(math.max(1, maxWidth - 20), 100000))
       local width = math.min(maxWidth, math.max(math.min(80, maxWidth), math.ceil(bounds.X) + 22))
-      bounds = TextService:GetTextSize(card.plain, 11, Enum.Font.GothamMedium, Vector2.new(math.max(1, width - 20), 100000))
+      bounds = TextService:GetTextSize(card.plain, textSize, Enum.Font.GothamMedium, Vector2.new(math.max(1, width - 20), 100000))
       local height = math.min(math.max(26, view.Y - 48), math.max(26, math.ceil(bounds.Y) + 14))
       return width, height
     end
     local width = math.max(1, math.min(286, view.X - 28))
-    local bounds = TextService:GetTextSize(card.plain, 12, Theme.FONT.body, Vector2.new(math.max(1, width - 30), 10000))
+    local bounds = TextService:GetTextSize(card.plain, math.max(12, card.textSize or 12), Theme.FONT.body, Vector2.new(math.max(1, width - 30), 10000))
     return width, math.clamp(bounds.Y + 42, 64, 108)
   end
 
@@ -397,10 +433,11 @@ function Notify.create(options)
     end
     sequence += 1
     local id = opts.id or (channel .. ":" .. sequence)
-    local text, plain, rich = render(opts.segments or body)
+    local text, plain, rich, textSize = render(opts.segments or body)
     local existing = cards[id]
     if existing and existing.channel == channel and not existing.exiting then
       existing.plain = plain
+      existing.textSize = textSize
       existing.bodyLabel.Text = text
       existing.bodyLabel.RichText = rich
       local titleLabel = existing.Root:FindFirstChild("Title")
@@ -444,6 +481,7 @@ function Notify.create(options)
     if not card then
       return false
     end
+    card.textSize = textSize
     card.id = id
     card.duration = durationOf(opts.duration, channel == "corner" and 5 or 2.5)
     card.manual = card.duration == false
@@ -468,8 +506,9 @@ function Notify.create(options)
         if cards[id] ~= card or card.exiting then
           return false
         end
-        local nextText, nextPlain, nextRich = render(nextBody)
+        local nextText, nextPlain, nextRich, nextSize = render(nextBody)
         card.plain = nextPlain
+        card.textSize = nextSize
         card.bodyLabel.Text = nextText
         card.bodyLabel.RichText = nextRich
         if nextKind and channel == "toast" then
@@ -486,7 +525,8 @@ function Notify.create(options)
 
   local function toast(message, important, event, duration)
     event = important and { category = "critical" } or event or { category = "interaction" }
-    local off = tostring(message):find(" Off", 1, true)
+    local _, plain = render(message)
+    local off = plain:find(" Off", 1, true)
     return show(nil, message, {
       channel = "toast",
       id = "toast",
@@ -498,7 +538,8 @@ function Notify.create(options)
   end
 
   local function persistent(message, id, kind, duration)
-    id = tostring(id or message):gsub("[^%w_%-]", "_")
+    local _, plain = render(message)
+    id = tostring(id or plain):gsub("[^%w_%-]", "_")
     return show(nil, message, {
       channel = "toast",
       id = id,

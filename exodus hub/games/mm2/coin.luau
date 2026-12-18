@@ -47,6 +47,14 @@ local function create(API)
         parts[#parts + 1] = instance
       end
     end
+    if #parts == 0 then
+      -- Coins may sit deeper in the map (tagged CoinVisual, no container).
+      for _, instance in ipairs(API.Roblox.CollectionService:GetTagged("CoinVisual")) do
+        if instance:IsA("BasePart") and self:IsCollectable(instance, container) then
+          parts[#parts + 1] = instance
+        end
+      end
+    end
     return parts
   end
 
