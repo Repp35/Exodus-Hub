@@ -623,6 +623,17 @@ local function runtimeRef()
   end
   return CONFIG.BRANCH or CONFIG.DEFAULT_BRANCH
 end
+local function resolveAPICommit(ref)
+  local url = "https://api.github.com/repos/" .. CONFIG.REPOSITORY_NAME .. "/commits/" .. HttpService:UrlEncode(ref)
+  local body = requestSingle(url, { ["Cache-Control"] = "no-cache", Pragma = "no-cache", Accept = "application/vnd.github+json" })
+  if body then
+    local ok, value = pcall(HttpService.JSONDecode, HttpService, body)
+    local commit = ok and type(value) == "table" and value.sha
+    if validRevision(commit) and #commit == 40 then
+      return commit
+    end
+  end
+end
 local function resolveCommit()
   local ref = runtimeRef()
   if #ref == 40 and validRevision(ref) then
@@ -634,8 +645,8 @@ local function resolveCommit()
   if validRevision(commit) and #commit == 40 then
     return commit
   end
-  -- Raw HTTP remains available when an executor blocks the public feed.
-  return ref
+  -- Resolve independently if the public feed is unavailable.
+  return resolveAPICommit(ref) or ref
 end
 local function runtimeURLs(ref, path)
   local suffix = CONFIG.REPOSITORY_NAME .. "@" .. ref .. "/" .. PROJECT_PATH .. path
@@ -663,7 +674,7 @@ local function readJSON(ref, path, expectedRevision)
           yieldWork()
           return value
         end
-        err = "Runtime recebido não corresponde ao índice atualizado"
+        err = "Runtime recebido não corresponde ao índice atualizado (esperado " .. tostring(expectedRevision) .. ", recebido " .. tostring(value.revision) .. ")"
       else
         err = "JSON de distribuição inválido"
       end
@@ -692,61 +703,124 @@ local function scopeRevision(scopes, id)
   end
   return sourceDigest(scopes.shared .. ":" .. id .. ":" .. scopes.games[id])
 end
+local function publishedIndex(ref)
+  local index, reason = readJSON(ref, CONFIG.INDEX_PATH)
+  if not index or index.version ~= 1 or not validRevision(index.revision) then
+    return nil, reason or "Índice do runtime inválido"
+  end
+  return index
+end
+local function publishedBundle(ref, index)
+  local bundle, reason = readJSON(ref, CONFIG.BUNDLE_PATH, index.revision)
+  if not bundle then
+    return nil, reason
+  end
+  if bundle.version ~= 1 or type(bundle.sources) ~= "table" then
+    return nil, "Runtime inválido"
+  end
+  for path, source in pairs(bundle.sources) do
+    if type(path) ~= "string" or type(source) ~= "string" then
+      return nil, "Fonte inválida no runtime"
+    end
+  end
+  for _, path in ipairs({ CONFIG.REGISTRY_PATH, CONFIG.ACCESS_PATH, CONFIG.CATALOG_PATH, CONFIG.MANIFEST_PATH, CONFIG.ENTRY_POINT }) do
+    if type(bundle.sources[path]) ~= "string" then
+      return nil, "Fonte ausente: " .. path
+    end
+  end
+  bundle.commit, bundle.checkedRevision = ref, index.revision
+  return bundle
+end
 local function fetchRuntime(cached)
-  -- Keep a rejected/prepared candidate too: polling must not download the same
-  -- archive repeatedly while the running session remains on its older bundle.
   if preparedBundle and preparedBundle.scopeVersion == 1 and preparedBundle.ref == runtimeRef() then
     cached = preparedBundle
   end
   local ref = runtimeRef()
   local immutable = validRevision(ref) and #ref == 40
-  if cached and cached.scopeVersion == 1 and immutable and cached.checkedCommit == ref and cached.ref == ref then
+  local cacheValid = cached and cached.scopeVersion == 1 and cached.ref == ref
+  if cacheValid and immutable and cached.checkedCommit == ref then
     return cached
   end
-  -- A mutable branch's fresh index decides the published version. The Atom feed
-  -- only supplies an immutable download URL; an old feed cannot freeze updates.
-  local commit, reason
+
+  local function sameScope(index)
+    if not cacheValid or not index then
+      return false
+    end
+    local revision = scopeRevision(index.scopes, cached.profileId)
+    if revision and revision == cached.revision then
+      cached.checkedRevision = index.revision
+      return true
+    end
+    return false
+  end
+
+  local reason, fallbackCommit, wantedIndex
   for attempt = 1, 2 do
-    local index, indexError = readJSON(ref, CONFIG.INDEX_PATH)
-    if not index or index.version ~= 1 or not validRevision(index.revision) then
-      return nil, indexError or "Índice do runtime inválido"
+    local index, indexError = publishedIndex(ref)
+    wantedIndex = index or wantedIndex
+    if sameScope(index) then
+      return cached
     end
-    if cached and cached.scopeVersion == 1 and cached.ref == ref then
-      local revision = scopeRevision(index.scopes, cached.profileId)
-      if revision and revision == cached.revision then
-        cached.checkedRevision = index.revision
-        return cached
-      end
+    local commit = immutable and ref or resolveCommit()
+    if commit ~= ref then
+      fallbackCommit = commit
     end
-    commit = commit or resolveCommit()
-    local bundle, bundleError = readJSON(commit, CONFIG.BUNDLE_PATH, index.revision)
-    if not bundle and commit ~= ref then
-      bundle, bundleError = readJSON(ref, CONFIG.BUNDLE_PATH, index.revision)
+
+    -- The branch index is a freshness hint, not an immutable download URL.
+    -- Prefer a package from the resolved commit that matches the branch index.
+    if index then
+      local bundle, bundleError = publishedBundle(commit, index)
+      if not bundle and commit ~= ref then
+        bundle, bundleError = publishedBundle(ref, index)
+      end
+      if bundle then
+        bundle.checkedCommit = immutable and ref or nil
+        return bundle
+      end
+      reason = bundleError
+    else
+      reason = indexError
     end
-    if bundle then
-      if bundle.version ~= 1 or type(bundle.sources) ~= "table" then
-        return nil, "Runtime inválido"
-      end
-      for path, source in pairs(bundle.sources) do
-        if type(path) ~= "string" or type(source) ~= "string" then
-          return nil, "Fonte inválida no runtime"
-        end
-      end
-      for _, path in ipairs({ CONFIG.REGISTRY_PATH, CONFIG.ACCESS_PATH, CONFIG.CATALOG_PATH, CONFIG.MANIFEST_PATH, CONFIG.ENTRY_POINT }) do
-        if type(bundle.sources[path]) ~= "string" then
-          return nil, "Fonte ausente: " .. path
-        end
-      end
-      bundle.commit, bundle.checkedCommit, bundle.checkedRevision = commit, immutable and ref or nil, index.revision
-      return bundle
-    end
-    reason = bundleError
-    -- Publication may advance between the index and archive requests. Refresh
-    -- their pair once instead of accepting an older archive as the latest.
     if immutable or attempt == 2 then
       break
     end
-    commit = nil
+  end
+
+  -- Branch URLs and the Atom feed may be cached independently. If their
+  -- revisions disagree, use the index and runtime from one immutable commit;
+  -- never accept an archive against an unrelated index. Keep a running
+  -- session on its verified package rather than downgrade it on a stale feed.
+  if not immutable then
+    local freshCommit = resolveAPICommit(ref)
+    if freshCommit and freshCommit ~= fallbackCommit then
+      local index = publishedIndex(freshCommit)
+      if index and (not wantedIndex or index.revision == wantedIndex.revision) then
+        if sameScope(index) then
+          return cached
+        end
+        local bundle, bundleError = publishedBundle(freshCommit, index)
+        if bundle then
+          return bundle
+        end
+        reason = bundleError or reason
+      end
+      fallbackCommit = freshCommit
+    end
+    if cacheValid then
+      return cached
+    end
+  end
+  if fallbackCommit then
+    local index, indexError = publishedIndex(fallbackCommit)
+    if index then
+      local bundle, bundleError = publishedBundle(fallbackCommit, index)
+      if bundle then
+        return bundle
+      end
+      reason = bundleError or reason
+    else
+      reason = indexError or reason
+    end
   end
   return nil, reason
 end
