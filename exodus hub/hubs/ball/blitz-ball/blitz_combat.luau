@@ -101,7 +101,9 @@ local function watch(lifetime, player)
     end
   end
   local function resolveBackend(t)
-    if t < backendAt and backend and (not backendAction or backendAction.Parent) then return backend end
+    if t < backendAt and backend and (not backendAction or backendAction.Parent) then
+      return backend
+    end
     backendAt = t + 0.5
     backend, backendAction = nil, nil
     local ctx = player:FindFirstChild("BlitzBlock")
@@ -114,7 +116,9 @@ local function watch(lifetime, player)
           if good and type(fn) == "function" then
             backendAction = action
             backend = function()
-              if not ctx.Parent or not ctx.Enabled then return false end
+              if not ctx.Parent or not ctx.Enabled then
+                return false
+              end
               fn()
               return true
             end
@@ -126,7 +130,9 @@ local function watch(lifetime, player)
     if virtual then
       backend = function()
         local key = getBlockKey()
-        if not key or UIS:IsKeyDown(key) then return false end
+        if not key or UIS:IsKeyDown(key) then
+          return false
+        end
         virtual:SendKeyEvent(true, key, false, game)
         virtual:SendKeyEvent(false, key, false, game)
         return true
@@ -218,7 +224,9 @@ local function watch(lifetime, player)
   end
   local function press(t, gap, _mode)
     local missReady = player:GetAttribute("BlockMissCooldownEndsAt") or 0
-    if t - lastPress + 1e-5 < gap or t + T.DeflectInputBuffer < missReady or UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then return false end
+    if t - lastPress + 1e-5 < gap or t + T.DeflectInputBuffer < missReady or UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then
+      return false
+    end
     if settings.ClickFX then
       local ok, sent = pcall(tapBlock, t)
       if ok and sent then
@@ -227,11 +235,15 @@ local function watch(lifetime, player)
       end
     end
     local fn = resolveBackend(t)
-    if not fn then return false end
+    if not fn then
+      return false
+    end
     local ok, sent = pcall(fn)
     if not ok or not sent then
       if not ok then
-        if backendAction then callbackRetry = t + 5 end
+        if backendAction then
+          callbackRetry = t + 5
+        end
         backend, backendAt = nil, t
       end
       return false
@@ -330,8 +342,12 @@ local function watch(lifetime, player)
   end
   local function tick()
     local t, me, s = now(), living(), snapshot
-    if not me or not s or not s.active or not table.find(s.players or {}, uid) or t - s.t > 0.45 then return end
-    if s.serveAt and t < s.serveAt then return end
+    if not me or not s or not s.active or not table.find(s.players or {}, uid) or t - s.t > 0.45 then
+      return
+    end
+    if s.serveAt and t < s.serveAt then
+      return
+    end
     local clash = inClash(s)
     if settings.Spam then
       press(t, SPAM_GAP, "Spam")
@@ -341,15 +357,25 @@ local function watch(lifetime, player)
       press(t, SPAM_GAP, "Auto Spam")
       return
     end
-    if not settings.AP or s.target ~= uid or s.clashTrailing == uid then return end
+    if not settings.AP or s.target ~= uid or s.clashTrailing == uid then
+      return
+    end
     local key = legKey(s)
-    if attempted == key and t < armUntil then return end
+    if attempted == key and t < armUntil then
+      return
+    end
     local gap = clash and SPAM_GAP or T.InputMinGap
-    if t - lastPress < gap then return end
+    if t - lastPress < gap then
+      return
+    end
     local cooldown = clash and 0 or (player:GetAttribute("BlockCooldownEndsAt") or 0)
     local ready = math.max(nextReady, s.targetReady or 0, cooldown, player:GetAttribute("BlockMissCooldownEndsAt") or 0)
-    if t + (clash and T.ClashInputBuffer or T.DeflectInputBuffer) < ready then return end
-    if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then return end
+    if t + (clash and T.ClashInputBuffer or T.DeflectInputBuffer) < ready then
+      return
+    end
+    if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then
+      return
+    end
     if t >= pingAt then
       pingAt = t + 0.5
       local ok, value = pcall(player.GetNetworkPing, player)
