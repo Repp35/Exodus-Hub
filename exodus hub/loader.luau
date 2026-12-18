@@ -275,7 +275,7 @@ local function yieldWork()
 end
 
 local function makeImport(bundle)
-  local cache, loading = {}, {}
+  local cache, loading = {}, { stack = {} }
   local importModule
   importModule = function(id)
     if cache[id] ~= nil then
@@ -291,7 +291,6 @@ local function makeImport(bundle)
       setfenvFn(chunk, env)
     end
     loading[id] = true
-    loading.stack = loading.stack or {}
     loading.stack[#loading.stack + 1] = id
     local ok, module = xpcall(chunk, function(err)
       return debug.traceback(tostring(err), 2)
@@ -469,7 +468,7 @@ function Loader.start()
     return false
   end
   starting = true
-  local ok, newSession, err, retryAfter = xpcall(function()
+  local ok, newSession, err, retryAfter, retryable = xpcall(function()
     local index, indexError, retry = fetchIndex()
     if not index then
       -- Offline/rate-limited with a cached bundle: run what we have.
@@ -477,14 +476,14 @@ function Loader.start()
         warnLine("Índice indisponível (" .. tostring(indexError) .. "); usando runtime em cache.")
         return startWithBundle(cachedBundle, "restart")
       end
-      return nil, indexError, retry
+      return nil, indexError, retry, true
     end
     local bundle = cachedBundle and cachedBundle.revision == index.revision and cachedBundle or nil
     if not bundle then
       local bundleError
       bundle, bundleError, retry = fetchBundle(index.revision)
       if not bundle then
-        return nil, bundleError, retry
+        return nil, bundleError, retry, true
       end
     end
     return startWithBundle(bundle, "restart")
@@ -498,6 +497,11 @@ function Loader.start()
     return true
   end
   local reason = ok and err or newSession
+  -- Only network/fetch failures retry: a code error will not fix itself.
+  if not (ok and retryable) then
+    errorToast("Falha ao carregar: " .. tostring(reason):match("[^\n]+"))
+    return false
+  end
   retryCount += 1
   if retryCount > CONFIG.MAX_START_RETRIES then
     errorToast("Falha ao carregar: " .. tostring(reason):match("[^\n]+"))
