@@ -88,7 +88,7 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
         end
       end
       pos, direction, speed, sim, previousAim = newPos, newDir, newSpeed, when, aim
-      if when >= t and when >= release and when <= finish and Flight.canDeflect(pos, direction, speed, aim, when, nil, reach) then
+      if when >= t and when <= finish and Flight.canDeflect(pos, direction, speed, aim, when, nil, reach) then
         return true, when
       end
     end
