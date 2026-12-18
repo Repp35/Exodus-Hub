@@ -23,13 +23,6 @@ local controls = {
     shortcutKey = "BlitzSpamKeybind",
   },
   {
-    kind = "toggle",
-    title = "Click FX",
-    description = "Prioriza o botão de defesa do jogo para reproduzir o efeito do toque.",
-    key = "BlitzClickFX",
-    shortcutKey = "BlitzClickFXKeybind",
-  },
-  {
     kind = "button",
     title = "Desligar assistências",
     action = "onBlitzStop",
@@ -42,7 +35,6 @@ GameUI.__config = {
     BlitzAutoParryKeybind = Enum.KeyCode.F6,
     BlitzAutoSpamKeybind = Enum.KeyCode.F7,
     BlitzSpamKeybind = Enum.KeyCode.F8,
-    BlitzClickFXKeybind = Enum.KeyCode.F9,
   },
 }
 for key in pairs(GameUI.__config.defaults) do

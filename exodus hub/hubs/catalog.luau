@@ -24,9 +24,28 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Blitz Ball carregado.",
     modules = {
-      { name = "blitzcombat", path = "hubs/ball/blitz-ball/blitz_combat.luau", hash = "906b01eca7d75e5bb94fa65c77bdb9c3659a97a0a68d98aca96d9e1475cf15fa" },
+      {
+        name = "blitzcombat",
+        path = "hubs/ball/blitz-ball/combat/blitz_combat.luau",
+        hash = "41c52e5995df422521baa9e62e6743034b8a04992fe769f9b2b349f61ac9b4a7",
+      },
+      {
+        name = "blitzinput",
+        path = "hubs/ball/blitz-ball/game/native/blitz_input.luau",
+        hash = "bbee58e642e9c10b964d24ec6fef6250994469135122a50255d9b31e9c467905",
+      },
+      {
+        name = "blitznative",
+        path = "hubs/ball/blitz-ball/game/native/blitz_native.luau",
+        hash = "a9cb5ed11d89dfe909d47298772e219aa5c0518306a83e1fee0ffb8e6fbef1cf",
+      },
       { name = "gameruntime", path = "hubs/ball/blitz-ball/game_runtime.luau", hash = "2d2764bca4360e2b0e81a197dc57beef9d02dda23f1eabf94047c7b937d195a2" },
-      { name = "gameui", path = "hubs/ball/blitz-ball/game_ui.luau", hash = "f5a9765220827e31341cf05cafa48997e7599b5e4a527c1e011d60ef0d359099" },
+      {
+        name = "blitzprediction",
+        path = "hubs/ball/blitz-ball/prediction/blitz_prediction.luau",
+        hash = "0bf07da183b91f7649a7c569b22414c5b3140ee9ace80dcb9edfdbab764d7ae7",
+      },
+      { name = "gameui", path = "hubs/ball/blitz-ball/presentation/game_ui.luau", hash = "5724891741764fabe7b72845146573a39acd53afbcde5a63964551a2e9ff58da" },
     },
   },
   {
