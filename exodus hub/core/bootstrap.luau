@@ -492,7 +492,7 @@ function Bootstrap.start(bundle, profile, transport)
       notify(queued[1], queued[2], queued[3])
     end
     table.clear(pendingNotifications)
-    notify(profile.notification or ("Exodus Hub · " .. profile.title .. " carregado."), nil, { topic = "hub_loaded", duration = 5 })
+    notify(nil, "Exodus Hub\n" .. profile.title, { channel = "toast", topic = "hub_loaded", duration = 4 })
     session.setPhase("ready")
     session.refreshNamespace()
     return session
