@@ -5,7 +5,6 @@ function Runtime.bind() return { mode = "blitz-ball" } end
 function Runtime.createAPI(loaded)
   return {
     getUIConfig = function() return loaded.gameui.definition end,
-    resetState = loaded.blitzcombat.stop,
     controls = { onBlitzStop = loaded.blitzcombat.stop },
   }
 end
