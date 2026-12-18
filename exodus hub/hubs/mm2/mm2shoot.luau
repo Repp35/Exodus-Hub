@@ -21,7 +21,10 @@ local function create(API)
       return false
     end
     local profiles = Match:GetPlayerData()
-    local character, humanoid, root = profiles and Match:AliveCharacter(Player, profiles[Player.Name])
+    local character, humanoid, root = nil, nil, nil
+    if profiles then
+      character, humanoid, root = Match:AliveCharacter(Player, profiles[Player.Name])
+    end
     if not character then
       return false
     end

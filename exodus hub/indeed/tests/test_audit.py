@@ -269,7 +269,7 @@ rejected({{kind="unknown",key="feature"}},"Unknown UI component")
             paths=[]
             for relative,source in runtime['sources'].items():
                 path=Path(directory)/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(source);paths.append(path)
-        self.compile_all(binary,paths,'packaged sources')
+            self.compile_all(binary,paths,'packaged sources')
 
     def test_validator_rejects_invalid_api_declarations(self):
         provider = """local API={}
