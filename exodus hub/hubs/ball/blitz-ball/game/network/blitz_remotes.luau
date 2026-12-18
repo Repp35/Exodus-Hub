@@ -1,9 +1,7 @@
 --!optimize 2
--- Remote names and placement are taken from the Blitz RallyClient dump.
--- Input dispatch remains on the native client path, which owns press serials.
+-- RallyClient's native network endpoints; subscription and sync live here.
 local Remotes = {}
 function Remotes.setup() return true end
-
 function Remotes.load()
   local lab = assert(game:GetService("ReplicatedStorage"):WaitForChild("RallyLab", 12), "RallyLab unavailable")
   local motion = assert(lab:WaitForChild("Motion", 5), "RallyLab.Motion unavailable")
@@ -12,5 +10,15 @@ function Remotes.load()
   assert(control:IsA("RemoteEvent") or control:IsA("UnreliableRemoteEvent"), "Control is not a remote")
   return motion, control
 end
-Remotes.__contract = { provides = { "setup", "load" }, requires = {} }
+function Remotes.create(scope, onMotion, onControl)
+  local motion, control = Remotes.load()
+  scope.connect(motion.OnClientEvent, onMotion)
+  scope.connect(control.OnClientEvent, onControl)
+  return {
+    sync = function()
+      return pcall(function() control:FireServer("sync") end)
+    end,
+  }
+end
+Remotes.__contract = { provides = { "setup", "load", "create" }, requires = {} }
 return Remotes

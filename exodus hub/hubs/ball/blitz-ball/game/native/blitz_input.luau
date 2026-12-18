@@ -21,29 +21,54 @@ function BlitzInput.create(player, Preferences, T)
       end
     end
   end
+  -- RallyClient binds native Block button InputBegan handlers (dump).
+  -- Call only a closure proven to belong to RallyClient; otherwise use native key input.
+  local function nativeButton()
+    local gui = player:FindFirstChildOfClass("PlayerGui")
+    local interface = gui and gui:FindFirstChild("Interface")
+    local function path(node, ...)
+      for _, name in ipairs({ ... }) do
+        node = node and node:FindFirstChild(name)
+      end
+      return node
+    end
+    return {
+      path(interface, "MobileUI", "Buttons", "Jump", "BLOCK", "Button"),
+      path(interface, "HUD", "Bottom", "Abilities", "Block", "Button"),
+    }
+  end
   local function resolveBackend(t)
     if t < backendAt and backend and (not backendAction or backendAction.Parent) then
       return backend
     end
     backendAt = t + 0.5
     backend, backendAction = nil, nil
-    local ctx = player:FindFirstChild("BlitzBlock")
-    local action = ctx and ctx:FindFirstChild("Block")
-    if t >= callbackRetry and action and type(getconnections) == "function" then
-      local ok, list = pcall(getconnections, action.Pressed)
-      if ok and type(list) == "table" then
-        for _, c in ipairs(list) do
-          local good, fn = pcall(function() return c.Function end)
-          if good and type(fn) == "function" then
-            backendAction = action
-            backend = function()
-              if not ctx.Parent or not ctx.Enabled then
-                return false
+    if t >= callbackRetry and type(getconnections) == "function" then
+      for _, button in pairs(nativeButton()) do
+        if button and button:IsA("GuiButton") and button.Parent then
+          local ok, connections = pcall(getconnections, button.InputBegan)
+          if ok and type(connections) == "table" then
+            for _, connection in ipairs(connections) do
+              local good, fn = pcall(function() return connection.Function end)
+              if good and type(fn) == "function" then
+                local envOK, owner = pcall(function()
+                  local fnEnv = getfenv(fn)
+                  return fnEnv and fnEnv.script
+                end)
+                if envOK and owner and owner.Name == "RallyClient" then
+                  backendAction = button
+                  backend = function()
+                    if not button.Parent then
+                      return false
+                    end
+                    -- The native handler only reads UserInputType from this event.
+                    fn({ UserInputType = Enum.UserInputType.Touch })
+                    return true
+                  end
+                  return backend
+                end
               end
-              fn()
-              return true
             end
-            return backend
           end
         end
       end

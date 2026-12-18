@@ -8,9 +8,7 @@ function BlitzNative.load()
   local T, Flight, Rules = rallyModule("Tuning"), rallyModule("Flight"), rallyModule("RallyRules")
   local AbilityFlight = rallyModule("AbilityFlight")
   local Preferences = require(assert(rs:WaitForChild("BlitzPreferences", 5), "BlitzPreferences indisponível"))
-  local Motion = assert(lab:WaitForChild("Motion", 5), "Motion indisponível")
-  local Control = assert(lab:WaitForChild("Control", 5), "Control indisponível")
-  return T, Flight, Rules, AbilityFlight, Preferences, Motion, Control
+  return T, Flight, Rules, AbilityFlight, Preferences
 end
 BlitzNative.__contract = { provides = { "setup", "load" }, requires = {} }
 return BlitzNative

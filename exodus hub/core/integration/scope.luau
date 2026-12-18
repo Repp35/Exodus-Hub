@@ -54,7 +54,7 @@ local sharedServices = {
     openModal = true,
     confirm = true,
   },
-  uinativeability = { create = true, reveal = true, createStateIndicator = true },
+  uinativeability = { create = true, reveal = true, createStateIndicator = true, editButton = true },
   propertybinding = { create = true, apply = true, release = true, getOriginal = true },
   noclip = { acquire = true, release = true, isEnabled = true },
   invisicam = { setSource = true },
