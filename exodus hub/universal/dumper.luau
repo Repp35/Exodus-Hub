@@ -596,6 +596,9 @@ local function checkpoint(token)
     return
   end
   if os.clock() >= token.nextYield then
+    if token.renderingDisabled then
+      pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(false) end)
+    end
     task.wait()
     token.nextYield = os.clock() + (plan and plan.frameBudget or 0.004)
     if token.cancelled then
@@ -642,25 +645,159 @@ local function hashContent(content)
   end
   return ("%08x%08x"):format(h1, h2), #content
 end
+-- Extreme optimization: squeeze every drop of CPU/GPU for the dump.
+-- 3D rendering off, FPS cap unlocked (frame yields return immediately),
+-- lowest quality settings, shadows/lights/particles/world UI/sounds
+-- suppressed, terrain and lighting flattened. Every mutated property
+-- records its original in token.propertyOverrides, and readProperties
+-- reports the original, so the dump still describes the real game.
+-- Everything is restored when the dump stops, for any reason.
 local function optimizeGraphics(token)
-  -- Keep the renderer alive: disabling it globally can also blank UI.
-  -- Only suppress visual world properties, never simulation or ScreenGuis.
-  local function suppress(object, property)
+  token.propertyOverrides = {}
+  local function setValue(object, property, value)
     local ok, original = pcall(function() return object[property] end)
-    if not ok or original ~= true then
+    if not ok or original == value then
       return
     end
-    if pcall(function() object[property] = false end) then
+    local overrides = token.propertyOverrides[object]
+    if not overrides then
+      overrides = {}
+      token.propertyOverrides[object] = overrides
+    end
+    if overrides[property] == nil then
+      overrides[property] = original
+    end
+    if pcall(function() object[property] = value end) then
       token.restoreGraphics[#token.restoreGraphics + 1] = function()
-        if object[property] == false then
+        if object[property] == value then
           object[property] = original
         end
       end
     end
   end
+  local function setMany(object, values)
+    if not object then
+      return
+    end
+    for property, value in pairs(values) do
+      setValue(object, property, value)
+    end
+  end
+
+  -- The big one: no 3D rendering at all during the dump.
+  local runService = game:GetService("RunService")
+  if pcall(function() runService:Set3dRenderingEnabled(false) end) then
+    token.renderingDisabled = true
+    token.restoreGraphics[#token.restoreGraphics + 1] = function() runService:Set3dRenderingEnabled(true) end
+  end
+  -- Unlock the FPS cap so checkpoint yields come back immediately instead
+  -- of waiting out a 60 FPS frame between work stretches.
+  local lookup = environment()
+  local setFpsCap, getFpsCap = lookup("setfpscap"), lookup("getfpscap")
+  if setFpsCap then
+    local previous
+    if getFpsCap then
+      local ok, value = pcall(getFpsCap)
+      previous = ok and tonumber(value) or nil
+    end
+    if pcall(setFpsCap, 1000) then
+      token.restoreGraphics[#token.restoreGraphics + 1] = function() setFpsCap(previous or 60) end
+    end
+  end
+  -- Lowest client quality settings, wherever the executor exposes them.
+  local function settingsService(name)
+    local ok, service = pcall(function() return game:GetService(name) end)
+    if ok and service then
+      return service
+    end
+    local settingsFn = lookup("settings")
+    if settingsFn then
+      local okSettings, userSettings = pcall(settingsFn)
+      if okSettings and userSettings then
+        local okService, found = pcall(function() return userSettings:GetService(name) end)
+        if okService then
+          return found
+        end
+      end
+    end
+    return nil
+  end
+  setMany(settingsService("RenderSettings"), {
+    QualityLevel = Enum.QualityLevel.Level01,
+    EditQualityLevel = Enum.QualityLevel.Level01,
+    MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01,
+    EnableFRM = false,
+  })
+  setMany(settingsService("UserGameSettings"), {
+    SavedQualityLevel = Enum.SavedQualitySetting.QualityLevel1,
+    MasterVolume = 0,
+    VignetteEnabled = false,
+    ReducedMotion = true,
+  })
+  setMany(settingsService("PhysicsSettings"), {
+    PhysicsEnvironmentalThrottle = Enum.EnviromentalPhysicsThrottle.Always,
+    AllowSleep = true,
+  })
+
+  -- Lighting flattened; hidden Technology forced to Compatibility when the
+  -- executor can, which removes the modern shadow/lighting pipeline.
   local lighting = game:GetService("Lighting")
-  suppress(lighting, "GlobalShadows")
-  local visualClasses = {
+  setMany(lighting, {
+    GlobalShadows = false,
+    EnvironmentDiffuseScale = 0,
+    EnvironmentSpecularScale = 0,
+    ShadowSoftness = 0,
+    FogStart = 0,
+    FogEnd = 15,
+    Brightness = 0,
+    Ambient = Color3.new(0, 0, 0),
+    OutdoorAmbient = Color3.new(0, 0, 0),
+    ColorShift_Top = Color3.new(0, 0, 0),
+    ColorShift_Bottom = Color3.new(0, 0, 0),
+    ExposureCompensation = -5,
+  })
+  local setHidden, getHidden = lookup("sethiddenproperty"), lookup("gethiddenproperty")
+  if setHidden and getHidden then
+    local ok, technology = pcall(getHidden, lighting, "Technology")
+    if ok and technology ~= Enum.Technology.Compatibility and pcall(setHidden, lighting, "Technology", Enum.Technology.Compatibility) then
+      token.restoreGraphics[#token.restoreGraphics + 1] = function() setHidden(lighting, "Technology", technology) end
+    end
+  end
+  for _, effect in ipairs(lighting:GetChildren()) do
+    if effect:IsA("PostEffect") or effect:IsA("Clouds") then
+      setValue(effect, "Enabled", false)
+    elseif effect:IsA("Sky") then
+      setMany(effect, { CelestialBodiesShown = false, StarCount = 0, SunAngularSize = 0, MoonAngularSize = 0 })
+    elseif effect:IsA("Atmosphere") then
+      setMany(effect, { Density = 0, Haze = 0, Glare = 0 })
+    end
+  end
+
+  -- Terrain, camera and workspace-level costs.
+  local terrain = workspace:FindFirstChildOfClass("Terrain")
+  setMany(terrain, {
+    Decoration = false,
+    GrassLength = 0,
+    WaterReflectance = 0,
+    WaterTransparency = 1,
+    WaterWaveSize = 0,
+    WaterWaveSpeed = 0,
+  })
+  setMany(safeProperty(workspace, "CurrentCamera"), { FieldOfView = 5 })
+  local camera = safeProperty(workspace, "CurrentCamera")
+  if camera then
+    for _, effect in ipairs(camera:GetChildren()) do
+      if effect:IsA("PostEffect") then
+        setValue(effect, "Enabled", false)
+      end
+    end
+  end
+  setMany(game:GetService("SoundService"), { DopplerScale = 0, DistanceFactor = 0 })
+
+  -- Per-instance suppression, applied as discovery catalogs each object:
+  -- no shadow casting, no lights/particles/trails, no world UI, no decals,
+  -- no sound, cheapest mesh fidelity, no name/health billboards.
+  local disabledClasses = {
     ParticleEmitter = true,
     Trail = true,
     Beam = true,
@@ -670,19 +807,31 @@ local function optimizeGraphics(token)
     PointLight = true,
     SpotLight = true,
     SurfaceLight = true,
+    Highlight = true,
+    BillboardGui = true,
+    SurfaceGui = true,
   }
   token.suppressVisual = function(object, class)
-    if visualClasses[class] and object:IsDescendantOf(workspace) then
-      suppress(object, "Enabled")
-    end
-  end
-  for _, root in ipairs({ lighting, safeProperty(workspace, "CurrentCamera") }) do
-    if root then
-      for _, effect in ipairs(root:GetChildren()) do
-        if effect:IsA("PostEffect") then
-          suppress(effect, "Enabled")
-        end
-      end
+    if disabledClasses[class] then
+      setValue(object, "Enabled", false)
+    elseif class == "Decal" or class == "Texture" then
+      setValue(object, "Transparency", 1)
+    elseif class == "Sound" then
+      setValue(object, "Volume", 0)
+    elseif class == "Humanoid" then
+      setMany(object, {
+        DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None,
+        HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff,
+        NameDisplayDistance = 0,
+        HealthDisplayDistance = 0,
+      })
+    elseif class == "MeshPart" or class == "UnionOperation" then
+      setValue(object, "RenderFidelity", Enum.RenderFidelity.Performance)
+      setValue(object, "CastShadow", false)
+      setValue(object, "Reflectance", 0)
+    elseif object:IsA("BasePart") then
+      setValue(object, "CastShadow", false)
+      setValue(object, "Reflectance", 0)
     end
   end
 end
@@ -703,6 +852,8 @@ local function stopResources(token)
   end
   table.clear(token.restoreGraphics)
   token.suppressVisual = nil
+  token.propertyOverrides = nil
+  token.renderingDisabled = nil
 end
 local function makeSave(token)
   local folders = {}
@@ -1249,9 +1400,12 @@ local function run(token)
       propertyCache[item.class] = names
     end
     local properties = {}
+    local overrides = token.propertyOverrides and token.propertyOverrides[item.instance]
     for _, name in ipairs(names) do
       local value
-      if provided and provided[name] ~= nil then
+      if overrides and overrides[name] ~= nil then
+        value = overrides[name]
+      elseif provided and provided[name] ~= nil then
         value = provided[name]
       else
         local ok, read = pcall(function() return item.instance[name] end)

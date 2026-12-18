@@ -29,7 +29,7 @@ Section.definition = {
     {
       kind = "toggle",
       title = "Otimização extrema",
-      description = "Reduz efeitos 3D durante o dump preservando a interface e a física.",
+      description = "Máximo desempenho: desliga a renderização 3D, sombras, luzes, partículas e sons durante o dump e restaura tudo no fim. A tela 3D fica apagada enquanto coleta.",
       key = "DumperExtremeOptimization",
       parentId = "dumper",
     },
