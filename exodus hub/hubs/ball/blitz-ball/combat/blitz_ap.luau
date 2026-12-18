@@ -15,13 +15,13 @@ function AP.create(player, uid, T, input, predict)
     local frame = finite(T.Step) and math.max(T.Step, 1 / 240) or 1 / 60
     local inputGap = finite(T.InputMinGap) and math.max(0, T.InputMinGap) or 0
     local ceiling = math.max(0, window - math.max(frame * 2, inputGap))
-    local base = math.min(window * 0.45, ceiling)
+    local base = math.min(window * 0.52, ceiling)
     local ping = 0
     local ok, roundTrip = pcall(function() return player:GetNetworkPing() end)
     if ok and finite(roundTrip) and roundTrip > 0 then
-      ping = math.clamp(roundTrip * 0.5, 0, window)
+      ping = math.clamp(roundTrip * 0.5, 0, tonumber(T.MaxRewind) or 0.15)
     end
-    return math.min(ceiling, base + ping)
+    return math.min(ceiling, base + ping + math.min(tonumber(T.SnapshotPeriod) or 0, frame * 4) * 0.5)
   end
   local controller = {}
   function controller.reset()
@@ -61,7 +61,7 @@ function AP.create(player, uid, T, input, predict)
     if attempted == key and t < armUntil then
       return
     end
-    local parryGap = clash and 1 / 40 or T.InputMinGap
+    local parryGap = clash and (T.ClashTapGap + 0.0001) or T.InputMinGap
     if t - input.lastPress() < parryGap then
       return
     end
@@ -73,8 +73,8 @@ function AP.create(player, uid, T, input, predict)
     if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then
       return
     end
-    -- The prediction follows live snapshot speed through the native flight model.
-    -- Its first eligible timestamp is the TTI to the game's actual deflect reach.
+    -- Project from the snapshot through the entire lead, including its age.
+    -- Flight.canDeflect uses the full body, ball and deflect reach.
     local horizon = earlyLead()
     local predicted, eligibleAt = predict(s, me, t, horizon)
     local tti = finite(eligibleAt) and eligibleAt - t or nil

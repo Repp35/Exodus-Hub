@@ -12,13 +12,19 @@ function Spam.create(status)
     elseif gates.manualSpam then
       reason = "manual spam priority"
     elseif not gates.validRound then
-      reason = "waiting for an active round"
+      reason = gates.stale and "snapshot stale" or "round ended"
     elseif dynamicActive then
       reason = "dynamic parry priority"
     elseif not settings.AutoSpam then
       reason = "disabled"
     elseif not gates.clash then
-      reason = "waiting for clash"
+      reason = status.autoActive and "clash ended" or "waiting for clash"
+    elseif not gates.opponentAvailable then
+      reason = "opponent unavailable"
+    elseif gates.abilityBlocked then
+      reason = "ability in progress"
+    elseif gates.missCooldown then
+      reason = "miss cooldown"
     elseif not gates.rateAvailable then
       reason = "rate disabled"
     else
@@ -31,7 +37,7 @@ function Spam.create(status)
         status.lastActivation = "clash"
         status.autoInputGate = nil
       elseif status.autoActive then
-        status.lastDeactivation = reason == "waiting for clash" and "clash ended" or reason
+        status.lastDeactivation = reason
       end
       status.autoActive = active
     end

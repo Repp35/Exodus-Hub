@@ -25,12 +25,26 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     local me, s = match.living(), match.read()
     local validRound = match.validRound(s, t)
     local clash = s and match.inClash(s) or false
+    local opponentAvailable = true
+    if clash then
+      local opponentId = s.target == player.UserId and s.other or s.target
+      local opponentRoot = opponentId and match.root(opponentId)
+      local opponentHumanoid = opponentRoot and opponentRoot.Parent and opponentRoot.Parent:FindFirstChildOfClass("Humanoid")
+      opponentAvailable = opponentHumanoid and opponentHumanoid.Health > 0 or (not opponentRoot and typeof(s.otherAim) == "Vector3")
+    end
+    local ability = s and s.ability
+    local abilityBlocked = ability and ability.Kind == "drumroll" and ability.Owner == player.UserId
+    local missReady = player:GetAttribute("BlockMissCooldownEndsAt") or 0
     local gap = rate.gap(settings.rateMode, settings.cps, settings.cpf, settings.ms, tuning, clash, frameDuration)
     local gates = {
       playerAvailable = me ~= nil,
       validRound = validRound,
+      stale = s and t - s.t > 0.45,
       manualSpam = settings.Spam,
       clash = clash,
+      opponentAvailable = opponentAvailable,
+      abilityBlocked = abilityBlocked,
+      missCooldown = t < missReady,
       rateAvailable = gap ~= math.huge,
     }
     local dynamicActive = dynamic.step(s, gates)
@@ -55,10 +69,6 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     end
     if spam.isActive() then
       press(t, gap, "Auto Spam")
-      return
-    end
-    -- Skip the Auto Parry fallback when Auto Spam is off during a clash.
-    if clash and not settings.AutoSpam then
       return
     end
     ap.step(t, s, me, clash, press, settings.AP)

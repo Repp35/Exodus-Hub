@@ -38,7 +38,10 @@ function BlitzInput.create(player, Preferences, T)
     }
   end
   local function resolveBackend(t)
-    if t < backendAt and backend and (not backendAction or backendAction.Parent) then
+    if backend and backendAction and backendAction.Parent then
+      return backend
+    end
+    if backend and not backendAction and t < backendAt then
       return backend
     end
     backendAt = t + 0.5
@@ -124,7 +127,7 @@ function BlitzInput.create(player, Preferences, T)
     if t - lastPress + 1e-5 < gap then
       return false, "rate limit"
     end
-    if t + T.DeflectInputBuffer < missReady then
+    if (T and _mode == "Auto Spam" and t < missReady) or (t + T.DeflectInputBuffer < missReady) then
       return false, "miss cooldown"
     end
     if UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then

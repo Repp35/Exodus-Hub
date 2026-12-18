@@ -48,7 +48,7 @@ function Match.create(player, settings, stats, status)
     if old and (s.r < old.r or (s.r == old.r and (s.l < old.l or (s.l == old.l and s.t < old.t)))) then
       return false
     end
-    if old and s.r == old.r and s.l == old.l and s.t == old.t and s.recovery == old.recovery and s.target == old.target and s.active == old.active then
+    if old and s.r == old.r and s.l == old.l and s.t == old.t and s.recovery == old.recovery and s.target == old.target and s.active == old.active and s.clash == old.clash and s.clashTrailing == old.clashTrailing and s.other == old.other and s.contact == old.contact and s.targetReady == old.targetReady and s.serveAt == old.serveAt and s.ability == old.ability then
       return false
     end
     snapshot = s

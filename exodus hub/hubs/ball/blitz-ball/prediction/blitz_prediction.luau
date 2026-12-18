@@ -35,7 +35,7 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
     if isClash and s.clashTrailing == uid then
       return false
     end
-    local finish = math.min(t + horizon, s.t + 0.5)
+    local finish = t + horizon
     if finish <= s.t then
       return false
     end
