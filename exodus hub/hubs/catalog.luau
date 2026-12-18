@@ -7,8 +7,18 @@ return {
   {
     id = "blitz-ball",
     title = "Blitz Ball",
-    placeIds = { 110749104221136 },
     version = "1.0.0",
+    fingerprint = {
+      all = {
+        { service = "ReplicatedStorage", path = { "BlitzPreferences" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "RallyLab", "Tuning" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "RallyLab", "Flight" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "RallyLab", "RallyRules" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "RallyLab", "AbilityFlight" }, class = "ModuleScript" },
+        { service = "ReplicatedStorage", path = { "RallyLab", "Motion" } },
+        { service = "ReplicatedStorage", path = { "RallyLab", "Control" } },
+      },
+    },
     category = "ball",
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Blitz Ball carregado.",

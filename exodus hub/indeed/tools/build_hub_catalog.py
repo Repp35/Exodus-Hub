@@ -56,7 +56,10 @@ def discover(root=ROOT):
                 raise ValueError(f'{info}: invalid or duplicate {field}')
             used.update(values)
         if not profile.get('placeIds') and not profile.get('universeIds'):
-            raise ValueError(f'{info}: at least one game ID required')
+            fingerprint = profile.get('fingerprint')
+            required = fingerprint.get('all') if isinstance(fingerprint, dict) else None
+            if not isinstance(required, list) or len(required) < 3:
+                raise ValueError(f'{info}: a game ID or fingerprint with at least three required probes is required')
         defaults = profile.get('defaults', {})
         if not isinstance(defaults, dict) or any(not re.fullmatch(r'[A-Za-z_]\w*', key) or type(value) not in (int, float, bool, str) or isinstance(value, float) and not math.isfinite(value) for key, value in defaults.items()):
             raise ValueError(f'{info}: invalid defaults')
