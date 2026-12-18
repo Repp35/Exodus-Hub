@@ -65,11 +65,18 @@ function Telemetry.create(combat)
       read = function()
         local state = combat.getStatus()
         return "Auto Spam: "
-          .. (state.autoGate or "waiting")
-          .. "\nLast activation: "
-          .. (state.lastActivation or "none")
-          .. "\nLast deactivation: "
-          .. (state.lastDeactivation or "none")
+          .. (state.autoActive and "ON" or "OFF")
+          .. "\nGate: "
+          .. (state.autoGate or "waiting for state")
+          .. "\nLast activation gate: "
+          .. (state.lastActivation or "not triggered")
+          .. "\nLast deactivation gate: "
+          .. (state.lastDeactivation or "not triggered")
+          .. "\nDynamic Parry: "
+          .. (state.dynamicActive and "ON" or "OFF")
+          .. "\nDynamic deactivation gate: "
+          .. (state.dynamicGate or "inactive")
+          .. (state.autoInputGate and "\nInput: " .. state.autoInputGate or "")
       end,
     },
     {

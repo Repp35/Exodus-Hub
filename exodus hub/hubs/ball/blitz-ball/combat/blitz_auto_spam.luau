@@ -1,42 +1,57 @@
 --!optimize 2
--- Original clash/manual spam priority and state gates from Blitz combat.
+-- Gate-driven Auto Spam state; input stays in the centralized combat loop.
 local Spam = {}
 function Spam.setup() return true end
 
 function Spam.create(status)
   local controller = {}
-  function controller.update(settings, validRound, dynamicActive, clash, gap)
-    local autoActive = validRound and not settings.Spam and not dynamicActive and settings.AutoSpam and clash and gap ~= math.huge or false
-    local reason = settings.Spam and "manual spam priority"
-      or not validRound and "waiting for an active round"
-      or dynamicActive and "dynamic parry priority"
-      or not settings.AutoSpam and "disabled"
-      or not clash and "not in clash"
-      or gap == math.huge and "rate disabled"
-      or "active"
-    if status.autoActive ~= autoActive then
-      if autoActive then
+  function controller.update(settings, gates, dynamicActive)
+    local reason
+    if not gates.playerAvailable then
+      reason = "player unavailable"
+    elseif gates.manualSpam then
+      reason = "manual spam priority"
+    elseif not gates.validRound then
+      reason = "waiting for an active round"
+    elseif dynamicActive then
+      reason = "dynamic parry priority"
+    elseif not settings.AutoSpam then
+      reason = "disabled"
+    elseif not gates.clash then
+      reason = "waiting for clash"
+    elseif not gates.rateAvailable then
+      reason = "rate disabled"
+    else
+      reason = "clash"
+    end
+
+    local active = reason == "clash"
+    if status.autoActive ~= active then
+      if active then
         status.lastActivation = "clash"
+        status.autoInputGate = nil
       elseif status.autoActive then
-        status.lastDeactivation = reason
+        status.lastDeactivation = reason == "waiting for clash" and "clash ended" or reason
       end
-      status.autoActive = autoActive
+      status.autoActive = active
+    end
+    if not active then
+      status.autoInputGate = nil
     end
     status.autoGate = reason
+    return active
   end
-  function controller.manual(t, settings, gap, press)
-    if settings.Spam then
-      press(t, gap, "Spam")
-      return true
+  function controller.reset(reason)
+    reason = reason or "player unavailable"
+    if status.autoActive then
+      status.lastDeactivation = reason
     end
-    return false
+    status.autoActive = false
+    status.autoGate = reason
+    status.autoInputGate = nil
   end
-  function controller.auto(t, settings, clash, gap, press)
-    if settings.AutoSpam and clash then
-      press(t, gap, "Auto Spam")
-      return true
-    end
-    return false
+  function controller.isActive()
+    return status.autoActive == true
   end
   return controller
 end

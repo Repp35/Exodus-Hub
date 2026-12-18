@@ -9,11 +9,16 @@ UIPage.definition = {
 
   utility = true,
   sections = {
-    { title = "Sessão", components = { { kind = "readout", info = "session" } } },
-    { title = "Jogo", components = { { kind = "readout", info = "game" } } },
-    { title = "Servidor", components = { { kind = "readout", info = "server" } } },
-    { title = "Versões", components = { { kind = "readout", info = "versions" } } },
-    { title = "Desenvolvedores", components = { { kind = "readout", info = "developers" } } },
+    {
+      title = "Resumo",
+      components = {
+        { kind = "readout", info = "session" },
+        { kind = "readout", info = "game" },
+        { kind = "readout", info = "server" },
+        { kind = "readout", info = "versions" },
+        { kind = "readout", info = "developers" }
+      },
+    }
   },
 }
 function UIPage.setup() return true end

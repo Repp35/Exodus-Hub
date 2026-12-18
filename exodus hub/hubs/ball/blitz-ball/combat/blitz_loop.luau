@@ -1,5 +1,5 @@
 --!optimize 2
--- Centralized evaluation priority: manual > Dynamic > clash spam > AP.
+-- Centralized evaluation priority: manual > Dynamic > Auto Spam > AP.
 local Loop = {}
 function Loop.setup() return true end
 function Loop.create(scope, utils, player, tuning, settings, match, input, rate, ap, spam, dynamic, stats, status)
@@ -10,27 +10,40 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     local sent, reason = input.press(t, gap, mode, "Standard")
     if sent then
       stats.record(mode)
-    elseif mode == "Auto Spam" and reason ~= "rate limit" then
-      status.autoGate = reason or "input unavailable"
+    end
+    if mode == "Auto Spam" then
+      if sent or reason == "rate limit" then
+        status.autoInputGate = nil
+      else
+        status.autoInputGate = reason or "input unavailable"
+      end
     end
     return sent
   end
   local function tick()
     local t = workspace:GetServerTimeNow()
     local me, s = match.living(), match.read()
-    local dynamicActive = dynamic.step(t, s)
-    if not me then
-      if status.autoActive then
-        status.lastDeactivation = "player unavailable"
-      end
-      status.autoActive, status.autoGate = false, "player unavailable"
-      return
-    end
+    local validRound = match.validRound(s, t)
     local clash = s and match.inClash(s) or false
     local gap = rate.gap(settings.rateMode, settings.cps, settings.cpf, settings.ms, tuning, clash, frameDuration)
-    local validRound = match.validRound(s, t)
-    spam.update(settings, validRound, dynamicActive, clash, gap)
-    if spam.manual(t, settings, gap, press) then
+    local gates = {
+      playerAvailable = me ~= nil,
+      validRound = validRound,
+      manualSpam = settings.Spam,
+      clash = clash,
+      rateAvailable = gap ~= math.huge,
+    }
+    local dynamicActive = dynamic.step(s, gates)
+    local dynamicState = dynamic.status()
+    status.dynamicActive = dynamicActive
+    status.dynamicGate = dynamicState.gate
+    status.dynamicLastDeactivation = dynamicState.lastStopReason
+    spam.update(settings, gates, dynamicActive)
+    if not me then
+      return
+    end
+    if settings.Spam then
+      press(t, gap, "Spam")
       return
     end
     if not validRound then
@@ -40,7 +53,8 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
       press(t, gap, "Dynamic")
       return
     end
-    if spam.auto(t, settings, clash, gap, press) then
+    if spam.isActive() then
+      press(t, gap, "Auto Spam")
       return
     end
     ap.step(t, s, me, clash, press, settings.AP)

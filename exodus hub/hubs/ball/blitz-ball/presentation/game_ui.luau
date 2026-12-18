@@ -102,7 +102,7 @@ GameUI.definition = {
       columns = 2,
       sections = {
         {
-          title = "Auto Parry",
+          title = "Defesa",
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "BlitzAutoParry", shortcutKey = "BlitzAutoParryKeybind" },
@@ -120,12 +120,6 @@ GameUI.definition = {
               valueName = "x",
             },
             { kind = "toggle", title = "Formato quadrado", key = "BlitzParryMiniSquare", mobileOnly = true, parentKey = "BlitzParryMiniVisible" },
-          },
-        },
-        {
-          title = "Dynamic Parry",
-          column = 1,
-          components = {
             { kind = "toggle", title = "Dynamic Parry", key = "BlitzDynamicParry" },
             {
               kind = "segmented",
@@ -135,7 +129,7 @@ GameUI.definition = {
               options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
             },
             { kind = "toggle", title = "Dynamic Deactivation", key = "BlitzDynamicDeactivation", parentKey = "BlitzDynamicParry" },
-            { kind = "keybind", title = "PC / Controller Button", key = "BlitzDynamicKey", desktopOnly = true, parentKey = "BlitzDynamicParry" },
+            { kind = "keybind", title = "PC / Controller Button", key = "BlitzDynamicKey", desktopOnly = true, parentKey = "BlitzDynamicParry" }
           },
         },
         {
@@ -153,12 +147,6 @@ GameUI.definition = {
                 { value = "Auto", label = "Auto", readOnly = true },
               },
             },
-          },
-        },
-        {
-          title = "Auto Spam",
-          column = 2,
-          components = {
             { kind = "toggle", title = "Auto Spam", key = "BlitzAutoSpam", shortcutKey = "BlitzAutoSpamKeybind" },
             { kind = "toggle", title = "Mini Clash UI", key = "BlitzClashMiniVisible", mobileOnly = true, parentKey = "BlitzAutoSpam" },
             {
@@ -173,12 +161,6 @@ GameUI.definition = {
               valueName = "x",
             },
             { kind = "toggle", title = "Formato quadrado", key = "BlitzClashMiniSquare", mobileOnly = true, parentKey = "BlitzClashMiniVisible" },
-          },
-        },
-        {
-          title = "Manual Spam",
-          column = 2,
-          components = {
             { kind = "toggle", title = "Manual Spam", action = "manualSpam", shortcutKey = "BlitzSpamKeybind" },
             {
               kind = "segmented",
@@ -227,17 +209,9 @@ GameUI.definition = {
               key = "BlitzManualUIOnDuel",
               mobileOnly = true,
               parentAction = "manualSpam",
-            },
+            }
           },
-        },
-      },
-    },
-    {
-      id = "blitz-utilities",
-      title = "Áudio",
-      columns = 1,
-      sections = {
-        { title = "Áudio", components = { { kind = "toggle", title = "Remover som da espada", key = "BlitzMuteSword" } } },
+        }
       },
     },
     {
@@ -246,7 +220,7 @@ GameUI.definition = {
       columns = 1,
       sections = {
         {
-          title = "Clash Indicators",
+          title = "Indicadores e áudio",
           components = {
             { kind = "toggle", title = "AP Max CPS", key = "BlitzAPInfoVisible" },
             { kind = "toggle", title = "Spam CPS", key = "BlitzSpamInfoVisible" },
@@ -254,10 +228,11 @@ GameUI.definition = {
             { kind = "toggle", title = "Clash Distance", key = "BlitzClashDistanceVisible", shortcutKey = "BlitzDistanceKeybind" },
             { kind = "toggle", title = "Ball travel time", key = "BlitzTravelVisible", shortcutKey = "BlitzTravelKeybind" },
             { kind = "toggle", title = "AutoSpam Gates", key = "BlitzGateVisible", shortcutKey = "BlitzGateKeybind" },
+            { kind = "toggle", title = "Remover som da espada", key = "BlitzMuteSword" }
           },
-        },
+        }
       },
-    },
+    }
   },
 }
 
@@ -361,12 +336,13 @@ GameUI.translations = {
     ["Remover som da espada"] = "Remove sword sound",
     ["Tamanho da Mini UI"] = "Mini UI size",
     ["Áudio"] = "Audio",
+    ["Defesa"] = "Defense",
+    ["Indicadores e áudio"] = "Indicators and audio",
   },
   ["pt-BR"] = {
     ["AP CPS and maximum"] = "CPS do AP e máximo",
     ["Activation Mode"] = "Modo de ativação",
     ["Ball and clash"] = "Bola e clash",
-    ["Clash Indicators"] = "Spam e clash",
     ["Dynamic Deactivation"] = "Desativação automática",
     ["Main"] = "Combate",
     ["Mini Clash UI"] = "Mini UI do Auto Spam",

@@ -172,7 +172,7 @@ GameUI.definition = {
       columns = 2,
       sections = {
         {
-          title = "Recuperação e efeitos",
+          title = "Recuperação, efeitos e fuga",
           column = 1,
           components = {
             {
@@ -204,6 +204,12 @@ GameUI.definition = {
               parentKey = "MCAutoPotion",
               description = "Joga uma poção de velocidade no seu pé.",
             },
+            {
+              kind = "toggle",
+              title = "Fuga automática",
+              key = "MCAutoEscape",
+              description = "Usa pérola ou caminhada com pouca vida apenas se não houver nenhum totem.",
+            }
           },
         },
         {
@@ -241,19 +247,7 @@ GameUI.definition = {
               description = "Repõe itens na mesma posição da barra rápida.",
             },
           },
-        },
-        {
-          title = "Fuga",
-          column = 2,
-          components = {
-            {
-              kind = "toggle",
-              title = "Fuga automática",
-              key = "MCAutoEscape",
-              description = "Usa pérola ou caminhada com pouca vida apenas se não houver nenhum totem.",
-            },
-          },
-        },
+        }
       },
     },
     {
@@ -516,7 +510,7 @@ GameUI.translations = {
     ["Pérola automática"] = "Auto pearl",
     ["Pérolas"] = "Pearls",
     ["Reaplica as poções escolhidas quando o efeito acaba."] = "Reapply selected potions when their effects expire.",
-    ["Recuperação e efeitos"] = "Recovery and effects",
+    ["Recuperação, efeitos e fuga"] = "Recovery, effects and escape",
     ["Reposição automática"] = "Auto refill",
     ["Auto organizar"] = "Auto organize",
     ["Trocar sem abrir inventário"] = "Swap without opening inventory",

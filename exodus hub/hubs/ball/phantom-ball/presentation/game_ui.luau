@@ -136,7 +136,7 @@ GameUI.definition = {
   },
   combatUI = true,
   abilityKeys = { AutoDark = "dark", DarkBallVisible = "dark", AutoFierce = "fierce", AutoClashUpDash = "dash", UpDashBallVisible = "dash" },
-  pageOrder = { "main", "automatic", "settings", "utilities", "audio" },
+  pageOrder = { "main", "automatic", "settings", "utilities" },
   pages = {
     {
       id = "main",
@@ -144,7 +144,7 @@ GameUI.definition = {
       columns = 2,
       sections = {
         {
-          title = "Auto Parry",
+          title = "Defesa",
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "AutoParry", shortcutKey = "ParryKeybind" },
@@ -163,12 +163,6 @@ GameUI.definition = {
               mobileOnly = true,
               parentKey = "AutoParry",
             },
-          },
-        },
-        {
-          title = "Dynamic Parry",
-          column = 1,
-          components = {
             { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry" },
             {
               kind = "segmented",
@@ -178,23 +172,7 @@ GameUI.definition = {
               parentKey = "DynamicParry",
             },
             { kind = "toggle", title = "Dynamic Deactivation", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
-            { kind = "keybind", title = "PC / Controller Button", key = "DynamicParryKey", desktopOnly = true, parentKey = "DynamicParry" },
-          },
-        },
-        {
-          title = "Shortcuts",
-          column = 1,
-          desktopOnly = true,
-          components = {
-            {
-              kind = "keybind",
-              title = "Stop Functions",
-              action = "panic",
-              key = "Keybind",
-              shortcutPriority = 0,
-              shortcutKey = "Keybind",
-              desktopOnly = true,
-            },
+            { kind = "keybind", title = "PC / Controller Button", key = "DynamicParryKey", desktopOnly = true, parentKey = "DynamicParry" }
           },
         },
         {
@@ -222,12 +200,6 @@ GameUI.definition = {
                 { value = "Input", label = "Key input" },
               },
             },
-          },
-        },
-        {
-          title = "Auto Spam",
-          column = 2,
-          components = {
             { kind = "toggle", title = "Auto Spam", key = "AutoSpam", shortcutKey = "ClashKeybind" },
             {
               kind = "toggle",
@@ -237,12 +209,6 @@ GameUI.definition = {
               mobileOnly = true,
               parentKey = "AutoSpam",
             },
-          },
-        },
-        {
-          title = "Manual Spam",
-          column = 2,
-          components = {
             { kind = "toggle", title = "Manual Spam", action = "manualSpam", shortcutKey = "SpamKeybind" },
             {
               kind = "segmented",
@@ -301,9 +267,9 @@ GameUI.definition = {
               key = "ManualSpamUIOnDuel",
               parentAction = "manualSpam",
               mobileOnly = true,
-            },
+            }
           },
-        },
+        }
       },
     },
     {
@@ -340,8 +306,17 @@ GameUI.definition = {
               key = "UpDashBallVisible",
               mobileOnly = true,
             },
+            {
+              kind = "keybind",
+              title = "Stop Functions",
+              action = "panic",
+              key = "Keybind",
+              shortcutPriority = 0,
+              shortcutKey = "Keybind",
+              desktopOnly = true,
+            }
           },
-        },
+        }
       },
     },
     {
@@ -350,17 +325,15 @@ GameUI.definition = {
       columns = 1,
       sections = {
         {
-          title = "Clash Indicators",
+          title = "Indicators",
           column = 1,
           components = {
             { kind = "toggle", title = "Clash Distance", key = "ClashDistanceVisible", shortcutKey = "DistanceInfoKeybind" },
             { kind = "toggle", title = "Ball travel time", key = "ClashTravelTimeVisible", shortcutKey = "TravelInfoKeybind" },
             { kind = "toggle", title = "AutoSpam Gates", key = "ClashGateInfoVisible", shortcutKey = "GateInfoKeybind" },
+            { kind = "toggle", title = "AP Max CPS", key = "APMaxCpsVisible" }
           },
-        },
-        { title = "Parry", column = 1, components = {
-          { kind = "toggle", title = "AP Max CPS", key = "APMaxCpsVisible" },
-        } },
+        }
       },
     },
     {
@@ -375,24 +348,11 @@ GameUI.definition = {
             { kind = "toggle", title = "Sword", action = "spinSword", shortcutKey = "SwordKeybind" },
             { kind = "toggle", title = "Emote", action = "spinEmote", shortcutKey = "EmoteKeybind" },
             { kind = "toggle", title = "Explosion", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
+            { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" }
           },
-        },
+        }
       },
-    },
-    {
-      id = "audio",
-      title = "Áudio",
-      columns = 1,
-      sections = {
-        {
-          title = "Áudio",
-          column = 1,
-          components = {
-            { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" },
-          },
-        },
-      },
-    },
+    }
   },
 }
 GameUI.__config = {
@@ -574,6 +534,7 @@ GameUI.translations = {
   ["en-US"] = {
     ["Ações de movimento"] = "Movement actions",
     ["Combate"] = "Combat",
+    ["Defesa"] = "Defense",
     ["Configurações do spam"] = "Spam settings",
     ["Habilidades automáticas"] = "Automatic abilities",
     ["Controle rápido"] = "Quick controls",
@@ -623,6 +584,7 @@ GameUI.translations["pt-BR"] = {
   ["Mini Up Dash"] = "Mini UI do Up Dash",
   ["PC / Controller Button"] = "Tecla / botão do controle",
   ["Quick Controls"] = "Ações de movimento",
+  ["Indicators"] = "Indicadores",
   ["Settings"] = "Informações",
   ["Shortcuts"] = "Controle rápido",
   ["Spam"] = "Configurações do spam",

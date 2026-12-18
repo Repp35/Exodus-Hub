@@ -183,7 +183,7 @@ GameUI.definition = {
       columns = 2,
       sections = {
         {
-          title = "Teleporte e jogadores",
+          title = "Mapa, teleporte e jogadores",
           components = {
             { kind = "button", title = "Teleport para o mapa", action = "mm2Map" },
             { kind = "button", title = "Teleport para o lobby", action = "mm2Lobby" },
@@ -194,13 +194,9 @@ GameUI.definition = {
             { kind = "dropdown", title = "Player", key = "MapTargetPlayer", choiceSource = "mm2Players", options = { "None" } },
             { kind = "button", title = "Teleport para o player", action = "mm2Player" },
             { kind = "button", title = "Andar até o player", action = "mm2Walk" },
+            { kind = "dropdown", title = "Mapa preferido para votar", key = "FavoriteMap", choiceSource = "mm2Maps", options = { "None" } }
           },
-        },
-        {
-          title = "Votação de mapas",
-          column = 2,
-          components = { { kind = "dropdown", title = "Mapa preferido para votar", key = "FavoriteMap", choiceSource = "mm2Maps", options = { "None" } } },
-        },
+        }
       },
     },
     {
@@ -434,6 +430,7 @@ GameUI.translations = {
     ["Manual Lançar Faca"] = "Manual knife throw",
     ["Mapa"] = "Map",
     ["Mapa preferido para votar"] = "Preferred map vote",
+    ["Mapa, teleporte e jogadores"] = "Map, teleport and players",
     ["Mostrar distância"] = "Show distance",
     ["Mostrar função ou tipo de objeto"] = "Show role or object type",
     ["Mostrar meu personagem"] = "Show my character",

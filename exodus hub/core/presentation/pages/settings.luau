@@ -87,16 +87,11 @@ UIPage.definition = {
       },
     },
     {
-      title = "Personagem e servidor",
+      title = "Ações",
       components = {
         { kind = "button", title = "Resetar personagem", action = "resetCharacter" },
         { kind = "button", title = "Rejoin", action = "rejoin" },
         { kind = "button", title = "Server Hop", action = "serverHop", description = "Busca outro servidor com ping até 100 ms." },
-      },
-    },
-    {
-      title = "Preferências",
-      components = {
         {
           kind = "button",
           title = "Reset settings",
@@ -106,9 +101,9 @@ UIPage.definition = {
             description = "As configurações voltarão aos valores padrão. Deseja continuar?",
             actions = { { id = "cancel", label = "Cancelar" }, { id = "confirm", label = "Restaurar", primary = true } },
           },
-        },
+        }
       },
-    },
+    }
   },
 }
 function UIPage.setup() return true end

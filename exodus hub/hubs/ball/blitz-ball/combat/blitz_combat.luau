@@ -50,7 +50,12 @@ local function watch(lifetime, player, deps)
   lifetime.connect(player.CharacterAdded, function()
     match.reset()
     ap.reset()
+    spam.reset("player unavailable")
     dynamic.reset()
+    local dynamicState = dynamic.status()
+    status.dynamicActive = dynamicState.active
+    status.dynamicGate = dynamicState.gate
+    status.dynamicLastDeactivation = dynamicState.lastStopReason
     input.resetPress()
     input.resetBackend()
     sync()
@@ -68,7 +73,10 @@ function Combat.getStatus()
   result.ballSpeed, result.clash = fresh and status.ballSpeed or nil, fresh and status.clash or false
   result.duel = fresh and status.duel or false
   result.distance, result.startDistance = status.distance, status.startDistance
-  result.autoGate = status.autoGate
+  result.autoActive = status.autoActive == true
+  result.dynamicActive = status.dynamicActive == true
+  result.autoGate, result.autoInputGate = status.autoGate, status.autoInputGate
+  result.dynamicGate, result.dynamicLastDeactivation = status.dynamicGate, status.dynamicLastDeactivation
   result.lastActivation, result.lastDeactivation = status.lastActivation, status.lastDeactivation
   return result
 end

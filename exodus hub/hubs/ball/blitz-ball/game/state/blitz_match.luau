@@ -36,7 +36,7 @@ function Match.create(player, settings, stats, status)
   function instance.reset()
     snapshot = nil
     status.observedAt, status.ballSpeed = nil, nil
-    status.clash, status.duel, status.autoActive = false, false, false
+    status.clash, status.duel = false, false
     status.distance, status.startDistance = nil, nil
     stats.resetSnapshot()
   end

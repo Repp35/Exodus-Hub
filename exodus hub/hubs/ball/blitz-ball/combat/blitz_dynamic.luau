@@ -4,9 +4,9 @@ function Dynamic.setup() return true end
 
 function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
   local UIS = game:GetService("UserInputService")
-  local held, active, startAt, protectedUntil = nil, false, nil, 0
+  local held, active, startAt = nil, false, nil
+  local clashSeen, currentGate, lastStopReason = false, "inactive", nil
   local buttons, nextScan, lastDisplay = {}, 0, nil
-  local lastStopReason
   local function enabled() return utils.isActive() and utils.getConfigValue("BlitzDynamicParry") == true end
   local function show()
     local state = active or held ~= nil
@@ -18,7 +18,8 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     end
   end
   local function stop(reason)
-    active, startAt = false, nil
+    active, startAt, clashSeen = false, nil, false
+    currentGate = reason or "inactive"
     if reason then
       lastStopReason = reason
     end
@@ -36,6 +37,7 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
       stop("user")
       return
     end
+    clashSeen, currentGate = false, "waiting for clash"
     startAt = os.clock() + 0.18
     if not native then
       input.press(workspace:GetServerTimeNow(), 0, "Dynamic", "Standard")
@@ -65,16 +67,16 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     end
     show()
   end)
-  local function release()
+  local function release(reason)
     held = nil
-    stop("focus")
+    stop(reason or "focus")
   end
-  scope.connect(UIS.WindowFocusReleased, release)
-  scope.connect(UIS.GamepadDisconnected, release)
-  scope.connect(player.CharacterAdded, release)
+  scope.connect(UIS.WindowFocusReleased, function() release("focus lost") end)
+  scope.connect(UIS.GamepadDisconnected, function() release("gamepad disconnected") end)
+  scope.connect(player.CharacterAdded, function() release("player unavailable") end)
   scope.add(utils.observeConfig(function(changes)
     if changes.BlitzDynamicParry ~= nil or changes.BlitzDynamicKey ~= nil or changes.BlitzDynamicMode ~= nil then
-      release()
+      release("configuration changed")
     end
   end))
   local function path(node, ...)
@@ -124,10 +126,11 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     end
   end
   local controller = {}
-  function controller.step(serverTime, snapshot)
+  function controller.step(snapshot, gates)
+    gates = gates or {}
     if not enabled() then
       if active or held or startAt then
-        release()
+        release("disabled")
       end
       if next(buttons) then
         removeButtons()
@@ -141,7 +144,7 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     end
     if held and startAt and clock >= startAt then
       if snapshot and snapshot.active then
-        active, startAt, protectedUntil = true, nil, clock + 0.3
+        active, startAt = true, nil
       else
         held, startAt = nil, nil
       end
@@ -150,20 +153,33 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     if active then
       local character = player.Character
       local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-      if not humanoid or humanoid.Health <= 0 then
+      if not humanoid or humanoid.Health <= 0 or not gates.playerAvailable then
         held = nil
-        stop("player_died")
-      elseif snapshot and snapshot.active == false then
+        stop("player unavailable")
+      elseif utils.getConfigValue("BlitzDynamicDeactivation") == true and gates.manualSpam then
         held = nil
-        stop("round_ended")
-      elseif
-        utils.getConfigValue("BlitzDynamicDeactivation") ~= false
-        and clock >= protectedUntil
-        and (player:GetAttribute("BlockMissCooldownEndsAt") or 0) > serverTime
-      then
+        stop("manual spam priority")
+      elseif not gates.validRound or snapshot and snapshot.active == false then
         held = nil
-        stop("miss_cooldown")
+        stop("round ended")
+      elseif utils.getConfigValue("BlitzDynamicDeactivation") == true and clashSeen and not gates.clash then
+        held = nil
+        stop("clash ended")
+      elseif utils.getConfigValue("BlitzDynamicDeactivation") == true and not gates.rateAvailable then
+        held = nil
+        stop("rate disabled")
+      else
+        if gates.clash then
+          clashSeen = true
+          currentGate = "clash"
+        else
+          currentGate = "waiting for clash"
+        end
       end
+    elseif held then
+      currentGate = "arming"
+    else
+      currentGate = lastStopReason or "inactive"
     end
     return active
   end
@@ -171,7 +187,9 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     held = nil
     stop("reset")
   end
-  function controller.status() return { active = active, held = held ~= nil, lastStopReason = lastStopReason } end
+  function controller.status()
+    return { active = active, held = held ~= nil, gate = currentGate, lastStopReason = lastStopReason }
+  end
   return controller
 end
 Dynamic.__contract = { provides = { "setup", "create" }, requires = {} }
