@@ -674,7 +674,11 @@ local function readJSON(ref, path, expectedRevision)
           yieldWork()
           return value
         end
-        err = "Runtime recebido não corresponde ao índice atualizado (esperado " .. tostring(expectedRevision) .. ", recebido " .. tostring(value.revision) .. ")"
+        err = "Runtime recebido não corresponde ao índice atualizado (esperado "
+          .. tostring(expectedRevision)
+          .. ", recebido "
+          .. tostring(value.revision)
+          .. ")"
       else
         err = "JSON de distribuição inválido"
       end
