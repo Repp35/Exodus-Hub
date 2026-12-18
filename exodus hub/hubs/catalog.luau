@@ -62,7 +62,7 @@ return {
         path = "hubs/ball/blitz-ball/prediction/blitz_prediction.luau",
         hash = "0bf07da183b91f7649a7c569b22414c5b3140ee9ace80dcb9edfdbab764d7ae7",
       },
-      { name = "gameui", path = "hubs/ball/blitz-ball/presentation/game_ui.luau", hash = "ed2dff567cd34437dd9edad33af1fa344b60c4291d5a9ea662473b84f8c00cea" },
+      { name = "gameui", path = "hubs/ball/blitz-ball/presentation/game_ui.luau", hash = "ba8242c1666594d8b848e087070f1abb308b309345a710f3fa01e337893229c9" },
     },
   },
   {

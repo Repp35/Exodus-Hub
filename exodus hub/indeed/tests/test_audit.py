@@ -1,4 +1,4 @@
-"""Repository-wide structural checks. No gameplay, UI-state or integration-specific cases."""
+"""Repository-wide static, internal API and startup checks without gameplay actions."""
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -40,11 +40,14 @@ class StructuralAudit(unittest.TestCase):
         errors=audit()
         self.assertEqual(errors,[],'\n'.join(errors))
 
-    def test_dependency_contracts_permissions_and_graphs(self):
-        binary=self.binary('LUAU_BIN','luau')
-        profiles=['universal']+list(hub_profiles())
-        for ident in profiles:
-            with self.subTest(integration=ident): smoke(binary,hub_id=ident)
+    def test_all_profiles_initialize_with_real_internal_apis(self):
+        binary = self.binary('LUAU_BIN', 'luau')
+        profiles = ['universal', *hub_profiles()]
+        sources = json.loads((ROOT / 'dist/runtime.json').read_text())['sources']
+        for build, package in [('authored', None), ('packaged', sources)]:
+            for ident in profiles:
+                with self.subTest(build=build, profile=ident):
+                    smoke(binary, hub_id=ident, package=package)
 
     def test_catalog_and_access_metadata(self):
         binary=self.binary('LUAU_BIN','luau')
@@ -66,6 +69,28 @@ for _,profile in ipairs(catalog) do
 end
 assert(not pcall(registry.merge,{},{{name="invalid",path="hubs/example/../core.luau"}}),"Traversal was accepted")
 assert(not registry.validateAccess({games={example={mode="invalid"}}}),"Invalid access mode was accepted")
+local allowedUser={userId=1001,username="allowed"}
+local blockedUser={userId=1002,username="blocked"}
+local allow={mode="allowlist",userIds={allowedUser.userId}}
+local deny={mode="disabled"}
+for _,profile in ipairs(catalog) do
+ for _,selector in ipairs({{ids=profile.placeIds,place=true},{ids=profile.universeIds}}) do
+  for _,id in ipairs(selector.ids or {}) do
+   local place,universe=selector.place and id or 0,not selector.place and id or 0
+   local actual=registry.select(catalog,place,universe)
+   assert(actual.id==profile.id,"Integration is not selected for its own ID: "..profile.id)
+   local permit={games={[profile.id]=allow}}
+   assert(registry.resolve(catalog,place,universe,allowedUser,permit).id==profile.id,"Allowed identity lost integration: "..profile.id)
+   local fallback=registry.resolve(catalog,place,universe,blockedUser,permit)
+   assert(fallback and fallback.id=="universal" and fallback.requestedHubId==profile.id and fallback.accessReason=="game_denied",
+    "Game access failed to fall back to universal: "..profile.id)
+   assert(not registry.resolve(catalog,place,universe,blockedUser,{exodus=allow}),"Global allowlist granted an unlisted identity")
+   assert(not registry.resolve(catalog,place,universe,blockedUser,{games={[profile.id]=deny,universal=deny}}),"Universal denial was ignored")
+  end
+ end
+end
+assert(not registry.resolve(catalog,0,0,allowedUser,{exodus={mode="public",blockedUserIds={allowedUser.userId}}}),"Global blocklist was ignored")
+
 '''
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'catalog_api.luau';path.write_text(script)

@@ -131,7 +131,7 @@ GameUI.definition = {
               options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
             },
             { kind = "toggle", title = "Stop on miss cooldown", key = "BlitzDynamicDeactivation", parentKey = "BlitzDynamicParry" },
-            { kind = "keybind", title = "PC / Controller Button", key = "BlitzDynamicKey", parentKey = "BlitzDynamicParry" },
+            { kind = "keybind", title = "PC / Controller Button", key = "BlitzDynamicKey", desktopOnly = true, parentKey = "BlitzDynamicParry" },
           },
         },
         {

@@ -1,4 +1,4 @@
-"""Run the generic structural audit for every discovered integration."""
+"""Audit every Exodus profile, including authored and packaged startup."""
 from pathlib import Path
 import argparse
 import subprocess
@@ -14,5 +14,5 @@ def main():
     if args.require_tools:
         for variable,binary in [('LUAU_BIN','luau'),('LUAU_COMPILE_BIN','luau-compile'),('LUAU_ANALYZE_BIN','luau-analyze'),('LUAU_AST_BIN','luau-ast')]:
             if not shutil.which(os.environ.get(variable,binary)): parser.error(f'Required tool missing: {binary}')
-    return subprocess.run([sys.executable,'-m','unittest','discover','-s',str(ROOT/'indeed/tests'),'-p','test_*.py']).returncode
+    return subprocess.run([sys.executable,'-m','unittest','discover','-v','-s',str(ROOT/'indeed/tests'),'-p','test_*.py']).returncode
 if __name__=='__main__': raise SystemExit(main())

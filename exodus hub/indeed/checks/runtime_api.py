@@ -1,33 +1,63 @@
-"""Evaluate module declarations and permission views, without starting game behavior."""
+"""Audit every profile's declarations, permissions and UI initialization in Luau."""
 from pathlib import Path
 import json
-import re
 import subprocess
 import tempfile
 from manifests import common, hub_entries, hub_profiles, ROOT
 
 
-def smoke(binary, universal=True, hub_id=None):
+def smoke(binary, hub_id=None, package=None, exercise_runtime=True):
     ident = hub_id or 'universal'
     profile = {'id': ident} if ident == 'universal' else hub_profiles()[ident]
     entries = common() + ([] if ident == 'universal' else hub_entries(profile))
-    fixture = Path(__file__).with_name('engine_api.luau').read_text()
+    fixture_folder = Path(__file__).parent
+    fixture = (fixture_folder / 'engine_api.luau').read_text()
+    if exercise_runtime:
+        fixture += '\nlocal setupFixture = (function()\n' + (fixture_folder / 'ui_engine.luau').read_text() + '\nend)()\n'
+        fixture += '''
+local fixture = setupFixture({
+  signal = signal, node = node, services = services, player = player, workspace = workspace, game = game,
+  task = task, Enum = Enum, Vector2 = Vector2, UDim = UDim, UDim2 = UDim2, Color3 = Color3, typeof = typeof,
+})
+'''
+    else:
+        fixture += '\nlocal fixture = { typeof = typeof, warn = warn }\n'
+    def source_literal(source):
+        marker = '='
+        while ']' + marker + ']' in source:
+            marker += '='
+        return '[' + marker + '[\n' + source + ']' + marker + ']'
     def literal(value):
         if isinstance(value, dict): return '{'+','.join('['+json.dumps(k)+']='+literal(v) for k,v in value.items())+'}'
         if isinstance(value, list): return '{'+','.join(map(literal,value))+'}'
         if value is None: return 'nil'
         return json.dumps(value,ensure_ascii=False)
-    code = fixture + '\nlocal files={}\n'
-    for name,path in entries:
-        key=json.dumps(path)
-        code += f'if not files[{key}] then files[{key}]=(function()\n{(ROOT/path).read_text()}\nend)() end\n'
+    code = fixture + '''
+local files = {}
+local moduleEnvironment = setmetatable({
+    game = game, workspace = workspace, Enum = Enum, Instance = fixture.instance, Color3 = Color3, Vector3 = Vector3,
+    Vector2 = Vector2, UDim = UDim, UDim2 = UDim2, CFrame = CFrame, NumberSequence = NumberSequence,
+    ColorSequence = ColorSequence, ColorSequenceKeypoint = ColorSequenceKeypoint, NumberRange = NumberRange,
+    Random = Random, TweenInfo = TweenInfo, typeof = fixture.typeof, task = task, warn = fixture.warn, require = require, _G = _G,
+}, {
+    __index = getfenv(),
+    __newindex = function(_, key) error("Module assigned an undeclared global: " .. tostring(key), 2) end,
+})
+local function loadSource(path, source)
+  local chunk = assert(loadstring(source, "@" .. path))
+  setfenv(chunk, moduleEnvironment)
+  return chunk()
+end
+'''
+    for name, path in entries:
+        key = json.dumps(path)
+        source = package[path] if package is not None else (ROOT / path).read_text()
+        code += f'if not files[{key}] then files[{key}]=loadSource({key},{source_literal(source)}) end\n'
         code += f'loaded[{json.dumps(name)}]=files[{key}].__bundle and files[{key}].__bundle[{json.dumps(name)}] or files[{key}]\n'
-    code += '\nlocal paths={}\n'
+    code += '\nlocal definitions='+literal([{'name': name, 'path': path} for name, path in entries])+'\nlocal paths={}\n'
     for name,path in entries:
         code += f'paths[{json.dumps(name)}]={json.dumps(path)}\n'
     code += '''
-local definitions={}
-for name,path in pairs(paths) do definitions[#definitions+1]={name=name,path=path} end
 local order=loaded.bootstrap.prepare(loaded,definitions)
 local positions={}
 for index,name in ipairs(order) do
@@ -43,13 +73,15 @@ for name,module in pairs(loaded) do
  end
 end
 '''
-    code += 'local boundary=loaded.gamescope.create(loaded,'+literal(profile)+')\n'
+    code += 'local profile='+literal(profile)+'\nlocal boundary=loaded.gamescope.create(loaded,profile)\n'
     code += '''
 boundary.validateDefaults('''+literal(profile.get('defaults', {}))+''')
 loaded.config.reset()
 for name,module in pairs(loaded) do
  if module.__config then
-  local ok,reason=loaded.config.register(name,module.__config,boundary.configScope(name))
+  local scope=boundary.configScope(name)
+  local category=scope~="hub" and "game" or paths[name]:sub(1,10)=="universal/" and "universal" or "config"
+  local ok,reason=loaded.config.register(name,module.__config,scope,category)
   assert(ok,name..": invalid configuration schema: "..tostring(reason))
  end
 end
@@ -65,11 +97,6 @@ for name,module in pairs(loaded) do
  end
 end
 '''
-    components=set()
-    for source in [*(ROOT/'ui/components').glob('*.luau'), ROOT/'ui/toolkit.luau']:
-        components.update(re.findall(r'function\s+(?:context\.)?components\.([A-Za-z_]\w*)\s*\(|(?:context\.)?components\.([A-Za-z_]\w*)\s*=',source.read_text()))
-    components={name for pair in components for name in pair if name}
-    code += '\nlocal registeredComponents={'+','.join('['+json.dumps(name)+']=function() end' for name in sorted(components))+'}\n'
     code += '''
 loaded.hubapi.configure(loaded,boundary)
 local hostPages,sections,locks,minis={},{},{},{}
@@ -103,7 +130,6 @@ for _,mini in ipairs(definition.miniBalls) do
  end
 end
 local composedPages=loaded.uiconfig.getPages(definition)
-loaded.uipages.validate(composedPages,registeredComponents)
 local function checkSetting(key, location)
  if type(key)=="string" then assert(loaded.config.describe(key),"Unregistered UI setting: "..location.."="..key) end
 end
@@ -119,42 +145,16 @@ for _,page in ipairs(composedPages) do
  checkSections(page,page.sections)
  for _,block in ipairs(page.blocks or {}) do checkSections(page,block.sections) end
 end
-local function included(item,desktop,touch,capabilities)
- return not (item.requiresCapability and not capabilities) and not (item.touchOnly and not touch)
-  and not (desktop and item.mobileOnly) and not (not desktop and item.desktopOnly)
-end
-for _,desktop in ipairs({false,true}) do
- for _,touch in ipairs({false,true}) do
-  for _,capabilities in ipairs({false,true}) do
-   for _,page in ipairs(composedPages) do
-    local keys,pending={},{}
-    local blocks={}
-    if not page.blocks or #(page.sections or {})>0 then blocks[#blocks+1]=page end
-    for _,block in ipairs(page.blocks or {}) do blocks[#blocks+1]=block end
-    for _,block in ipairs(blocks) do
-     if included(block,desktop,touch,capabilities) then
-      for _,section in ipairs(block.sections or {}) do
-       if included(section,desktop,touch,capabilities) then
-        for _,item in ipairs(section.components or {}) do
-         if included(item,desktop,touch,capabilities) then
-          if item.key then keys[item.key]=true end
-          if item.action then keys["action:"..item.action]=true end
-          if item.kind=="group" then keys["group:"..item.id]=true end
-          local parent=item.parentKey or item.parentAction and "action:"..item.parentAction or item.parentId and "group:"..item.parentId
-          if parent then pending[#pending+1]=parent end
-         end
-        end
-       end
-      end
-     end
-    end
-    for _,parent in ipairs(pending) do assert(keys[parent],"Missing visible parent in "..page.id..": "..parent) end
-   end
-  end
- end
-end
-print("Module declarations, dependency graph, exports, configuration, permissions and page definitions OK")
+definition.pages = composedPages
 '''
+    if exercise_runtime:
+        code += '\nlocal startup = (function()\n' + (fixture_folder / 'ui_runtime.luau').read_text() + '\nend)()\n'
+        code += """
+startup({
+  loaded = loaded, order = order, paths = paths, profile = profile, boundary = boundary,
+  fixture = fixture, definition = definition, player = player, input = input, workspace = workspace, Enum = Enum, Vector2 = Vector2,
+})
+"""
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/'module_api.luau';path.write_text(code)
         result=subprocess.run([binary,str(path)],capture_output=True,text=True,timeout=30)

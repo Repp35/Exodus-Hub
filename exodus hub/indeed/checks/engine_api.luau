@@ -12,8 +12,16 @@ local function signal()
     end
     return connection
   end
+  function event:Once(callback)
+    local connection
+    connection = self:Connect(function(...)
+      connection:Disconnect()
+      callback(...)
+    end)
+    return connection
+  end
   function event:Fire(...)
-    for connection, callback in pairs(listeners) do
+    for connection, callback in pairs(table.clone(listeners)) do
       if connection.Connected then
         callback(...)
       end

@@ -18,7 +18,7 @@ def main():
     if not binary:
         raise SystemExit('Luau required to verify the active internal permission policy')
     for ident in profiles if args.hub == 'all' else [args.hub]:
-        smoke(binary, hub_id=ident)
+        smoke(binary, hub_id=ident, exercise_runtime=False)
     print('Permission policy and API dependencies OK')
     return 0
 
