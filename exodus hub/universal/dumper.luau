@@ -617,27 +617,6 @@ local function run(token)
     extractAll(extract, "Saving batch")
     scriptCaptureSeconds = os.clock() - startedAt
     emit(callbacks, "onProgress", processed, initial)
-    -- Raw mode has one small game metadata file; no source files or inventories.
-    local http = game:GetService("HttpService")
-    requiredSave(
-      base .. "/game.json",
-      http:JSONEncode({
-        gameName = gameName,
-        placeId = game.PlaceId,
-        gameId = game.GameId,
-        placeVersion = game.PlaceVersion,
-        capturedAt = capturedAt,
-        total = initial,
-        saved = saved,
-        failed = failed,
-        unavailable = unavailable,
-        duplicates = duplicates,
-      })
-    )
-  end
-  -- Source mode only writes the .luau files. Diagnostics stay in memory/console.
-  for index = 1, math.min(#errors, 5) do
-    warn("[Exodus Dumper] " .. errors[index])
   end
   local result = {
     format = 3,
@@ -664,6 +643,27 @@ local function run(token)
     retries = 0,
     discoveryErrors = discoveryErrors,
   }
+  local http = game:GetService("HttpService")
+  requiredSave(
+    base .. "/game.json",
+    http:JSONEncode({
+      gameName = result.gameName,
+      placeId = result.placeId,
+      gameId = result.gameId,
+      universeId = result.gameId,
+      placeVersion = result.placeVersion,
+      capturedAt = result.capturedAt,
+      extraction = result.extraction,
+      total = result.total,
+      saved = result.saved,
+      failed = result.failed,
+      unavailable = result.unavailable,
+      duplicates = result.duplicates,
+    })
+  )
+  for index = 1, math.min(#errors, 5) do
+    warn("[Exodus Dumper] " .. errors[index])
+  end
   return result
 end
 
