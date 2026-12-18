@@ -122,6 +122,17 @@ def audit_models(models):
                             fields.add(parent['index'])
                 if len(fields) >= 2 and not m.values.get(key): m.values[key] = {('registry',)}
     functions = {(m.name, func['location']): (m, func) for m in models.values() for func in m.nodes if func.get('type') == 'AstExprFunction'}
+    def statements(node):
+        if not isinstance(node, (dict, list)): return
+        if isinstance(node, list):
+            for item in node: yield from statements(item)
+        elif node.get('type') != 'AstExprFunction':
+            if node.get('type') == 'AstStatReturn': yield node
+            for value in node.values(): yield from statements(value)
+    returns_by_model = {m.name: [] for m in models.values()}
+    for owner, func in functions.values():
+        returns = tuple(node['list'][0] for node in statements(func['body']) if node.get('list'))
+        returns_by_model[owner.name].append((func['location'], returns))
     def expression(m, node, depth=0):
         if not node or depth > 16: return set()
         kind = node.get('type')
@@ -207,19 +218,10 @@ def audit_models(models):
                         owner, func = functions[key]
                         for argument, value in zip(func.get('args', []), node.get('args', [])):
                             changed |= update(owner, argument, expression(m, value))
-            for key, (owner, func) in functions.items():
-                if owner is not m: continue
-                def statements(node):
-                    if not isinstance(node, (dict, list)): return
-                    if isinstance(node, list):
-                        for item in node: yield from statements(item)
-                    elif node.get('type') != 'AstExprFunction':
-                        if node.get('type') == 'AstStatReturn': yield node
-                        for value in node.values(): yield from statements(value)
-                result = m.returns.setdefault(func['location'], set())
+            for location, returns in returns_by_model[m.name]:
+                result = m.returns.setdefault(location, set())
                 before = len(result)
-                for returned in statements(func['body']):
-                    if returned.get('list'): result.update(expression(m, returned['list'][0]))
+                for value in returns: result.update(expression(m, value))
                 changed |= len(result) != before
         if not changed and cardinality() == before_pass: break
     else:
