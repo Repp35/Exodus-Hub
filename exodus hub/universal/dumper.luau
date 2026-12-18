@@ -2,13 +2,504 @@
 --!optimize 2
 -- @modules dumper
 
+-- Full client dump: every instance replicated to the client is catalogued
+-- once, organized by type, and identical scripts are extracted only once.
+-- Server-only instances and script sources are not replicated, so they can
+-- only be reported as unavailable; everything the client can see is saved.
+
 local Dumper = {}
 local Options
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
-local CONFIG =
-  { PREFIX = "SrcDump", API_TIMEOUT = 10, PARTS = 3, MIN_PART_SIZE = 300, PART_DELAY = 0.05, CONCURRENT = 20, FRAME_BUDGET = 0.004, PROGRESS_EVERY = 25 }
+local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10 }
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
+local REMOTE_CLASSES = {
+  RemoteEvent = true,
+  RemoteFunction = true,
+  UnreliableRemoteEvent = true,
+  BindableEvent = true,
+  BindableFunction = true,
+}
+local GUI_CLASSES = { ScreenGui = true, SurfaceGui = true, BillboardGui = true }
+local MODEL_CLASSES = { Model = true, Tool = true, Accessory = true }
+-- Engine/executor containers are not part of the game.
+local EXCLUDED_SERVICES = {
+  CoreGui = true,
+  CorePackages = true,
+  CoreScriptSyncService = true,
+  RobloxPluginGuiService = true,
+  PluginGuiService = true,
+  Selection = true,
+  ScriptService = true,
+}
+local SERVICE_NAMES = {
+  "Workspace",
+  "Players",
+  "Lighting",
+  "MaterialService",
+  "ReplicatedFirst",
+  "ReplicatedStorage",
+  "ServerScriptService",
+  "ServerStorage",
+  "StarterGui",
+  "StarterPack",
+  "StarterPlayer",
+  "Teams",
+  "SoundService",
+  "TextChatService",
+  "Chat",
+  "LocalizationService",
+  "TestService",
+  "CollectionService",
+  "ContextActionService",
+  "ContentProvider",
+  "Debris",
+  "GuiService",
+  "HttpService",
+  "InsertService",
+  "JointsService",
+  "LogService",
+  "MarketplaceService",
+  "NetworkClient",
+  "PathfindingService",
+  "PhysicsService",
+  "ProximityPromptService",
+  "RunService",
+  "ScriptContext",
+  "SocialService",
+  "Stats",
+  "TeleportService",
+  "TweenService",
+  "UserInputService",
+  "VoiceChatService",
+  "VRService",
+  "AvatarEditorService",
+  "BadgeService",
+  "HapticService",
+  "PolicyService",
+}
+-- Properties probed once per class, then read for every instance of that
+-- class. Reading a missing property errors, so the probe result is cached
+-- and the per-instance cost stays proportional to the real property count.
+local PROPERTY_NAMES = {
+  "Archivable",
+  "Enabled",
+  "Disabled",
+  "RunContext",
+  "Value",
+  "Anchored",
+  "CanCollide",
+  "CanQuery",
+  "CanTouch",
+  "CastShadow",
+  "Massless",
+  "Transparency",
+  "Reflectance",
+  "Color",
+  "Material",
+  "MaterialVariant",
+  "Size",
+  "Position",
+  "Orientation",
+  "CFrame",
+  "Velocity",
+  "RotVelocity",
+  "Shape",
+  "MeshId",
+  "TextureID",
+  "TextureId",
+  "DoubleSided",
+  "Scale",
+  "Offset",
+  "MeshType",
+  "VertexColor",
+  "Texture",
+  "Color3",
+  "Face",
+  "StudsPerTileU",
+  "StudsPerTileV",
+  "ColorMap",
+  "MetalnessMap",
+  "NormalMap",
+  "RoughnessMap",
+  "AlphaMode",
+  "Image",
+  "HoverImage",
+  "PressedImage",
+  "ImageColor3",
+  "ImageTransparency",
+  "ImageRectOffset",
+  "ImageRectSize",
+  "ScaleType",
+  "SliceCenter",
+  "SliceScale",
+  "TileSize",
+  "ResampleMode",
+  "Text",
+  "PlaceholderText",
+  "Font",
+  "FontFace",
+  "TextSize",
+  "TextColor3",
+  "TextTransparency",
+  "TextStrokeColor3",
+  "TextStrokeTransparency",
+  "TextScaled",
+  "TextWrapped",
+  "TextXAlignment",
+  "TextYAlignment",
+  "RichText",
+  "LineHeight",
+  "MaxVisibleGraphemes",
+  "AnchorPoint",
+  "BackgroundColor3",
+  "BackgroundTransparency",
+  "BorderColor3",
+  "BorderSizePixel",
+  "BorderMode",
+  "LayoutOrder",
+  "Visible",
+  "ZIndex",
+  "Rotation",
+  "ClipsDescendants",
+  "Active",
+  "Selectable",
+  "AutoButtonColor",
+  "Modal",
+  "DisplayOrder",
+  "IgnoreGuiInset",
+  "ResetOnSpawn",
+  "ZIndexBehavior",
+  "AlwaysOnTop",
+  "LightInfluence",
+  "MaxDistance",
+  "PixelsPerStud",
+  "SizingMode",
+  "StudsOffset",
+  "StudsOffsetWorldSpace",
+  "ExtentsOffset",
+  "ExtentsOffsetWorldSpace",
+  "CanvasSize",
+  "CanvasPosition",
+  "ScrollBarThickness",
+  "ScrollingEnabled",
+  "AutomaticCanvasSize",
+  "Padding",
+  "FillDirection",
+  "HorizontalAlignment",
+  "VerticalAlignment",
+  "SortOrder",
+  "CellSize",
+  "CellPadding",
+  "FillDirectionMaxCells",
+  "CornerRadius",
+  "Thickness",
+  "ApplyStrokeMode",
+  "LineJoinMode",
+  "AspectRatio",
+  "DominantAxis",
+  "AspectType",
+  "MaxSize",
+  "MinSize",
+  "FlexMode",
+  "GrowRatio",
+  "ShrinkRatio",
+  "Health",
+  "MaxHealth",
+  "WalkSpeed",
+  "JumpPower",
+  "JumpHeight",
+  "HipHeight",
+  "RigType",
+  "DisplayName",
+  "DisplayDistanceType",
+  "HealthDisplayDistance",
+  "NameDisplayDistance",
+  "AutoJumpEnabled",
+  "AutoRotate",
+  "Sit",
+  "PlatformStand",
+  "Grip",
+  "GripPos",
+  "GripForward",
+  "GripRight",
+  "GripUp",
+  "RequiresHandle",
+  "CanBeDropped",
+  "ToolTip",
+  "ManualActivationOnly",
+  "SoundId",
+  "Volume",
+  "PlaybackSpeed",
+  "Looped",
+  "Playing",
+  "TimePosition",
+  "TimeLength",
+  "RollOffMode",
+  "RollOffMinDistance",
+  "RollOffMaxDistance",
+  "EmitterSize",
+  "AnimationId",
+  "Priority",
+  "Weight",
+  "Speed",
+  "LoopedAnimation",
+  "Rate",
+  "Lifetime",
+  "SpreadAngle",
+  "EmissionDirection",
+  "Drag",
+  "Acceleration",
+  "Brightness",
+  "Range",
+  "Angle",
+  "Shadows",
+  "AngleX",
+  "AngleY",
+  "Width0",
+  "Width1",
+  "CurveSize0",
+  "CurveSize1",
+  "Segments",
+  "Attachment0",
+  "Attachment1",
+  "Part0",
+  "Part1",
+  "C0",
+  "C1",
+  "Length",
+  "Stiffness",
+  "Damping",
+  "MaxForce",
+  "MaxTorque",
+  "Responsiveness",
+  "AngularVelocity",
+  "MaxAngularVelocity",
+  "LinearVelocity",
+  "RelativeTo",
+  "VelocityConstraintMode",
+  "Ambient",
+  "OutdoorAmbient",
+  "ClockTime",
+  "GeographicLatitude",
+  "FogColor",
+  "FogStart",
+  "FogEnd",
+  "GlobalShadows",
+  "ShadowSoftness",
+  "EnvironmentDiffuseScale",
+  "EnvironmentSpecularScale",
+  "ExposureCompensation",
+  "SkyboxBk",
+  "SkyboxDn",
+  "SkyboxFt",
+  "SkyboxLf",
+  "SkyboxRt",
+  "SkyboxUp",
+  "CelestialBodiesShown",
+  "MoonAngularSize",
+  "MoonTextureId",
+  "SunAngularSize",
+  "SunTextureId",
+  "StarCount",
+  "Density",
+  "Haze",
+  "Glare",
+  "OffsetDensity",
+  "Cover",
+  "CloudColor",
+  "ShirtTemplate",
+  "PantsTemplate",
+  "Graphic",
+  "HeadColor",
+  "TorsoColor",
+  "LeftArmColor",
+  "RightArmColor",
+  "LeftLegColor",
+  "RightLegColor",
+  "BodyPart",
+  "OverlayTextureId",
+  "BaseTextureId",
+  "MeshPartId",
+  "Puffiness",
+  "ActionText",
+  "ObjectText",
+  "HoldDuration",
+  "MaxActivationDistance",
+  "RequiresLineOfSight",
+  "KeyboardKeyCode",
+  "GamepadKeyCode",
+  "ClickablePrompt",
+  "TeamColor",
+  "Neutral",
+  "AllowTeamChangeOnTouch",
+  "Duration",
+  "RespawnLocation",
+  "MaxPlayers",
+  "PreferredPlayers",
+  "Gravity",
+  "FallenPartsDestroyHeight",
+  "FieldOfView",
+  "CameraType",
+  "CameraSubject",
+  "HeadScale",
+  "BodyTypeScale",
+  "ProportionScale",
+  "WidthScale",
+  "HeightScale",
+  "DepthScale",
+  "UsePartColor",
+  "CollisionGroup",
+  "CustomPhysicalProperties",
+  "RootPriority",
+  "EnableFluidForces",
+  "AudioCanHear",
+  "IsLoaded",
+  "StreamingEnabled",
+  "PrimaryPart",
+  "Adornee",
+  "Part",
+  "RootPart",
+  "Character",
+  "Team",
+  "LocalPlayer",
+  "CurrentCamera",
+  "UserId",
+  "AccountAge",
+  "MembershipType",
+  "CameraMode",
+  "AssemblyLinearVelocity",
+  "AssemblyAngularVelocity",
+  "PivotOffset",
+  "WorldPivot",
+  "ModelStreamingMode",
+  "LevelOfDetail",
+  "Transform",
+  "Axis",
+  "SecondaryAxis",
+  "WorldPosition",
+  "WorldCFrame",
+  "WorldAxis",
+  "WorldOrientation",
+  "EasingDirection",
+  "EasingStyle",
+  "MaskWeight",
+  "TextureLength",
+  "TextureMode",
+  "TextureSpeed",
+  "LightEmission",
+  "FaceCamera",
+  "SecondaryColor",
+  "Heat",
+  "TintColor",
+  "Contrast",
+  "Saturation",
+  "FarIntensity",
+  "FocusDistance",
+  "InFocusRadius",
+  "NearIntensity",
+  "Spread",
+  "Decay",
+  "MaterialColors",
+  "WaterColor",
+  "WaterTransparency",
+  "WaterWaveSize",
+  "WaterWaveSpeed",
+  "WaterReflectance",
+  "Decoration",
+  "Video",
+  "GroupColor3",
+  "GroupTransparency",
+  "BorderStrokePosition",
+  "MaxTextSize",
+  "MinTextSize",
+  "ClearTextOnFocus",
+  "MultiLine",
+  "TextEditable",
+  "Style",
+  "Selected",
+  "HairAccessory",
+  "HatAccessory",
+  "FaceAccessory",
+  "NeckAccessory",
+  "ShouldersAccessory",
+  "FrontAccessory",
+  "BackAccessory",
+  "WaistAccessory",
+  "Shirt",
+  "Pants",
+  "GraphicTShirt",
+  "Head",
+  "Torso",
+  "LeftArm",
+  "RightArm",
+  "LeftLeg",
+  "RightLeg",
+  "ClimbAnimation",
+  "FallAnimation",
+  "IdleAnimation",
+  "JumpAnimation",
+  "RunAnimation",
+  "SwimAnimation",
+  "WalkAnimation",
+  "MoodAnimation",
+}
+local ASSET_PROPERTIES = {
+  AnimationId = "animation",
+  SoundId = "audio",
+  MeshId = "mesh",
+  MeshPartId = "mesh",
+  TextureID = "image",
+  TextureId = "image",
+  Texture = "image",
+  Image = "image",
+  HoverImage = "image",
+  PressedImage = "image",
+  ColorMap = "image",
+  MetalnessMap = "image",
+  NormalMap = "image",
+  RoughnessMap = "image",
+  SkyboxBk = "skybox",
+  SkyboxDn = "skybox",
+  SkyboxFt = "skybox",
+  SkyboxLf = "skybox",
+  SkyboxRt = "skybox",
+  SkyboxUp = "skybox",
+  MoonTextureId = "image",
+  SunTextureId = "image",
+  ShirtTemplate = "clothing",
+  PantsTemplate = "clothing",
+  Graphic = "clothing",
+  OverlayTextureId = "image",
+  BaseTextureId = "image",
+  Video = "video",
+  HairAccessory = "accessory",
+  HatAccessory = "accessory",
+  FaceAccessory = "accessory",
+  NeckAccessory = "accessory",
+  ShouldersAccessory = "accessory",
+  FrontAccessory = "accessory",
+  BackAccessory = "accessory",
+  WaistAccessory = "accessory",
+  Shirt = "clothing",
+  Pants = "clothing",
+  GraphicTShirt = "clothing",
+  Head = "body",
+  Torso = "body",
+  LeftArm = "body",
+  RightArm = "body",
+  LeftLeg = "body",
+  RightLeg = "body",
+  Face = "face",
+  ClimbAnimation = "animation",
+  FallAnimation = "animation",
+  IdleAnimation = "animation",
+  JumpAnimation = "animation",
+  RunAnimation = "animation",
+  SwimAnimation = "animation",
+  WalkAnimation = "animation",
+  MoodAnimation = "animation",
+}
 
 local function emit(callbacks, name, ...)
   local callback = callbacks and callbacks[name]
@@ -50,13 +541,37 @@ local function environment()
     return nil
   end
 end
+-- Work per frame, workers and flush sizes grow with the game instead of
+-- using one fixed pace that is slow for large games and rude for small ones.
+local function makePlan(instances, scripts)
+  local scale = math.max(instances, scripts * 4)
+  local concurrency = math.clamp(math.floor(math.sqrt(math.max(scripts, 1)) * 2.5), 12, 128)
+  if scripts > 5000 then
+    concurrency = 192
+  elseif scripts > 2000 then
+    concurrency = math.max(concurrency, 128)
+  end
+  return {
+    concurrency = concurrency,
+    frameBudget = scale > 60000 and 0.014 or scale > 20000 and 0.01 or scale > 6000 and 0.007 or 0.004,
+    checkEvery = scale > 60000 and 1024 or scale > 20000 and 512 or scale > 6000 and 256 or 128,
+    progressEvery = math.clamp(math.floor(math.max(scripts, instances) / 100), 10, 500),
+    flushBytes = scale > 20000 and 1048576 or scale > 6000 and 524288 or 262144,
+    maxNestedNodes = scale > 60000 and 30000 or 20000,
+  }
+end
 local function checkpoint(token)
   if token.cancelled then
     error("Dump canceled", 0)
   end
+  token.checks = (token.checks or 0) + 1
+  local plan = token.plan
+  if token.checks % (plan and plan.checkEvery or 128) ~= 0 then
+    return
+  end
   if os.clock() >= token.nextYield then
     task.wait()
-    token.nextYield = os.clock() + CONFIG.FRAME_BUDGET
+    token.nextYield = os.clock() + (plan and plan.frameBudget or 0.004)
     if token.cancelled then
       error("Dump canceled", 0)
     end
@@ -75,7 +590,7 @@ local function timedCall(token, fn, ...)
   token.workers[worker] = true
   local deadline = os.clock() + CONFIG.API_TIMEOUT
   while not done and not token.cancelled and os.clock() < deadline do
-    task.wait()
+    task.wait(0.01)
   end
   token.workers[worker] = nil
   if not done then
@@ -83,6 +598,23 @@ local function timedCall(token, fn, ...)
     return false, token.cancelled and "Dump canceled" or "API timed out"
   end
   return success, result
+end
+-- Two independent 32-bit hashes plus length identify identical content
+-- without keeping every script in memory.
+local function hashContent(content)
+  local h1, h2 = 2166136261, 5381
+  for index = 1, #content do
+    local byte = string.byte(content, index)
+    h1 = bit32.bxor(h1, byte)
+    -- FNV prime 16777619 = bits 24, 8, 7, 4, 1, 0; shifts avoid the
+    -- precision loss a direct double multiplication would cause.
+    h1 = bit32.band(bit32.lshift(h1, 24) + bit32.lshift(h1, 8) + bit32.lshift(h1, 7) + bit32.lshift(h1, 4) + bit32.lshift(h1, 1) + h1, 0xffffffff)
+    h2 = (h2 * 33 + byte) % 4294967296
+  end
+  if h1 < 0 then
+    h1 += 4294967296
+  end
+  return ("%08x%08x"):format(h1, h2), #content
 end
 local function optimizeGraphics(token)
   -- Keep the renderer alive: disabling it globally can also blank UI.
@@ -118,10 +650,12 @@ local function optimizeGraphics(token)
       suppress(object, "Enabled")
     end
   end
-  for _, root in ipairs({ lighting, workspace.CurrentCamera }) do
-    for _, effect in ipairs(root:GetChildren()) do
-      if effect:IsA("PostEffect") then
-        suppress(effect, "Enabled")
+  for _, root in ipairs({ lighting, safeProperty(workspace, "CurrentCamera") }) do
+    if root then
+      for _, effect in ipairs(root:GetChildren()) do
+        if effect:IsA("PostEffect") then
+          suppress(effect, "Enabled")
+        end
       end
     end
   end
@@ -160,8 +694,8 @@ local function makeSave(token)
         return false, "Dump canceled"
       end
       if not folders[current] then
-        -- Reserve the folder before a filesystem API can yield. Every batch
-        -- shares this cache and writes to the same directory tree.
+        -- Reserve the folder before a filesystem API can yield. Every
+        -- worker shares this cache and writes to the same directory tree.
         folders[current] = false
         local ok, exists = false, false
         if type(isfolder) == "function" then
@@ -179,7 +713,7 @@ local function makeSave(token)
     end
     return true
   end
-  return function(path, content)
+  local function save(path, content)
     local directory = path:match("^(.*)/[^/]+$")
     if not directory then
       return false, "Invalid output path"
@@ -191,9 +725,56 @@ local function makeSave(token)
     if token.cancelled then
       return false, "Dump canceled"
     end
-    return pcall(writefile, path, content)
-  end,
-    ensureFolder
+    local ok, result = pcall(writefile, path, content)
+    if ok then
+      token.filesWritten = (token.filesWritten or 0) + 1
+      token.bytesWritten = (token.bytesWritten or 0) + #content
+    end
+    return ok, result
+  end
+  return save, ensureFolder
+end
+-- Streams large indexes in scaled chunks when appendfile exists; without
+-- it the same chunks are buffered and written once at close.
+local function makeStream(token, save, appendFile, path)
+  local parts, buffered, started, closed = {}, 0, false, false
+  local stream = {}
+  local function flush(final)
+    if buffered == 0 and (started or not final) then
+      return true
+    end
+    local content = table.concat(parts)
+    table.clear(parts)
+    buffered = 0
+    if not started then
+      started = true
+      return save(path, content)
+    end
+    if appendFile then
+      local ok, reason = pcall(appendFile, path, content)
+      if ok then
+        token.bytesWritten = (token.bytesWritten or 0) + #content
+      end
+      return ok, reason
+    end
+    return true
+  end
+  function stream.write(chunk)
+    if closed then
+      return false, "Stream closed"
+    end
+    parts[#parts + 1] = chunk
+    buffered += #chunk
+    if appendFile and buffered >= token.plan.flushBytes then
+      return flush(false)
+    end
+    return true
+  end
+  function stream.close()
+    closed = true
+    return flush(true)
+  end
+  return stream
 end
 local function nextFolder(name)
   local base = CONFIG.PREFIX .. "_" .. filename(name)
@@ -206,7 +787,6 @@ local function nextFolder(name)
   end
   return base .. "_" .. index
 end
-
 local function originalGameName(token, lookup)
   local ok, result = timedCall(token, function()
     local url = "https://games.roblox.com/v1/games?universeIds=" .. tostring(game.GameId)
@@ -236,13 +816,122 @@ local function originalGameName(token, lookup)
   return ok and result or "Place_" .. tostring(game.PlaceId)
 end
 
+local serializeValue
+serializeValue = function(value, ids, depth)
+  local kind = typeof(value)
+  if kind == "nil" or kind == "boolean" or kind == "string" then
+    return value
+  end
+  if kind == "number" then
+    return value == value and value ~= math.huge and value ~= -math.huge and value or tostring(value)
+  end
+  if kind == "EnumItem" then
+    return { __type = "EnumItem", enum = tostring(value.EnumType), name = value.Name, value = value.Value }
+  end
+  if kind == "Vector3" or kind == "Vector3int16" then
+    return { __type = kind, x = value.X, y = value.Y, z = value.Z }
+  end
+  if kind == "Vector2" or kind == "Vector2int16" then
+    return { __type = kind, x = value.X, y = value.Y }
+  end
+  if kind == "CFrame" then
+    return { __type = "CFrame", components = { value:GetComponents() } }
+  end
+  if kind == "Color3" then
+    return { __type = "Color3", r = value.R, g = value.G, b = value.B }
+  end
+  if kind == "BrickColor" then
+    return { __type = "BrickColor", name = value.Name, number = value.Number }
+  end
+  if kind == "UDim" then
+    return { __type = "UDim", scale = value.Scale, offset = value.Offset }
+  end
+  if kind == "UDim2" then
+    return {
+      __type = "UDim2",
+      x = { scale = value.X.Scale, offset = value.X.Offset },
+      y = { scale = value.Y.Scale, offset = value.Y.Offset },
+    }
+  end
+  if kind == "Rect" then
+    return {
+      __type = "Rect",
+      min = { x = value.Min.X, y = value.Min.Y },
+      max = { x = value.Max.X, y = value.Max.Y },
+    }
+  end
+  if kind == "NumberRange" then
+    return { __type = "NumberRange", min = value.Min, max = value.Max }
+  end
+  if kind == "NumberSequence" or kind == "ColorSequence" then
+    local keypoints = {}
+    for _, keypoint in ipairs(value.Keypoints) do
+      keypoints[#keypoints + 1] = {
+        time = keypoint.Time,
+        value = serializeValue(keypoint.Value, ids, depth + 1),
+        envelope = safeProperty(keypoint, "Envelope"),
+      }
+    end
+    return { __type = kind, keypoints = keypoints }
+  end
+  if kind == "Font" then
+    return {
+      __type = "Font",
+      family = safeProperty(value, "Family"),
+      weight = serializeValue(safeProperty(value, "Weight"), ids, depth + 1),
+      style = serializeValue(safeProperty(value, "Style"), ids, depth + 1),
+    }
+  end
+  if kind == "PhysicalProperties" then
+    return {
+      __type = "PhysicalProperties",
+      density = value.Density,
+      friction = value.Friction,
+      elasticity = value.Elasticity,
+      frictionWeight = value.FrictionWeight,
+      elasticityWeight = value.ElasticityWeight,
+    }
+  end
+  if kind == "Instance" then
+    return { __type = "InstanceRef", id = ids[value], path = objectPath(value) }
+  end
+  if kind == "buffer" then
+    local ok, size = pcall(function() return buffer.len(value) end)
+    return { __type = "buffer", bytes = ok and size or nil }
+  end
+  if kind == "table" then
+    if depth >= 4 then
+      return { __type = "table", truncated = true }
+    end
+    local result, count = {}, 0
+    for key, item in pairs(value) do
+      count += 1
+      if count > 200 then
+        result.__truncated = true
+        break
+      end
+      result[tostring(key)] = serializeValue(item, ids, depth + 1)
+    end
+    return result
+  end
+  return { __type = kind, value = tostring(value) }
+end
+
 local function run(token)
   if type(writefile) ~= "function" or type(makefolder) ~= "function" then
     error("writefile and makefolder are required", 0)
   end
   local lookup = environment()
   local save, ensureFolder = makeSave(token)
+  local appendFile = lookup("appendfile")
   local callbacks = token.callbacks
+  local http = game:GetService("HttpService")
+  local errors = {}
+  local function recordError(message)
+    if #errors < 5000 then
+      errors[#errors + 1] = line(message)
+    end
+  end
   local function requiredSave(path, content)
     local ok, reason = save(path, content)
     if not ok then
@@ -256,61 +945,45 @@ local function run(token)
   if not ready then
     error("Cannot create " .. base .. ": " .. tostring(folderError), 0)
   end
-  -- Keep one file per script instance, even when contents are identical.
-  -- Batch boundaries never participate in output paths.
-  local duplicates = 0
-  local function saveScript(relative, content) return save(base .. "/" .. relative, content) end
-  local catalog, candidates, ids, discoveryErrors = {}, {}, {}, {}
+
+  -- Discovery: every service the client has, every descendant, plus the
+  -- executor views (nil instances, loaded modules, running scripts).
+  local catalog, candidates, ids = {}, {}, {}
   local observing = true
-  local gameRoots, eligibility = {}, {}
-  for _, name in ipairs({
-    "Workspace",
-    "Players",
-    "Lighting",
-    "MaterialService",
-    "ReplicatedFirst",
-    "ReplicatedStorage",
-    "ServerScriptService",
-    "ServerStorage",
-    "StarterGui",
-    "StarterPack",
-    "StarterPlayer",
-    "Teams",
-    "SoundService",
-    "TextChatService",
-    "Chat",
-    "LocalizationService",
-    "TestService",
-  }) do
-    local found, root = pcall(function() return game:FindFirstChild(name) end)
-    if found and root then
-      gameRoots[root] = true
+  local excludedCache = {}
+  local function isExcluded(object)
+    local cached = excludedCache[object]
+    if cached ~= nil then
+      return cached
     end
-  end
-  local function gameObject(object)
-    local current, chain = object, {}
-    while current and current ~= game and eligibility[current] == nil do
-      local parent = safeProperty(current, "Parent")
-      if parent == game then
-        eligibility[current] = gameRoots[current] == true
+    local chain, current, excluded = {}, object, false
+    while current and current ~= game do
+      if excludedCache[current] ~= nil then
+        excluded = excludedCache[current]
         break
       end
       chain[#chain + 1] = current
+      local parent = safeProperty(current, "Parent")
+      if parent == game and EXCLUDED_SERVICES[safeProperty(current, "Name", "")] then
+        excluded = true
+        break
+      end
       current = parent
-      checkpoint(token)
     end
-    local allowed = not current or current == game or eligibility[current] ~= false
     for _, node in ipairs(chain) do
-      eligibility[node] = allowed
+      excludedCache[node] = excluded
     end
-    return allowed
+    return excluded
   end
   local function add(object, origin)
-    if typeof(object) ~= "Instance" or ids[object] or not gameObject(object) then
-      return
+    if typeof(object) ~= "Instance" or ids[object] or token.cancelled then
+      return false
     end
-    if ids[object] or token.cancelled or (origin == "DescendantAdded" and not observing) then
-      return
+    if origin == "DescendantAdded" and not observing then
+      return false
+    end
+    if object ~= game and isExcluded(object) then
+      return false
     end
     local item = {
       instance = object,
@@ -328,8 +1001,8 @@ local function run(token)
     if SCRIPT_CLASSES[item.class] then
       candidates[#candidates + 1] = item
     end
+    return true
   end
-  -- Exclude engine-owned roots by identity; never reject a game folder just for its name.
   local listening, connection = pcall(function()
     return game.DescendantAdded:Connect(function(object) add(object, "DescendantAdded") end)
   end)
@@ -338,42 +1011,86 @@ local function run(token)
   end
   emit(callbacks, "onStatus", "Collecting client instances...")
   add(game, "game")
-  -- Traverse Studio game containers directly; do not enumerate CoreGui/CorePackages subtrees.
-  for root in pairs(gameRoots) do
-    add(root, "game container")
-    local ok, descendants = pcall(function() return root:GetDescendants() end)
-    if ok then
-      for _, object in ipairs(descendants) do
-        add(object, "game container descendants")
-        checkpoint(token)
-      end
-    else
-      discoveryErrors[#discoveryErrors + 1] = objectPath(root) .. ": " .. line(descendants)
+  local roots, rootSeen = {}, {}
+  local function addRoot(root)
+    if root and not rootSeen[root] and not EXCLUDED_SERVICES[safeProperty(root, "Name", "")] then
+      rootSeen[root] = true
+      roots[#roots + 1] = root
     end
   end
-  for _, name in ipairs({ "getscripts", "getrunningscripts", "getloadedmodules", "getnilinstances", "getinstances" }) do
-    local api = lookup(name)
-    if api then
-      local found, objects = timedCall(token, api)
-      if found and type(objects) == "table" then
-        for _, object in pairs(objects) do
-          add(object, name)
+  local okChildren, gameChildren = pcall(function() return game:GetChildren() end)
+  if okChildren then
+    for _, child in ipairs(gameChildren) do
+      addRoot(child)
+    end
+  end
+  for _, name in ipairs(SERVICE_NAMES) do
+    local ok, service = pcall(function() return game:GetService(name) end)
+    if ok then
+      addRoot(service)
+    end
+  end
+  local function collectDescendants()
+    local added = 0
+    for _, root in ipairs(roots) do
+      if add(root, "service") then
+        added += 1
+      end
+      local ok, descendants = pcall(function() return root:GetDescendants() end)
+      if ok then
+        for _, object in ipairs(descendants) do
+          if add(object, "service descendants") then
+            added += 1
+          end
           checkpoint(token)
         end
       else
-        discoveryErrors[#discoveryErrors + 1] = name .. ": " .. line(objects)
+        recordError("[DISCOVERY] " .. objectPath(root) .. ": " .. line(descendants))
       end
-    else
-      discoveryErrors[#discoveryErrors + 1] = name .. ": unavailable"
     end
+    return added
   end
-  -- Include complete detached subtrees and ancestors even when the executor only returns roots.
-  -- Freeze discovery before extraction: transient instances cannot extend the dump forever.
+  local function collectExecutorViews()
+    local added = 0
+    for _, name in ipairs({ "getinstances", "getnilinstances", "getscripts", "getrunningscripts", "getloadedmodules" }) do
+      local api = lookup(name)
+      if api then
+        local found, objects = timedCall(token, api)
+        if found and type(objects) == "table" then
+          for _, object in pairs(objects) do
+            if add(object, name) then
+              added += 1
+            end
+            checkpoint(token)
+          end
+        else
+          recordError("[DISCOVERY] " .. name .. ": " .. line(objects))
+        end
+      else
+        recordError("[DISCOVERY] " .. name .. ": unavailable")
+      end
+    end
+    return added
+  end
+  collectDescendants()
+  collectExecutorViews()
+  -- Settle passes catch maps/UI still replicating when the dump starts;
+  -- the pass count is bounded so a busy game cannot extend it forever.
+  for _ = 1, 3 do
+    task.wait(0.25)
+    checkpoint(token)
+    local added = collectDescendants()
+    if added == 0 then
+      break
+    end
+    collectExecutorViews()
+  end
   observing = false
   for _, event in ipairs(token.connections) do
     event:Disconnect()
   end
   table.clear(token.connections)
+  -- Ancestors and detached subtrees the executor only exposed partially.
   local cursor = 1
   while cursor <= #catalog do
     local item = catalog[cursor]
@@ -388,184 +1105,327 @@ local function run(token)
     if not item.parent and item.instance ~= game then
       detachedRoots[#detachedRoots + 1] = item
     end
-    checkpoint(token)
   end
-  -- Each detached tree is traversed once, rather than once for every descendant.
   for _, item in ipairs(detachedRoots) do
     local read, children = pcall(function() return item.instance:GetDescendants() end)
     if read then
       for _, child in ipairs(children) do
-        add(child, "discovered subtree")
+        add(child, "detached subtree")
         checkpoint(token)
       end
+    end
+  end
+
+  token.plan = makePlan(#catalog, #candidates)
+  token.nextYield = os.clock()
+  emit(callbacks, "onStatus", ("Found %d instances and %d scripts. Using %d workers..."):format(#catalog, #candidates, token.plan.concurrency))
+
+  -- Indexes shared by every organized output below.
+  local children, classCounts = {}, {}
+  for _, item in ipairs(catalog) do
+    classCounts[item.class] = (classCounts[item.class] or 0) + 1
+    local parentId = item.parent and ids[item.parent]
+    item.parentId = parentId
+    if parentId then
+      local siblings = children[parentId] or {}
+      children[parentId] = siblings
+      siblings[#siblings + 1] = item
+    end
+  end
+  local tagsById = {}
+  local collection = game:GetService("CollectionService")
+  local okTags, allTags = pcall(function() return collection:GetAllTags() end)
+  if okTags and type(allTags) == "table" then
+    for _, tag in ipairs(allTags) do
+      local okTagged, tagged = pcall(function() return collection:GetTagged(tag) end)
+      if okTagged and type(tagged) == "table" then
+        for _, object in ipairs(tagged) do
+          local id = ids[object]
+          if id then
+            local tags = tagsById[id] or {}
+            tagsById[id] = tags
+            tags[#tags + 1] = tag
+          end
+        end
+      end
+      checkpoint(token)
+    end
+  end
+
+  local getProperties = lookup("getproperties")
+  local propertyCache = {}
+  local assets, assetOrder = {}, {}
+  local function recordAsset(property, value, item)
+    if type(value) ~= "string" or value == "" then
+      return
+    end
+    local kind = ASSET_PROPERTIES[property]
+    if not kind then
+      return
+    end
+    local assetId = value:match("rbxassetid://(%d+)") or value:match("^%d+$")
+    local key = assetId and ("id:" .. assetId) or ("url:" .. value)
+    local asset = assets[key]
+    if not asset then
+      asset = { id = assetId and tonumber(assetId) or nil, url = value, kinds = {}, references = {} }
+      assets[key] = asset
+      assetOrder[#assetOrder + 1] = asset
+    end
+    asset.kinds[kind] = true
+    asset.references[#asset.references + 1] = item.id
+  end
+  local function readProperties(item, recordAssets)
+    local names = propertyCache[item.class]
+    local provided
+    if not names then
+      names = {}
+      if getProperties then
+        local ok, result = pcall(getProperties, item.instance)
+        if ok and type(result) == "table" then
+          provided = result
+          for key, value in pairs(result) do
+            local name = type(key) == "string" and key or type(value) == "string" and value or nil
+            if name and name ~= "Parent" and name ~= "Source" and name ~= "Name" and name ~= "ClassName" then
+              names[#names + 1] = name
+            end
+          end
+        end
+      end
+      if #names == 0 then
+        for _, name in ipairs(PROPERTY_NAMES) do
+          local ok, value = pcall(function() return item.instance[name] end)
+          if ok and typeof(value) ~= "RBXScriptSignal" and typeof(value) ~= "function" then
+            names[#names + 1] = name
+          end
+        end
+      end
+      table.sort(names)
+      propertyCache[item.class] = names
+    end
+    local properties = {}
+    for _, name in ipairs(names) do
+      local value
+      if provided and provided[name] ~= nil then
+        value = provided[name]
+      else
+        local ok, read = pcall(function() return item.instance[name] end)
+        if ok then
+          value = read
+        end
+      end
+      if value ~= nil and typeof(value) ~= "RBXScriptSignal" and typeof(value) ~= "function" then
+        properties[name] = serializeValue(value, ids, 0)
+        if recordAssets ~= false then
+          recordAsset(name, value, item)
+        end
+      end
+    end
+    return properties
+  end
+  local function attributesOf(item)
+    local ok, attributes = pcall(function() return item.instance:GetAttributes() end)
+    if not ok or type(attributes) ~= "table" or next(attributes) == nil then
+      return nil
+    end
+    return serializeValue(attributes, ids, 0)
+  end
+
+  -- Complete structure: one JSON object per instance, plus a readable tree.
+  emit(callbacks, "onStatus", ("Saving structure of %d instances..."):format(#catalog))
+  local instancesStream = makeStream(token, save, appendFile, base .. "/index/instances.jsonl")
+  for index, item in ipairs(catalog) do
+    local record = {
+      id = item.id,
+      parentId = item.parentId,
+      class = item.class,
+      name = item.name,
+      path = item.path,
+      origin = item.origin,
+      childCount = children[item.id] and #children[item.id] or 0,
+      properties = readProperties(item),
+      attributes = attributesOf(item),
+      tags = tagsById[item.id],
+    }
+    local ok, encoded = pcall(function() return http:JSONEncode(record) end)
+    if ok then
+      local written, reason = instancesStream.write(encoded .. "\n")
+      if not written then
+        error("Cannot save instances index: " .. tostring(reason), 0)
+      end
     else
-      discoveryErrors[#discoveryErrors + 1] = item.path .. ": " .. line(children)
+      recordError("[STRUCTURE] " .. item.path .. ": " .. line(encoded))
+    end
+    if index % token.plan.progressEvery == 0 or index == #catalog then
+      emit(callbacks, "onProgress", index, #catalog, item.path)
     end
     checkpoint(token)
   end
-  local readers, usedReaders = {}, {}
-  if not token.decompileLocal then
-    for _, name in ipairs({ "getscriptbytecode", "dumpstring" }) do
-      local fn = lookup(name)
-      if fn and not usedReaders[fn] then
-        usedReaders[fn] = true
-        readers[#readers + 1] = { name = name, fn = fn }
-      end
-    end
+  local closedOk, closeReason = instancesStream.close()
+  if not closedOk then
+    error("Cannot save instances index: " .. tostring(closeReason), 0)
   end
-  local folders, usedNames = { [game] = "" }, {}
-  local function folderFor(item)
-    local chain, current, visited = {}, item.parent, {}
-    while current and folders[current] == nil and not visited[current] do
-      visited[current] = true
-      chain[#chain + 1] = current
-      local id = ids[current]
-      current = id and catalog[id].parent or safeProperty(current, "Parent")
-    end
-    local folder = current and folders[current] or "_NilInstances"
-    for i = #chain, 1, -1 do
-      local object = chain[i]
-      local names = usedNames[folder] or {}
-      usedNames[folder] = names
-      local name = filename(safeProperty(object, "Name", "Unnamed"))
-      local unique, suffix = name, 1
-      while names[unique:lower()] do
-        suffix += 1
-        unique = name .. "__" .. suffix
-      end
-      names[unique:lower()] = true
-      folder = folder == "" and unique or folder .. "/" .. unique
-      folders[object] = folder
-    end
-    return folder
-  end
-  local processed, saved, failed, unavailable = 0, 0, 0, 0
-  local errors = {}
-  local function extract(index)
-    local item = candidates[index]
-    local attempts, bytes, method, apiFailed = {}, nil, nil, false
-    for _, reader in ipairs(readers) do
-      local read, value = timedCall(token, reader.fn, item.instance)
-      checkpoint(token)
-      if read and type(value) == "string" and #value > 0 then
-        bytes, method = value, reader.name
-        break
-      end
-      apiFailed = apiFailed or not read or (value ~= nil and type(value) ~= "string")
-      attempts[#attempts + 1] = reader.name .. ": " .. (read and ("returned " .. type(value)) or line(value))
-    end
-    local entry = { id = item.id, index = index, class = item.class, path = item.path, attempts = attempts }
-    if bytes then
-      local folder = folderFor(item)
-      local name = ("%s__%s_%06d.bin"):format(filename(item.name), item.class, item.id)
-      local relative = "bytecode/" .. (folder == "" and name or folder .. "/" .. name)
-      -- Exact binary API result. No headers, encoding, decompression or source reconstruction.
-      local written, reason = saveScript(relative, bytes)
-      entry.bytes, entry.method, entry.file = #bytes, method, relative
-      if written then
-        saved += 1
-        entry.status = "saved"
-        item.bytecode = { file = relative, bytes = #bytes, method = method }
-      else
-        failed += 1
-        entry.status, entry.error = "write_error", tostring(reason)
-        errors[#errors + 1] = "[WRITE_ERROR] " .. line(item.path) .. " | " .. line(reason)
-      end
-    elseif #readers == 0 or apiFailed then
-      failed += 1
-      entry.status = "api_error"
-      entry.error = #readers == 0 and "No bytecode API available" or table.concat(attempts, "; ")
-      errors[#errors + 1] = "[API_ERROR] " .. line(item.path) .. " | " .. entry.error
-    else
-      unavailable += 1
-      entry.status = "no_bytecode_returned"
-      -- Absence is reported, never inferred to mean server-only or a successful extraction.
-    end
-    bytes = nil
-    item.bytecodeStatus = entry.status
-    processed += 1
-    token.status.total, token.status.processed = #candidates, processed
-    token.status.saved, token.status.failed = saved, failed
-    token.status.bytecode, token.status.unavailable = saved, unavailable
-    if processed == 1 or processed % CONFIG.PROGRESS_EVERY == 0 then
-      emit(callbacks, "onProgress", processed, #candidates, item.path)
-    end
-  end
-  local function extractRange(first, last, process)
-    local count = last - first + 1
-    if count <= 0 then
-      return
-    end
-    -- Keep the three logical parts, but bound work issued in each wave.
-    for start = first, last, CONFIG.CONCURRENT do
-      local finish = math.min(last, start + CONFIG.CONCURRENT - 1)
-      local pending, failure = finish - start + 1, nil
-      for index = start, finish do
-        local worker = task.defer(function()
-          local success, reason = xpcall(function()
-            if not token.cancelled and not failure then
-              process(index)
-            end
-          end, function(reason) return tostring(reason) end)
-          if not success then
-            failure = failure or reason
-          end
-          token.workers[coroutine.running()] = nil
-          pending -= 1
-        end)
-        token.workers[worker] = true
-      end
-      while pending > 0 and not token.cancelled do
-        task.wait()
-      end
-      checkpoint(token)
-      if failure then
-        error(failure, 0)
-      end
-    end
-  end
-  local initial = #candidates
-  local parts = initial == 0 and 0 or math.min(CONFIG.PARTS, math.max(1, math.floor(initial / CONFIG.MIN_PART_SIZE)))
-  token.status.total, token.status.parts, token.status.part = initial, parts, 0
-  emit(callbacks, "onStatus", ("Found %d scripts. Preparing %d batches..."):format(initial, parts))
-  task.wait()
-  checkpoint(token)
-  local function extractAll(process, label)
-    if parts == 0 then
-      return
-    end
-    -- Balance up to three full batches, keeping at least 300 scripts in
-    -- each whenever enough scripts exist.
-    local quotient, remainder = math.floor(initial / parts), initial % parts
-    local first = 1
-    for part = 1, parts do
-      local size = quotient + (part <= remainder and 1 or 0)
-      local last = first + size - 1
-      token.status.part = part
-      token.status.partTotal = size
-      emit(callbacks, "onStatus", ("%s %d/%d: %d scripts (%d total)"):format(label, part, parts, size, initial))
-      if size > 0 then
-        extractRange(first, last, process)
-      end
-      first = last + 1
-      emit(callbacks, "onProgress", token.status.processed, initial)
-      if part < parts then
-        task.wait(CONFIG.PART_DELAY)
+  local treeStream = makeStream(token, save, appendFile, base .. "/index/tree.txt")
+  local function writeTree(item, depth)
+    local indent = string.rep("  ", math.min(depth, 40))
+    treeStream.write(("%s%s [%s] #%d\n"):format(indent, item.name, item.class, item.id))
+    local siblings = children[item.id]
+    if siblings then
+      local sorted = table.clone(siblings)
+      table.sort(sorted, function(a, b)
+        if a.name == b.name then
+          return a.id < b.id
+        end
+        return a.name < b.name
+      end)
+      for _, child in ipairs(sorted) do
+        writeTree(child, depth + 1)
         checkpoint(token)
       end
     end
   end
+  for _, item in ipairs(catalog) do
+    if not item.parentId then
+      writeTree(item, 0)
+    end
+  end
+  treeStream.close()
+  local classList = {}
+  for class, count in pairs(classCounts) do
+    classList[#classList + 1] = { class = class, count = count }
+  end
+  table.sort(classList, function(a, b) return a.count > b.count end)
+  requiredSave(base .. "/index/classes.json", http:JSONEncode({ totalInstances = #catalog, classes = classList }))
+
+  -- Worker pool: workers pull the next item as soon as they finish, so a
+  -- slow decompile never stalls a whole fixed-size wave behind it.
+  local function runPool(total, process, label)
+    if total == 0 then
+      return
+    end
+    emit(callbacks, "onStatus", ("%s: %d items, %d workers"):format(label, total, math.min(token.plan.concurrency, total)))
+    local nextIndex, completed, failure = 1, 0, nil
+    local workers = math.min(token.plan.concurrency, total)
+    local pending = workers
+    for _ = 1, workers do
+      local worker = task.defer(function()
+        while not token.cancelled and not failure do
+          local index = nextIndex
+          nextIndex += 1
+          if index > total then
+            break
+          end
+          local ok, reason = xpcall(function() process(index) end, function(err) return tostring(err) end)
+          completed += 1
+          if completed % token.plan.progressEvery == 0 or completed == total then
+            emit(callbacks, "onProgress", completed, total)
+          end
+          if not ok then
+            failure = failure or reason
+            break
+          end
+        end
+        token.workers[coroutine.running()] = nil
+        pending -= 1
+      end)
+      token.workers[worker] = true
+    end
+    while pending > 0 and not token.cancelled do
+      task.wait(0.01)
+    end
+    checkpoint(token)
+    if failure then
+      error(failure, 0)
+    end
+  end
+
+  -- Scripts: identical content is extracted once. Bytecode identity is
+  -- checked first when available, so replicated copies (StarterGui vs
+  -- PlayerGui, every character's Animate, ...) are not even decompiled.
+  local readers, usedReaders = {}, {}
+  for _, name in ipairs({ "getscriptbytecode", "dumpstring" }) do
+    local fn = lookup(name)
+    if fn and not usedReaders[fn] then
+      usedReaders[fn] = true
+      readers[#readers + 1] = { name = name, fn = fn }
+    end
+  end
   local capturedAt = os.time()
-  local scriptCaptureSeconds = 0
-  local decompiled, decompileFailed, sourceAttempts, decompileSeconds = 0, 0, 0, 0
-  if token.decompileLocal then
-    local startedAt = os.clock()
-    extractAll(function(index)
+  local scriptStartedAt = os.clock()
+  local groups, groupByKey = {}, {}
+  local function groupFor(item)
+    local group = { representative = item, members = { item } }
+    groups[#groups + 1] = group
+    item.group = group
+    return group
+  end
+  if #readers > 0 then
+    runPool(#candidates, function(index)
       local item = candidates[index]
-      sourceAttempts += 1
-      local ok, source = timedCall(token, token.decompiler, item.instance)
+      local attempts, bytes, method, apiFailed = {}, nil, nil, false
+      for _, reader in ipairs(readers) do
+        local read, value = timedCall(token, reader.fn, item.instance)
+        if read and type(value) == "string" and #value > 0 then
+          bytes, method = value, reader.name
+          break
+        end
+        apiFailed = apiFailed or not read or (value ~= nil and type(value) ~= "string")
+        attempts[#attempts + 1] = reader.name .. ": " .. (read and ("returned " .. type(value)) or line(value))
+      end
+      item.attempts, item.apiFailed, item.bytecodeMethod = attempts, apiFailed, method
+      if bytes then
+        local hash, size = hashContent(bytes)
+        item.hash, item.bytes = hash, size
+        local key = hash .. ":" .. size
+        local group = groupByKey[key]
+        if group then
+          group.members[#group.members + 1] = item
+          item.group = group
+          item.status = "duplicate"
+        else
+          group = groupFor(item)
+          group.hash, group.bytes, group.content = hash, size, bytes
+          groupByKey[key] = group
+        end
+      else
+        groupFor(item)
+      end
       checkpoint(token)
-      local problem
+    end, "Identifying unique scripts")
+  else
+    for _, item in ipairs(candidates) do
+      groupFor(item)
+    end
+  end
+
+  local remoteNames = {}
+  for _, item in ipairs(catalog) do
+    if REMOTE_CLASSES[item.class] then
+      remoteNames[item.name] = remoteNames[item.name] or {}
+      remoteNames[item.name][#remoteNames[item.name] + 1] = item
+    end
+  end
+  local function scanRemoteReferences(source, file)
+    local seen = {}
+    for tokenName in source:gmatch("[%w_]+") do
+      if remoteNames[tokenName] and not seen[tokenName] then
+        seen[tokenName] = true
+        for _, remote in ipairs(remoteNames[tokenName]) do
+          remote.referencedBy = remote.referencedBy or {}
+          remote.referencedBy[#remote.referencedBy + 1] = file
+        end
+      end
+    end
+  end
+
+  local uniqueSaved, uniqueFailed, uniqueUnavailable, duplicates = 0, 0, 0, 0
+  local savedBySourceHash = {}
+  runPool(#groups, function(index)
+    local group = groups[index]
+    local item = group.representative
+    duplicates += #group.members - 1
+    local problem, unavailable = nil, false
+    if token.decompileLocal then
+      local ok, source = timedCall(token, token.decompiler, item.instance)
       if not ok then
         problem = tostring(source)
       elseif type(source) ~= "string" or not source:match("%S") then
@@ -589,61 +1449,320 @@ local function run(token)
         end
       end
       if not problem then
-        local folder = folderFor(item)
-        local name = ("%s__%s_%06d.luau"):format(filename(item.name), item.class, item.id)
-        local relative = "scripts/" .. (folder == "" and name or folder .. "/" .. name)
-        local written, reason = saveScript(relative, source)
-        if written then
-          decompiled += 1
+        local hash, size = hashContent(source)
+        local key = hash .. ":" .. size
+        local existing = savedBySourceHash[key]
+        if existing then
+          -- Same source reached through different bytecode: keep one file.
+          group.file, group.hash, group.bytes = existing, hash, size
+          duplicates += #group.members
+          item.status = "duplicate"
         else
-          problem = "Cannot save source: " .. tostring(reason)
+          local relative = ("scripts/%s/%s__%s.luau"):format(item.class, hash:sub(1, 12), filename(item.name))
+          savedBySourceHash[key] = relative
+          local written, reason = save(base .. "/" .. relative, source)
+          if written then
+            group.file, group.hash, group.bytes = relative, hash, size
+            uniqueSaved += 1
+            item.status = "saved"
+            scanRemoteReferences(source, relative)
+          else
+            problem = "Cannot save source: " .. tostring(reason)
+          end
         end
       end
       if problem then
-        decompileFailed += 1
-        errors[#errors + 1] = "[DECOMPILE_ERROR] " .. line(item.path) .. " | " .. line(problem)
+        uniqueFailed += 1
+        item.status, item.error = "decompile_error", problem
+        recordError("[DECOMPILE_ERROR] " .. item.path .. " | " .. line(problem))
       end
-      token.status.decompiled, token.status.decompileFailed = decompiled, decompileFailed
-      local completed = decompiled + decompileFailed
-      token.status.processed = completed
-      token.status.saved, token.status.failed = decompiled, decompileFailed
-      if completed == 1 or completed % CONFIG.PROGRESS_EVERY == 0 or completed == initial then
-        emit(callbacks, "onProgress", completed, initial, item.path)
+    elseif group.content then
+      local relative = ("bytecode/%s/%s__%s.bin"):format(item.class, group.hash:sub(1, 12), filename(item.name))
+      local written, reason = save(base .. "/" .. relative, group.content)
+      if written then
+        group.file = relative
+        uniqueSaved += 1
+        item.status = "saved"
+      else
+        uniqueFailed += 1
+        item.status, item.error = "write_error", tostring(reason)
+        recordError("[WRITE_ERROR] " .. item.path .. " | " .. line(reason))
       end
-    end, "Decompiling batch")
-    decompileSeconds = os.clock() - startedAt
-  else
-    local startedAt = os.clock()
-    extractAll(extract, "Saving batch")
-    scriptCaptureSeconds = os.clock() - startedAt
-    emit(callbacks, "onProgress", processed, initial)
+      group.content = nil
+    elseif #readers == 0 or item.apiFailed then
+      uniqueFailed += 1
+      item.status = "api_error"
+      item.error = #readers == 0 and "No bytecode API available" or table.concat(item.attempts or {}, "; ")
+      recordError("[API_ERROR] " .. item.path .. " | " .. item.error)
+    else
+      uniqueUnavailable += 1
+      unavailable = true
+      item.status = "no_bytecode_returned"
+    end
+    for _, member in ipairs(group.members) do
+      if member ~= item then
+        member.status = group.file and "duplicate" or item.status
+        member.error = item.error
+      end
+      member.file = group.file
+      member.hash = member.hash or group.hash
+      member.bytes = member.bytes or group.bytes
+    end
+    token.status.total, token.status.processed = #candidates, math.min(#candidates, uniqueSaved + uniqueFailed + uniqueUnavailable + duplicates)
+    token.status.saved, token.status.failed = uniqueSaved, uniqueFailed
+    token.status.bytecode = token.decompileLocal and 0 or uniqueSaved
+    token.status.unavailable, token.status.duplicates = uniqueUnavailable, duplicates
+    token.status.decompiled = token.decompileLocal and uniqueSaved or 0
+    token.status.decompileFailed = token.decompileLocal and uniqueFailed or 0
+    checkpoint(token)
+  end, token.decompileLocal and "Decompiling unique scripts" or "Saving unique bytecode")
+  local scriptSeconds = os.clock() - scriptStartedAt
+
+  local scriptEntries = {}
+  for _, item in ipairs(candidates) do
+    scriptEntries[#scriptEntries + 1] = {
+      id = item.id,
+      class = item.class,
+      name = item.name,
+      path = item.path,
+      origin = item.origin,
+      status = item.status,
+      file = item.file,
+      hash = item.hash,
+      bytes = item.bytes,
+      error = item.error,
+    }
   end
+  requiredSave(
+    base .. "/index/scripts.json",
+    http:JSONEncode({
+      total = #candidates,
+      unique = #groups,
+      savedFiles = uniqueSaved,
+      duplicatesSkipped = duplicates,
+      failed = uniqueFailed,
+      unavailable = uniqueUnavailable,
+      entries = scriptEntries,
+    })
+  )
+
+  -- Every remote in a single file, grouped by class, with the unique
+  -- script files that mention each remote name.
+  local remoteCounts, remoteLines = {}, { "-- All remotes replicated to the client. referencedBy lists unique script files mentioning the name.", "return {" }
+  local remoteClasses = { "RemoteEvent", "RemoteFunction", "UnreliableRemoteEvent", "BindableEvent", "BindableFunction" }
+  local remotesTotal = 0
+  for _, class in ipairs(remoteClasses) do
+    local entries = {}
+    for _, item in ipairs(catalog) do
+      if item.class == class then
+        entries[#entries + 1] = item
+      end
+    end
+    table.sort(entries, function(a, b) return a.path < b.path end)
+    remoteCounts[class] = #entries
+    remotesTotal += #entries
+    remoteLines[#remoteLines + 1] = ("  %s = {"):format(class)
+    for _, item in ipairs(entries) do
+      local references = {}
+      for _, file in ipairs(item.referencedBy or {}) do
+        references[#references + 1] = ("%q"):format(file)
+      end
+      remoteLines[#remoteLines + 1] = ("    { id = %d, name = %q, path = %q, parentId = %s, referencedBy = { %s } },"):format(
+        item.id,
+        item.name,
+        item.path,
+        item.parentId and tostring(item.parentId) or "nil",
+        table.concat(references, ", ")
+      )
+    end
+    remoteLines[#remoteLines + 1] = "  },"
+  end
+  remoteLines[#remoteLines + 1] = "}"
+  requiredSave(base .. "/index/remotes.luau", table.concat(remoteLines, "\n") .. "\n")
+
+  -- Organized extracts by type. The instances index above is the complete
+  -- record; these files make UI, models and animations directly usable.
+  local subtreeSizes = {}
+  local function subtreeSize(item)
+    local known = subtreeSizes[item.id]
+    if known then
+      return known
+    end
+    subtreeSizes[item.id] = 1
+    local size = 1
+    for _, child in ipairs(children[item.id] or {}) do
+      size += subtreeSize(child)
+    end
+    subtreeSizes[item.id] = size
+    return size
+  end
+  for _, item in ipairs(catalog) do
+    subtreeSize(item)
+  end
+  local function relativePath(item, folder, extension)
+    local segments, current = {}, item
+    while current and current.instance ~= game do
+      table.insert(segments, 1, filename(current.name))
+      current = current.parentId and catalog[current.parentId] or nil
+    end
+    local path = folder .. "/" .. table.concat(segments, "/") .. "__" .. item.id .. extension
+    if #path > 190 then
+      path = folder .. "/" .. filename(item.class) .. "__" .. filename(item.name) .. "__" .. item.id .. extension
+    end
+    return path
+  end
+  local function buildNode(item)
+    local node = {
+      id = item.id,
+      class = item.class,
+      name = item.name,
+      path = item.path,
+      properties = readProperties(item, false),
+      attributes = attributesOf(item),
+      tags = tagsById[item.id],
+      children = {},
+    }
+    for _, child in ipairs(children[item.id] or {}) do
+      node.children[#node.children + 1] = buildNode(child)
+      checkpoint(token)
+    end
+    return node
+  end
+  local function saveExtract(item, folder)
+    local relative = relativePath(item, folder, ".json")
+    local size = subtreeSizes[item.id] or 1
+    if size > token.plan.maxNestedNodes then
+      -- The full subtree is already in index/instances.jsonl; duplicating
+      -- a huge map into one JSON would only slow the dump down.
+      save(
+        base .. "/" .. relative,
+        http:JSONEncode({
+          id = item.id,
+          class = item.class,
+          name = item.name,
+          path = item.path,
+          descendants = size - 1,
+          note = "Subtree too large for a nested file; every node is in index/instances.jsonl under this id.",
+        })
+      )
+      return relative, false
+    end
+    local ok, encoded = pcall(function() return http:JSONEncode(buildNode(item)) end)
+    if not ok then
+      recordError("[EXTRACT] " .. item.path .. ": " .. line(encoded))
+      return nil, false
+    end
+    local written, reason = save(base .. "/" .. relative, encoded)
+    if not written then
+      recordError("[EXTRACT] " .. item.path .. ": " .. line(reason))
+      return nil, false
+    end
+    return relative, true
+  end
+  local function hasAncestorClass(item, classes)
+    local current = item.parentId and catalog[item.parentId] or nil
+    while current do
+      if classes[current.class] then
+        return true
+      end
+      current = current.parentId and catalog[current.parentId] or nil
+    end
+    return false
+  end
+  emit(callbacks, "onStatus", "Saving UI, models and animations...")
+  local uiRoots, modelRoots = 0, 0
+  for _, item in ipairs(catalog) do
+    if GUI_CLASSES[item.class] and not hasAncestorClass(item, GUI_CLASSES) then
+      uiRoots += 1
+      saveExtract(item, "ui")
+    elseif MODEL_CLASSES[item.class] and not hasAncestorClass(item, MODEL_CLASSES) then
+      modelRoots += 1
+      saveExtract(item, "models")
+    end
+    checkpoint(token)
+  end
+  local animationEntries, keyframeEntries = {}, {}
+  for _, item in ipairs(catalog) do
+    if item.class == "Animation" then
+      local animationId = safeProperty(item.instance, "AnimationId")
+      animationEntries[#animationEntries + 1] = {
+        id = item.id,
+        name = item.name,
+        path = item.path,
+        animationId = animationId,
+        assetId = type(animationId) == "string" and tonumber(animationId:match("(%d+)")) or nil,
+      }
+      recordAsset("AnimationId", animationId, item)
+    elseif item.class == "KeyframeSequence" then
+      local file = saveExtract(item, "animations/keyframes")
+      keyframeEntries[#keyframeEntries + 1] = {
+        id = item.id,
+        name = item.name,
+        path = item.path,
+        descendants = (subtreeSizes[item.id] or 1) - 1,
+        file = file,
+      }
+    end
+    checkpoint(token)
+  end
+  requiredSave(base .. "/index/animations.json", http:JSONEncode({ animations = animationEntries, keyframeSequences = keyframeEntries }))
+  local assetList = {}
+  for _, asset in ipairs(assetOrder) do
+    local kinds = {}
+    for kind in pairs(asset.kinds) do
+      kinds[#kinds + 1] = kind
+    end
+    table.sort(kinds)
+    assetList[#assetList + 1] = {
+      id = asset.id,
+      url = asset.url,
+      kinds = kinds,
+      referenceCount = #asset.references,
+      references = asset.references,
+    }
+  end
+  table.sort(assetList, function(a, b) return a.referenceCount > b.referenceCount end)
+  requiredSave(base .. "/index/assets.json", http:JSONEncode({ totalAssets = #assetList, assets = assetList }))
+  if #errors > 0 then
+    requiredSave(base .. "/index/errors.txt", table.concat(errors, "\n") .. "\n")
+  end
+
   local result = {
-    format = 3,
+    format = 4,
     folder = base,
     gameName = gameName,
     placeId = game.PlaceId,
     gameId = game.GameId,
     placeVersion = game.PlaceVersion,
     capturedAt = capturedAt,
-    total = initial,
-    saved = token.decompileLocal and decompiled or saved,
-    bytecode = saved,
-    failed = token.decompileLocal and decompileFailed or failed,
-    unavailable = unavailable,
+    instances = #catalog,
+    classes = #classList,
+    remotes = remotesTotal,
+    remoteCounts = remoteCounts,
+    animations = #animationEntries,
+    keyframeSequences = #keyframeEntries,
+    assets = #assetList,
+    uiRoots = uiRoots,
+    modelRoots = modelRoots,
+    total = #candidates,
+    uniqueScripts = #groups,
+    saved = uniqueSaved,
+    bytecode = token.decompileLocal and 0 or uniqueSaved,
+    failed = uniqueFailed,
+    unavailable = uniqueUnavailable,
     duplicates = duplicates,
     elapsedSeconds = os.clock() - token.status.startedAt,
-    scriptCaptureSeconds = scriptCaptureSeconds,
+    scriptCaptureSeconds = token.decompileLocal and 0 or scriptSeconds,
     decompileLocal = token.decompileLocal,
-    decompiled = decompiled,
-    decompileFailed = decompileFailed,
-    decompileSeconds = decompileSeconds,
+    decompiled = token.decompileLocal and uniqueSaved or 0,
+    decompileFailed = token.decompileLocal and uniqueFailed or 0,
+    decompileSeconds = token.decompileLocal and scriptSeconds or 0,
     extraction = token.decompileLocal and "decompiled_source" or "raw_bytecode",
-    sourceAttempts = sourceAttempts,
-    retries = 0,
-    discoveryErrors = discoveryErrors,
+    workers = token.plan.concurrency,
+    filesWritten = token.filesWritten or 0,
+    bytesWritten = token.bytesWritten or 0,
+    errors = #errors,
   }
-  local http = game:GetService("HttpService")
   requiredSave(
     base .. "/game.json",
     http:JSONEncode({
@@ -654,11 +1773,39 @@ local function run(token)
       placeVersion = result.placeVersion,
       capturedAt = result.capturedAt,
       extraction = result.extraction,
-      total = result.total,
-      saved = result.saved,
+      format = result.format,
+      instances = result.instances,
+      classes = result.classes,
+      remotes = result.remotes,
+      animations = result.animations,
+      keyframeSequences = result.keyframeSequences,
+      assets = result.assets,
+      uiRoots = result.uiRoots,
+      modelRoots = result.modelRoots,
+      totalScripts = result.total,
+      uniqueScripts = result.uniqueScripts,
+      savedFiles = result.saved,
+      duplicatesSkipped = result.duplicates,
       failed = result.failed,
       unavailable = result.unavailable,
-      duplicates = result.duplicates,
+      workers = result.workers,
+      filesWritten = result.filesWritten,
+      bytesWritten = result.bytesWritten,
+      errors = result.errors,
+      layout = {
+        ["index/instances.jsonl"] = "every replicated instance with properties, attributes and tags",
+        ["index/tree.txt"] = "readable hierarchy",
+        ["index/classes.json"] = "instance counts by class",
+        ["index/remotes.luau"] = "all remotes in one file",
+        ["index/scripts.json"] = "every script path mapped to its unique saved file",
+        ["index/animations.json"] = "Animation and KeyframeSequence index",
+        ["index/assets.json"] = "asset ids grouped with referencing instance ids",
+        scripts = "unique decompiled sources by script class",
+        bytecode = "unique raw bytecode by script class",
+        ui = "serialized Gui roots",
+        models = "serialized top-level Model/Tool/Accessory roots",
+        animations = "serialized KeyframeSequences",
+      },
     })
   )
   for index = 1, math.min(#errors, 5) do
@@ -690,7 +1837,10 @@ function Dumper.start(callbacks)
     callbacks = type(callbacks) == "table" and callbacks or {},
     connections = {},
     workers = {},
-    nextYield = os.clock() + CONFIG.FRAME_BUDGET,
+    checks = 0,
+    filesWritten = 0,
+    bytesWritten = 0,
+    nextYield = os.clock() + 0.004,
   }
   status = {
     running = true,
