@@ -3,16 +3,12 @@
 -- [[ mapservice ]]
 
 local function create(API)
-  local Config = API.Config
-  local Services = API.Roblox
   local Runtime = API.Runtime
   local CoinService = API.Services.Coin
   local Util = API.Util
 
   -- cache
   local MapService = {
-    CachedContainer = nil,
-    NextScan = 0,
     CachedCoinContainer = nil,
     CachedCoinPositions = {},
     CoinChildAddedConnection = nil,
@@ -59,55 +55,10 @@ local function create(API)
     disconnect(MapService.CoinChildRemovedConnection)
   end)
 
-  -- containerdiscovery
-  local function isCoinContainer(instance) return instance and instance.Name == "CoinContainer" and (instance:IsA("Folder") or instance:IsA("Model")) end
-  local function isMapCoinContainer(instance)
-    local map = instance and instance.Parent
-    return isCoinContainer(instance)
-      and map
-      and map:IsA("Model")
-      and map.Parent == Services.Workspace
-      and (map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer") ~= nil)
-  end
-  Runtime:Track(Services.Workspace.DescendantAdded:Connect(function(instance)
-    if isMapCoinContainer(instance) then
-      MapService.CachedContainer = nil
-      MapService.NextScan = 0
-    end
-  end))
-  Runtime:Track(Services.Workspace.DescendantRemoving:Connect(function(instance)
-    local cached = MapService.CachedContainer
-    if cached and (cached == instance or cached:IsDescendantOf(instance)) then
-      MapService.CachedContainer = nil
-      MapService.NextScan = 0
-    end
-  end))
-
-  -- mapscan
+  -- Use the same active map as roles, combat and the rest of the MM2 hub.
   function MapService:GetCoinContainer()
-    local active, _, roundContainer = API.Services.Match:GetRoundContext()
-    if not active or not roundContainer then
-      return nil
-    end
-    local now = os.clock()
-    if now < self.NextScan and isMapCoinContainer(self.CachedContainer) then
-      return self.CachedContainer
-    end
-    self.CachedContainer = nil
-    if now < self.NextScan then
-      return nil
-    end
-    self.NextScan = now + Config.MapRefreshInterval
-    for _, map in ipairs(Services.Workspace:GetChildren()) do
-      if map:IsA("Model") and (map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer") ~= nil) then
-        local container = map:FindFirstChild("CoinContainer")
-        if isCoinContainer(container) then
-          self.CachedContainer = container
-          return container
-        end
-      end
-    end
-    return nil
+    local active, _, container = API.Services.Match:GetRoundContext()
+    return active and container and container.Parent and container or nil
   end
 
   -- nearestcoin
@@ -125,7 +76,7 @@ local function create(API)
       local retryAt = retryAfter[coin] or 0
       if not coin.Parent or not coin:IsDescendantOf(container) then
         self.CachedCoinPositions[coin] = nil
-      elseif retryAt <= now and not (passedCoins and passedCoins[coin]) and CoinService:IsCollectable(coin, container) then
+      elseif retryAt <= now and (not passedCoins or (passedCoins[coin] or 0) <= now) and CoinService:IsCollectable(coin, container) then
         local ok, currentPosition = pcall(function() return coin.Position end)
         if ok and Util.IsFiniteVector3(currentPosition) then
           if (currentPosition - coinPosition).Magnitude > 0.1 then

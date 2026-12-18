@@ -192,7 +192,7 @@ function Pages.create(kit, parent, definitions, context)
     for blockIndex, block in ipairs(pageBlocks(definition)) do
       if included(block) then
         local columnCount = context.compactColumns and 1 or (block.columns or 1)
-        local centeredHeading = definition.blocks ~= nil or columnCount > 1
+        local centeredHeading = true
         local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
         local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
         local blockRoot = inst("Frame", {

@@ -7,6 +7,7 @@ GameUI.definition = {
     {
       id = "mm2-farm",
       title = "Auto Farm",
+      description = "Coleta de moedas, velocidade e comportamento quando a bolsa enche.",
       columns = 1,
       sections = {
         {
@@ -32,10 +33,11 @@ GameUI.definition = {
     {
       id = "mm2-combat",
       title = "Combat",
-      columns = 2,
+      description = "Tiro, faca e coleta da arma durante a partida.",
+      columns = 1,
       sections = {
         {
-          title = "Shoot Murder",
+          title = "Arma de fogo",
           components = {
             {
               kind = "toggle",
@@ -92,8 +94,7 @@ GameUI.definition = {
           },
         },
         {
-          title = "Combate com faca",
-          column = 2,
+          title = "Faca",
           components = {
             { kind = "toggle", title = "Auto Attack (faca)", key = "AutoKnifeAttack" },
             {
@@ -180,10 +181,11 @@ GameUI.definition = {
     {
       id = "mm2-map",
       title = "Map",
-      columns = 2,
+      description = "Teleporte, deslocamento até jogadores e preferência de mapa.",
+      columns = 1,
       sections = {
         {
-          title = "Mapa, teleporte e jogadores",
+          title = "Teleporte",
           components = {
             { kind = "button", title = "Teleport para o mapa", action = "mm2Map" },
             { kind = "button", title = "Teleport para o lobby", action = "mm2Lobby" },
@@ -191,9 +193,18 @@ GameUI.definition = {
             { kind = "button", title = "Teleport para a arma", action = "mm2Gun" },
             { kind = "toggle", title = "Auto Teleport para a arma", key = "AutoTeleportToGun" },
             { kind = "button", title = "Teleport para quem está com a arma", action = "mm2GunHolder" },
+          },
+        },
+        {
+          title = "Jogadores",
+          components = {
             { kind = "dropdown", title = "Player", key = "MapTargetPlayer", choiceSource = "mm2Players", options = { "None" } },
             { kind = "button", title = "Teleport para o player", action = "mm2Player" },
             { kind = "button", title = "Andar até o player", action = "mm2Walk" },
+          },
+        },
+        {
+          components = {
             { kind = "dropdown", title = "Mapa preferido para votar", key = "FavoriteMap", choiceSource = "mm2Maps", options = { "None" } },
           },
         },
@@ -202,6 +213,7 @@ GameUI.definition = {
     {
       id = "mm2-visuals",
       title = "Visuals",
+      description = "ESP de jogadores e objetos, informações exibidas e cores.",
       columns = 1,
       sections = {
         {
@@ -210,11 +222,12 @@ GameUI.definition = {
             { kind = "checkbox", title = "ESP", key = "ESPEnabled" },
             { kind = "checkbox", title = "Mostrar função ou tipo de objeto", key = "ESPShowIdentity", parentKey = "ESPEnabled" },
             { kind = "checkbox", title = "Username", key = "ESPShowUsername", parentKey = "ESPEnabled" },
-            { kind = "checkbox", title = "Mostrar meu personagem", key = "ESPShowSelf", parentKey = "ESPEnabled" },
+            { kind = "checkbox", title = "Mostrar meu personagem", key = "ESPShowSelf", parentKey = "ESPEnabled", tint = { 235, 235, 235 } },
             { kind = "checkbox", title = "Mostrar distância", key = "ESPShowDistance", parentKey = "ESPEnabled" },
             { kind = "checkbox", title = "Murderer", key = "ESPMurderer", parentKey = "ESPEnabled", tint = { 255, 65, 65 } },
             { kind = "checkbox", title = "Sheriff + Herói", key = "ESPSheriff", parentKey = "ESPEnabled", tint = { 70, 155, 255 } },
             { kind = "checkbox", title = "Inocentes", key = "ESPInnocent", parentKey = "ESPEnabled", tint = { 70, 220, 120 } },
+            { kind = "checkbox", title = "Outros jogadores", key = "ESPPlayer", parentKey = "ESPEnabled", tint = { 235, 235, 235 } },
             { kind = "checkbox", title = "Doces / Moedas", key = "ESPCandyCoin", parentKey = "ESPEnabled", tint = { 255, 185, 70 } },
             { kind = "checkbox", title = "Arma no chão", key = "ESPGun", parentKey = "ESPEnabled", tint = { 70, 225, 255 } },
           },
@@ -224,10 +237,11 @@ GameUI.definition = {
     {
       id = "mm2-alerts",
       title = "Avisos",
+      description = "Notificações sobre papéis e arma caída.",
       columns = 1,
       sections = {
         {
-          title = "Avisos da partida",
+          title = "Notificações",
           components = {
             { kind = "toggle", title = "Avisar minha função e quem é o Murderer", key = "AlertRoleAndMurderer" },
             { kind = "toggle", title = "Avisar quando a arma cair", key = "AlertGunDropped" },
@@ -300,6 +314,7 @@ GameUI.__config = {
     ESPShowSelf = "boolean",
     ESPShowDistance = "boolean",
     ESPMurderer = "boolean",
+    ESPPlayer = "boolean",
     ESPSheriff = "boolean",
     ESPInnocent = "boolean",
     ESPCandyCoin = "boolean",
@@ -346,6 +361,7 @@ GameUI.__config = {
     ESPShowSelf = true,
     ESPShowDistance = true,
     ESPMurderer = true,
+    ESPPlayer = true,
     ESPSheriff = true,
     ESPInnocent = true,
     ESPCandyCoin = false,
@@ -452,6 +468,11 @@ GameUI.translations = {
     ["Teleporte e jogadores"] = "Teleport and players",
     ["Todos"] = "All",
     ["Velocidade do Auto Farm"] = "Auto Farm speed",
+    ["Coleta de moedas, velocidade e comportamento quando a bolsa enche."] = "Coin collection, speed, and behavior when the bag fills up.",
+    ["Tiro, faca e coleta da arma durante a partida."] = "Shooting, knife combat, and gun pickup during the round.",
+    ["Teleporte, deslocamento até jogadores e preferência de mapa."] = "Teleportation, movement toward players, and preferred map.",
+    ["ESP de jogadores e objetos, informações exibidas e cores."] = "Player and object ESP, displayed information, and colors.",
+    ["Notificações sobre papéis e arma caída."] = "Notifications about roles and the dropped gun.",
     ["Visualização"] = "Visuals",
     ["Votação de mapas"] = "Map voting",
     ["Área de mira da faca"] = "Knife aim cone",

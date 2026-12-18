@@ -60,14 +60,13 @@ local function create(API)
     if not ignoreRole and (type(mine) ~= "table" or mine.Role ~= "Murderer" or mine.Dead or mine.Killed) then
       return nil
     end
-    local knife = character:FindFirstChild("Knife")
+    local knife = MatchService:FindWeapon(Player, "Knife")
     if not knife then
-      local backpack = Player:FindFirstChildOfClass("Backpack")
-      knife = backpack and backpack:FindFirstChild("Knife")
-      if knife and knife:IsA("Tool") then
-        humanoid:EquipTool(knife)
-      end
-      if not knife or knife.Parent ~= character then
+      return nil
+    end
+    if knife.Parent ~= character then
+      humanoid:EquipTool(knife)
+      if knife.Parent ~= character then
         return nil
       end
     end

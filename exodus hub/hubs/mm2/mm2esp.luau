@@ -310,7 +310,7 @@ local function create(API)
     if enabled then
       return true
     end
-    if filter == "Murderer" or filter == "Sheriff" or filter == "Innocent" then
+    if filter == "Murderer" or filter == "Sheriff" or filter == "Innocent" or filter == "Player" or filter == "Self" then
       for target, marker in pairs(self.PlayerMarkers) do
         if marker.Category == filter then
           destroyMarker(marker)
@@ -403,7 +403,7 @@ local function create(API)
       local identity = isSelf and (roleLabel and ("Você · " .. roleLabel) or "Você") or roleLabel or "Sem papel"
       if category and identity and self.Filters[category] == true and worldAvailable then
         keepWorld[target] = true
-        local colorCategory = isSelf and (roleCategory or "Player") or category
+        local colorCategory = category
         local color = self.Colors[colorCategory]
         local distance = getDistance(perspective, root)
         local marker = self.PlayerMarkers[target]

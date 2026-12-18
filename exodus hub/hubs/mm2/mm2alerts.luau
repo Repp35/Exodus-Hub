@@ -81,7 +81,7 @@ local function create(API)
     end
     self.SeenGuns[instance] = true
     task.delay(0.15, function()
-      if not self.Running or not instance or not instance.Parent or not instance:IsDescendantOf(Services.Workspace) then
+      if not self.Running or not self.GunDroppedEnabled or not instance or not instance.Parent or not instance:IsDescendantOf(Services.Workspace) then
         return
       end
       local inRound, map = MatchService:GetRoundContext()

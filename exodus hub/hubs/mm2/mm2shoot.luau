@@ -87,19 +87,11 @@ local function create(API)
     return nil
   end
   function ShootMurder:FindGun(character, humanoid)
-    local gun = character:FindFirstChild("Gun")
-    if gun and gun:IsA("Tool") then
-      return gun
-    end
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    gun = backpack and backpack:FindFirstChild("Gun")
-    if gun then
+    local gun = MatchService:FindWeapon(Player, "Gun")
+    if gun and gun.Parent ~= character then
       pcall(function() humanoid:EquipTool(gun) end)
-      if gun.Parent == character then
-        return gun
-      end
     end
-    return nil
+    return gun and gun.Parent == character and gun or nil
   end
   function ShootMurder:GetShotOrigin(localCharacter, gun, root)
     local attachment = root:FindFirstChild("GunRaycastAttachment")
@@ -190,7 +182,7 @@ local function create(API)
     if not target then
       return false
     end
-    if self.WaitForKnife and not targetCharacter:FindFirstChild("Knife") then
+    if self.WaitForKnife and not MatchService:FindWeapon(target, "Knife") then
       return false
     end
     local gun = self:FindGun(localCharacter, humanoid)

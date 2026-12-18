@@ -67,7 +67,6 @@ function Runtime.bind(loaded)
     UI = loaded.ui,
     Player = loaded.utils.getLocalPlayer(),
     Runtime = owner,
-    Config = { MapRefreshInterval = 1 },
     Features = {},
     Services = {},
     Notify = notify,
@@ -146,11 +145,16 @@ function Runtime.bind(loaded)
     ESPShowIdentity = function(v) f.ESP.ShowIdentity = v == true end,
     ESPShowUsername = function(v) f.ESP.ShowUsername = v == true end,
     ESPShowSelf = function(v) f.ESP:SetShowSelf(v) end,
+    ESPShowSelfColor = function(v)
+      if v then
+        f.ESP.Colors.Self = Color3.new(v.r, v.g, v.b)
+      end
+    end,
     ESPShowDistance = function(v) f.ESP.ShowDistance = v == true end,
     AlertRoleAndMurderer = function(v) f.Alerts:SetRoleAndMurdererEnabled(v) end,
     AlertGunDropped = function(v) f.Alerts:SetGunDroppedEnabled(v) end,
   }
-  for _, filter in ipairs({ "Murderer", "Sheriff", "Innocent", "CandyCoin", "Gun" }) do
+  for _, filter in ipairs({ "Murderer", "Sheriff", "Innocent", "Player", "CandyCoin", "Gun" }) do
     bindings["ESP" .. filter] = function(value) f.ESP:SetFilter(filter, value) end
     bindings["ESP" .. filter .. "Color"] = function(value)
       if value then

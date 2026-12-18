@@ -9,6 +9,14 @@ local function create(API)
     local remotes = services.ReplicatedStorage:FindFirstChild("Remotes")
     return remotes and remotes:FindFirstChild("Gameplay")
   end
+  local function findRoundMap()
+    for _, map in ipairs(services.Workspace:GetChildren()) do
+      if map:IsA("Model") and (map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer")) then
+        return map
+      end
+    end
+    return nil
+  end
   function Match:GetRemote(names, class)
     local folder = gameplay()
     for _, name in ipairs(names) do
@@ -52,6 +60,7 @@ local function create(API)
     end
     if ended ~= nil then
       self.RoundEnded = ended
+      self.EndedMap = ended and findRoundMap() or nil
     end
     if request then
       pcall(task.cancel, request)
@@ -63,17 +72,19 @@ local function create(API)
     end
   end
   function Match:GetRoundContext()
+    local map = findRoundMap()
     if self.RoundEnded then
-      return false
-    end
-    for _, map in ipairs(services.Workspace:GetChildren()) do
-      if map:IsA("Model") and (map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer")) then
-        local container = map:FindFirstChild("CoinContainer")
-        if container and not (container:IsA("Folder") or container:IsA("Model")) then
-          container = nil
-        end
-        return true, map, container
+      if not map or map == self.EndedMap then
+        return false
       end
+      self:Invalidate(false)
+    end
+    if map then
+      local container = map:FindFirstChild("CoinContainer")
+      if container and not (container:IsA("Folder") or container:IsA("Model")) then
+        container = nil
+      end
+      return true, map, container
     end
     return false
   end
@@ -82,22 +93,25 @@ local function create(API)
     if self.Polling or now < self.NextPoll or runtime.ShuttingDown or self.RoundEnded then
       return
     end
-    self.NextPoll = now + 0.5
+    self.NextPoll = now + (self.Data and 2 or 0.75)
     local remote = self:GetRemote({ "GetCurrentPlayerData", "GetPlayerData" }, "RemoteFunction")
     if not remote then
       return
     end
     self.Polling = true
     local generation = self.Generation
+    local _, requestedMap = self:GetRoundContext()
     request = runtime:TrackTask(task.spawn(function()
       local ok, data = pcall(function() return remote:InvokeServer() end)
       if self.Generation ~= generation or runtime.ShuttingDown then
         return
       end
-      if ok and type(data) == "table" then
+      local _, currentMap = self:GetRoundContext()
+      if currentMap ~= requestedMap then
+        self.NextPoll = 0
+      elseif ok and type(data) == "table" then
         self.Data, self.DataAt = normalize(data), os.clock()
-        local _, map = self:GetRoundContext()
-        self.DataMap = map
+        self.DataMap = currentMap
       end
       self.Polling = false
       if requestTimer then
@@ -115,12 +129,11 @@ local function create(API)
     end
   end
   function Match:GetPlayerData()
-    self:Poll()
     local _, map = self:GetRoundContext()
     if self.DataMap and self.DataMap ~= map then
       self:Invalidate()
-      return nil
     end
+    self:Poll()
     if self.Data and map then
       self.DataMap = map
     end
@@ -138,6 +151,29 @@ local function create(API)
     local data = self:GetPlayerData()
     local mine = data and data[player.Name]
     return type(mine) == "table" and mine.Role or nil
+  end
+  function Match:FindWeapon(target, kind)
+    local tag = "Weapon_" .. kind
+    local function find(container)
+      if not container then
+        return nil
+      end
+      local named = container:FindFirstChild(kind)
+      if named and named:IsA("Tool") then
+        return named
+      end
+      for _, item in ipairs(container:GetChildren()) do
+        if item:IsA("Tool") and item:HasTag(tag) then
+          return item
+        end
+      end
+      return nil
+    end
+    local equipped = find(target and target.Character)
+    if equipped then
+      return equipped
+    end
+    return find(target and target:FindFirstChildOfClass("Backpack"))
   end
   function Match:GetContext()
     local active, _, container = self:GetRoundContext()
@@ -196,6 +232,7 @@ local function create(API)
         -- A pushed snapshot supersedes any older, still-yielding poll.
         Match:Invalidate()
         Match.Data, Match.DataAt = data, os.clock()
+        Match.NextPoll = Match.DataAt + 2
         local _, map = Match:GetRoundContext()
         Match.DataMap = map
       end)

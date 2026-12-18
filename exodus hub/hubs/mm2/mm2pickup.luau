@@ -139,20 +139,8 @@ local function create(API)
   end
 
   -- inventory
-  function Pickup:HasGun(character)
-    if character and character:FindFirstChild("Gun") then
-      return true
-    end
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    return backpack ~= nil and backpack:FindFirstChild("Gun") ~= nil
-  end
-  function Pickup:HasKnife(character)
-    if character and character:FindFirstChild("Knife") then
-      return true
-    end
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    return backpack ~= nil and backpack:FindFirstChild("Knife") ~= nil
-  end
+  function Pickup:HasGun(_) return MatchService:FindWeapon(Player, "Gun") ~= nil end
+  function Pickup:HasKnife(_) return MatchService:FindWeapon(Player, "Knife") ~= nil end
 
   -- gunlookup
   local function getGunPart(instance)

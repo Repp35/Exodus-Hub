@@ -261,7 +261,7 @@ local function create(API)
       or not root
       or not root.Parent
       or self:IsNearMurderer(root.Position, AVOID_MURDERER_PLAYER_DISTANCE)
-      or self.PassedCoins[coin]
+      or (self.PassedCoins[coin] or 0) > os.clock()
       or not CoinService:IsCollectable(coin, container)
     then
       return false
@@ -538,7 +538,9 @@ local function create(API)
         self:TouchCoinInRange(root, coin, container, coinPosition)
       end
       if routeCompleted and coin.Parent and coin:IsDescendantOf(container) and CoinService:IsCollectable(coin, container) then
-        self.PassedCoins[coin] = true
+        -- The coin can remain visible while the server processes the touch.
+        -- Retry after a short interval if it was not actually collected.
+        self.PassedCoins[coin] = os.clock() + 2
       end
     end, Util.FormatError)
     if not succeeded then
@@ -601,7 +603,7 @@ local function create(API)
           if coin then
             self:CollectCoin(coin, character, humanoid, root, container, coinPosition)
           else
-            Services.RunService.Heartbeat:Wait()
+            task.wait(0.15)
           end
         end, Util.FormatError)
         if not ok then
@@ -660,9 +662,7 @@ local function create(API)
     local coinCollected = gameplay:FindFirstChild("CoinCollected")
     if coinCollected and coinCollected:IsA("RemoteEvent") then
       Runtime:Track(coinCollected.OnClientEvent:Connect(function(coinType, count, maximum)
-        if not CoinService:NormalizeKind(coinType) then
-          return
-        end
+        -- The first argument is the currency/bag ID, which varies by event.
         Farm.CollectionSerial += 1
         local collected = tonumber(count)
         local capacity = tonumber(maximum)

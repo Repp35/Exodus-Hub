@@ -19,6 +19,7 @@ local function create(API)
     MovementOwner = nil,
     AutoGunTeleportEnabled = false,
     LastAutoGun = nil,
+    LastAutoGunCharacter = nil,
   }
 
   local function notify(content) API.Notify("Mapa", content) end
@@ -209,9 +210,7 @@ local function create(API)
     for _, target in ipairs(Services.Players:GetPlayers()) do
       local profile = data[target.Name]
       if target ~= Player and isProfileLive(target, profile) then
-        local character = target.Character
-        local backpack = target:FindFirstChildOfClass("Backpack")
-        if character:FindFirstChild("Gun") or backpack and backpack:FindFirstChild("Gun") then
+        if MatchService:FindWeapon(target, "Gun") then
           return target
         end
       end
@@ -256,32 +255,36 @@ local function create(API)
   function MapTools:SetAutoGunTeleport(enabled)
     self.AutoGunTeleportEnabled = enabled == true
     self.LastAutoGun = nil
+    self.LastAutoGunCharacter = nil
   end
   Runtime:TrackTask(task.spawn(function()
     while not Runtime.ShuttingDown do
       if MapTools.AutoGunTeleportEnabled then
         local _, map = MatchService:GetRoundContext()
-        local gun
-        if map and map.Parent then
+        local character = getTeleportContext()
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local gun, distance
+        if map and map.Parent and root then
           for _, candidate in ipairs(API.Services.Drops:GetAll()) do
             local part = API.Services.Drops:GetPart(candidate)
             if part then
-              gun = part
-              break
+              local gap = (root.Position - part.Position).Magnitude
+              if not distance or gap < distance then
+                gun, distance = part, gap
+              end
             end
           end
         end
-        if gun and gun ~= MapTools.LastAutoGun then
-          local character = getTeleportContext()
-          if character then
-            allowAntiFlingTeleport()
-            local ok = pcall(function() character:PivotTo(gun.CFrame + Vector3.new(0, 2.5, 0)) end)
-            if ok then
-              MapTools.LastAutoGun = gun
-            end
+        if gun and (gun ~= MapTools.LastAutoGun or character ~= MapTools.LastAutoGunCharacter) then
+          allowAntiFlingTeleport()
+          local ok = pcall(function() character:PivotTo(gun.CFrame + Vector3.new(0, 2.5, 0)) end)
+          if ok then
+            MapTools.LastAutoGun = gun
+            MapTools.LastAutoGunCharacter = character
           end
         elseif not gun then
           MapTools.LastAutoGun = nil
+          MapTools.LastAutoGunCharacter = nil
         end
       end
       task.wait(0.15)

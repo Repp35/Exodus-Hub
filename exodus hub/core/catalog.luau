@@ -64,7 +64,7 @@ return {
   { name = "uiinputmode", path = "ui/input_mode.luau", hash = "3b795d3bc14fd1ceb47c4dc8a15d05982061254c26c76000d7e3bc68e080484c" },
   { name = "ui", path = "ui/interface.luau", hash = "cc14bacdc3453f555c899bebf28ff7b06473f9fc05a34771f9003c0099cb6bd3" },
   { name = "uilocalization", path = "ui/localization.luau", hash = "8feed57d66f9f090d987429135dbebc2468a07103c78d8cf666dd54523347558" },
-  { name = "uipages", path = "ui/navigation/pages.luau", hash = "8c7e27ef72d0217f635293fe130da38f3d4fda14ef7ca32c86a623de6d66c469" },
+  { name = "uipages", path = "ui/navigation/pages.luau", hash = "f7be5a8d541466e5ab8e203eda974067758a85921a59f30deff44a04cd02619e" },
   { name = "uiprimitives", path = "ui/primitives.luau", hash = "147cb9dfbe7fce21e0a1867d2052c11d3bae1ca3429a14098404494120961c44" },
   { name = "uiruntime", path = "ui/runtime.luau", hash = "707ad09247b52b66d8e32938ec8f5da5089ff735fbf8a2141d717b1ecd8d75b4" },
   { name = "uisurface", path = "ui/startup.luau", hash = "beda1f683360b66c7e18b77f0dcec9f7100dcb8333c25682faa64f3a2678465d" },
