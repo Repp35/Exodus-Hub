@@ -2,48 +2,8 @@
 --!optimize 2
 local GameUI = {}
 GameUI.definition = {
-  pageOrder = { "mm2-round", "mm2-combat", "mm2-farm", "mm2-visuals" },
+  pageOrder = { "mm2-combat", "mm2-farm", "mm2-visuals", "mm2-round" },
   pages = {
-    {
-      id = "mm2-round",
-      title = "Partida",
-      description = "Avisos, votação de mapa, teleportes e jogadores.",
-      columns = 1,
-      sections = {
-        {
-          title = "Avisos",
-          components = {
-            { kind = "toggle", title = "Avisar minha função e quem é o Murderer", key = "AlertRoleAndMurderer" },
-            { kind = "toggle", title = "Avisar quando a arma cair", key = "AlertGunDropped" },
-          },
-        },
-        {
-          title = "Votação",
-          components = {
-            { kind = "dropdown", title = "Mapa preferido para votar", key = "FavoriteMap", choiceSource = "mm2Maps", options = { "None" } },
-          },
-        },
-        {
-          title = "Teleporte",
-          components = {
-            { kind = "button", title = "Teleport para o mapa", action = "mm2Map" },
-            { kind = "button", title = "Teleport para o lobby", action = "mm2Lobby" },
-            { kind = "button", title = "Teleport para o Murderer", action = "mm2Murderer" },
-            { kind = "button", title = "Teleport para a arma", action = "mm2Gun" },
-            { kind = "button", title = "Teleport para quem está com a arma", action = "mm2GunHolder" },
-            { kind = "toggle", title = "Auto Teleport para a arma", key = "AutoTeleportToGun" },
-          },
-        },
-        {
-          title = "Jogadores",
-          components = {
-            { kind = "dropdown", title = "Player", key = "MapTargetPlayer", choiceSource = "mm2Players", options = { "None" } },
-            { kind = "button", title = "Teleport para o player", action = "mm2Player" },
-            { kind = "button", title = "Andar até o player", action = "mm2Walk" },
-          },
-        },
-      },
-    },
     {
       id = "mm2-combat",
       title = "Combat",
@@ -236,6 +196,46 @@ GameUI.definition = {
             { kind = "checkbox", title = "Outros jogadores", key = "ESPPlayer", parentKey = "ESPEnabled", tint = { 235, 235, 235 } },
             { kind = "checkbox", title = "Doces / Moedas", key = "ESPCandyCoin", parentKey = "ESPEnabled", tint = { 255, 185, 70 } },
             { kind = "checkbox", title = "Arma no chão", key = "ESPGun", parentKey = "ESPEnabled", tint = { 70, 225, 255 } },
+          },
+        },
+      },
+    },
+    {
+      id = "mm2-round",
+      title = "Partida",
+      description = "Avisos, votação de mapa, teleportes e jogadores.",
+      columns = 1,
+      sections = {
+        {
+          title = "Avisos",
+          components = {
+            { kind = "toggle", title = "Avisar minha função e quem é o Murderer", key = "AlertRoleAndMurderer" },
+            { kind = "toggle", title = "Avisar quando a arma cair", key = "AlertGunDropped" },
+          },
+        },
+        {
+          title = "Teleporte",
+          components = {
+            { kind = "button", title = "Teleport para o mapa", action = "mm2Map" },
+            { kind = "button", title = "Teleport para o lobby", action = "mm2Lobby" },
+            { kind = "button", title = "Teleport para o Murderer", action = "mm2Murderer" },
+            { kind = "button", title = "Teleport para a arma", action = "mm2Gun" },
+            { kind = "button", title = "Teleport para quem está com a arma", action = "mm2GunHolder" },
+            { kind = "toggle", title = "Auto Teleport para a arma", key = "AutoTeleportToGun" },
+          },
+        },
+        {
+          title = "Jogadores",
+          components = {
+            { kind = "dropdown", title = "Player", key = "MapTargetPlayer", choiceSource = "mm2Players", options = { "None" } },
+            { kind = "button", title = "Teleport para o player", action = "mm2Player" },
+            { kind = "button", title = "Andar até o player", action = "mm2Walk" },
+          },
+        },
+        {
+          title = "Votação",
+          components = {
+            { kind = "dropdown", title = "Mapa preferido para votar", key = "FavoriteMap", choiceSource = "mm2Maps", options = { "None" } },
           },
         },
       },
