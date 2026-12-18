@@ -22,8 +22,10 @@ local function watch(lifetime, deps, player)
   local UIS = game:GetService("UserInputService")
   local GuiService = game:GetService("GuiService")
   local inputMode = deps.InputMode
-  local virtualAvailable, virtual = pcall(game.GetService, game, "VirtualInputManager")
-  assert(virtualAvailable and virtual, "Entrada virtual indisponível")
+  local virtual
+  pcall(function() virtual = game:GetService("VirtualInputManager") end)
+  local env = type(getgenv) == "function" and getgenv() or _G
+  local getConnections = env.getconnections or getfenv().getconnections
   local uid = player.UserId
   local settings = {}
   local keys = {
@@ -38,9 +40,10 @@ local function watch(lifetime, deps, player)
     end
   end
   readSettings()
-  lifetime.add(utils.observeConfig(readSettings))
   local snapshot, attempted
-  local armUntil, nextReady, lastPress, nextStep = 0, 0, -math.huge, 0
+  local armUntil, nextReady, lastPress = 0, 0, -math.huge
+  local backendAt, backend, backendAction, callbackRetry = 0, nil, nil, 0
+  local stepBusy = false
   local ping, pingAt, jitter = 0, 0, 0
   local activeTouch, touchRetryAt = nil, 0
   local function now() return workspace:GetServerTimeNow() end
@@ -97,6 +100,46 @@ local function watch(lifetime, deps, player)
       end
     end
   end
+  local function resolveBackend(t)
+    if t < backendAt and backend and (not backendAction or backendAction.Parent) then
+      return backend
+    end
+    backendAt = t + 0.5
+    backend, backendAction = nil, nil
+    local ctx = player:FindFirstChild("BlitzBlock")
+    local action = ctx and ctx:FindFirstChild("Block")
+    if t >= callbackRetry and action and type(getConnections) == "function" then
+      local ok, list = pcall(function() return getConnections(action.Pressed) end)
+      if ok and type(list) == "table" then
+        for _, c in ipairs(list) do
+          local good, fn = pcall(function() return c.Function end)
+          if good and type(fn) == "function" then
+            backendAction = action
+            backend = function()
+              if not ctx.Parent or action.Parent ~= ctx or not ctx.Enabled then
+                return false
+              end
+              fn()
+              return true
+            end
+            return backend
+          end
+        end
+      end
+    end
+    if virtual then
+      backend = function()
+        local key = getBlockKey()
+        if not key or UIS:IsKeyDown(key) then
+          return false
+        end
+        virtual:SendKeyEvent(true, key, false, game)
+        virtual:SendKeyEvent(false, key, false, game)
+        return true
+      end
+      return backend
+    end
+  end
   local function findPath(node, ...)
     for _, name in ipairs({ ... }) do
       node = node and node:FindFirstChild(name)
@@ -130,6 +173,12 @@ local function watch(lifetime, deps, player)
     activeTouch = nil
     pcall(function() virtual:SendTouchEvent(touch.id, Enum.UserInputState.End.Value, touch.x, touch.y) end)
   end
+  lifetime.add(utils.observeConfig(function()
+    readSettings()
+    if not settings.ClickFX then
+      releaseTouch()
+    end
+  end))
   local function tapBlock(t)
     if not virtual or t < touchRetryAt then
       return false
@@ -175,19 +224,30 @@ local function watch(lifetime, deps, player)
   end
   local function press(t, gap)
     local missReady = player:GetAttribute("BlockMissCooldownEndsAt") or 0
-    if t - lastPress + 1e-5 < gap or t + T.DeflectInputBuffer < missReady or player:GetAttribute("CapturingCombatKey") == true then
+    if t - lastPress + 1e-5 < gap or t + T.DeflectInputBuffer < missReady or UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then
       return false
     end
-    if (settings.ClickFX or UIS.TouchEnabled and not UIS.KeyboardEnabled) and tapBlock(t) then
-      lastPress = t
-      return true
+    if settings.ClickFX then
+      local ok, sent = pcall(tapBlock, t)
+      if ok and sent then
+        lastPress = t
+        return true
+      end
     end
-    local key = getBlockKey()
-    if not key or UIS:IsKeyDown(key) then
+    local fn = resolveBackend(t)
+    if not fn then
       return false
     end
-    virtual:SendKeyEvent(true, key, false, game)
-    virtual:SendKeyEvent(false, key, false, game)
+    local ok, sent = pcall(fn)
+    if not ok or not sent then
+      if not ok then
+        if backendAction then
+          callbackRetry = t + 5
+        end
+        backend, backendAt = nil, t
+      end
+      return false
+    end
     lastPress = t
     return true
   end
@@ -285,10 +345,6 @@ local function watch(lifetime, deps, player)
       return
     end
     local t = now()
-    if t < nextStep then
-      return
-    end
-    nextStep = t + 1 / 120
     local me, s = living(), snapshot
     if not me or not s or not s.active or (type(s.players) ~= "table" or not table.find(s.players, uid)) or t - s.t > 0.45 then
       return
@@ -338,7 +394,24 @@ local function watch(lifetime, deps, player)
       attempted, armUntil = key, math.max(t, ready) + T.DeflectDuration
     end
   end
-  lifetime.connect(Motion.OnClientEvent, accept)
+  local lastErrorAt = -math.huge
+  local function safeTick()
+    if not lifetime.alive or stepBusy then
+      return
+    end
+    stepBusy = true
+    local ok, reason = pcall(tick)
+    stepBusy = false
+    if not ok and os.clock() - lastErrorAt >= 5 then
+      lastErrorAt = os.clock()
+      utils.recordError("blitz-ball.defense", tostring(reason))
+    end
+  end
+  lifetime.connect(Motion.OnClientEvent, function(s)
+    if accept(s) then
+      safeTick()
+    end
+  end)
   lifetime.connect(Control.OnClientEvent, function(kind, a, b, c, d)
     if kind == "state" then
       accept(a)
@@ -365,35 +438,42 @@ local function watch(lifetime, deps, player)
         end
       end
     end
+    safeTick()
   end)
+  local function sync()
+    local ok, reason = pcall(function() Control:FireServer("sync") end)
+    if not ok then
+      utils.recordError("blitz-ball.sync", tostring(reason))
+    end
+  end
   lifetime.add(releaseTouch)
   lifetime.connect(player.CharacterAdded, function()
     releaseTouch()
     snapshot, attempted, armUntil, nextReady, lastPress = nil, nil, 0, 0, -math.huge
+    backendAt, backend, backendAction, callbackRetry = 0, nil, nil, 0
+    sync()
   end)
-  local lastErrorAt = -math.huge
-  deps.Scheduler.connectPhysics(lifetime, function()
-    local ok, reason = pcall(tick)
-    if not ok and os.clock() - lastErrorAt >= 5 then
-      lastErrorAt = os.clock()
-      utils.recordError("blitz-ball.defense", tostring(reason))
-    end
-  end)
+  deps.Scheduler.connectPhysics(lifetime, safeTick)
+  sync()
 end
 
 function Combat.stop() return utils.setConfig({ BlitzAutoParry = false, BlitzAutoSpam = false, BlitzSpam = false }) end
 function Combat.setup(deps)
+  Combat.teardown()
   utils = deps.Utils
   local player = utils.getLocalPlayer()
   local lifetime = deps.Lifetime.scope()
   scope = lifetime
-  lifetime.defer(function()
-    local ok, reason = pcall(watch, lifetime, deps, player)
+  local function start()
+    local attempt = lifetime.child()
+    local ok, reason = pcall(watch, attempt, deps, player)
     if not ok and lifetime.alive then
+      attempt.destroy()
       utils.recordError("blitz-ball.setup", tostring(reason))
-      lifetime.destroy()
+      lifetime.delay(2, start)
     end
-  end)
+  end
+  lifetime.defer(start)
   return true
 end
 function Combat.teardown()
