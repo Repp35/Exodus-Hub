@@ -1,75 +1,63 @@
 # Regras de manutenção do Exodus Hub
 
-## Testes essenciais
-
-Mantenha somente verificações essenciais de permissões, APIs internas, contratos,
-exports, dependências, sintaxe/compilação Luau e análise básica de globais.
-Verificações de integridade dos catálogos e arquivos gerados também são permitidas.
-
-Não crie nem mantenha suítes extras de comportamento, layout, animações,
-funcionalidades, downloads, loader, informações ou auto execute sem pedido
-explícito do usuário. Corrigir uma funcionalidade não autoriza adicionar esses testes.
-
-## Documentação e entrega
-
-Crie ou altere documentação somente quando o usuário pedir explicitamente.
-Este arquivo registra a política solicitada pelo usuário.
+## Entrega
 
 Faça as alterações diretamente na main, em um único commit por solicitação.
-Não crie branches ou pull requests. Todas as alterações devem ser feitas na main.
+Não crie branches ou pull requests. Crie ou altere documentação somente quando
+o usuário pedir explicitamente (este arquivo registra a política dele).
 
-## Fronteiras da interface e dos jogos
+## Validação
 
-Somente código com origem em `ui/` pode criar, clonar ou montar interface.
-Implementação dos componentes, notificações, Mini UI, animações e criação de
-Instances visuais pertencem a essa pasta. Declarações de páginas, escolha de
-componentes, valores e callbacks ficam no consumidor e usam a API da biblioteca.
-Qualquer módulo pode consumir essa API; não obrigue configurações dos jogos a
-ficarem em `ui/`. A biblioteca não conhece jogos, pasta de integrações ou loader.
-O loader pode executar o bootstrap visual gerado de fontes de `ui/`; não mantenha
-uma segunda implementação visual no loader. Jogos e universais fornecem funções,
-estados e dados e consomem a API visual, sem construir elementos gráficos.
-Toda Mini UI usa o mesmo componente, com formato quadrado arredondado ou redondo,
-cor, indicador de ativo e tamanho configuráveis pela API. Transições são animadas.
-Páginas de uma coluna usam a mesma largura e centralização. Duas colunas mantêm
-seus lados; não centralize uma coluna isolada de uma página de duas colunas.
+Um comando avalia o hub como um todo e mostra todos os erros agrupados:
+`python3 "exodus hub/indeed/validate.py" --require-tools` (sintaxe, globais do
+Roblox, globais de executor, API interna, config/UI, fronteira da UI, gerados).
+Não crie teste de funcionalidade por feature. O Action gera `dist/` e valida a
+cada mudança na main; gerados não se editam na mão.
 
-Regras de acesso ficam somente em `hubs/access.luau`. Ausência de regra significa
-acesso público. A estrutura interna dos jogos é livre; a descoberta é recursiva e
-as dependências e exports devem cumprir os contratos da API.
-Aplicações contínuas dos universais usam o agendador compartilhado, antes e depois
-da simulação. Eventos e tarefas com orçamento não devem criar trabalho duplicado.
-O Action deve gerar e validar o runtime e os catálogos a cada mudança na main.
+## Arquitetura (reforma de 18/12/2026)
 
-## Contratos da arquitetura
+O Exodus é um hub de verdade: integração declarativa tipo HTML, modulada ou não
+no mesmo formato. Jogo simples é um arquivo (`games/<id>.luau`); jogo grande é
+pasta com `init.luau` + módulos. O universal é um jogo como os outros
+(`universal/init.luau` + módulos), só roda em todo lugar.
 
-Consulte [docs/architecture.md](docs/architecture.md). Estas regras correspondem
-às fronteiras implementadas; não acrescente restrições sem relação com a tarefa.
+- **Loader** (`loader.luau`): baixa o bundle (`dist/runtime.json`, um arquivo só
+  contra rate limit), seleciona o jogo, compila módulos com `import(id)` e roda
+  tudo antes de qualquer UI aparecer. Sem notificação (só aviso mínimo de erro
+  antes da UI). Atualização: checa `dist/index.json` a cada 10s sem baixar
+  repetido; bundle novo baixa uma vez e só aplica quando o jogo não estiver
+  bloqueado (`updateBlocked`). Fechar: animação da UI primeiro, teardown depois.
+- **Core** (`core/`): bootstrap, config (schema inferido das declarações,
+  persistência compatível), session, lifetime (um scope), character, scheduler,
+  pages do sistema, services, diagnostics, registry, env.
+- **Permissão por construção**: jogo/universal só recebem a `api` pública
+  (config, notify, scope, character, scheduler, services, player, env, import
+  do próprio namespace + universal, capacidades de UI prontas). Só código de
+  `ui/` cria GUI; a validação aponta quem furar. Acesso privado fica em
+  `access.luau` (ausência de regra = público).
+- **UI** (`ui/`): um sistema de motion (`ui/motion.luau`, único lugar com
+  TweenService), uma notificação (corner/toast = mesmo card), modal animado,
+  componentes declarativos. Jogos declaram páginas/seções/componentes com
+  `key` + `default`; o schema de config nasce daí. Componente `custom` é a
+  única válvula, recebendo kit/motion/theme.
+- **Módulos**: cada `.luau` retorna uma tabela; id = caminho sem extensão
+  (`games/mm2/combat`). Sem `__contract`/`__config`. Globais de executor só via
+  `core/env` (`env.get("nome")`), nunca globais nus.
+- **Gerados**: `dist/index.json` + `dist/runtime.json` pelo
+  `indeed/tools/build_hub_catalog.py`. Catálogos `.luau` não existem mais.
 
-- O loader transporta, verifica e inicia. Não contém opções, componentes ou lógica
-  de jogos. Sua superfície visual de inicialização é gerada de fontes da UI.
-- A biblioteca `ui/` implementa componentes e janelas genéricos. Recebe dados,
-  bindings e callbacks. Não importa adaptadores de jogos, estado do hub, serviços
-  do loader ou arquivos de configuração de consumidores.
-- Jogos, universais e outros consumidores podem declarar páginas e controles e
-  operar seus handles pela API. Não constroem, clonam ou montam Instances visuais
-  diretamente. Não duplique um componente existente para um jogo.
-- A composição conecta consumidores e biblioteca por APIs públicas. Nenhum módulo
-  acessa `_G.Exodus.Context`/`Modules` para escapar de suas dependências declaradas.
-- Exports e membros de dependências são declarados em `__contract`. A política
-  interna é única e obrigatória; um jogo não a troca pelo manifesto.
-- Configurações têm dono. Jogos escolhem defaults, migração e persistência apenas
-  das próprias chaves. Para acompanhar outro recurso, use `options.get/observe`.
-  Não escreva snapshots nem configurações de outro domínio.
-- Mudanças de configuração têm uma rota de aplicação no módulo. Não duplique a
-  ativação no callback da UI. Desligar libera o escopo de ativação e restaura as
-  propriedades; `teardown` é idempotente, inclusive após falhas parciais.
-- Universais contínuos usam o agendador nas fases anterior e posterior da simulação.
-  Indexação e manutenção respeitam orçamento; não crie workers duplicados.
-- Adicionar um componente ou módulo usa descoberta e contratos, sem registros
-  manuais no loader. Catálogos e arquivos distribuídos são gerados e validados.
-- Cada Mini UI tem tamanho independente. A escala geral da Config multiplica esses
-  tamanhos sem sobrescrever os ajustes individuais. Ícones
-  internos usam a máscara gerada e a cor única do tema `#DCE6FF`.
-- Localização distingue metadados do servidor da aproximação do endpoint. País do
-  jogador e ping baixo não são evidência do país do servidor.
+## Regras que continuam valendo
+
+- Menu estático, páginas ordenadas por importância; nada aparece/some conforme
+  partida ou cargo.
+- Toda Mini UI usa o mesmo componente, com formato, cor, indicador e tamanho
+  configuráveis; transições animadas. Cada Mini UI tem tamanho independente; a
+  escala geral multiplica sem sobrescrever ajustes individuais.
+- Páginas de uma coluna usam a mesma largura e centralização; duas colunas
+  mantêm seus lados.
+- Configurações têm dono: cada integração só mexe nas próprias chaves.
+  Desligar libera o escopo e restaura propriedades; teardown é idempotente.
+- Universais contínuos usam o agendador compartilhado, sem trabalho duplicado.
+- Ícones internos usam a máscara gerada e a cor do tema `#DCE6FF`.
+- Localização distingue metadados do servidor da aproximação do endpoint.
+- Formatação StyLua: Luau, coluna 160, 2 espaços, aspas duplas.

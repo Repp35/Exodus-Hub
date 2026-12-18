@@ -1,11 +1,9 @@
 -- [[ fullbright ]]
 --!optimize 2
--- @modules fullbright
 
 local Fullbright = {}
 local controller, binding
 local Lighting = game:GetService("Lighting")
-local CONFIG = { schema = { UniversalFullbright = "boolean" }, defaults = { UniversalFullbright = false } }
 function Fullbright.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -23,8 +21,10 @@ function Fullbright.teardown()
   end
   return true
 end
-function Fullbright.setup(deps)
+function Fullbright.setup(api)
   Fullbright.teardown()
+  local Runtime = api.import("universal/runtime")
+  local Binding = api.import("universal/property")
   local values = {
     Brightness = 2,
     ClockTime = 14,
@@ -33,24 +33,23 @@ function Fullbright.setup(deps)
     GlobalShadows = false,
     ExposureCompensation = 0,
   }
-  binding = deps.Binding.create(function() return Lighting end, function() return values end)
-  controller = deps.Controller.create(deps.Utils, deps.Lifetime, {
+  binding = Binding.create(function()
+    return Lighting
+  end, function()
+    return values
+  end)
+  controller = Runtime.controller(api, {
     key = "UniversalFullbright",
-    start = function(scope) deps.Controller.connectPhysics(scope, binding.update) end,
+    start = function(scope)
+      Runtime.connectPhysics(scope, binding.update)
+    end,
     stop = binding.restore,
     update = binding.update,
   })
   return controller.sync()
 end
-Fullbright.__config = CONFIG
-Fullbright.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Binding = "propertybinding" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-    Binding = { "create" },
-  },
-  provides = { "setup", "teardown", "setEnabled" },
+Fullbright.defaults = { UniversalFullbright = false }
+Fullbright.components = {
+  { kind = "toggle", title = "Fullbright", description = "Clareia áreas escuras.", key = "UniversalFullbright", default = false },
 }
 return Fullbright

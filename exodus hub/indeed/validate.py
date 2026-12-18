@@ -1,0 +1,756 @@
+"""Holistic validation of the whole hub in one command.
+
+    python3 indeed/validate.py [--require-tools] [--skip-generated]
+
+Grouped report, never stops at the first error; exit != 0 on any error
+(warnings do not fail). Runs from any cwd: the hub root is derived from
+this file's location (indeed/ sits directly under the root).
+
+Groups:
+  SINTAXE        luau-compile --null over every module in one batch
+  GLOBAL ROBLOX  unknown bare global; GetService with an invalid name
+  GLOBAL EXECUTOR bare executor global (must go through env.get)
+  API INTERNA    import(id) exists; api.* stays inside the SPEC set
+  CONFIG/UI      config keys unique, default matches kind, page ids
+                 unique, parentKey/minis reference existing keys
+  FRONTEIRA UI   GUI/Drawing creation outside ui/; TweenService outside
+                 ui/motion.luau
+  GERADOS        dist/runtime.json + dist/index.json match the sources
+  STARTUP        every module returns a table, top-level import graph is
+                 acyclic, game declarations are well-formed, place/
+                 universe ids are not claimed by two games
+
+Allowlists are data in indeed/checks/ (roblox-globals.txt,
+executor-globals.txt, roblox-services.txt), kept separate so origin is
+never ambiguous. Luau tools come from LUAU_COMPILE_BIN / LUAU_AST_BIN
+(or LUAU_BIN's directory) or PATH. Without them the AST-based groups
+are reported as skipped warnings; with --require-tools their absence is
+a hard error. That is the only degraded mode: CI always has the tools.
+
+Deliberate exemptions, each because the SPEC itself puts the code
+outside the module environment: loader.luau and core/env.luau may name
+executor globals bare (loader runs in the executor; env is the bridge),
+loader.luau may create its tiny error toast GUI, and core/services.luau
+may name TweenService (it is the service directory motion reads from).
+api.* is not checked inside ui/ or core/bootstrap.luau (bootstrap is
+what builds api). Universal is a game like the others
+(universal/init.luau, always present, id "universal") and is validated
+by the same declaration rules; because it loads with every game, its
+config scope conflicts with everything, like shared code
+(core/ui/access). Config-key uniqueness is scoped: shared code and
+universal conflict with everything, a game conflicts
+with itself and with its category's shared/ folder, but two different
+games may reuse a key since they never load together.
+"""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import argparse
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from layout import module_files  # noqa: E402
+GROUPS = ("SINTAXE", "GLOBAL ROBLOX", "GLOBAL EXECUTOR", "API INTERNA",
+          "CONFIG/UI", "FRONTEIRA UI", "GERADOS", "STARTUP")
+API_FIELDS = {"config", "notify", "scope", "character", "scheduler",
+              "services", "player", "env", "import", "ui", "log", "isActive"}
+API_SUBFIELDS = {"config": {"get", "set", "observe"},
+                 "scheduler": {"every", "onRender", "onPhysics"},
+                 "env": {"get", "has", "fn"}}
+# SPEC kinds plus the field names the current UI definitions already use
+# (checkbox = bool, textInput = string), which the SPEC says to carry over.
+COMPONENT_KINDS = {"toggle", "checkbox", "slider", "scroll", "number",
+                   "button", "dropdown", "selection", "keybind", "color",
+                   "input", "textInput", "display", "label", "group", "click",
+                   "warning", "readout", "custom", "segmented", "rate_selector",
+                   "multiSelect", "tabs", "colorPicker", "paragraph", "alert",
+                   "divider", "progressBar", "mini"}
+KEYED_KINDS = {"toggle", "checkbox", "slider", "scroll", "number",
+               "dropdown", "selection", "keybind", "color", "input",
+               "textInput", "segmented", "rate_selector"}
+GUI_CLASSES = {
+    "ScreenGui", "BillboardGui", "SurfaceGui", "Frame", "CanvasGroup",
+    "ScrollingFrame", "TextLabel", "TextButton", "TextBox", "ImageLabel",
+    "ImageButton", "ViewportFrame", "VideoFrame", "Highlight",
+}
+EXECUTOR_EXEMPT = {"loader.luau", "core/env.luau"}
+GUI_EXEMPT_PREFIX = ("ui/",)
+DECLARATION_PREFIX = ("games/", "universal/")
+
+
+class Report:
+    def __init__(self):
+        self.errors = {group: [] for group in GROUPS}
+        self.warnings = {group: [] for group in GROUPS}
+
+    def error(self, group, message):
+        self.errors[group].append(message)
+
+    def warn(self, group, message):
+        self.warnings[group].append(message)
+
+    def total_errors(self):
+        return sum(len(items) for items in self.errors.values())
+
+
+def find_tool(env_var, name):
+    candidate = os.environ.get(env_var)
+    if candidate:
+        return candidate if Path(candidate).exists() or shutil.which(candidate) else None
+    luau_bin = os.environ.get("LUAU_BIN")
+    if luau_bin:
+        sibling = Path(luau_bin).parent / name
+        if sibling.exists():
+            return str(sibling)
+    return shutil.which(name)
+
+
+def load_allowlist(checks_dir, filename):
+    path = checks_dir / filename
+    if not path.exists():
+        return set()
+    return {line.strip() for line in path.read_text().splitlines()
+            if line.strip() and not line.strip().startswith("#")}
+
+
+def line_of(node):
+    location = (node or {}).get("location", "0,0")
+    return int(location.split(",")[0]) + 1
+
+
+def walk(node, func_depth=0):
+    """Yield (node, func_depth); depth>0 means inside a function body."""
+    if isinstance(node, dict):
+        yield node, func_depth
+        inner = func_depth + (1 if node.get("type") == "AstExprFunction" else 0)
+        for value in node.values():
+            yield from walk(value, inner)
+    elif isinstance(node, list):
+        for value in node:
+            yield from walk(value, func_depth)
+
+
+def table_fields(node):
+    fields = {}
+    for item in node.get("items", []):
+        key = (item.get("key") or {}).get("value")
+        if isinstance(key, str):
+            fields[key] = item["value"]
+    return fields
+
+
+def const(node, kind=None):
+    if node and node.get("type", "").startswith("AstExprConstant"):
+        if kind is None or node["type"] == kind:
+            return node.get("value")
+    return None
+
+
+def number_value(node):
+    value = const(node, "AstExprConstantNumber")
+    if value is not None:
+        return value
+    if node and node.get("type") == "AstExprUnary" and node.get("op") == "Minus":
+        inner = number_value(node["expr"])
+        return -inner if inner is not None else None
+    return None
+
+
+def chain_root(node):
+    """For a.b.c return (root_node, [a, b, c] fields from the root)."""
+    fields = []
+    while node and node.get("type") == "AstExprIndexName":
+        fields.append(node["index"])
+        node = node["expr"]
+    return node, list(reversed(fields))
+
+
+def root_name(node):
+    if not node:
+        return None
+    if node.get("type") == "AstExprGlobal":
+        return node["global"]
+    if node.get("type") == "AstExprLocal":
+        return node["local"]["name"]
+    return None
+
+
+def game_scopes(modules):
+    """Declaration prefixes: 'games/mm2' -> scope, from init/single files."""
+    prefixes = []
+    for module_id in modules:
+        parts = module_id.split("/")
+        if parts[0] != "games":
+            continue
+        if len(parts) == 2:
+            prefixes.append(module_id)
+        elif parts[-1] == "init":
+            prefixes.append("/".join(parts[:-1]))
+    return sorted(prefixes, key=len, reverse=True)
+
+
+def scope_of(module_id, prefixes):
+    if module_id == "universal" or module_id.startswith("universal/"):
+        return "universal"
+    if not module_id.startswith("games/"):
+        return "shared"
+    for prefix in prefixes:
+        if module_id == prefix or module_id.startswith(prefix + "/"):
+            return prefix
+    parts = module_id.split("/")
+    if len(parts) >= 3 and parts[2] == "shared":
+        return "/".join(parts[:3])  # games/<category>/shared
+    return "/".join(parts[:2])
+
+
+def scopes_conflict(a, b):
+    if a == b or "shared" in (a, b) or "universal" in (a, b):
+        return True
+    # games/ball/shared is loaded by every ball game.
+    for shared, other in ((a, b), (b, a)):
+        if shared.endswith("/shared") and other.startswith(shared[:-len("shared")]):
+            return True
+    return False
+
+
+class FileFacts:
+    def __init__(self, module_id, relative, tree):
+        self.module_id = module_id
+        self.relative = relative
+        self.tree = tree
+        self.nodes = list(walk(tree)) if tree else []
+
+
+def check_syntax(report, root, modules, compile_bin, ast_bin, require_tools):
+    if compile_bin:
+        paths = [str(path) for path in modules.values()]
+        result = subprocess.run([compile_bin, "--null", *paths],
+                                capture_output=True, text=True)
+        for line in result.stderr.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            for module_id, path in modules.items():
+                if line.startswith(str(path)):
+                    line = path.relative_to(root).as_posix() + line[len(str(path)):]
+                    break
+            report.error("SINTAXE", line)
+    elif require_tools:
+        report.error("SINTAXE", "luau-compile not found (LUAU_COMPILE_BIN or PATH); "
+                                "--require-tools makes this fatal")
+    else:
+        report.warn("SINTAXE", "luau-compile not found; syntax check skipped")
+    if not ast_bin:
+        message = ("luau-ast not found (LUAU_AST_BIN or PATH); AST-based groups "
+                   "(globals, API, config, UI boundary, generated) cannot run")
+        if require_tools:
+            report.error("SINTAXE", message + "; --require-tools makes this fatal")
+        else:
+            report.warn("SINTAXE", message)
+
+
+def parse_asts(report, root, modules, ast_bin):
+    if not ast_bin:
+        return {}
+    def parse(item):
+        module_id, path = item
+        result = subprocess.run([ast_bin, str(path)], capture_output=True, text=True)
+        if result.returncode:
+            return module_id, None, (result.stderr or result.stdout).strip()
+        return module_id, json.loads(result.stdout)["root"], None
+    facts = {}
+    with ThreadPoolExecutor(max_workers=min(8, (os.cpu_count() or 4))) as pool:
+        for module_id, tree, failure in pool.map(parse, modules.items()):
+            relative = modules[module_id].relative_to(root).as_posix()
+            if failure:
+                # luau-compile already reported it when available; keep the
+                # parse error visible either way, deduplicated by file.
+                if not any(relative in item for item in report.errors["SINTAXE"]):
+                    first = failure.splitlines()[0] if failure else "parse failed"
+                    report.error("SINTAXE", f"{relative}: {first}")
+            facts[module_id] = FileFacts(module_id, relative, tree)
+    return facts
+
+
+def check_globals_and_boundary(report, facts, roblox, executor, services):
+    for fact in facts.values():
+        rel = fact.relative
+        in_ui = rel.startswith(GUI_EXEMPT_PREFIX)
+        seen_globals = set()
+        for node, _depth in fact.nodes:
+            kind = node.get("type")
+            if kind == "AstExprGlobal":
+                name = node["global"]
+                if (name, line_of(node)) in seen_globals:
+                    continue
+                seen_globals.add((name, line_of(node)))
+                if name in executor:
+                    if rel not in EXECUTOR_EXEMPT:
+                        report.error("GLOBAL EXECUTOR",
+                                     f"{rel}:{line_of(node)}: bare executor global "
+                                     f"'{name}'; use env.get(\"{name}\")")
+                elif name not in roblox:
+                    report.error("GLOBAL ROBLOX",
+                                 f"{rel}:{line_of(node)}: unknown global '{name}'")
+            elif kind == "AstExprIndexName" and node["index"] == "TweenService":
+                if rel not in ("ui/motion.luau", "core/services.luau"):
+                    report.error("FRONTEIRA UI",
+                                 f"{rel}:{line_of(node)}: TweenService outside "
+                                 "ui/motion.luau")
+            elif kind == "AstExprCall":
+                func = node.get("func") or {}
+                if func.get("type") != "AstExprIndexName":
+                    continue
+                method = func["index"]
+                args = node.get("args", [])
+                first = const(args[0], "AstExprConstantString") if args else None
+                if method == "GetService":
+                    if first is None:
+                        report.warn("GLOBAL ROBLOX",
+                                    f"{rel}:{line_of(node)}: GetService with "
+                                    "non-literal name, cannot verify")
+                    elif first not in services:
+                        report.error("GLOBAL ROBLOX",
+                                     f"{rel}:{line_of(node)}: invalid service "
+                                     f"'{first}' in GetService")
+                    elif first == "TweenService" and rel not in (
+                            "ui/motion.luau", "core/services.luau"):
+                        report.error("FRONTEIRA UI",
+                                     f"{rel}:{line_of(node)}: TweenService outside "
+                                     "ui/motion.luau")
+                elif method == "new":
+                    owner = root_name(func.get("expr"))
+                    if owner == "Instance" and not in_ui and rel != "loader.luau":
+                        if first is None:
+                            report.error("FRONTEIRA UI",
+                                         f"{rel}:{line_of(node)}: dynamic Instance.new "
+                                         "outside ui/; UI ownership cannot be proven")
+                        elif first in GUI_CLASSES or first.startswith("UI"):
+                            report.error("FRONTEIRA UI",
+                                         f"{rel}:{line_of(node)}: Instance.new(\"{first}\") "
+                                         "outside ui/")
+                    elif owner == "Drawing" and not in_ui:
+                        report.error("FRONTEIRA UI",
+                                     f"{rel}:{line_of(node)}: Drawing.new outside ui/")
+
+
+def check_api(report, facts, modules):
+    top_level_imports = {}
+    for fact in facts.values():
+        rel = fact.relative
+        check_api_fields = not rel.startswith("ui/") and rel != "core/bootstrap.luau"
+        seen_api = set()
+        imports = []
+        # Only the hub api counts: a parameter named api, an upvalue
+        # `local api` filled later, or a bare global api. A local api
+        # initialized from something else (e.g. require(PlayerModule))
+        # is a different table and is not checked.
+        api_bindings = set()
+        for node, _depth in fact.nodes:
+            if node.get("type") == "AstExprFunction":
+                for arg in node.get("args", []):
+                    if arg.get("name") == "api":
+                        api_bindings.add((arg["location"], "api"))
+            elif node.get("type") == "AstStatLocal":
+                values = node.get("values", [])
+                # `local ready, api = pcall(...)` initializes api too:
+                # a trailing call expands to fill every variable.
+                expands = bool(values) and values[-1].get("type") in (
+                    "AstExprCall", "AstExprVarargs")
+                for index, var in enumerate(node["vars"]):
+                    if var.get("name") == "api" and index >= len(values) and not expands:
+                        api_bindings.add((var["location"], "api"))
+        for node, depth in fact.nodes:
+            if node.get("type") == "AstExprIndexName" and check_api_fields:
+                root, fields = chain_root(node)
+                is_hub_api = root_name(root) == "api" and (
+                    root.get("type") == "AstExprGlobal"
+                    or (root["local"]["location"], "api") in api_bindings)
+                if is_hub_api and fields:
+                    marker = (tuple(fields[:2]), line_of(node))
+                    if marker not in seen_api:
+                        seen_api.add(marker)
+                        if fields[0] not in API_FIELDS:
+                            report.error("API INTERNA",
+                                         f"{rel}:{line_of(node)}: api.{fields[0]} is "
+                                         "not in the SPEC api set")
+                        elif len(fields) > 1 and fields[0] in API_SUBFIELDS \
+                                and fields[1] not in API_SUBFIELDS[fields[0]]:
+                            report.error("API INTERNA",
+                                         f"{rel}:{line_of(node)}: api.{fields[0]}."
+                                         f"{fields[1]} is not in the SPEC api set")
+            if node.get("type") == "AstExprCall":
+                func = node.get("func") or {}
+                is_import = (func.get("type") == "AstExprGlobal"
+                             and func.get("global") == "import")
+                if not is_import and func.get("type") == "AstExprIndexName" \
+                        and func["index"] == "import":
+                    root, fields = chain_root(func)
+                    is_import = root_name(root) == "api" and fields == ["import"]
+                if is_import:
+                    args = node.get("args", [])
+                    target = const(args[0], "AstExprConstantString") if args else None
+                    if target is None:
+                        report.warn("API INTERNA",
+                                    f"{rel}:{line_of(node)}: import with non-literal "
+                                    "id, cannot verify")
+                    elif target not in modules:
+                        report.error("API INTERNA",
+                                     f"{rel}:{line_of(node)}: import(\"{target}\") "
+                                     "does not exist")
+                    elif depth == 0:
+                        imports.append(target)
+        top_level_imports[fact.module_id] = imports
+    return top_level_imports
+
+
+def default_problem(kind, fields):
+    """None if the component default fits its kind, else a message."""
+    default = fields.get("default")
+    if default is None:
+        return None  # handled by the caller (defaults table may cover it)
+    if kind in ("toggle", "checkbox"):
+        if const(default, "AstExprConstantBool") is None:
+            return f"{kind} default must be a boolean"
+    elif kind in ("slider", "scroll", "number"):
+        value = number_value(default)
+        if value is None:
+            return f"{kind} default must be a number"
+        low, high = number_value(fields.get("min")), number_value(fields.get("max"))
+        if low is not None and value < low:
+            return f"{kind} default {value} is below min {low}"
+        if high is not None and value > high:
+            return f"{kind} default {value} is above max {high}"
+    elif kind in ("dropdown", "selection"):
+        value = const(default, "AstExprConstantString")
+        if value is None:
+            return f"{kind} default must be a string"
+        options = fields.get("options") or fields.get("choices")
+        if options and options.get("type") == "AstExprTable":
+            allowed = []
+            for item in options.get("items", []):
+                option = item["value"]
+                if option.get("type") == "AstExprTable":
+                    option = table_fields(option).get("value")
+                allowed.append(const(option, "AstExprConstantString"))
+            if all(option is not None for option in allowed) and value not in allowed:
+                return f"{kind} default '{value}' is not one of its options"
+    elif kind in ("keybind", "input", "textInput"):
+        if const(default, "AstExprConstantString") is None:
+            return f"{kind} default must be a string"
+    elif kind == "color":
+        if default.get("type") == "AstExprTable":
+            parts = [number_value(item["value"]) for item in default.get("items", [])]
+            if len(parts) != 3 or any(part is None or not 0 <= part <= 255
+                                      for part in parts):
+                return "color default must be {r, g, b} with values 0-255"
+        elif default.get("type") != "AstExprCall":
+            return "color default must be {r, g, b} or a Color3 call"
+    return None
+
+
+def check_config(report, facts, prefixes):
+    keys = []        # (key, scope, where, has_default, origin)
+    pages = []       # (page_id, scope, where)
+    references = []  # (key, scope, where, what)
+    component_ids = []  # (id, scope, where)
+    components = []  # (key, scope, where) keyed components without default
+    dynamic_default_scopes = set()
+    for fact in facts.values():
+        rel = fact.relative
+        scope = scope_of(fact.module_id, prefixes)
+        declaration_file = rel.startswith(DECLARATION_PREFIX) or rel == "core/pages.luau"
+        if declaration_file:
+            for node, _depth in fact.nodes:
+                if node.get("type") == "AstStatAssign":
+                    # X.defaults = { ... } (universal feature modules)
+                    for var, value in zip(node["vars"], node.get("values", [])):
+                        if var.get("type") == "AstExprIndexName" \
+                                and ((var.get("expr") or {}).get("local", {}).get("name") == "defaults"
+                                     or (var.get("expr") or {}).get("index") == "defaults"):
+                            keys.append((var["index"], scope,
+                                         f"{rel}:{line_of(value)}", True, "defaults"))
+                        if var.get("type") == "AstExprIndexName" \
+                                and var["index"] == "defaults" \
+                                and value.get("type") == "AstExprTable":
+                            where = f"{rel}:{line_of(value)}"
+                            for key in table_fields(value):
+                                keys.append((key, scope, where, True, "defaults"))
+                if node.get("type") == "AstStatAssign":
+                    for var in node.get("vars", []):
+                        expr = var.get("expr") or {}
+                        if var.get("type") == "AstExprIndexExpr" and (
+                                (expr.get("local") or {}).get("name") == "defaults"
+                                or expr.get("index") == "defaults"):
+                            dynamic_default_scopes.add(scope)
+                if node.get("type") == "AstStatLocal":
+                    for var, value in zip(node["vars"], node.get("values", [])):
+                        if var.get("name") == "defaults" and value.get("type") == "AstExprTable":
+                            where = f"{rel}:{line_of(value)}"
+                            for key in table_fields(value):
+                                keys.append((key, scope, where, True, "defaults"))
+        for node, _depth in fact.nodes:
+            if node.get("type") != "AstExprTable":
+                continue
+            fields = table_fields(node)
+            where = f"{rel}:{line_of(node)}"
+            kind = const(fields.get("kind"), "AstExprConstantString")
+            if kind is not None and (kind in COMPONENT_KINDS or declaration_file):
+                if kind not in COMPONENT_KINDS:
+                    if "key" in fields or "title" in fields:
+                        report.error("CONFIG/UI",
+                                     f"{where}: unknown component kind '{kind}'")
+                elif kind in KEYED_KINDS:
+                    key = const(fields.get("key"), "AstExprConstantString")
+                    if key is None and "key" in fields:
+                        report.warn("CONFIG/UI",
+                                    f"{where}: {kind} component key is not a "
+                                    "literal, cannot verify")
+                    elif key is None:
+                        if "action" not in fields and "onChange" not in fields:
+                            report.error("CONFIG/UI",
+                                         f"{where}: {kind} component needs a key")
+                    else:
+                        problem = default_problem(kind, fields)
+                        if problem:
+                            report.error("CONFIG/UI", f"{where}: key '{key}': {problem}")
+                        keys.append((key, scope, where, "default" in fields, "component"))
+                        if "default" not in fields:
+                            components.append((key, scope, where))
+            if "id" in fields and ("sections" in fields or "components" in fields):
+                page_id = const(fields["id"], "AstExprConstantString")
+                if page_id is not None:
+                    pages.append((page_id, scope, where))
+            if declaration_file:
+                # A defaults table provides defaults for component keys and
+                # registers config keys without components; it is not a
+                # second declaration of the same key.
+                defaults = fields.get("defaults")
+                if defaults and defaults.get("type") == "AstExprTable":
+                    for key, _value in table_fields(defaults).items():
+                        keys.append((key, scope, where, True, "defaults"))
+                parent = const(fields.get("parentKey"), "AstExprConstantString")
+                if parent is not None:
+                    references.append((parent, scope, where, "parentKey"))
+                if kind is not None:
+                    component_id = const(fields.get("id"), "AstExprConstantString")
+                    if component_id is not None:
+                        component_ids.append((component_id, scope, where))
+                parent_id = const(fields.get("parentId"), "AstExprConstantString")
+                if parent_id is not None:
+                    references.append((parent_id, scope, where, "parentId"))
+                minis = fields.get("minis")
+                if minis and minis.get("type") == "AstExprTable":
+                    for item in minis.get("items", []):
+                        entry = item["value"]
+                        if entry.get("type") != "AstExprTable":
+                            continue
+                        entry_fields = table_fields(entry)
+                        # SPEC shape {key=...} and the current shape
+                        # {id=..., visibleKey=..., squareKey=..., xKey=...}:
+                        # every *Key field must reference an existing key.
+                        referenced = False
+                        for field, value in entry_fields.items():
+                            if field == "key" or (field.endswith("Key")
+                                                  and field not in ("xKey", "yKey")):
+                                key = const(value, "AstExprConstantString")
+                                if key is not None:
+                                    referenced = True
+                                    if field == "key" and "default" in entry_fields:
+                                        keys.append((key, scope, where, True, "mini"))
+                                    else:
+                                        references.append((key, scope, where, "mini"))
+                        if not referenced and "id" not in entry_fields:
+                            report.error("CONFIG/UI",
+                                         f"{where}: mini entry needs a key or an id")
+    key_entries = [(name, scope, where, origin)
+                   for name, scope, where, _has, origin in keys
+                   if origin in ("component", "defaults")]
+    for label, entries in (("config key", key_entries), ("page id", pages)):
+        for index, entry in enumerate(entries):
+            name, scope, where = entry[0], entry[1], entry[2]
+            for other in entries[:index]:
+                other_name, other_scope, other_where = other[0], other[1], other[2]
+                same_origin = label != "config key" or entry[3] == other[3]
+                composed_universal = label == "page id" and name == "indeed" and {
+                    where.rsplit(":", 1)[0], other_where.rsplit(":", 1)[0]} == {
+                    "core/pages.luau", "universal/init.luau"}
+                if not composed_universal and same_origin and name == other_name and scopes_conflict(scope, other_scope):
+                    report.error("CONFIG/UI",
+                                 f"{where}: duplicate {label} '{name}' "
+                                 f"(first declared at {other_where})")
+                    break
+    def visible(key, scope):
+        return any(name == key and scopes_conflict(scope, other_scope)
+                   for name, other_scope, _where, _has, _origin in keys)
+    for key, scope, where, what in references:
+        if what == "parentId":
+            if not any(name == key and scopes_conflict(scope, other)
+                       for name, other, _where in component_ids):
+                report.error("CONFIG/UI",
+                             f"{where}: parentId references unknown component "
+                             f"id '{key}'")
+        elif not visible(key, scope):
+            report.error("CONFIG/UI",
+                         f"{where}: {what} references unknown config key '{key}'")
+    defaulted = {(name, scope) for name, scope, _where, has, _origin in keys if has}
+    for key, scope, where in components:
+        if key.endswith("ScaleLocked"):
+            continue  # core generates <scaleKey>Locked=false for minis
+        if not any(name == key and scopes_conflict(scope, other)
+                   for name, other in defaulted):
+            emit = report.warn if scope in dynamic_default_scopes else report.error
+            emit("CONFIG/UI",
+                         f"{where}: component key '{key}' has no default "
+                         "(neither on the component nor in defaults)")
+
+
+def load_catalog_module(root):
+    candidates = [root / "indeed" / "tools" / "build_hub_catalog.py",
+                  Path(__file__).resolve().parent / "tools" / "build_hub_catalog.py"]
+    for candidate in candidates:
+        if candidate.exists():
+            spec = importlib.util.spec_from_file_location("build_hub_catalog", candidate)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+    return None
+
+
+def check_generated_and_startup(report, root, modules, facts, top_imports,
+                                skip_generated):
+    for fact in facts.values():
+        if fact.relative == "loader.luau" or fact.tree is None:
+            continue
+        returns = [stat for stat in fact.tree.get("body", [])
+                   if stat.get("type") == "AstStatReturn"]
+        if not returns:
+            report.error("STARTUP",
+                         f"{fact.relative}: module returns nothing; every module "
+                         "returns one table")
+    # Top-level import cycle (lazy imports inside functions are fine).
+    state, stack = {}, []
+    def visit(module_id):
+        state[module_id] = "open"
+        stack.append(module_id)
+        for target in top_imports.get(module_id, []):
+            if state.get(target) == "open":
+                cycle = stack[stack.index(target):] + [target]
+                report.error("STARTUP",
+                             "top-level import cycle: " + " -> ".join(cycle))
+            elif target not in state:
+                visit(target)
+        stack.pop()
+        state[module_id] = "done"
+    for module_id in sorted(top_imports):
+        if module_id not in state:
+            visit(module_id)
+    catalog = load_catalog_module(root)
+    if catalog is None:
+        report.error("GERADOS", "indeed/tools/build_hub_catalog.py not found")
+        return
+    try:
+        games = catalog.game_manifest(root, modules)
+    except SystemExit as failure:
+        report.error("STARTUP", str(failure))
+        games = []
+    claimed = {}
+    for game in games:
+        if game.get("always"):
+            continue  # universal: never selected by place/universe
+        for field in ("places", "universes"):
+            for value in game[field]:
+                marker = (field, value)
+                if marker in claimed:
+                    report.error("STARTUP",
+                                 f"{field} id {value} claimed by both "
+                                 f"'{claimed[marker]}' and '{game['id']}'")
+                claimed[marker] = game["id"]
+        access = game.get("access")
+        if access:
+            access_file = root / "access.luau"
+            short_id = game["id"].rsplit("/", 1)[-1]
+            if not access_file.exists() or short_id not in access_file.read_text():
+                report.error("STARTUP",
+                             f"game '{game['id']}' declares access '{access}' but "
+                             "access.luau has no such allowlist")
+    if skip_generated:
+        report.warn("GERADOS", "skipped (--skip-generated)")
+        return
+    try:
+        outputs = catalog.build(root)
+    except SystemExit as failure:
+        report.error("GERADOS", str(failure))
+        return
+    except Exception as failure:  # minify/AST failures surface as one error
+        first = str(failure).strip().splitlines()[0] if str(failure).strip() else repr(failure)
+        report.error("GERADOS", f"bundle generation failed: {first}")
+        return
+    for relative, expected in sorted(outputs.items()):
+        path = root / relative
+        if not path.exists():
+            report.error("GERADOS", f"{relative} is missing; run "
+                                    "indeed/tools/build_hub_catalog.py")
+        elif path.read_text() != expected:
+            report.error("GERADOS", f"{relative} does not match the sources; run "
+                                    "indeed/tools/build_hub_catalog.py")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-tools", action="store_true",
+                        help="missing Luau tools are a hard error")
+    parser.add_argument("--skip-generated", action="store_true",
+                        help="do not compare dist/ against the sources")
+    parser.add_argument("--hub", default="all",
+                        help="compatibility selector; validation is whole-tree")
+    parser.add_argument("--root", type=Path, default=ROOT,
+                        help="hub root (default: derived from this file)")
+    args = parser.parse_args()
+    started = time.monotonic()
+    root = args.root.resolve()
+    report = Report()
+    modules = module_files(root)
+    if not modules:
+        report.error("STARTUP", f"{root}: no .luau modules found")
+    checks_dir = root / "indeed" / "checks"
+    if not checks_dir.is_dir():
+        checks_dir = Path(__file__).resolve().parent / "checks"
+    roblox = load_allowlist(checks_dir, "roblox-globals.txt")
+    executor = load_allowlist(checks_dir, "executor-globals.txt")
+    services = load_allowlist(checks_dir, "roblox-services.txt")
+    compile_bin = find_tool("LUAU_COMPILE_BIN", "luau-compile")
+    ast_bin = find_tool("LUAU_AST_BIN", "luau-ast")
+    check_syntax(report, root, modules, compile_bin, ast_bin, args.require_tools)
+    facts = parse_asts(report, root, modules, ast_bin)
+    if facts:
+        check_globals_and_boundary(report, facts, roblox, executor, services)
+        top_imports = check_api(report, facts, modules)
+        check_config(report, facts, game_scopes(modules))
+        check_generated_and_startup(report, root, modules, facts, top_imports,
+                                    args.skip_generated)
+    elapsed = time.monotonic() - started
+    for group in GROUPS:
+        errors = sorted(set(report.errors[group]))
+        warnings = sorted(set(report.warnings[group]))
+        print(f"== {group} ({len(errors)} erros, {len(warnings)} avisos) ==")
+        for message in errors:
+            print(f"  ERRO  {message}")
+        for message in warnings:
+            print(f"  aviso {message}")
+    total = report.total_errors()
+    warnings = sum(len(set(items)) for items in report.warnings.values())
+    print(f"\n{len(modules)} módulos, {total} erros, {warnings} avisos, "
+          f"{elapsed:.2f}s")
+    print("VALIDAÇÃO FALHOU" if total else "VALIDAÇÃO OK")
+    return 1 if total else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

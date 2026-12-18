@@ -1,10 +1,9 @@
 -- [[ server navigation ]]
 --!optimize 2
--- @modules servers
 
 local Servers = {}
 
-local utils
+local api
 local failureConnection
 local generation = 0
 local busy = false
@@ -22,9 +21,11 @@ local CONFIG = {
 }
 
 -- helpers
-local function finite(v) return type(v) == "number" and v == v and v > -math.huge and v < math.huge end
+local function finite(v)
+  return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
 local function begin(callback)
-  if not utils or not utils.isActive() then
+  if not api or not api.isActive() then
     return nil, "Hub inativo"
   end
   if busy and os.clock() < busyUntil then
@@ -37,23 +38,25 @@ end
 local function report(message)
   if type(reporter) == "function" then
     local ok, reason = pcall(reporter, message)
-    if not ok and utils then
-      utils.recordError("Servers.callback", reason)
+    if not ok and api then
+      api.log("Servers.callback", reason)
     end
   end
 end
 local function teleport(serverId, token)
-  if token ~= generation or not utils or not utils.isActive() then
+  if token ~= generation or not api or not api.isActive() then
     return false, "Operação cancelada"
   end
-  local player = utils.getLocalPlayer()
+  local player = api.player
   if not player then
     busy = false
     return false, "Jogador indisponível"
   end
   busyUntil, pendingServerId = os.clock() + CONFIG.TELEPORT_TIMEOUT, serverId
-  local ok, err = pcall(function() game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, serverId, player) end)
-  if token ~= generation or not utils then
+  local ok, err = pcall(function()
+    game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, serverId, player)
+  end)
+  if token ~= generation or not api then
     return false, "Operação cancelada"
   end
   if not ok then
@@ -61,7 +64,7 @@ local function teleport(serverId, token)
     return false, tostring(err)
   end
   task.delay(CONFIG.TELEPORT_TIMEOUT, function()
-    if token ~= generation or not busy or not utils then
+    if token ~= generation or not busy or not api then
       return
     end
     busy, pendingServerId = false, nil
@@ -93,7 +96,7 @@ function Servers.hop(callback)
   local seenCursors = {}
   report("Buscando servidores com ping informado de até " .. CONFIG.MAX_PING_MS .. " ms...")
   for page = 1, CONFIG.MAX_PAGES do
-    if token ~= generation or not utils or not utils.isActive() then
+    if token ~= generation or not api or not api.isActive() then
       return false, "Operação cancelada"
     end
     local url = ("https://games.roblox.com/v1/games/%s/servers/Public?sortOrder=Asc&limit=%d&excludeFullGames=true"):format(
@@ -103,8 +106,10 @@ function Servers.hop(callback)
     if cursor then
       url = url .. "&cursor=" .. http:UrlEncode(cursor)
     end
-    local ok, result = pcall(function() return http:JSONDecode(game:HttpGet(url)) end)
-    if token ~= generation or not utils or not utils.isActive() then
+    local ok, result = pcall(function()
+      return http:JSONDecode(game:HttpGet(url))
+    end)
+    if token ~= generation or not api or not api.isActive() then
       return false, "Operação cancelada"
     end
     if not ok or type(result) ~= "table" or type(result.data) ~= "table" then
@@ -140,7 +145,7 @@ function Servers.hop(callback)
       task.wait(CONFIG.PAGE_DELAY)
     end
   end
-  if token ~= generation or not utils or not utils.isActive() then
+  if token ~= generation or not api or not api.isActive() then
     return false, "Operação cancelada"
   end
   if not best then
@@ -156,23 +161,17 @@ function Servers.teardown()
   generation = generation + 1
   busy, reporter, pendingServerId = false, nil, nil
   if failureConnection then
-    if utils then
-      utils.untrackGlobal(failureConnection)
-    end
     failureConnection:Disconnect()
     failureConnection = nil
   end
-  utils = nil
+  api = nil
   return true
 end
-function Servers.setup(deps)
+function Servers.setup(gameApi)
   Servers.teardown()
-  if type(deps) ~= "table" or type(deps.Utils) ~= "table" then
-    return false, "Utils ausente"
-  end
-  utils = deps.Utils
+  api = gameApi
   failureConnection = game:GetService("TeleportService").TeleportInitFailed:Connect(function(player, _, message, placeId, options)
-    if not utils or player ~= utils.getLocalPlayer() or placeId ~= game.PlaceId or not busy or not pendingServerId then
+    if not api or player ~= api.player or placeId ~= game.PlaceId or not busy or not pendingServerId then
       return
     end
     if options and options.ServerInstanceId ~= "" and options.ServerInstanceId ~= pendingServerId then
@@ -180,18 +179,45 @@ function Servers.setup(deps)
     end
     busy, pendingServerId = false, nil
     report("Teleporte falhou: " .. tostring(message))
-    utils.recordError("Servers", message)
+    api.log("Servers", message)
   end)
-  utils.trackGlobal(failureConnection)
+  api.scope.add(failureConnection)
   return true
 end
 
--- contract
-Servers.__contract = {
-  access = { default = "tooling.execute" },
-  requires = { Utils = "utils" },
-  requiresMethods = { Utils = { "getLocalPlayer", "isActive", "trackGlobal", "untrackGlobal", "recordError" } },
-  provides = { "setup", "teardown", "rejoin", "hop" },
+-- Buttons live on the core settings page (as today); the declaration is
+-- embedded here so core can place them without owning the logic.
+Servers.components = {
+  {
+    kind = "button",
+    title = "Rejoin",
+    action = function(api)
+      return Servers.rejoin(function(message)
+        api.notify("Servidor", message)
+      end)
+    end,
+  },
+  {
+    kind = "button",
+    title = "Server Hop",
+    description = "Busca outro servidor com ping até 100 ms.",
+    action = function(api)
+      return Servers.hop(function(message)
+        api.notify("Servidor", message)
+      end)
+    end,
+  },
 }
-
+Servers.actions = {
+  rejoin = function(api)
+    return Servers.rejoin(function(message)
+      api.notify("Servidor", message)
+    end)
+  end,
+  serverHop = function(api)
+    return Servers.hop(function(message)
+      api.notify("Servidor", message)
+    end)
+  end,
+}
 return Servers

@@ -1,20 +1,8 @@
 -- [[ speed ]]
 --!optimize 2
--- @modules speed
 
 local Speed = {}
 local controller, binding
-local CONFIG = {
-  schema = { UniversalSpeedEnabled = "boolean", UniversalSpeed = "rate" },
-  defaults = { UniversalSpeedEnabled = false },
-  resolveDefaults = function(context)
-    local player = context and context.player or game:GetService("Players").LocalPlayer
-    local character = player and player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local value = humanoid and humanoid.WalkSpeed or game:GetService("StarterPlayer").CharacterWalkSpeed
-    return { UniversalSpeed = type(value) == "number" and value or 16 }
-  end,
-}
 function Speed.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -38,33 +26,53 @@ function Speed.teardown()
   end
   return true
 end
-function Speed.setup(deps)
+function Speed.setup(api)
   Speed.teardown()
-  local utils = deps.Utils
-  binding = deps.Properties.create(utils, function(humanoid)
-    local value = math.clamp(tonumber(utils.getConfigValue("UniversalSpeed")) or 16, 0, 200)
+  local Runtime = api.import("universal/runtime")
+  local Binding = api.import("universal/property")
+  binding = Binding.character(api, function(humanoid)
+    local value = math.clamp(tonumber(api.config.get("UniversalSpeed")) or 16, 0, 200)
     return { WalkSpeed = value }
   end)
-  controller = deps.Controller.create(utils, deps.Lifetime, {
+  controller = Runtime.controller(api, {
     key = "UniversalSpeedEnabled",
     valueKey = "UniversalSpeed",
     min = 0,
     max = 200,
-    start = function(scope) deps.Controller.connectPhysics(scope, binding.update) end,
+    start = function(scope)
+      Runtime.connectPhysics(scope, binding.update)
+    end,
     stop = binding.restore,
     update = binding.update,
   })
   return controller.sync()
 end
-Speed.__config = CONFIG
-Speed.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Properties = "characterproperties" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-    Properties = { "create" },
+Speed.defaults = { UniversalSpeedEnabled = false, UniversalSpeed = 16, SpeedKeybind = Enum.KeyCode.Unknown }
+Speed.resolveDefaults = function(player)
+  local character = player and player.Character
+  local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+  local value = humanoid and humanoid.WalkSpeed or game:GetService("StarterPlayer").CharacterWalkSpeed
+  return { UniversalSpeed = type(value) == "number" and value or 16 }
+end
+Speed.components = {
+  {
+    kind = "toggle",
+    title = "Speed",
+    description = "Define a velocidade ao andar.",
+    key = "UniversalSpeedEnabled",
+    default = false,
+    desktopExpanded = true,
+    shortcutKey = "SpeedKeybind",
   },
-  provides = { "setup", "teardown", "setEnabled", "setValue" },
+  {
+    kind = "scroll",
+    title = "Speed",
+    key = "UniversalSpeed",
+    parentKey = "UniversalSpeedEnabled",
+    min = 0,
+    max = 200,
+    increment = 1,
+    valueName = "studs/s",
+  },
 }
 return Speed

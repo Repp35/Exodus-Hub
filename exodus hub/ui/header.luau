@@ -1,18 +1,20 @@
--- [[ header ]]
+-- [[ ui/header: brand, author, hub icon and header buttons row ]]
 --!optimize 2
--- @modules uiheader
+-- header.create(kit, parent, brand { name, author, version }, scope)
+-- -> { buttons, title, icon, setIcon(image), refresh() }
 
+local Theme = import("ui/theme")
 local Header = {}
-function Header.setup() return true end
-function Header.create(context, parent)
-  local T, inst = context.theme, context.inst
+function Header.create(kit, parent, brand, scope)
+  local T, inst = Theme, kit.instance
+  local context = { brand = brand, scope = scope }
   local gap, buttonGap, buttonSize = 12, 6, 30
   local icon = inst("ImageLabel", {
     Name = "HubIcon",
     Position = UDim2.fromOffset(T.PAD, (T.TITLE_H - 28) / 2),
     Size = UDim2.fromOffset(28, 28),
     BackgroundTransparency = 1,
-    ImageColor3 = context.theme.COLORS.icon,
+    ImageColor3 = T.COLORS.icon,
     ScaleType = Enum.ScaleType.Fit,
     Visible = false,
     ZIndex = 7,
@@ -114,5 +116,4 @@ function Header.create(context, parent)
     refresh = refresh,
   }
 end
-Header.__contract = { provides = { "setup", "create" }, requires = {} }
 return Header

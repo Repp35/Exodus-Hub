@@ -1,6 +1,5 @@
 -- [[ dumper ]]
 --!optimize 2
--- @modules dumper
 
 -- Full client dump: every instance replicated to the client is catalogued
 -- once, organized by type, and identical scripts are extracted only once.
@@ -8,7 +7,7 @@
 -- only be reported as unavailable; everything the client can see is saved.
 
 local Dumper = {}
-local Options
+local api
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
 local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10 }
@@ -507,16 +506,22 @@ local function emit(callbacks, name, ...)
     pcall(callback, ...)
   end
 end
-local function line(value) return tostring(value):gsub("[\r\n]", " ") end
+local function line(value)
+  return tostring(value):gsub("[\r\n]", " ")
+end
 local function safeProperty(object, key, fallback)
-  local ok, value = pcall(function() return object[key] end)
+  local ok, value = pcall(function()
+    return object[key]
+  end)
   if ok and value ~= nil then
     return value
   end
   return fallback
 end
 local function objectPath(object)
-  local ok, value = pcall(function() return object:GetFullName() end)
+  local ok, value = pcall(function()
+    return object:GetFullName()
+  end)
   return ok and value or tostring(safeProperty(object, "Name", "Unnamed"))
 end
 local function filename(value)
@@ -524,21 +529,13 @@ local function filename(value)
   return result ~= "" and result ~= "." and result ~= ".." and result or "unnamed"
 end
 local function environment()
-  local environments = { _G }
-  for _, get in ipairs({ getfenv, getgenv }) do
-    local ok, value = pcall(get)
-    if ok and type(value) == "table" then
-      environments[#environments + 1] = value
-    end
-  end
   return function(name)
-    for _, env in ipairs(environments) do
-      local value = env[name]
-      if type(value) == "function" then
-        return value
-      end
+    local value = api and api.env.get(name)
+    if type(value) == "function" then
+      return value
     end
-    return nil
+    value = _G[name]
+    return type(value) == "function" and value or nil
   end
 end
 -- Work per frame, workers and flush sizes grow with the game instead of
@@ -597,7 +594,9 @@ local function checkpoint(token)
   end
   if os.clock() >= token.nextYield then
     if token.renderingDisabled then
-      pcall(function() game:GetService("RunService"):Set3dRenderingEnabled(false) end)
+      pcall(function()
+        game:GetService("RunService"):Set3dRenderingEnabled(false)
+      end)
     end
     task.wait()
     token.nextYield = os.clock() + (plan and plan.frameBudget or 0.004)
@@ -655,7 +654,9 @@ end
 local function optimizeGraphics(token)
   token.propertyOverrides = {}
   local function setValue(object, property, value)
-    local ok, original = pcall(function() return object[property] end)
+    local ok, original = pcall(function()
+      return object[property]
+    end)
     if not ok or original == value then
       return
     end
@@ -667,7 +668,9 @@ local function optimizeGraphics(token)
     if overrides[property] == nil then
       overrides[property] = original
     end
-    if pcall(function() object[property] = value end) then
+    if pcall(function()
+      object[property] = value
+    end) then
       token.restoreGraphics[#token.restoreGraphics + 1] = function()
         if object[property] == value then
           object[property] = original
@@ -686,9 +689,13 @@ local function optimizeGraphics(token)
 
   -- The big one: no 3D rendering at all during the dump.
   local runService = game:GetService("RunService")
-  if pcall(function() runService:Set3dRenderingEnabled(false) end) then
+  if pcall(function()
+    runService:Set3dRenderingEnabled(false)
+  end) then
     token.renderingDisabled = true
-    token.restoreGraphics[#token.restoreGraphics + 1] = function() runService:Set3dRenderingEnabled(true) end
+    token.restoreGraphics[#token.restoreGraphics + 1] = function()
+      runService:Set3dRenderingEnabled(true)
+    end
   end
   -- Unlock the FPS cap so checkpoint yields come back immediately instead
   -- of waiting out a 60 FPS frame between work stretches.
@@ -701,12 +708,16 @@ local function optimizeGraphics(token)
       previous = ok and tonumber(value) or nil
     end
     if pcall(setFpsCap, 1000) then
-      token.restoreGraphics[#token.restoreGraphics + 1] = function() setFpsCap(previous or 60) end
+      token.restoreGraphics[#token.restoreGraphics + 1] = function()
+        setFpsCap(previous or 60)
+      end
     end
   end
   -- Lowest client quality settings, wherever the executor exposes them.
   local function settingsService(name)
-    local ok, service = pcall(function() return game:GetService(name) end)
+    local ok, service = pcall(function()
+      return game:GetService(name)
+    end)
     if ok and service then
       return service
     end
@@ -714,7 +725,9 @@ local function optimizeGraphics(token)
     if settingsFn then
       local okSettings, userSettings = pcall(settingsFn)
       if okSettings and userSettings then
-        local okService, found = pcall(function() return userSettings:GetService(name) end)
+        local okService, found = pcall(function()
+          return userSettings:GetService(name)
+        end)
         if okService then
           return found
         end
@@ -760,7 +773,9 @@ local function optimizeGraphics(token)
   if setHidden and getHidden then
     local ok, technology = pcall(getHidden, lighting, "Technology")
     if ok and technology ~= Enum.Technology.Compatibility and pcall(setHidden, lighting, "Technology", Enum.Technology.Compatibility) then
-      token.restoreGraphics[#token.restoreGraphics + 1] = function() setHidden(lighting, "Technology", technology) end
+      token.restoreGraphics[#token.restoreGraphics + 1] = function()
+        setHidden(lighting, "Technology", technology)
+      end
     end
   end
   for _, effect in ipairs(lighting:GetChildren()) do
@@ -837,7 +852,9 @@ local function optimizeGraphics(token)
 end
 local function stopResources(token)
   for _, connection in ipairs(token.connections) do
-    pcall(function() connection:Disconnect() end)
+    pcall(function()
+      connection:Disconnect()
+    end)
   end
   table.clear(token.connections)
   local current = coroutine.running()
@@ -856,6 +873,8 @@ local function stopResources(token)
   token.renderingDisabled = nil
 end
 local function makeSave(token)
+  local lookup = environment()
+  local isfolder, makefolder, writefile = lookup("isfolder"), lookup("makefolder"), lookup("writefile")
   local folders = {}
   local function ensureFolder(directory)
     local current = ""
@@ -954,6 +973,7 @@ local function makeStream(token, save, appendFile, path)
   return stream
 end
 local function nextFolder(name)
+  local isfolder = environment()("isfolder")
   local base = CONFIG.PREFIX .. "_" .. filename(name)
   if type(isfolder) ~= "function" then
     return base .. "_" .. tostring(os.time()) .. "_" .. tostring(math.floor(os.clock() * 1000))
@@ -1073,7 +1093,9 @@ serializeValue = function(value, ids, depth)
     return { __type = "InstanceRef", id = ids[value], path = objectPath(value) }
   end
   if kind == "buffer" then
-    local ok, size = pcall(function() return buffer.len(value) end)
+    local ok, size = pcall(function()
+      return buffer.len(value)
+    end)
     return { __type = "buffer", bytes = ok and size or nil }
   end
   if kind == "table" then
@@ -1095,10 +1117,10 @@ serializeValue = function(value, ids, depth)
 end
 
 local function run(token)
-  if type(writefile) ~= "function" or type(makefolder) ~= "function" then
+  local lookup = environment()
+  if type(lookup("writefile")) ~= "function" or type(lookup("makefolder")) ~= "function" then
     error("writefile and makefolder are required", 0)
   end
-  local lookup = environment()
   local save, ensureFolder = makeSave(token)
   local appendFile = lookup("appendfile")
   local callbacks = token.callbacks
@@ -1186,7 +1208,9 @@ local function run(token)
     return true
   end
   local listening, connection = pcall(function()
-    return game.DescendantAdded:Connect(function(object) add(object, "DescendantAdded") end)
+    return game.DescendantAdded:Connect(function(object)
+      add(object, "DescendantAdded")
+    end)
   end)
   if listening then
     token.connections[#token.connections + 1] = connection
@@ -1200,14 +1224,18 @@ local function run(token)
       roots[#roots + 1] = root
     end
   end
-  local okChildren, gameChildren = pcall(function() return game:GetChildren() end)
+  local okChildren, gameChildren = pcall(function()
+    return game:GetChildren()
+  end)
   if okChildren then
     for _, child in ipairs(gameChildren) do
       addRoot(child)
     end
   end
   for _, name in ipairs(SERVICE_NAMES) do
-    local ok, service = pcall(function() return game:GetService(name) end)
+    local ok, service = pcall(function()
+      return game:GetService(name)
+    end)
     if ok then
       addRoot(service)
     end
@@ -1218,7 +1246,9 @@ local function run(token)
       if add(root, "service") then
         added += 1
       end
-      local ok, descendants = pcall(function() return root:GetDescendants() end)
+      local ok, descendants = pcall(function()
+        return root:GetDescendants()
+      end)
       if ok then
         for _, object in ipairs(descendants) do
           if add(object, "service descendants") then
@@ -1293,7 +1323,9 @@ local function run(token)
     end
   end
   for _, item in ipairs(detachedRoots) do
-    local read, children = pcall(function() return item.instance:GetDescendants() end)
+    local read, children = pcall(function()
+      return item.instance:GetDescendants()
+    end)
     if read then
       for _, child in ipairs(children) do
         add(child, "detached subtree")
@@ -1331,10 +1363,14 @@ local function run(token)
   end
   local tagsById = {}
   local collection = game:GetService("CollectionService")
-  local okTags, allTags = pcall(function() return collection:GetAllTags() end)
+  local okTags, allTags = pcall(function()
+    return collection:GetAllTags()
+  end)
   if okTags and type(allTags) == "table" then
     for _, tag in ipairs(allTags) do
-      local okTagged, tagged = pcall(function() return collection:GetTagged(tag) end)
+      local okTagged, tagged = pcall(function()
+        return collection:GetTagged(tag)
+      end)
       if okTagged and type(tagged) == "table" then
         for _, object in ipairs(tagged) do
           local id = ids[object]
@@ -1390,7 +1426,9 @@ local function run(token)
       end
       if #names == 0 then
         for _, name in ipairs(PROPERTY_NAMES) do
-          local ok, value = pcall(function() return item.instance[name] end)
+          local ok, value = pcall(function()
+            return item.instance[name]
+          end)
           if ok and typeof(value) ~= "RBXScriptSignal" and typeof(value) ~= "function" then
             names[#names + 1] = name
           end
@@ -1408,7 +1446,9 @@ local function run(token)
       elseif provided and provided[name] ~= nil then
         value = provided[name]
       else
-        local ok, read = pcall(function() return item.instance[name] end)
+        local ok, read = pcall(function()
+          return item.instance[name]
+        end)
         if ok then
           value = read
         end
@@ -1423,7 +1463,9 @@ local function run(token)
     return properties
   end
   local function attributesOf(item)
-    local ok, attributes = pcall(function() return item.instance:GetAttributes() end)
+    local ok, attributes = pcall(function()
+      return item.instance:GetAttributes()
+    end)
     if not ok or type(attributes) ~= "table" or next(attributes) == nil then
       return nil
     end
@@ -1438,7 +1480,9 @@ local function run(token)
     if not names then
       names = {}
       for name in pairs(ASSET_PROPERTIES) do
-        local ok, value = pcall(function() return item.instance[name] end)
+        local ok, value = pcall(function()
+          return item.instance[name]
+        end)
         if ok and type(value) == "string" then
           names[#names + 1] = name
         end
@@ -1446,7 +1490,9 @@ local function run(token)
       assetPropertyCache[item.class] = names
     end
     for _, name in ipairs(names) do
-      local ok, value = pcall(function() return item.instance[name] end)
+      local ok, value = pcall(function()
+        return item.instance[name]
+      end)
       if ok then
         recordAsset(name, value, item)
       end
@@ -1472,7 +1518,9 @@ local function run(token)
     if not token.saveProperties then
       scanAssets(item)
     end
-    local ok, encoded = pcall(function() return http:JSONEncode(record) end)
+    local ok, encoded = pcall(function()
+      return http:JSONEncode(record)
+    end)
     if ok then
       return encoded
     end
@@ -1507,7 +1555,9 @@ local function run(token)
               checkpoint(token)
             end
           end
-        end, function(err) return tostring(err) end)
+        end, function(err)
+          return tostring(err)
+        end)
         if ok then
           chunks[chunkIndex] = table.concat(lines, "\n") .. (#lines > 0 and "\n" or "")
         else
@@ -1586,7 +1636,9 @@ local function run(token)
   for class, count in pairs(classCounts) do
     classList[#classList + 1] = { class = class, count = count }
   end
-  table.sort(classList, function(a, b) return a.count > b.count end)
+  table.sort(classList, function(a, b)
+    return a.count > b.count
+  end)
   requiredSave(base .. "/index/classes.json", http:JSONEncode({ totalInstances = #catalog, classes = classList }))
 
   -- Worker pool: workers pull the next item as soon as they finish, so a
@@ -1612,7 +1664,9 @@ local function run(token)
             for index = first, last do
               process(index)
             end
-          end, function(err) return tostring(err) end)
+          end, function(err)
+            return tostring(err)
+          end)
           completed += last - first + 1
           emit(callbacks, "onProgress", math.min(completed, total), total)
           if not ok then
@@ -1854,7 +1908,9 @@ local function run(token)
         entries[#entries + 1] = item
       end
     end
-    table.sort(entries, function(a, b) return a.path < b.path end)
+    table.sort(entries, function(a, b)
+      return a.path < b.path
+    end)
     remoteCounts[class] = #entries
     remotesTotal += #entries
     remoteLines[#remoteLines + 1] = ("  %s = {"):format(class)
@@ -1943,7 +1999,9 @@ local function run(token)
       )
       return relative, false
     end
-    local ok, encoded = pcall(function() return http:JSONEncode(buildNode(item)) end)
+    local ok, encoded = pcall(function()
+      return http:JSONEncode(buildNode(item))
+    end)
     if not ok then
       recordError("[EXTRACT] " .. item.path .. ": " .. line(encoded))
       return nil, false
@@ -2017,7 +2075,9 @@ local function run(token)
       references = asset.references,
     }
   end
-  table.sort(assetList, function(a, b) return a.referenceCount > b.referenceCount end)
+  table.sort(assetList, function(a, b)
+    return a.referenceCount > b.referenceCount
+  end)
   requiredSave(base .. "/index/assets.json", http:JSONEncode({ totalAssets = #assetList, assets = assetList }))
   if #errors > 0 then
     requiredSave(base .. "/index/errors.txt", table.concat(errors, "\n") .. "\n")
@@ -2122,16 +2182,16 @@ local function run(token)
   return result
 end
 
-function Dumper.setup(deps)
+function Dumper.setup(gameApi)
   Dumper.stop()
-  Options = deps.Options
+  api = gameApi
   return true
 end
 function Dumper.start(callbacks)
   if activeToken then
     return false, "A dump is already running"
   end
-  local decompileLocal = Options.get("DumperDecompileLocal") == true
+  local decompileLocal = api.config.get("DumperDecompileLocal") == true
   local decompiler = decompileLocal and environment()("decompile") or nil
   if decompileLocal and not decompiler then
     return false, "Decompilador indisponível no executor. Desative a opção para salvar apenas o bytecode."
@@ -2139,13 +2199,13 @@ function Dumper.start(callbacks)
   local token = {
     cancelled = false,
     decompileLocal = decompileLocal,
-    extreme = Options.get("DumperExtremeOptimization") == true,
-    saveUI = Options.get("DumperSaveUI") ~= false,
-    saveModels = Options.get("DumperSaveModels") == true,
-    saveKeyframes = Options.get("DumperSaveKeyframes") ~= false,
-    saveProperties = Options.get("DumperSaveProperties") ~= false,
-    saveTree = Options.get("DumperSaveTree") ~= false,
-    collectExecutorViews = Options.get("DumperCollectExecutorViews") ~= false,
+    extreme = api.config.get("DumperExtremeOptimization") == true,
+    saveUI = api.config.get("DumperSaveUI") ~= false,
+    saveModels = api.config.get("DumperSaveModels") == true,
+    saveKeyframes = api.config.get("DumperSaveKeyframes") ~= false,
+    saveProperties = api.config.get("DumperSaveProperties") ~= false,
+    saveTree = api.config.get("DumperSaveTree") ~= false,
+    collectExecutorViews = api.config.get("DumperCollectExecutorViews") ~= false,
     restoreGraphics = {},
     decompiler = decompiler,
     callbacks = type(callbacks) == "table" and callbacks or {},
@@ -2180,7 +2240,9 @@ function Dumper.start(callbacks)
         checkpoint(token)
       end
       return run(token)
-    end, function(reason) return debug.traceback(tostring(reason), 2) end)
+    end, function(reason)
+      return debug.traceback(tostring(reason), 2)
+    end)
     stopResources(token)
     if activeToken ~= token then
       return
@@ -2204,39 +2266,151 @@ function Dumper.stop()
   end
   return true
 end
-function Dumper.isRunning() return activeToken ~= nil end
-function Dumper.getStatus() return table.clone(status) end
-function Dumper.teardown() return Dumper.stop() end
+function Dumper.isRunning()
+  return activeToken ~= nil
+end
+function Dumper.getStatus()
+  return table.clone(status)
+end
+function Dumper.teardown()
+  return Dumper.stop()
+end
 -- Basics (scripts, remotes, animations, assets, game data and the
 -- instance index) always run. Heavy extracts are opt-in/out here because
 -- serializing every model/UI of a large map can dominate the dump time;
 -- their nodes are already in the instance index either way.
-Dumper.__config = {
-  schema = {
-    DumperDecompileLocal = "boolean",
-    DumperExtremeOptimization = "boolean",
-    DumperSaveUI = "boolean",
-    DumperSaveModels = "boolean",
-    DumperSaveKeyframes = "boolean",
-    DumperSaveProperties = "boolean",
-    DumperSaveTree = "boolean",
-    DumperCollectExecutorViews = "boolean",
-  },
-  defaults = {
-    DumperDecompileLocal = false,
-    DumperExtremeOptimization = true,
-    DumperSaveUI = true,
-    DumperSaveModels = false,
-    DumperSaveKeyframes = true,
-    DumperSaveProperties = true,
-    DumperSaveTree = true,
-    DumperCollectExecutorViews = true,
-  },
+Dumper.defaults = {
+  DumperDecompileLocal = false,
+  DumperExtremeOptimization = true,
+  DumperSaveUI = true,
+  DumperSaveModels = false,
+  DumperSaveKeyframes = true,
+  DumperSaveProperties = true,
+  DumperSaveTree = true,
+  DumperCollectExecutorViews = true,
 }
-Dumper.__contract = {
-  access = { default = "tooling.execute" },
-  requires = { Options = "options" },
-  requiresMethods = { Options = { "get" } },
-  provides = { "setup", "start", "stop", "isRunning", "getStatus", "teardown" },
+-- Start action with progress/result notifications (moved from the old core
+-- presentation actions; same messages and durations).
+function Dumper.runWithNotifications(notifyApi)
+  if Dumper.isRunning() then
+    return
+  end
+  local function progress(message)
+    notifyApi.notify("Dumper", message, { id = "dumper_progress", duration = 0 })
+  end
+  local function finish(message, kind, duration)
+    notifyApi.notify("Dumper", message, { id = "dumper_result", kind = kind, duration = duration })
+  end
+  progress("Preparing dump...")
+  local accepted, reason = Dumper.start({
+    onStatus = function(message)
+      progress(tostring(message))
+    end,
+    onProgress = function(processed, total)
+      progress(("Dumping... %d/%d"):format(processed, total))
+    end,
+    onComplete = function(result)
+      local message
+      if result.decompileLocal then
+        message = ("Dump completed: %d sources, %d duplicates skipped, %d decompilation errors."):format(
+          result.decompiled or 0,
+          result.duplicates or 0,
+          result.decompileFailed or 0
+        )
+      else
+        message = ("Dump completed: %d bytecodes, %d duplicates skipped, %d errors, %d without bytecode."):format(
+          result.saved,
+          result.duplicates or 0,
+          result.failed,
+          result.unavailable or 0
+        )
+      end
+      finish(message, (result.failed > 0 or (result.unavailable or 0) > 0 or (result.decompileFailed or 0) > 0) and "warning" or "success", 5)
+    end,
+    onCanceled = function()
+      finish("Dumping canceled.", "warning", 1.5)
+    end,
+    onError = function(message)
+      warn("[Exodus Dumper] " .. tostring(message))
+      finish("Dumper failed. Check the console.", "critical", 2.5)
+    end,
+  })
+  if not accepted then
+    warn("[Exodus Dumper] " .. tostring(reason))
+    finish(tostring(reason or "Dumper indisponível."), "warning", 5)
+  end
+end
+Dumper.components = {
+  {
+    kind = "group",
+    id = "dumper",
+    title = "Dumper",
+    description = "Scripts, remotes, animações, assets e estrutura do jogo. Extras pesados são configuráveis.",
+  },
+  {
+    kind = "toggle",
+    title = "Decompilar pelo executor",
+    description = "Ativado: salva apenas código decompilado, sem bytecode.",
+    key = "DumperDecompileLocal",
+    parentId = "dumper",
+  },
+  {
+    kind = "toggle",
+    title = "Otimização extrema",
+    description = "Máximo desempenho: desliga a renderização 3D, sombras, luzes, partículas e sons durante o dump e restaura tudo no fim. A tela 3D fica apagada enquanto coleta.",
+    key = "DumperExtremeOptimization",
+    parentId = "dumper",
+  },
+  {
+    kind = "toggle",
+    title = "Salvar UIs",
+    description = "Serializa cada Gui em ui/. Desligar acelera em jogos com muita interface.",
+    key = "DumperSaveUI",
+    parentId = "dumper",
+  },
+  {
+    kind = "toggle",
+    title = "Salvar modelos 3D",
+    description = "Serializa cada Model/Tool em models/. Pode demorar muito em mapa grande; a estrutura já vai no índice.",
+    key = "DumperSaveModels",
+    parentId = "dumper",
+  },
+  {
+    kind = "toggle",
+    title = "Salvar keyframes",
+    description = "Serializa KeyframeSequences em animations/keyframes/.",
+    key = "DumperSaveKeyframes",
+    parentId = "dumper",
+  },
+  {
+    kind = "toggle",
+    title = "Propriedades das instâncias",
+    description = "Salva propriedades e atributos no índice. Desligar acelera muito e mantém assets, remotes e scripts.",
+    key = "DumperSaveProperties",
+    parentId = "dumper",
+  },
+  {
+    kind = "toggle",
+    title = "Árvore de hierarquia",
+    description = "Salva index/tree.txt legível.",
+    key = "DumperSaveTree",
+    parentId = "dumper",
+  },
+  {
+    kind = "toggle",
+    title = "Coletar views do executor",
+    description = "Usa getinstances/getnilinstances e afins. Desligar acelera, mas perde nil instances.",
+    key = "DumperCollectExecutorViews",
+    parentId = "dumper",
+  },
+  {
+    kind = "click",
+    title = "Iniciar dump",
+    description = "Inicia com as opções acima.",
+    action = function(api)
+      return Dumper.runWithNotifications(api)
+    end,
+    parentId = "dumper",
+  },
 }
 return Dumper

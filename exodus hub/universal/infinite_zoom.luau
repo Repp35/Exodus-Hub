@@ -1,9 +1,7 @@
 -- [[ infinite zoom ]]
 --!optimize 2
--- @modules infinitezoom
 local InfiniteZoom = {}
 local controller, binding, player, originalMin, originalMax
-local CONFIG = { schema = { UniversalInfiniteZoom = "boolean" }, defaults = { UniversalInfiniteZoom = false } }
 local function restore()
   if player and originalMin ~= nil and originalMax ~= nil then
     if player.CameraMinZoomDistance > originalMax then
@@ -30,13 +28,19 @@ function InfiniteZoom.teardown()
   binding = nil
   return true
 end
-function InfiniteZoom.setup(deps)
+function InfiniteZoom.setup(api)
   InfiniteZoom.teardown()
-  binding = deps.Binding.create(function() return player end, function() return { CameraMaxZoomDistance = 1000000 } end)
-  controller = deps.Controller.create(deps.Utils, deps.Lifetime, {
+  local Runtime = api.import("universal/runtime")
+  local Binding = api.import("universal/property")
+  binding = Binding.create(function()
+    return player
+  end, function()
+    return { CameraMaxZoomDistance = 1000000 }
+  end)
+  controller = Runtime.controller(api, {
     key = "UniversalInfiniteZoom",
     start = function(scope)
-      player = assert(deps.Utils.getLocalPlayer(), "LocalPlayer indisponível")
+      player = assert(api.player, "LocalPlayer indisponível")
       -- The MCPvP game module owns both camera modes and the native transition.
       -- Do not compete with it for CameraMaxZoomDistance.
       if game.GameId == 10774244015 or game.PlaceId == 75260404327641 then
@@ -44,22 +48,15 @@ function InfiniteZoom.setup(deps)
         return
       end
       originalMin, originalMax = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
-      deps.Controller.connectPhysics(scope, binding.update)
+      Runtime.connectPhysics(scope, binding.update)
       binding.update()
     end,
     stop = restore,
   })
   return controller.sync()
 end
-InfiniteZoom.__config = CONFIG
-InfiniteZoom.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Binding = "propertybinding" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-    Binding = { "create" },
-  },
-  provides = { "setup", "teardown", "setEnabled" },
+InfiniteZoom.defaults = { UniversalInfiniteZoom = false }
+InfiniteZoom.components = {
+  { kind = "toggle", title = "Infinite Zoom", description = "Libera o limite de zoom da câmera.", key = "UniversalInfiniteZoom", default = false },
 }
 return InfiniteZoom

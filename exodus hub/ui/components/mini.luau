@@ -1,9 +1,17 @@
--- [[ mini ]]
+-- [[ ui/components/mini: floating mini ball / panel button ]]
 --!optimize 2
--- @modules uimini
+-- Definition fields are documented in ui/floating.luau (mini declarations);
+-- this factory also accepts the raw component fields: text/title, value,
+-- color/onColor/offColor, onText/offText, textSize/onTextSize/offTextSize,
+-- size, shape, panel, action, pulse, draggable, locked/lockKey, scaleKey,
+-- squareKey, visible, position, isBlocked(point), onActivate/onPress/
+-- onRelease/onDragEnd/onScaleChanged, key.
+-- Handle: Root, Header, Button, scope, setValue/getValue, setVisible,
+-- setInvisible, setEnabled, setLocked/isLocked, setColor, setText,
+-- setSize/setDimensions/setShape/setAppearance/getScale, setPosition,
+-- pulse, click, isDragging, destroy.
 
 local Mini = {}
-function Mini.setup() return true end
 local function surface(context, parent, definition)
   local inst, kit, C = context.inst, context.kit, context.C
   if not definition.panel then
@@ -26,6 +34,19 @@ local function surface(context, parent, definition)
     local radius = kit.corner(button, 999)
     local outline = kit.stroke(button, nil, 2)
     outline.Transparency = 1
+    if definition.icon then
+      inst("ImageLabel", {
+        Name = "Icon",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromScale(0.55, 0.55),
+        BackgroundTransparency = 1,
+        Image = definition.icon,
+        ImageColor3 = Color3.new(1, 1, 1),
+        ScaleType = Enum.ScaleType.Fit,
+        ZIndex = 9,
+      }, button)
+    end
     return button, button, button, radius, outline
   end
   local root = inst("CanvasGroup", {
@@ -48,12 +69,7 @@ local function surface(context, parent, definition)
     18
   )
   local outline = kit.stroke(root, nil, 1.5)
-  local header = inst("Frame", {
-    Size = UDim2.new(1, 0, 0.22, 0),
-    BackgroundColor3 = C.card,
-    BackgroundTransparency = 0.05,
-    ZIndex = 16,
-  }, root)
+  local header = inst("Frame", { Size = UDim2.new(1, 0, 0.22, 0), BackgroundColor3 = C.card, BackgroundTransparency = 0.05, ZIndex = 16 }, root)
   kit.corner(header, 14)
   inst("Frame", {
     Size = UDim2.new(1, 0, 0, 12),
@@ -62,15 +78,7 @@ local function surface(context, parent, definition)
     BackgroundTransparency = 0.05,
     ZIndex = 16,
   }, header)
-  kit.corner(
-    inst("Frame", {
-      Size = UDim2.new(0.5, 0, 0, 2),
-      Position = UDim2.new(0.25, 0, 0, 0),
-      BackgroundColor3 = C.accentPink,
-      ZIndex = 17,
-    }, header),
-    1
-  )
+  kit.corner(inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = C.accentPink, ZIndex = 17 }, header), 1)
   inst("TextLabel", {
     Size = UDim2.new(1, -16, 1, 0),
     Position = UDim2.fromOffset(8, 0),
@@ -111,13 +119,15 @@ function Mini.install(context)
         and definition.offText == nil
       )
     local scope = context.scope()
-    local motion = context.Runtime.motion(scope)
+    local motion = kit.createMotion(scope)
     local root, button, header, radius, outline = surface(context, parent, definition)
     scope.add(root)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
     local groupFactor = 1
-    function handle.getScale() return groupFactor end
+    function handle.getScale()
+      return groupFactor
+    end
     local function refreshScale()
       local source = context.options.miniScale
       local scale = source and source.read and context.finite(source.read()) or 1
@@ -160,7 +170,9 @@ function Mini.install(context)
         dragStart, initial, dragged = nil, nil, false
       end
     end
-    function handle.isLocked() return locked end
+    function handle.isLocked()
+      return locked
+    end
     local function refreshLock()
       localLocked = lockKey and context.read(lockKey, definition.locked == true) == true or not lockKey and definition.locked == true
       handle.setLocked(localLocked or globalLocked)
@@ -197,7 +209,9 @@ function Mini.install(context)
     function handle.pulse()
       local pressed = definition.panel and UDim2.new(1, -14, 0.78, -12) or UDim2.fromOffset(width - 6, height - 6)
       local restored = definition.panel and UDim2.new(1, -12, 0.78, -8) or UDim2.fromOffset(width, height)
-      motion.play(button, "press", { Size = pressed }, function() motion.play(button, "feedback", { Size = restored }) end)
+      motion.play(button, "press", { Size = pressed }, function()
+        motion.play(button, "feedback", { Size = restored })
+      end)
     end
     function handle.click()
       if not clickScale then
@@ -205,7 +219,9 @@ function Mini.install(context)
       end
       local factor = clickScale == groupScale and groupFactor or 1
       motion.play(clickScale, "press", { Scale = 0.9 * factor }, function()
-        motion.play(clickScale, "feedback", { Scale = 1.04 * factor }, function() motion.play(clickScale, "control", { Scale = factor }) end)
+        motion.play(clickScale, "feedback", { Scale = 1.04 * factor }, function()
+          motion.play(clickScale, "control", { Scale = factor })
+        end)
       end)
     end
     function handle.setValue(value)
@@ -220,7 +236,9 @@ function Mini.install(context)
         handle.pulse()
       end
     end
-    function handle.getValue() return current end
+    function handle.getValue()
+      return current
+    end
     function handle.setColor(value)
       assert(typeof(value) == "Color3", "Mini UI color must be Color3")
       tint = value
@@ -336,10 +354,14 @@ function Mini.install(context)
       onText, offText = tostring(value), tostring(value)
       paint(false)
     end
-    function handle.isDragging() return dragged == true end
-    local function available() return handle.enabled and not kit.isBlocked(handle) and shown end
+    function handle.isDragging()
+      return dragged == true
+    end
+    local function available()
+      return handle.enabled and not kit.isBlocked(handle) and shown
+    end
     if definition.draggable ~= false then
-      context.Runtime.bindDrag(scope, header, function(input)
+      kit.drag(scope, header, function(input)
         if not dragStart then
           dragStart, initial, dragged = input.Position, root.Position, false
           return
@@ -356,7 +378,9 @@ function Mini.install(context)
           math.clamp(initial.Y.Offset + delta.Y / scale, 0, math.max(0, view.Y / scale - root.Size.Y.Offset))
         )
         target = root.Position
-      end, function() return available() and not locked end)
+      end, function()
+        return available() and not locked
+      end)
     end
     local blockedPress = false
     scope.connect(button.InputBegan, function(input)
@@ -385,8 +409,10 @@ function Mini.install(context)
         dragStart, initial = nil, nil
       end
     end
-    scope.connect(context.UIS.InputEnded, release)
-    scope.connect(context.UIS.WindowFocusReleased, function() release(nil) end)
+    scope.connect(game:GetService("UserInputService").InputEnded, release)
+    scope.connect(game:GetService("UserInputService").WindowFocusReleased, function()
+      release(nil)
+    end)
     scope.connect(button.Activated, function(input)
       if blockedPress or definition.isBlocked and definition.isBlocked(input and input.Position or root.AbsolutePosition + root.AbsoluteSize / 2) then
         return
@@ -417,7 +443,9 @@ function Mini.install(context)
     handle.setShape(definition.shape or "square")
     local allowed = context.options.miniAllowed
     if allowed and allowed.observe then
-      scope.add(allowed.observe(function() handle.setVisible(requestedVisible) end))
+      scope.add(allowed.observe(function()
+        handle.setVisible(requestedVisible)
+      end))
     end
     if definition.key then
       handle.setValue(context.read(definition.key, definition.value))
@@ -426,7 +454,9 @@ function Mini.install(context)
       handle.setValue(definition.value)
     end
     if definition.scaleKey or definition.squareKey then
-      local function appearance() handle.setAppearance(context.read(definition.scaleKey, 1), context.read(definition.squareKey, true)) end
+      local function appearance()
+        handle.setAppearance(context.read(definition.scaleKey, 1), context.read(definition.squareKey, true))
+      end
       if definition.scaleKey then
         context.bind(handle, definition.scaleKey, appearance)
       end
@@ -445,5 +475,4 @@ function Mini.install(context)
     return handle
   end
 end
-Mini.__contract = { component = true, provides = { "setup", "install" }, requires = {} }
 return Mini

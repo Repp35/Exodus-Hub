@@ -1,15 +1,9 @@
 -- [[ gravity ]]
 --!optimize 2
--- @modules gravity
 
 local Gravity = {}
 local controller, binding
 local Workspace = game:GetService("Workspace")
-local CONFIG = {
-  schema = { UniversalGravityEnabled = "boolean", UniversalGravity = "rate" },
-  defaults = { UniversalGravityEnabled = false },
-  resolveDefaults = function() return { UniversalGravity = Workspace.Gravity or 196.2 } end,
-}
 function Gravity.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -33,34 +27,52 @@ function Gravity.teardown()
   end
   return true
 end
-function Gravity.setup(deps)
+function Gravity.setup(api)
   Gravity.teardown()
-  local utils = deps.Utils
+  local Runtime = api.import("universal/runtime")
+  local Binding = api.import("universal/property")
   local values = {}
-  binding = deps.Binding.create(function() return Workspace end, function()
-    values.Gravity = math.clamp(tonumber(utils.getConfigValue("UniversalGravity")) or 196.2, 0, 400)
+  binding = Binding.create(function()
+    return Workspace
+  end, function()
+    values.Gravity = math.clamp(tonumber(api.config.get("UniversalGravity")) or 196.2, 0, 400)
     return values
   end)
-  controller = deps.Controller.create(utils, deps.Lifetime, {
+  controller = Runtime.controller(api, {
     key = "UniversalGravityEnabled",
     valueKey = "UniversalGravity",
     min = 0,
     max = 400,
-    start = function(scope) deps.Controller.connectPhysics(scope, binding.update) end,
+    start = function(scope)
+      Runtime.connectPhysics(scope, binding.update)
+    end,
     stop = binding.restore,
     update = binding.update,
   })
   return controller.sync()
 end
-Gravity.__config = CONFIG
-Gravity.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Binding = "propertybinding" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-    Binding = { "create" },
+Gravity.defaults = { UniversalGravityEnabled = false, UniversalGravity = 196.2, GravityKeybind = Enum.KeyCode.Unknown }
+Gravity.resolveDefaults = function()
+  return { UniversalGravity = Workspace.Gravity or 196.2 }
+end
+Gravity.components = {
+  {
+    kind = "toggle",
+    title = "Gravity",
+    description = "Valores menores deixam a queda mais lenta.",
+    key = "UniversalGravityEnabled",
+    default = false,
+    shortcutKey = "GravityKeybind",
   },
-  provides = { "setup", "teardown", "setEnabled", "setValue" },
+  {
+    kind = "scroll",
+    title = "Gravity",
+    key = "UniversalGravity",
+    parentKey = "UniversalGravityEnabled",
+    min = 0,
+    max = 400,
+    increment = 1,
+    valueName = "studs/s²",
+  },
 }
 return Gravity

@@ -1,9 +1,8 @@
 -- [[ fly ]]
 --!optimize 2
--- @modules fly
 
 local Fly = {}
-local utils, controller, activation
+local api, controller, activation
 local Workspace = game:GetService("Workspace")
 local UIS = game:GetService("UserInputService")
 local enabled, generation = false, 0
@@ -21,10 +20,6 @@ local bindings = {
   [Enum.KeyCode.Q] = { "Down", -1 },
   [Enum.KeyCode.Space] = { "Up", 1 },
   [Enum.KeyCode.LeftControl] = { "Down", -1 },
-}
-local CONFIG = {
-  schema = { UniversalFly = "boolean", UniversalFlySpeed = "rate" },
-  defaults = { UniversalFly = false, UniversalFlySpeed = 1 },
 }
 local function clearControls()
   table.clear(pressed)
@@ -62,9 +57,9 @@ local function detach()
   character, humanoid, root, velocity, gyro, saved = nil, nil, nil, nil, nil, nil
 end
 local function report(reason)
-  if utils and os.clock() - lastErrorAt >= 5 then
+  if api and os.clock() - lastErrorAt >= 5 then
     lastErrorAt = os.clock()
-    utils.recordError("Fly", tostring(reason))
+    api.log("Fly", tostring(reason))
   end
 end
 local function attach(model, human, part)
@@ -102,7 +97,7 @@ local function queueAttach(model)
     if attachThread == thread then
       attachThread, pendingCharacter = nil, nil
     end
-    if not enabled or not owner.alive or generation ~= token or utils.getLocalPlayer().Character ~= model then
+    if not enabled or not owner.alive or generation ~= token or api.player.Character ~= model then
       return
     end
     if not part or not part:IsA("BasePart") or not human or not human:IsA("Humanoid") or human.Health <= 0 then
@@ -129,7 +124,7 @@ local function loadControls()
   local owner = activation
   local thread
   thread = task.defer(function()
-    local player = utils and utils.getLocalPlayer()
+    local player = api and api.player
     local scripts = player and player:FindFirstChild("PlayerScripts")
     local module = scripts and scripts:FindFirstChild("PlayerModule")
     local source = module and module:FindFirstChild("ControlModule")
@@ -176,10 +171,10 @@ local function direction(camera)
     + vertical
 end
 local function update()
-  if not enabled or not utils then
+  if not enabled or not api then
     return
   end
-  local model = utils.getLocalPlayer().Character
+  local model = api.player.Character
   if
     model ~= character
     or not root
@@ -210,7 +205,7 @@ local function update()
   if move.Magnitude > 1 then
     move = move.Unit
   end
-  local speed = math.clamp(tonumber(utils.getConfigValue("UniversalFlySpeed")) or 1, 0.1, 10)
+  local speed = math.clamp(tonumber(api.config.get("UniversalFlySpeed")) or 1, 0.1, 10)
   velocity.Velocity = move * speed * 50
   gyro.CFrame = camera.CFrame
   if not humanoid.PlatformStand then
@@ -251,13 +246,14 @@ function Fly.teardown()
     controller = nil
   end
   stop()
-  utils = nil
+  api = nil
   return true
 end
-function Fly.setup(deps)
+function Fly.setup(gameApi)
   Fly.teardown()
-  utils = deps.Utils
-  controller = deps.Controller.create(utils, deps.Lifetime, {
+  api = gameApi
+  local Runtime = api.import("universal/runtime")
+  controller = Runtime.controller(api, {
     key = "UniversalFly",
     valueKey = "UniversalFlySpeed",
     min = 0.1,
@@ -287,7 +283,7 @@ function Fly.setup(deps)
         end
       end)
       scope.connect(UIS.WindowFocusReleased, clearControls)
-      local player = utils.getLocalPlayer()
+      local player = api.player
       scope.connect(player.CharacterAdded, queueAttach)
       scope.connect(player.CharacterRemoving, function(model)
         generation += 1
@@ -297,7 +293,7 @@ function Fly.setup(deps)
         end
         clearControls()
       end)
-      deps.Controller.connectPhysics(scope, function()
+      Runtime.connectPhysics(scope, function()
         local ok, reason = pcall(update)
         if not ok then
           detach()
@@ -312,14 +308,20 @@ function Fly.setup(deps)
   })
   return controller.sync()
 end
-Fly.__config = CONFIG
-Fly.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
+Fly.defaults = { UniversalFly = false, UniversalFlySpeed = 1, FlyKeybind = Enum.KeyCode.Unknown }
+Fly.components = {
+  { kind = "toggle", title = "Fly", description = "Permite voar.", key = "UniversalFly", default = false, shortcutKey = "FlyKeybind" },
+  {
+    kind = "scroll",
+    title = "Fly Speed",
+    description = "1x equivale a 50 studs por segundo.",
+    key = "UniversalFlySpeed",
+    default = 1,
+    parentKey = "UniversalFly",
+    min = 0.1,
+    max = 10,
+    increment = 0.1,
+    valueName = "x",
   },
-  provides = { "setup", "teardown", "setEnabled", "setValue" },
 }
 return Fly

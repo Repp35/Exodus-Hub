@@ -1,30 +1,8 @@
 -- [[ jump power ]]
 --!optimize 2
--- @modules jumppower
 
 local JumpPower = {}
 local controller, binding
-local CONFIG = {
-  schema = { UniversalJumpPowerEnabled = "boolean", UniversalJumpPower = "rate" },
-  defaults = { UniversalJumpPowerEnabled = false },
-  resolveDefaults = function(context)
-    local player = context and context.player or game:GetService("Players").LocalPlayer
-    local character = player and player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local workspace = game:GetService("Workspace")
-    local starter = game:GetService("StarterPlayer")
-    local power = humanoid and humanoid.JumpPower or starter.CharacterJumpPower
-    local usePower = humanoid and humanoid.UseJumpPower
-    if not humanoid then
-      usePower = starter.CharacterUseJumpPower
-    end
-    if usePower == false then
-      local height = humanoid and humanoid.JumpHeight or starter.CharacterJumpHeight
-      power = math.sqrt(math.max(0, 2 * workspace.Gravity * height))
-    end
-    return { UniversalJumpPower = type(power) == "number" and power or 50 }
-  end,
-}
 function JumpPower.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -48,11 +26,12 @@ function JumpPower.teardown()
   end
   return true
 end
-function JumpPower.setup(deps)
+function JumpPower.setup(api)
   JumpPower.teardown()
-  local utils = deps.Utils
-  binding = deps.Properties.create(utils, function(humanoid, originals)
-    local value = math.clamp(tonumber(utils.getConfigValue("UniversalJumpPower")) or 50, 0, 300)
+  local Runtime = api.import("universal/runtime")
+  local Binding = api.import("universal/property")
+  binding = Binding.character(api, function(humanoid, originals)
+    local value = math.clamp(tonumber(api.config.get("UniversalJumpPower")) or 50, 0, 300)
     local usePower = originals.UseJumpPower
     if usePower == nil then
       usePower = humanoid.UseJumpPower
@@ -66,26 +45,53 @@ function JumpPower.setup(deps)
     end
     return { JumpHeight = value * value / (2 * gravity) }
   end)
-  controller = deps.Controller.create(utils, deps.Lifetime, {
+  controller = Runtime.controller(api, {
     key = "UniversalJumpPowerEnabled",
     valueKey = "UniversalJumpPower",
     min = 0,
     max = 300,
-    start = function(scope) deps.Controller.connectPhysics(scope, binding.update) end,
+    start = function(scope)
+      Runtime.connectPhysics(scope, binding.update)
+    end,
     stop = binding.restore,
     update = binding.update,
   })
   return controller.sync()
 end
-JumpPower.__config = CONFIG
-JumpPower.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Properties = "characterproperties" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-    Properties = { "create" },
+JumpPower.defaults = { UniversalJumpPowerEnabled = false, UniversalJumpPower = 50, JumpPowerKeybind = Enum.KeyCode.Unknown }
+JumpPower.resolveDefaults = function(player)
+  local character = player and player.Character
+  local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+  local workspace = game:GetService("Workspace")
+  local starter = game:GetService("StarterPlayer")
+  local power = humanoid and humanoid.JumpPower or starter.CharacterJumpPower
+  local usePower = humanoid and humanoid.UseJumpPower
+  if not humanoid then
+    usePower = starter.CharacterUseJumpPower
+  end
+  if usePower == false then
+    local height = humanoid and humanoid.JumpHeight or starter.CharacterJumpHeight
+    power = math.sqrt(math.max(0, 2 * workspace.Gravity * height))
+  end
+  return { UniversalJumpPower = type(power) == "number" and power or 50 }
+end
+JumpPower.components = {
+  {
+    kind = "toggle",
+    title = "Jump Power",
+    description = "Define a força do pulo.",
+    key = "UniversalJumpPowerEnabled",
+    default = false,
+    shortcutKey = "JumpPowerKeybind",
   },
-  provides = { "setup", "teardown", "setEnabled", "setValue" },
+  {
+    kind = "scroll",
+    title = "Jump Power",
+    key = "UniversalJumpPower",
+    parentKey = "UniversalJumpPowerEnabled",
+    min = 0,
+    max = 300,
+    increment = 1,
+  },
 }
 return JumpPower

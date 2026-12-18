@@ -1,10 +1,10 @@
--- [[ icons ]]
+-- [[ ui/icons: generated icon set (build_ui_icons.py rewrites this file) ]]
 --!optimize 2
--- @modules uiicons
+-- Executor globals are reached only through core/env (SPEC rule).
 
--- module
+local Theme = import("ui/theme")
+local env = import("core/env")
 local Icons = {}
-local Theme
 
 -- configuration
 local CONFIG = {
@@ -28,12 +28,6 @@ local CONFIG = {
     },
   },
 }
-
--- setup
-function Icons.setup(deps)
-  Theme = deps.Theme.tokens
-  return true
-end
 
 -- assets
 local cache = {}
@@ -63,7 +57,9 @@ local function resolve(name)
     return cache[name]
   end
   local image = definition.fallback
-  local asset = getcustomasset or getsynasset
+  local asset = env.get("getcustomasset") or env.get("getsynasset")
+  local writefile, makefolder = env.get("writefile"), env.get("makefolder")
+  local isfolder, isfile = env.get("isfolder"), env.get("isfile")
   if type(writefile) == "function" and type(asset) == "function" then
     local ok, result = pcall(function()
       local folder = "exodus hub"
@@ -166,12 +162,5 @@ function Icons.create(parent, name, properties)
   icon.Parent = parent
   return icon
 end
-
--- contract
-Icons.__contract = {
-  provides = { "setup", "create" },
-  requires = { Theme = "uitheme" },
-  requiresData = { Theme = { "tokens" } },
-}
 
 return Icons

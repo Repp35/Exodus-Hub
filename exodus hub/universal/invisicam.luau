@@ -1,12 +1,10 @@
 -- [[ invisicam ]]
 --!optimize 2
--- @modules invisicam
 
 local Invisicam = {}
 local controller, assist
-local CONFIG = { schema = { UniversalInvisicam = "boolean" }, defaults = { UniversalInvisicam = false } }
-local function create(utils, connectPhysics)
-  local Player = utils.getLocalPlayer()
+local function create(api, connectPhysics)
+  local Player = api.player
   local Workspace = game:GetService("Workspace")
   local Runtime = { ShuttingDown = false }
   local CameraAssist = {
@@ -36,7 +34,7 @@ local function create(utils, connectPhysics)
       return
     end
     self.LastWarningAt = now
-    utils.recordError("Invisicam", message)
+    api.log("Invisicam", message)
   end
 
   -- visibility
@@ -45,27 +43,35 @@ local function create(utils, connectPhysics)
       return
     end
     if self.OriginalLocalTransparency[part] == nil then
-      local readOk, original = pcall(function() return part.LocalTransparencyModifier end)
+      local readOk, original = pcall(function()
+        return part.LocalTransparencyModifier
+      end)
       if not readOk then
         return
       end
       self.OriginalLocalTransparency[part] = original
     end
     self.CurrentOccluders[part] = true
-    pcall(function() part.LocalTransparencyModifier = self.OccluderTransparency end)
+    pcall(function()
+      part.LocalTransparencyModifier = self.OccluderTransparency
+    end)
   end
   function CameraAssist:_IsOccluder(part)
     if not part or not part:IsA("BasePart") then
       return false
     end
-    local ok, transparency, localTransparency = pcall(function() return part.Transparency, part.LocalTransparencyModifier end)
+    local ok, transparency, localTransparency = pcall(function()
+      return part.Transparency, part.LocalTransparencyModifier
+    end)
     return ok and transparency < 0.98 and localTransparency < 0.98
   end
   function CameraAssist:_RestoreUnusedOccluders()
     for part, original in pairs(self.OriginalLocalTransparency) do
       if not self.CurrentOccluders[part] then
         if part.Parent then
-          pcall(function() part.LocalTransparencyModifier = original end)
+          pcall(function()
+            part.LocalTransparencyModifier = original
+          end)
         end
         self.OriginalLocalTransparency[part] = nil
       end
@@ -74,7 +80,9 @@ local function create(utils, connectPhysics)
   function CameraAssist:_RestoreAllOccluders()
     for part, original in pairs(self.OriginalLocalTransparency) do
       if part.Parent then
-        pcall(function() part.LocalTransparencyModifier = original end)
+        pcall(function()
+          part.LocalTransparencyModifier = original
+        end)
       end
       self.OriginalLocalTransparency[part] = nil
     end
@@ -116,7 +124,9 @@ local function create(utils, connectPhysics)
       { Size = size.Z, Vector = part.CFrame.LookVector },
     }
 
-    table.sort(axes, function(left, right) return left.Size > right.Size end)
+    table.sort(axes, function(left, right)
+      return left.Size > right.Size
+    end)
     local samples = { part.Position }
     for index = 1, math.min(2, #axes) do
       local offset = axes[index].Vector * axes[index].Size * 0.42
@@ -173,9 +183,13 @@ local function create(utils, connectPhysics)
     end
     local now = os.clock()
     if self.OcclusionModeManaged then
-      local modeOk, currentMode = pcall(function() return Player.DevCameraOcclusionMode end)
+      local modeOk, currentMode = pcall(function()
+        return Player.DevCameraOcclusionMode
+      end)
       if modeOk and currentMode ~= OCCLUSION_MODE then
-        local setOk = pcall(function() Player.DevCameraOcclusionMode = OCCLUSION_MODE end)
+        local setOk = pcall(function()
+          Player.DevCameraOcclusionMode = OCCLUSION_MODE
+        end)
         if not setOk then
           self.OcclusionModeManaged = false
         end
@@ -211,7 +225,9 @@ local function create(utils, connectPhysics)
       return
     end
     self.LastCheckAt = now
-    local ok, updateError = pcall(function() self:_UpdateOccluders(camera, character, humanoid, root) end)
+    local ok, updateError = pcall(function()
+      self:_UpdateOccluders(camera, character, humanoid, root)
+    end)
     if not ok then
       self:_RestoreAllOccluders()
       self:_Warn("não foi possível atualizar a transparência da câmera: " .. tostring(updateError))
@@ -233,9 +249,13 @@ local function create(utils, connectPhysics)
     end
     self.Enabled = true
     self.LastCheckAt = -math.huge
-    local readOk, originalMode = pcall(function() return Player.DevCameraOcclusionMode end)
+    local readOk, originalMode = pcall(function()
+      return Player.DevCameraOcclusionMode
+    end)
     if readOk then
-      local setOk, setError = pcall(function() Player.DevCameraOcclusionMode = OCCLUSION_MODE end)
+      local setOk, setError = pcall(function()
+        Player.DevCameraOcclusionMode = OCCLUSION_MODE
+      end)
       if setOk then
         self.SavedOcclusionMode = originalMode
         self.OcclusionModeManaged = true
@@ -254,7 +274,9 @@ local function create(utils, connectPhysics)
       local updateScope = self.Scope.child()
       self.Connection = { Disconnect = updateScope.destroy }
       connectPhysics(updateScope, function()
-        local updateOk, updateError = pcall(function() self:_Update() end)
+        local updateOk, updateError = pcall(function()
+          self:_Update()
+        end)
         if not updateOk then
           self:_Warn("erro ao atualizar a câmera: " .. tostring(updateError))
         end
@@ -268,11 +290,15 @@ local function create(utils, connectPhysics)
   function CameraAssist:_Deactivate()
     self.Enabled = false
     if self.Connection then
-      pcall(function() self.Connection:Disconnect() end)
+      pcall(function()
+        self.Connection:Disconnect()
+      end)
       self.Connection = nil
     end
     if self.OcclusionModeManaged then
-      pcall(function() Player.DevCameraOcclusionMode = self.SavedOcclusionMode end)
+      pcall(function()
+        Player.DevCameraOcclusionMode = self.SavedOcclusionMode
+      end)
     end
     self.SavedOcclusionMode = nil
     self.LastCamera, self.LastCharacter = nil, nil
@@ -315,31 +341,35 @@ function Invisicam.teardown()
   end
   return true
 end
-function Invisicam.setup(deps)
+function Invisicam.setup(api)
   Invisicam.teardown()
-  local utils = deps.Utils
-  assist = create(utils, deps.Controller.connectPhysics)
-  controller = deps.Controller.create(utils, deps.Lifetime, {
+  local Runtime = api.import("universal/runtime")
+  assist = create(api, Runtime.connectPhysics)
+  controller = Runtime.controller(api, {
     key = "UniversalInvisicam",
-    isEnabled = function() return utils.getConfigValue("UniversalInvisicam") == true or assist:_HasActiveSource() end,
+    isEnabled = function()
+      return api.config.get("UniversalInvisicam") == true or assist:_HasActiveSource()
+    end,
     start = function(scope)
       assist.Scope = scope
       assist:_Activate()
       return assist.Enabled
     end,
-    stop = function() assist:_Deactivate() end,
+    stop = function()
+      assist:_Deactivate()
+    end,
   })
   return controller.sync()
 end
-Invisicam.__config = CONFIG
-Invisicam.__contract = {
-  access = { methods = { setSource = "world.write" } },
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
+Invisicam.defaults = { UniversalInvisicam = false, InvisicamKeybind = Enum.KeyCode.Unknown }
+Invisicam.components = {
+  {
+    kind = "toggle",
+    title = "Invisicam",
+    description = "Oculta obstáculos entre a câmera e o personagem.",
+    key = "UniversalInvisicam",
+    default = false,
+    shortcutKey = "InvisicamKeybind",
   },
-  provides = { "setup", "teardown", "setEnabled", "setSource" },
 }
 return Invisicam

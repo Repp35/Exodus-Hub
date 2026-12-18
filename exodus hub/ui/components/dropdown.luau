@@ -1,41 +1,37 @@
--- [[ dropdown ]]
+-- [[ ui/components/dropdown: dropdown portal with search, multiSelect ]]
 --!optimize 2
--- @modules uidropdown
+-- Fields: title, description, key, default/value, options/choices
+-- (array | function(api) -> array; choice = value | {value, label, color}),
+-- choiceSource (api.choices(source) refreshes on open), placeholder,
+-- multi, searchable (auto when multi or >= 8 choices), maxVisible.
+-- The menu is a ScreenGui portal anchored to the trigger; it flips above
+-- when there is no room below, scrolls the page to make room first, and
+-- follows the trigger every frame. Search filtering fades/slides rows
+-- instead of toggling Visible dry.
 
--- module
-local Components = {}
+local Dropdown = {}
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
--- configuration
-local CONFIG = { DROPDOWN_ROWS = 4 }
+function Dropdown.install(context)
+  local kit, components, Theme, C, TEXT = context.kit, context.components, context.Theme, context.C, context.TEXT
+  local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
+  local commit, bind, read = context.commit, context.bind, context.read
+  local choiceValue, choiceLabel, popup = context.choiceValue, context.choiceLabel, context.popup
+  local State = import("ui/state")
+  local Locale = import("ui/localization")
 
--- setup
-function Components.setup() return true end
+  local function resolveChoices(definition)
+    local choices = definition.options or definition.choices or {}
+    if type(choices) == "function" then
+      choices = choices(context.api) or {}
+    end
+    return choices
+  end
 
--- components
-function Components.install(context)
-  local kit = context.kit
-  local Theme = context.Theme
-  local Runtime = context.Runtime
-  local UIS = context.UIS
-  local RunService = context.RunService
-  local options = context.options
-  local components = context.components
-  local C = context.C
-  local TEXT = context.TEXT
-  local inst = context.inst
-  local text = context.text
-  local control = context.control
-  local title = context.title
-  local button = context.button
-  local commit = context.commit
-  local bind = context.bind
-  local read = context.read
-  local choiceValue = context.choiceValue
-  local choiceLabel = context.choiceLabel
-  local popup = context.popup
   function components.dropdown(parent, definition)
     definition = definition or {}
-    local choices = definition.options or definition.choices or {}
+    local choices = resolveChoices(definition)
     local multi = definition.multi == true
     local handle = control(parent, definition, Theme.RATE_CARD_H)
     local hasDescription = type(definition.description) == "string" and definition.description ~= ""
@@ -52,12 +48,7 @@ function Components.install(context)
       handle.scope.connect(description:GetPropertyChangedSignal("AbsoluteSize"), layout)
       layout()
     end
-    local selectedLabel = text(trigger, "", {
-      Name = "Selected",
-      Position = UDim2.fromOffset(10, 0),
-      Size = UDim2.new(1, -38, 1, 0),
-      ZIndex = 11,
-    })
+    local selectedLabel = text(trigger, "", { Name = "Selected", Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -38, 1, 0), ZIndex = 11 })
     local arrow = kit.icon(trigger, "chevron", { Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(14, 14) })
     local value, openScope, menu, menuMotion, menuScale
     local selecting, closing, optionViews = false, false, {}
@@ -67,8 +58,7 @@ function Components.install(context)
         return
       end
       if popup.close == close then
-        popup.close = nil
-        popup.root = nil
+        popup.close, popup.root = nil, nil
       end
       openScope, menu, menuMotion, menuScale = nil, nil, nil, nil
       selecting, closing, optionViews = false, false, {}
@@ -86,26 +76,24 @@ function Components.install(context)
         end
         closing = true
         menuMotion.play(menuScale, "feedback", { Scale = 0.96 })
-        menuMotion.group(menu, "feedback", { GroupTransparency = 1 }, function() finishClose(owner) end)
-        owner.delay(0.5, function()
-          if openScope == owner and closing then
+        local done = false
+        local function complete()
+          if not done then
+            done = true
             finishClose(owner)
           end
-        end)
-      else
-        if popup.close == close then
-          popup.close = nil
-          popup.root = nil
         end
+        menuMotion.group(menu, "feedback", { GroupTransparency = 1 }, complete)
+        owner.delay(0.5, complete)
+      else
         finishClose(owner)
       end
     end
-    kit.feedback(
-      handle.scope,
-      trigger,
-      function(active, pressed) trigger:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0) end,
-      function() return handle.enabled end
-    )
+    kit.feedback(handle.scope, trigger, function(active, pressed)
+      kit.hover(trigger, active and (pressed and 2 or 1) or 0)
+    end, function()
+      return handle.enabled
+    end)
     function handle.setValue(nextValue)
       value = multi and table.clone(type(nextValue) == "table" and nextValue or {}) or nextValue
       local label = tostring(value == nil and (definition.placeholder or "Selecionar") or value)
@@ -129,26 +117,33 @@ function Components.install(context)
         refresh()
       end
     end
-    function handle.getValue() return multi and table.clone(value) or value end
+    function handle.getValue()
+      return multi and table.clone(value) or value
+    end
     local function open()
-      if definition.choiceSource and options.choices then
-        choices = options.choices(definition.choiceSource)
+      if definition.choiceSource and context.options.choices then
+        choices = context.options.choices(definition.choiceSource) or {}
+        handle.setValue(value)
+      elseif type(definition.options) == "function" or type(definition.choices) == "function" then
+        choices = resolveChoices(definition)
         handle.setValue(value)
       end
-      if not handle.enabled or kit.isBlocked(handle) or #choices == 0 or not options.parent or not Runtime.isVisible(handle.Root) then
+      if not handle.enabled or kit.isBlocked(handle) or #choices == 0 or not kit.parent or not kit.isVisible(handle.Root) then
         return
       end
       kit.dismiss()
       openScope = handle.scope.child()
       popup.close = close
+      local playerGui = kit.parent.Parent
       local portal = inst("ScreenGui", {
         Name = "ExodusDropdown",
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
         DisplayOrder = Theme.DISPLAY_ORDER,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-      }, options.parent.Parent)
-      openScope.add(Runtime.mountLayer(portal, options.parent.Parent, kit.getPopupLayer()))
+      }, playerGui)
+      openScope.add(portal)
+      openScope.add(State.mountLayer(openScope, portal, playerGui, kit.getPopupLayer()))
       menu = inst("CanvasGroup", { BackgroundColor3 = C.card, GroupTransparency = 1, ZIndex = 1 }, portal)
       popup.root = menu
       kit.corner(menu)
@@ -165,14 +160,13 @@ function Components.install(context)
         ZIndex = 2,
       }, menu)
       menuMotion = kit.createMotion(openScope)
-      openScope.add(portal, function() portal:Destroy() end)
       local searchHeight = (multi or definition.searchable == true or #choices >= 8) and 36 or 0
       local search
       if searchHeight > 0 then
         search = inst("TextBox", {
           Name = "Search",
           Text = "",
-          PlaceholderText = "Buscar...",
+          PlaceholderText = Locale.translate("Buscar..."),
           ClearTextOnFocus = false,
           BackgroundColor3 = C.inputBg,
           TextColor3 = C.text,
@@ -184,26 +178,28 @@ function Components.install(context)
           ZIndex = 4,
         }, menu)
         kit.corner(search)
+        kit.stroke(search)
+        kit.focusable(openScope, search, menuMotion)
       end
       local ensureRoom = true
-      local lastGeometry
-      local items = {}
-      local function position()
-        if closing then
+      local lastGeometry, filterRevision = nil, 0
+      local items, itemRevisions = {}, {}
+      local function position(animateFilter)
+        if closing or not openScope then
           return
         end
-        if not trigger.Parent or not Runtime.isVisible(trigger) then
+        if not trigger.Parent or not kit.isVisible(trigger) then
           close()
           return
         end
         local camera = workspace.CurrentCamera
         local view = camera and camera.ViewportSize or Vector2.new(1920, 1080)
         local pos, size = trigger.AbsolutePosition, trigger.AbsoluteSize
-        local ancestor = trigger.Parent
-        local scroll
-        while ancestor and ancestor ~= options.parent do
+        local ancestor, scroll = trigger.Parent, nil
+        while ancestor and ancestor ~= kit.parent do
           if
-            ancestor:IsA("ScrollingFrame") and (pos.Y + size.Y <= ancestor.AbsolutePosition.Y or pos.Y >= ancestor.AbsolutePosition.Y + ancestor.AbsoluteSize.Y)
+            ancestor:IsA("ScrollingFrame")
+            and (pos.Y + size.Y <= ancestor.AbsolutePosition.Y or pos.Y >= ancestor.AbsolutePosition.Y + ancestor.AbsoluteSize.Y)
           then
             close()
             return
@@ -222,14 +218,14 @@ function Components.install(context)
             break
           end
         end
-        if unchanged and not ensureRoom then
+        if unchanged and not ensureRoom and not animateFilter then
           return
         end
         lastGeometry = geometry
         local layout = Theme.DROPDOWN
         local scale = math.max(0.1, size.Y / 28)
         local row, gap, pad = layout.rowHeight * scale, layout.rowGap * scale, layout.padding * scale
-        local visibleRows = math.clamp(tonumber(definition.maxVisible) or CONFIG.DROPDOWN_ROWS, 1, #choices)
+        local visibleRows = math.clamp(tonumber(definition.maxVisible) or 4, 1, #choices)
         local desired = visibleRows * (row + gap) + pad * 2 + searchHeight
         local bottom = math.max(pos.Y + size.Y, handle.Root.AbsolutePosition.Y + handle.Root.AbsoluteSize.Y)
         local margin, spacing = layout.margin, layout.gap * scale
@@ -264,23 +260,49 @@ function Components.install(context)
           UDim2.fromOffset(math.clamp(pos.X, margin, math.max(margin, view.X - width - margin)), upward and pos.Y - spacing - height or bottom + spacing)
         list.Position, list.Size = UDim2.fromOffset(0, searchHeight), UDim2.new(1, 0, 1, -searchHeight)
         local shown = 0
-        for index, item in ipairs(items) do
-          local matches = not search or item.Text:lower():find(search.Text:lower(), 1, true) ~= nil
-          item.Visible = matches
+        local query = search and search.Text:lower() or ""
+        for _, item in ipairs(items) do
+          local matches = query == "" or item.Text:lower():find(query, 1, true) ~= nil
           if matches then
             shown += 1
           end
+          local target = UDim2.fromOffset(pad, pad + (math.max(shown, 1) - 1) * (row + gap))
           item.Size = UDim2.new(1, -pad * 2 - Theme.SCROLLBAR, 0, row)
-          item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap))
           item.TextSize = math.max(10, TEXT.body * scale)
+          if animateFilter then
+            -- Rows fade/slide to their new slot; Visible flips only at the
+            -- ends of the fade, never dry in the middle.
+            itemRevisions[item] = filterRevision
+            local revision = filterRevision
+            if matches then
+              local wasHidden = not item.Visible
+              item.Visible = true
+              if wasHidden then
+                item.Position = target + UDim2.fromOffset(0, 6)
+              end
+              menuMotion.play(item, "feedback", { Position = target })
+              menuMotion.fade(item, "feedback", 0)
+            else
+              menuMotion.play(item, "feedback", { Position = target })
+              menuMotion.fade(item, "feedback", 1, function()
+                if itemRevisions[item] == revision then
+                  item.Visible = false
+                end
+              end)
+            end
+          else
+            item.Visible = matches
+            item.Position = target
+          end
         end
         list.CanvasSize = UDim2.fromOffset(0, shown * (row + gap) + pad * 2)
       end
       if search then
         openScope.connect(search:GetPropertyChangedSignal("Text"), function()
+          filterRevision += 1
           lastGeometry = nil
           list.CanvasPosition = Vector2.zero
-          position()
+          position(true)
         end)
       end
       local activeItem, resetActive
@@ -296,8 +318,7 @@ function Components.install(context)
         items[#items + 1] = item
         local border = kit.stroke(item)
         border.Transparency = 1
-        local reset
-        local refresh
+        local refresh, reset
         refresh, reset = kit.feedback(openScope, item, function(active, pressed)
           if active and activeItem ~= item then
             if resetActive then
@@ -308,14 +329,16 @@ function Components.install(context)
             activeItem, resetActive = nil, nil
           end
           local selectedNow = multi and table.find(value, choiceValue(choice)) ~= nil or not multi and choiceValue(choice) == value
-          item:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
+          kit.hover(item, active and (pressed and 2 or 1) or 0)
           menuMotion.play(border, "feedback", { Transparency = (active or selectedNow) and 0 or 1 })
           menuMotion.play(item, "feedback", {
             BackgroundTransparency = selectedNow and 0.1 or 1,
             BackgroundColor3 = C.card,
             TextColor3 = (active or selectedNow) and C.text or C.subtext,
           })
-        end, function() return not selecting and not closing end)
+        end, function()
+          return not selecting and not closing
+        end)
         optionViews[#optionViews + 1] = refresh
         openScope.connect(item.Activated, function()
           if selecting or closing then
@@ -347,14 +370,16 @@ function Components.install(context)
           end)
         end)
       end
-      position()
+      position(false)
       if not openScope then
         return
       end
       menuMotion.group(menu, "control", { GroupTransparency = 0 })
       menuMotion.play(menuScale, "control", { Scale = 1 })
       handle.motion.play(arrow, "feedback", { Rotation = 180 })
-      openScope.connect(RunService.Heartbeat, position)
+      openScope.connect(RunService.Heartbeat, function()
+        position(false)
+      end)
       openScope.connect(UIS.InputBegan, function(input)
         if input.KeyCode == Enum.KeyCode.Escape then
           close()
@@ -372,7 +397,9 @@ function Components.install(context)
         end
       end)
     end
-    handle.scope.add(function() close(false) end)
+    handle.scope.add(function()
+      close(false)
+    end)
     handle.scope.connect(trigger.Activated, function()
       if openScope then
         close()
@@ -380,19 +407,16 @@ function Components.install(context)
         open()
       end
     end)
-    handle.setValue(read(definition.key, definition.value))
+    handle.setValue(read(definition.key, definition.value ~= nil and definition.value or definition.default))
     bind(handle, definition.key, handle.setValue)
     return handle
   end
+
   function components.multiSelect(parent, definition)
     definition = table.clone(definition or {})
     definition.multi = true
     return components.dropdown(parent, definition)
   end
-
 end
 
--- contract
-Components.__contract = { component = true, provides = { "setup", "install" }, requires = {} }
-
-return Components
+return Dropdown

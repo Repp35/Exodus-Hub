@@ -1,8 +1,7 @@
 --!optimize 2
--- @modules shiftlock
 
 local ShiftLock = {}
-local deps, root, enabledScope, activation, view
+local api, Binding, Runtime, root, enabledScope, activation, view
 local cameraModule, cameraSource
 local refresh, step, updateView
 local input = game:GetService("UserInputService")
@@ -10,42 +9,55 @@ local gui = game:GetService("GuiService")
 local actions = game:GetService("ContextActionService")
 local ACTION = "ExodusUniversalShiftLock"
 local OFFSET = Vector3.new(1.75, 0, 0)
-local CONFIG = {
-  schema = {
-    UniversalShiftLockEnabled = "boolean",
-    UniversalShiftLockActive = "boolean",
-    ShiftLockKeybind = "keyCode",
-    ShiftLockVibration = "boolean",
-    ShiftLockButtonScale = "rate",
-    ShiftLockButtonLocked = "boolean",
-    ShiftLockButtonX = "rate",
-    ShiftLockButtonY = "rate",
-  },
-  defaults = {
-    UniversalShiftLockEnabled = false,
-    UniversalShiftLockActive = false,
-    ShiftLockKeybind = Enum.KeyCode.LeftControl,
-    ShiftLockVibration = false,
-    ShiftLockButtonScale = 1,
-    ShiftLockButtonLocked = false,
-  },
-  constraints = {
-    ShiftLockButtonScale = { min = 0.5, max = 2 },
-    ShiftLockButtonX = { min = 0, max = 1 },
-    ShiftLockButtonY = { min = 0, max = 1 },
-  },
+local KEYS = {
+  "UniversalShiftLockEnabled",
+  "UniversalShiftLockActive",
+  "ShiftLockKeybind",
+  "ShiftLockVibration",
+  "ShiftLockButtonScale",
+  "ShiftLockButtonLocked",
+  "ShiftLockButtonX",
+  "ShiftLockButtonY",
+  "ForcePCUI",
 }
-local function setting(key) return deps.Utils.getConfigValue(key) end
-local function touch() return deps.InputMode.get() == "touch" and setting("ForcePCUI") ~= true end
-local function blocked() return input:GetFocusedTextBox() ~= nil or gui.MenuIsOpen == true or deps.UI.isInputCaptured() end
+local function setting(key)
+  return api.config.get(key)
+end
+local function inputMode()
+  local ok, preferred = pcall(function()
+    return input.PreferredInput
+  end)
+  local name = ok and preferred and preferred.Name
+  if name == "Touch" then
+    return "touch"
+  end
+  if name == "Gamepad" or name == "MicroGamepad" then
+    return "gamepad"
+  end
+  if name == "KeyboardAndMouse" or input.KeyboardEnabled or input.MouseEnabled then
+    return "pointer"
+  end
+  if input.GamepadEnabled then
+    return "gamepad"
+  end
+  return input.TouchEnabled and "touch" or "pointer"
+end
+local function touch()
+  return inputMode() == "touch" and setting("ForcePCUI") ~= true
+end
+local function blocked()
+  local captured = api.ui and api.ui.isInputCaptured and api.ui.isInputCaptured() == true
+  return input:GetFocusedTextBox() ~= nil or gui.MenuIsOpen == true or captured
+end
 local function toggle()
   if enabledScope then
-    return deps.Utils.setConfig({ UniversalShiftLockActive = setting("UniversalShiftLockActive") ~= true })
+    api.config.set("UniversalShiftLockActive", setting("UniversalShiftLockActive") ~= true)
+    return true
   end
   return false
 end
 local function character()
-  local player = deps.Utils.getLocalPlayer()
+  local player = api.player
   local model = player and player.Character
   local humanoid = model and model:FindFirstChildOfClass("Humanoid")
   local part = model and model:FindFirstChild("HumanoidRootPart")
@@ -65,7 +77,9 @@ local function supported()
     and not part.Anchored
     and not game:GetService("VRService").VREnabled
 end
-local function nativeController() return cameraModule and cameraModule.activeCameraController end
+local function nativeController()
+  return cameraModule and cameraModule.activeCameraController
+end
 local function nativeLock()
   local lock = cameraModule and cameraModule.activeMouseLockController
   if lock and type(lock.GetIsMouseLocked) == "function" then
@@ -92,18 +106,24 @@ local function bindKey()
   end, false, Enum.ContextActionPriority.High.Value + 1, key)
 end
 local function discover()
-  local player = deps.Utils.getLocalPlayer()
+  local player = api.player
   local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
   if view and not view.isAlive() then
     view.destroy()
     view = nil
   end
   if not view and playerGui then
-    view = deps.Native.create(playerGui, {
-      name = "ExodusUniversalShiftLock",
-      onActivate = toggle,
-      onMove = function(x, y) deps.Utils.setConfig({ ShiftLockButtonX = x, ShiftLockButtonY = y }) end,
-    })
+    local native = api.ui and (api.ui.nativeMouseLock or api.ui.native)
+    if native and native.create then
+      view = native.create(enabledScope, playerGui, {
+        name = "ExodusUniversalShiftLock",
+        onActivate = toggle,
+        onMove = function(x, y)
+          api.config.set("ShiftLockButtonX", x)
+          api.config.set("ShiftLockButtonY", y)
+        end,
+      })
+    end
   end
   local scripts = player and player:FindFirstChild("PlayerScripts")
   local playerModule = scripts and scripts:FindFirstChild("PlayerModule")
@@ -139,7 +159,9 @@ end
 local function startActive(scope)
   local amount = 0
   local settings
-  pcall(function() settings = UserSettings():GetService("UserGameSettings") end)
+  pcall(function()
+    settings = UserSettings():GetService("UserGameSettings")
+  end)
   local function gameLocked()
     local locked = nativeLock()
     if locked ~= nil then
@@ -147,7 +169,7 @@ local function startActive(scope)
     end
     return settings ~= nil and settings.RotationType == Enum.RotationType.CameraRelative
   end
-  local binding = deps.Binding.create(function()
+  local binding = Binding.create(function()
     if supported() then
       return character()
     end
@@ -158,7 +180,7 @@ local function startActive(scope)
     if not native or type(native.SetIsMouseLocked) ~= "function" then
       local camera = workspace.CurrentCamera
       local firstPerson = (camera.CFrame.Position - camera.Focus.Position).Magnitude < 1
-      values.CameraOffset = deps.Binding.getOriginal(humanoid, "CameraOffset") + ((firstPerson or gameLocked()) and Vector3.zero or OFFSET * amount)
+      values.CameraOffset = Binding.getOriginal(humanoid, "CameraOffset") + ((firstPerson or gameLocked()) and Vector3.zero or OFFSET * amount)
     end
     return values
   end)
@@ -182,7 +204,7 @@ local function startActive(scope)
     if pointerOwned then
       pointerOwned, writing = false, true
       local native = nativeLock()
-      deps.Binding.release(scope, input, "MouseBehavior", native == true and Enum.MouseBehavior.LockCenter or restoreBehavior)
+      Binding.release(scope, input, "MouseBehavior", native == true and Enum.MouseBehavior.LockCenter or restoreBehavior)
       writing = false
     end
   end
@@ -196,7 +218,7 @@ local function startActive(scope)
       pointerOwned = true
     end
     writing = true
-    deps.Binding.apply(scope, input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
+    Binding.apply(scope, input, "MouseBehavior", Enum.MouseBehavior.LockCenter)
     writing = false
   end
   local function apply(dt)
@@ -239,15 +261,14 @@ local function startActive(scope)
       end
     end
     pointer()
-
   end
   local function fail(reason)
     scope.destroy()
     if activation == scope then
       activation = nil
     end
-    deps.Utils.recordError("ShiftLock", tostring(reason))
-    deps.Utils.setConfig({ UniversalShiftLockActive = false })
+    api.log("ShiftLock", tostring(reason))
+    api.config.set("UniversalShiftLockActive", false)
   end
   scope.fail = fail
   step = function(dt)
@@ -268,7 +289,7 @@ local function startActive(scope)
       pointer()
     end
   end)
-  deps.Controller.connectPhysics(scope, step)
+  Runtime.connectPhysics(scope, step)
   step()
 end
 step = function() end
@@ -308,7 +329,7 @@ refresh = function()
     enabledScope.destroy()
     enabledScope, activation = nil, nil
     if setting("UniversalShiftLockActive") then
-      deps.Utils.setConfig({ UniversalShiftLockActive = false })
+      api.config.set("UniversalShiftLockActive", false)
     end
   end
 end
@@ -316,49 +337,84 @@ function ShiftLock.teardown()
   if root then
     root.destroy()
   end
-  root, enabledScope, activation, view, deps = nil, nil, nil, nil, nil
+  root, enabledScope, activation, view, api, Binding, Runtime = nil, nil, nil, nil, nil, nil, nil
   cameraModule, cameraSource = nil, nil
   return true
 end
-function ShiftLock.setup(dependencies)
+function ShiftLock.setup(gameApi)
   ShiftLock.teardown()
-  deps = dependencies
-  root = deps.Lifetime.scope()
-  root.add(deps.Utils.observeConfig(function(changes)
-    for key in pairs(changes) do
-      if CONFIG.schema[key] or key == "ForcePCUI" then
-        if enabledScope and changes.ShiftLockKeybind ~= nil then
-          bindKey()
-        end
-        refresh()
-        break
-      end
+  api = gameApi
+  Binding = api.import("universal/property")
+  Runtime = api.import("universal/runtime")
+  root = Runtime.childScope(api.scope)
+  Runtime.observe(api, KEYS, function(changes)
+    if enabledScope and changes.ShiftLockKeybind ~= nil then
+      bindKey()
     end
-  end))
+    refresh()
+  end)
   root.connect(input.LastInputTypeChanged, refresh)
   refresh()
   return true
 end
-ShiftLock.__config = CONFIG
-ShiftLock.__contract = {
-  requires = {
-    Utils = "utils",
-    Lifetime = "lifetime",
-    Controller = "universalcontroller",
-    Binding = "propertybinding",
-    Native = "uinativemouselock",
-    InputMode = "uiinputmode",
-    UI = "ui",
+ShiftLock.defaults = {
+  UniversalShiftLockEnabled = false,
+  UniversalShiftLockActive = false,
+  ShiftLockKeybind = Enum.KeyCode.LeftControl,
+  ShiftLockVibration = false,
+  ShiftLockButtonScale = 1,
+  ShiftLockButtonLocked = false,
+}
+ShiftLock.components = {
+  {
+    kind = "toggle",
+    title = "Shift Lock universal",
+    description = "Adiciona um Shift Lock independente do jogo.",
+    key = "UniversalShiftLockEnabled",
   },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "connectPhysics" },
-    Binding = { "create", "apply", "release", "getOriginal" },
-    Native = { "create" },
-    InputMode = { "get" },
-    UI = { "isInputCaptured" },
+  { kind = "label", title = "Controles", parentKey = "UniversalShiftLockEnabled", desktopOnly = true },
+  {
+    kind = "toggle",
+    title = "Ativado",
+    key = "UniversalShiftLockActive",
+    parentKey = "UniversalShiftLockEnabled",
+    desktopOnly = true,
   },
-  provides = { "setup", "teardown" },
+  {
+    kind = "keybind",
+    title = "Tecla do Shift Lock",
+    description = "Atalho adicional. O Shift Lock do jogo continua independente.",
+    key = "ShiftLockKeybind",
+    parentKey = "UniversalShiftLockEnabled",
+    desktopOnly = true,
+  },
+  { kind = "label", title = "Botão no mobile", parentKey = "UniversalShiftLockEnabled", mobileOnly = true },
+  {
+    kind = "slider",
+    title = "Tamanho do botão",
+    key = "ShiftLockButtonScale",
+    parentKey = "UniversalShiftLockEnabled",
+    mobileOnly = true,
+    min = 0.5,
+    max = 2,
+    increment = 0.05,
+    valueName = "x",
+  },
+  {
+    kind = "toggle",
+    title = "Travar posição",
+    description = "Fixa a posição sem desativar o botão.",
+    key = "ShiftLockButtonLocked",
+    parentKey = "UniversalShiftLockEnabled",
+    mobileOnly = true,
+  },
+  {
+    kind = "toggle",
+    title = "Vibração",
+    description = "Vibra ao ligar e desligar, se o aparelho oferecer suporte.",
+    key = "ShiftLockVibration",
+    parentKey = "UniversalShiftLockEnabled",
+    mobileOnly = true,
+  },
 }
 return ShiftLock

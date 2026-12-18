@@ -1,11 +1,9 @@
 -- [[ no fog ]]
 --!optimize 2
--- @modules nofog
 
 local NoFog = {}
 local controller, binding
 local Lighting = game:GetService("Lighting")
-local CONFIG = { schema = { UniversalNoFog = "boolean" }, defaults = { UniversalNoFog = false } }
 function NoFog.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -23,12 +21,18 @@ function NoFog.teardown()
   end
   return true
 end
-function NoFog.setup(deps)
+function NoFog.setup(api)
   NoFog.teardown()
+  local Runtime = api.import("universal/runtime")
+  local Binding = api.import("universal/property")
   local fogValues = { FogStart = 0, FogEnd = 1000000 }
   local atmosphereValues = { Density = 0, Haze = 0 }
-  binding = deps.Binding.create(function() return Lighting end, function() return fogValues end)
-  controller = deps.Controller.create(deps.Utils, deps.Lifetime, {
+  binding = Binding.create(function()
+    return Lighting
+  end, function()
+    return fogValues
+  end)
+  controller = Runtime.controller(api, {
     key = "UniversalNoFog",
     start = function(scope)
       local atmospheres = {}
@@ -43,7 +47,11 @@ function NoFog.setup(deps)
         if not object:IsA("Atmosphere") or atmospheres[object] then
           return
         end
-        local entry = deps.Binding.create(function() return object.Parent == Lighting and object or nil end, function() return atmosphereValues end)
+        local entry = Binding.create(function()
+          return object.Parent == Lighting and object or nil
+        end, function()
+          return atmosphereValues
+        end)
         atmospheres[object] = entry
         entry.update()
       end
@@ -58,7 +66,7 @@ function NoFog.setup(deps)
       for _, object in ipairs(Lighting:GetChildren()) do
         add(object)
       end
-      deps.Controller.connectPhysics(scope, function()
+      Runtime.connectPhysics(scope, function()
         binding.update()
         for _, entry in pairs(atmospheres) do
           entry.update()
@@ -70,15 +78,8 @@ function NoFog.setup(deps)
   })
   return controller.sync()
 end
-NoFog.__config = CONFIG
-NoFog.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller", Binding = "propertybinding" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-    Binding = { "create" },
-  },
-  provides = { "setup", "teardown", "setEnabled" },
+NoFog.defaults = { UniversalNoFog = false }
+NoFog.components = {
+  { kind = "toggle", title = "Remover neblina", description = "Remove a neblina do cenário.", key = "UniversalNoFog", default = false },
 }
 return NoFog

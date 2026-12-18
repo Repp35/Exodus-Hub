@@ -1,10 +1,8 @@
 -- [[ anti afk ]]
 --!optimize 2
--- @modules antiafk
 
 local AntiAFK = {}
 local controller
-local CONFIG = { schema = { AntiAFK = "boolean" }, defaults = { AntiAFK = true } }
 function AntiAFK.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -18,13 +16,13 @@ function AntiAFK.teardown()
   end
   return true
 end
-function AntiAFK.setup(deps)
+function AntiAFK.setup(api)
   AntiAFK.teardown()
-  local utils = deps.Utils
-  controller = deps.Controller.create(utils, deps.Lifetime, {
+  local Runtime = api.import("universal/runtime")
+  controller = Runtime.controller(api, {
     key = "AntiAFK",
     start = function(scope)
-      local player = assert(utils.getLocalPlayer(), "LocalPlayer indisponível")
+      local player = assert(api.player, "LocalPlayer indisponível")
       local available, virtualUser = pcall(game.GetService, game, "VirtualUser")
       virtualUser = available and virtualUser or nil
       local pending, releaseThread
@@ -64,8 +62,10 @@ function AntiAFK.setup(deps)
           end
         end)
       end
-      scope.connect(player.Idled, function() idle = true end)
-      deps.Controller.connectPhysics(scope, function()
+      scope.connect(player.Idled, function()
+        idle = true
+      end)
+      Runtime.connectPhysics(scope, function()
         if not idle or os.clock() - lastInput < 30 then
           return
         end
@@ -83,21 +83,15 @@ function AntiAFK.setup(deps)
         end)
         if not fallback and os.clock() - lastError >= 5 then
           lastError = os.clock()
-          utils.recordError("AntiAFK", tostring(reason) .. " | " .. tostring(detail))
+          api.log("AntiAFK", tostring(reason) .. " | " .. tostring(detail))
         end
       end)
     end,
   })
   return controller.sync()
 end
-AntiAFK.__config = CONFIG
-AntiAFK.__contract = {
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-  },
-  provides = { "setup", "teardown", "setEnabled" },
+AntiAFK.defaults = { AntiAFK = true, AntiAFKKeybind = Enum.KeyCode.Unknown }
+AntiAFK.components = {
+  { kind = "toggle", title = "Anti AFK", description = "Evita desconexão por inatividade.", key = "AntiAFK", default = true, shortcutKey = "AntiAFKKeybind" },
 }
 return AntiAFK

@@ -1,14 +1,12 @@
 -- [[ camera ]]
 --!optimize 2
--- @modules camera
 
 local Camera = {}
-local utils
+local api
 local cameraEpoch = 0
 local cameraInput
 local cameraOriginal
 local cameraWrapped
-local configConnection
 local cameraThread
 local sensitivity = 1
 local CONFIG = {
@@ -38,26 +36,27 @@ local function startCamera()
   stopCamera()
   local token = cameraEpoch
   cameraThread = task.spawn(function()
-    while token == cameraEpoch and utils and utils.isActive() do
-      local player = utils.getLocalPlayer()
+    while token == cameraEpoch and api and api.isActive() do
+      local player = api.player
       local scripts = player and player:FindFirstChild("PlayerScripts")
       local module = scripts and scripts:FindFirstChild("PlayerModule")
       local camera = module and module:FindFirstChild("CameraModule")
       local input = camera and camera:FindFirstChild("CameraInput")
       if input and input:IsA("ModuleScript") then
-        local loaded, api = pcall(require, input)
-        if token ~= cameraEpoch or not utils then
+        local boundApi = api
+        local loaded, cameraApi = pcall(require, input)
+        if token ~= cameraEpoch or not api then
           return
         end
-        if loaded and type(api) == "table" and type(api.getRotation) == "function" then
-          cameraInput, cameraOriginal = api, api.getRotation
-          local original, boundUtils = cameraOriginal, utils
+        if loaded and type(cameraApi) == "table" and type(cameraApi.getRotation) == "function" then
+          cameraInput, cameraOriginal = cameraApi, cameraApi.getRotation
+          local original = cameraOriginal
           local wrapped
           wrapped = function(...)
             local rotation = original(...)
-            if token ~= cameraEpoch or utils ~= boundUtils or not boundUtils.isActive() then
-              if api.getRotation == wrapped then
-                api.getRotation = original
+            if token ~= cameraEpoch or api ~= boundApi or not boundApi.isActive() then
+              if cameraApi.getRotation == wrapped then
+                cameraApi.getRotation = original
               end
               return rotation
             end
@@ -72,53 +71,38 @@ local function startCamera()
     end
   end)
 end
-function Camera.setup(deps)
-  if type(deps) ~= "table" or type(deps.Utils) ~= "table" then
-    return false, "dependência ausente: Utils"
-  end
+function Camera.setup(gameApi)
   Camera.teardown()
-  utils = deps.Utils
-  sensitivity = normalizeSensitivity(utils.getConfigValue("CameraSensitivity"))
+  api = gameApi
+  sensitivity = normalizeSensitivity(api.config.get("CameraSensitivity"))
   if sensitivity ~= CONFIG.DEFAULT_SENSITIVITY then
     startCamera()
   end
-  configConnection = utils.observeConfig(function(changes)
-    if changes.CameraSensitivity ~= nil then
-      sensitivity = normalizeSensitivity(changes.CameraSensitivity)
-      if sensitivity == CONFIG.DEFAULT_SENSITIVITY then
-        stopCamera()
-      elseif not cameraWrapped then
-        startCamera()
-      end
+  local Runtime = api.import("universal/runtime")
+  Runtime.observe(api, { "CameraSensitivity" }, function(changes)
+    sensitivity = normalizeSensitivity(changes.CameraSensitivity)
+    if sensitivity == CONFIG.DEFAULT_SENSITIVITY then
+      stopCamera()
+    elseif not cameraWrapped then
+      startCamera()
     end
   end)
-  utils.trackGlobal(configConnection)
   return true
 end
 function Camera.teardown()
-  if configConnection then
-    if utils then
-      utils.untrackGlobal(configConnection)
-    end
-    configConnection:Disconnect()
-    configConnection = nil
-  end
   stopCamera()
-  utils = nil
+  api = nil
 end
-Camera.__config = { schema = { CameraSensitivity = "rate" }, defaults = { CameraSensitivity = 1 }, constraints = { CameraSensitivity = { min = 0, max = 10 } } }
-Camera.__contract = {
-  requires = { Utils = "utils" },
-  requiresMethods = {
-    Utils = {
-      "getLocalPlayer",
-      "getConfigValue",
-      "isActive",
-      "observeConfig",
-      "trackGlobal",
-      "untrackGlobal",
-    },
+Camera.defaults = { CameraSensitivity = 1 }
+Camera.components = {
+  {
+    kind = "number",
+    title = "Camera Sensitivity",
+    description = "Multiplica a sensibilidade. 1 mantém o padrão.",
+    key = "CameraSensitivity",
+    default = 1,
+    min = 0,
+    max = 10,
   },
-  provides = { "setup", "teardown" },
 }
 return Camera

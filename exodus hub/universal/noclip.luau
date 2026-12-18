@@ -1,12 +1,10 @@
 -- [[ noclip ]]
 --!optimize 2
--- @modules noclip
 
 local Noclip = {}
 local controller, rootScope, physicsScope, bindingScope
-local utils, lifetime, scheduler, player, character
+local api, Runtime, player, character
 local owners, parts = {}, {}
-local CONFIG = { schema = { UniversalNoclip = "boolean" }, defaults = { UniversalNoclip = false } }
 
 local function restorePart(part)
   local entry = parts[part]
@@ -16,7 +14,9 @@ local function restorePart(part)
   parts[part] = nil
   entry.scope.destroy()
   if part.Parent then
-    pcall(function() part.CanCollide = entry.original end)
+    pcall(function()
+      part.CanCollide = entry.original
+    end)
   end
 end
 local function restoreCharacter()
@@ -43,7 +43,9 @@ local function watchPart(part)
   end
   local entry = { original = part.CanCollide, scope = bindingScope.child() }
   parts[part] = entry
-  entry.scope.connect(part:GetPropertyChangedSignal("CanCollide"), function() enforce(part, entry) end)
+  entry.scope.connect(part:GetPropertyChangedSignal("CanCollide"), function()
+    enforce(part, entry)
+  end)
   enforce(part, entry)
 end
 local function bindCharacter(nextCharacter)
@@ -85,7 +87,9 @@ local function stopPhysics()
   end
   restoreCharacter()
 end
-function Noclip.isEnabled() return next(owners) ~= nil end
+function Noclip.isEnabled()
+  return next(owners) ~= nil
+end
 function Noclip.acquire(owner)
   if owner == nil or not rootScope or not rootScope.alive then
     return false
@@ -93,7 +97,7 @@ function Noclip.acquire(owner)
   owners[owner] = true
   if not physicsScope then
     physicsScope = rootScope.child()
-    scheduler.connectPhysics(physicsScope, step)
+    Runtime.connectPhysics(physicsScope, step)
   end
   step()
   return true
@@ -128,16 +132,14 @@ function Noclip.teardown()
     rootScope.destroy()
     rootScope = nil
   end
-  utils, lifetime, scheduler, player = nil, nil, nil, nil
+  api, player = nil, nil
   return true
 end
-function Noclip.setup(deps)
+function Noclip.setup(gameApi)
   Noclip.teardown()
-  utils, lifetime, scheduler = deps.Utils, deps.Lifetime, deps.Controller
-  player, rootScope = utils.getLocalPlayer(), lifetime.scope()
-  local cleanup = { Disconnect = rootScope.destroy }
-  utils.trackGlobal(cleanup)
-  rootScope.add(function() utils.untrackGlobal(cleanup) end)
+  api = gameApi
+  Runtime = api.import("universal/runtime")
+  player, rootScope = api.player, Runtime.childScope(api.scope)
   rootScope.add(function()
     table.clear(owners)
     stopPhysics()
@@ -155,22 +157,19 @@ function Noclip.setup(deps)
       end
     end)
   end
-  controller = scheduler.create(utils, lifetime, {
+  controller = Runtime.controller(api, {
     key = "UniversalNoclip",
-    start = function() return Noclip.acquire(Noclip) end,
-    stop = function() Noclip.release(Noclip) end,
+    start = function()
+      return Noclip.acquire(Noclip)
+    end,
+    stop = function()
+      Noclip.release(Noclip)
+    end,
   })
   return controller.sync()
 end
-Noclip.__config = CONFIG
-Noclip.__contract = {
-  access = { methods = { acquire = "world.write", release = "world.write" } },
-  requires = { Utils = "utils", Lifetime = "lifetime", Controller = "universalcontroller" },
-  requiresMethods = {
-    Utils = { "getConfigValue", "setConfig", "observeConfig", "getLocalPlayer", "trackGlobal", "untrackGlobal", "recordError" },
-    Lifetime = { "scope" },
-    Controller = { "create", "connectPhysics" },
-  },
-  provides = { "setup", "teardown", "setEnabled", "isEnabled", "acquire", "release" },
+Noclip.defaults = { UniversalNoclip = false, NoclipKeybind = Enum.KeyCode.Unknown }
+Noclip.components = {
+  { kind = "toggle", title = "Noclip", description = "Atravessa paredes e objetos.", key = "UniversalNoclip", default = false, shortcutKey = "NoclipKeybind" },
 }
 return Noclip
