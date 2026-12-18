@@ -1,10 +1,10 @@
 --!optimize 2
--- Blitz Ball prediction adapted from Repp35/random- AP Lab ALT.
+-- AP Lab ALT combat engine (Repp35/random-), adapted for Exodus configuration and lifetime.
 local Combat = {}
 local utils, scope
 local SPAM_GAP = 1 / 40
 
-local function watch(lifetime, deps, player)
+local function watch(lifetime, player)
   local rs = game:GetService("ReplicatedStorage")
   local lab = assert(rs:WaitForChild("RallyLab", 12), "RallyLab indisponível")
   local function rallyModule(name) return require(assert(lab:WaitForChild(name, 5), name .. " indisponível")) end
@@ -21,11 +21,11 @@ local function watch(lifetime, deps, player)
   local Collection = game:GetService("CollectionService")
   local UIS = game:GetService("UserInputService")
   local GuiService = game:GetService("GuiService")
-  local inputMode = deps.InputMode
+  local Run = game:GetService("RunService")
   local virtual
   pcall(function() virtual = game:GetService("VirtualInputManager") end)
   local env = type(getgenv) == "function" and getgenv() or _G
-  local getConnections = env.getconnections or getfenv().getconnections
+  local getconnections = getfenv().getconnections or env.getconnections
   local uid = player.UserId
   local settings = {}
   local keys = {
@@ -101,24 +101,20 @@ local function watch(lifetime, deps, player)
     end
   end
   local function resolveBackend(t)
-    if t < backendAt and backend and (not backendAction or backendAction.Parent) then
-      return backend
-    end
+    if t < backendAt and backend and (not backendAction or backendAction.Parent) then return backend end
     backendAt = t + 0.5
     backend, backendAction = nil, nil
     local ctx = player:FindFirstChild("BlitzBlock")
     local action = ctx and ctx:FindFirstChild("Block")
-    if t >= callbackRetry and action and type(getConnections) == "function" then
-      local ok, list = pcall(function() return getConnections(action.Pressed) end)
+    if t >= callbackRetry and action and type(getconnections) == "function" then
+      local ok, list = pcall(getconnections, action.Pressed)
       if ok and type(list) == "table" then
         for _, c in ipairs(list) do
           local good, fn = pcall(function() return c.Function end)
           if good and type(fn) == "function" then
             backendAction = action
             backend = function()
-              if not ctx.Parent or action.Parent ~= ctx or not ctx.Enabled then
-                return false
-              end
+              if not ctx.Parent or not ctx.Enabled then return false end
               fn()
               return true
             end
@@ -130,9 +126,7 @@ local function watch(lifetime, deps, player)
     if virtual then
       backend = function()
         local key = getBlockKey()
-        if not key or UIS:IsKeyDown(key) then
-          return false
-        end
+        if not key or UIS:IsKeyDown(key) then return false end
         virtual:SendKeyEvent(true, key, false, game)
         virtual:SendKeyEvent(false, key, false, game)
         return true
@@ -222,11 +216,9 @@ local function watch(lifetime, deps, player)
     end)
     return true
   end
-  local function press(t, gap)
+  local function press(t, gap, _mode)
     local missReady = player:GetAttribute("BlockMissCooldownEndsAt") or 0
-    if t - lastPress + 1e-5 < gap or t + T.DeflectInputBuffer < missReady or UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then
-      return false
-    end
+    if t - lastPress + 1e-5 < gap or t + T.DeflectInputBuffer < missReady or UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then return false end
     if settings.ClickFX then
       local ok, sent = pcall(tapBlock, t)
       if ok and sent then
@@ -235,15 +227,11 @@ local function watch(lifetime, deps, player)
       end
     end
     local fn = resolveBackend(t)
-    if not fn then
-      return false
-    end
+    if not fn then return false end
     local ok, sent = pcall(fn)
     if not ok or not sent then
       if not ok then
-        if backendAction then
-          callbackRetry = t + 5
-        end
+        if backendAction then callbackRetry = t + 5 end
         backend, backendAt = nil, t
       end
       return false
@@ -341,45 +329,27 @@ local function watch(lifetime, deps, player)
     return false
   end
   local function tick()
-    if inputMode.isBlocked() or not utils.isActive() or not (settings.AP or settings.AutoSpam or settings.Spam) then
-      return
-    end
-    local t = now()
-    local me, s = living(), snapshot
-    if not me or not s or not s.active or (type(s.players) ~= "table" or not table.find(s.players, uid)) or t - s.t > 0.45 then
-      return
-    end
-    if s.serveAt and t < s.serveAt then
-      return
-    end
+    local t, me, s = now(), living(), snapshot
+    if not me or not s or not s.active or not table.find(s.players or {}, uid) or t - s.t > 0.45 then return end
+    if s.serveAt and t < s.serveAt then return end
     local clash = inClash(s)
     if settings.Spam then
-      press(t, SPAM_GAP)
+      press(t, SPAM_GAP, "Spam")
       return
     end
     if settings.AutoSpam and clash then
-      press(t, SPAM_GAP)
+      press(t, SPAM_GAP, "Auto Spam")
       return
     end
-    if not settings.AP or not finite(s.s) or s.target ~= uid or s.clashTrailing == uid then
-      return
-    end
+    if not settings.AP or s.target ~= uid or s.clashTrailing == uid then return end
     local key = legKey(s)
-    if attempted == key and t < armUntil then
-      return
-    end
+    if attempted == key and t < armUntil then return end
     local gap = clash and SPAM_GAP or T.InputMinGap
-    if t - lastPress < gap then
-      return
-    end
+    if t - lastPress < gap then return end
     local cooldown = clash and 0 or (player:GetAttribute("BlockCooldownEndsAt") or 0)
     local ready = math.max(nextReady, s.targetReady or 0, cooldown, player:GetAttribute("BlockMissCooldownEndsAt") or 0)
-    if t + (clash and T.ClashInputBuffer or T.DeflectInputBuffer) < ready then
-      return
-    end
-    if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then
-      return
-    end
+    if t + (clash and T.ClashInputBuffer or T.DeflectInputBuffer) < ready then return end
+    if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then return end
     if t >= pingAt then
       pingAt = t + 0.5
       local ok, value = pcall(player.GetNetworkPing, player)
@@ -390,13 +360,13 @@ local function watch(lifetime, deps, player)
     end
     local dynamic = math.clamp(s.s / T.ClashMaxSpeed, 0, 1) * 0.09
     local lead = math.clamp(ping * 2 + jitter * 2 + 3 * T.Step + dynamic, 0.065, 0.28)
-    if predict(s, me, t, lead) and press(t, gap) then
+    if predict(s, me, t, lead) and press(t, gap, "AP") then
       attempted, armUntil = key, math.max(t, ready) + T.DeflectDuration
     end
   end
   local lastErrorAt = -math.huge
   local function safeTick()
-    if not lifetime.alive or stepBusy then
+    if not lifetime.alive or not utils.isActive() or stepBusy then
       return
     end
     stepBusy = true
@@ -453,7 +423,8 @@ local function watch(lifetime, deps, player)
     backendAt, backend, backendAction, callbackRetry = 0, nil, nil, 0
     sync()
   end)
-  deps.Scheduler.connectPhysics(lifetime, safeTick)
+  lifetime.connect(Run.Heartbeat, safeTick)
+  lifetime.connect(Run.RenderStepped, safeTick)
   sync()
 end
 
@@ -466,7 +437,7 @@ function Combat.setup(deps)
   scope = lifetime
   local function start()
     local attempt = lifetime.child()
-    local ok, reason = pcall(watch, attempt, deps, player)
+    local ok, reason = pcall(watch, attempt, player)
     if not ok and lifetime.alive then
       attempt.destroy()
       utils.recordError("blitz-ball.setup", tostring(reason))
@@ -490,12 +461,10 @@ Combat.__config = {
 }
 Combat.__contract = {
   provides = { "setup", "teardown", "stop" },
-  requires = { Utils = "utils", Lifetime = "lifetime", Scheduler = "universalcontroller", InputMode = "uiinputmode" },
+  requires = { Utils = "utils", Lifetime = "lifetime" },
   requiresMethods = {
     Utils = { "getLocalPlayer", "getConfigValue", "observeConfig", "isActive", "setConfig", "recordError" },
     Lifetime = { "scope" },
-    Scheduler = { "connectPhysics" },
-    InputMode = { "isBlocked" },
   },
 }
 return Combat
