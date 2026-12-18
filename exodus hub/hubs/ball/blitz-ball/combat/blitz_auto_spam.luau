@@ -8,7 +8,9 @@ function Spam.create(status, T, Rules, uid)
   local function finite(x) return type(x) == "number" and x == x and math.abs(x) < math.huge end
   local function vec(x) return typeof(x) == "Vector3" end
   local function pairKey(a, b)
-    if type(a) ~= "number" or type(b) ~= "number" or a == b then return nil end
+    if type(a) ~= "number" or type(b) ~= "number" or a == b then
+      return nil
+    end
     return tostring(math.min(a, b)) .. ":" .. tostring(math.max(a, b))
   end
   local controller = {}
@@ -85,15 +87,21 @@ function Spam.create(status, T, Rules, uid)
       end
       status.autoActive = active
     end
-    if not active then status.autoInputGate = nil end
+    if not active then
+      status.autoInputGate = nil
+    end
     status.autoGate = reason
     status.autoAnticipated = reason == "anticipated clash"
-    if not native and not anticipated then pair = nil end
+    if not native and not anticipated then
+      pair = nil
+    end
     return active
   end
   function controller.reset(reason)
     reason = reason or "player unavailable"
-    if status.autoActive then status.lastDeactivation = reason end
+    if status.autoActive then
+      status.lastDeactivation = reason
+    end
     pair, lastSample, outsideSamples = nil, nil, 0
     status.autoActive, status.autoAnticipated = false, false
     status.autoDistance, status.autoRangeMin, status.autoRangeMax = nil, nil, nil

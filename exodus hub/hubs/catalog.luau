@@ -24,23 +24,23 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Blitz Ball carregado.",
     modules = {
-      { name = "blitzap", path = "hubs/ball/blitz-ball/combat/blitz_ap.luau", hash = "3f09172587b5f22e448de154f85061e5265478fe3bd87f63054f8165568f6d9b" },
+      { name = "blitzap", path = "hubs/ball/blitz-ball/combat/blitz_ap.luau", hash = "9295ee99246acabf9725ec1258f36e2a4c595f9cd7f8aed0319ec38fd53bdde8" },
       {
         name = "blitzautospam",
         path = "hubs/ball/blitz-ball/combat/blitz_auto_spam.luau",
-        hash = "647221dd9457ffdf7fdfc86efe1233f64862ec7157107b8876eb2d29fa74e1fe",
+        hash = "8e30004c191010d8d2c71b57c6474c1d15d8ee16c4a00c6dfcd39af6e97a85cc",
       },
       {
         name = "blitzcombat",
         path = "hubs/ball/blitz-ball/combat/blitz_combat.luau",
-        hash = "efc236e4b1e0308c3ff2f5a21b98024c18ae0fd6de60a07c9637d26da09c7ffb",
+        hash = "799b3850ce3011a9b5df5e8d07f5b3e7c141a16e8110f38bef101557168b1f19",
       },
       {
         name = "blitzdynamic",
         path = "hubs/ball/blitz-ball/combat/blitz_dynamic.luau",
         hash = "fc5f65dd8ea7229b5f48a11dc83bb3a2c25ce78cf3655e1feed1c635e64f6197",
       },
-      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "e606d0d8af5d35ad10769bd2196c9cf08a41f9144f184bb4d49a5b4b40430f5e" },
+      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "a78dc479ae03d5388000a9394819887c09c7df0840fa89336342eecf5dc4013f" },
       { name = "blitzrate", path = "hubs/ball/blitz-ball/combat/blitz_rate.luau", hash = "dd5544a09f04db43cbaf930113cc31fc8dda4fe02ef2f97dda9346ca17eea935" },
       { name = "blitzstats", path = "hubs/ball/blitz-ball/combat/blitz_stats.luau", hash = "ea804397b661c99541ae429c83ab31ba092b1712e1a076ec79c10e6c37b5c355" },
       {
@@ -82,12 +82,12 @@ return {
       {
         name = "blitzprediction",
         path = "hubs/ball/blitz-ball/prediction/blitz_prediction.luau",
-        hash = "50adc423f99d9174de38c78a4ac38f0571e53679ae3c8d25f12124d97abe2cb4",
+        hash = "9976bf3bff77c1775dfa4d4535a084e0ed66c5f0243917aea01b4dc31389e2da",
       },
       {
         name = "blitztelemetry",
         path = "hubs/ball/blitz-ball/presentation/blitz_telemetry.luau",
-        hash = "2725a6c78e00162b6e3f6e326630c3c0f28ef1f061b8379f8a0db89caf528f09",
+        hash = "cd6fb23ab30068e91a4d8163df822afc3d5fc510df5aa5d8843360afe24b41f3",
       },
       { name = "gameui", path = "hubs/ball/blitz-ball/presentation/game_ui.luau", hash = "eb64435e46999d8cb886bee28d9231cc8a0b03564442ea8a7ca3ae467e682992" },
     },
