@@ -150,6 +150,7 @@ local definition = {
               kind = "toggle",
               title = "Combinar duas maces",
               key = "MCMaceCombo",
+              under = "MCAutoMace",
               description = "Tenta Breach e depois Wind Burst na mesma queda, inclusive com a outra mace no inventário.",
             },
           },

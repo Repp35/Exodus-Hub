@@ -80,7 +80,7 @@ local definition = {
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "BlitzAutoParry", shortcutKey = "BlitzAutoParryKeybind" },
-            { kind = "toggle", title = "Religar AP ao morrer", key = "BlitzParryOnDeath", parentKey = "BlitzAutoParry" },
+            { kind = "toggle", title = "Religar AP ao morrer", key = "BlitzParryOnDeath", under = "BlitzAutoParry" },
             { kind = "toggle", title = "Mini Parry UI", key = "BlitzParryMiniVisible", mobileOnly = true, parentKey = "BlitzAutoParry" },
             {
               kind = "slider",

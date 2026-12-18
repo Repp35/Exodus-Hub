@@ -131,6 +131,7 @@ Pages.system = {
               kind = "toggle",
               title = "Ocultar tudo ao fechar",
               key = "HubHideCompletely",
+              under = "HubToggleKey",
               description = "Ao fechar pela tecla, some painel, botão e Mini UIs. Desligado: ficam botão e Mini UIs.",
             },
             {

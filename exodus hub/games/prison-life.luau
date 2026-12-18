@@ -206,7 +206,7 @@ local definition = {
               action = function()
                 return Clock.setPreset("day")
               end,
-              parentKey = "PrisonTimeEnabled",
+              under = "PrisonTimeEnabled",
             },
             {
               kind = "button",
@@ -214,7 +214,7 @@ local definition = {
               action = function()
                 return Clock.setPreset("night")
               end,
-              parentKey = "PrisonTimeEnabled",
+              under = "PrisonTimeEnabled",
             },
           },
         },

@@ -298,6 +298,12 @@ function Bootstrap.start(bundle, profile, transport)
     end
 
     local systemApi = buildApi(nil)
+    -- Window wiring expects these on the api itself (ui/window header):
+    -- without onReload the Reload button stays hidden.
+    systemApi.onReload = transport.reload
+    systemApi.onClose = function()
+      return session.close("close")
+    end
     session.api = systemApi
     universalOwner.api, universalOwner.scope = buildApi(universalOwner)
     if gameOwner then

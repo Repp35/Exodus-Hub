@@ -200,7 +200,7 @@ local definition = {
               kind = "toggle",
               title = "Evitar o Murderer ao pegar a arma",
               key = "GunPickupSafety",
-              parentKey = "AutoGunPickup",
+              under = "AutoGunPickup",
               description = "Evita coletar a arma sob ameaça do assassino.",
             },
           },
@@ -217,8 +217,8 @@ local definition = {
           title = "Coleta de moedas",
           components = {
             { kind = "toggle", title = "Auto Farm", key = "AutoFarm" },
-            { kind = "toggle", title = "Evitar moedas perto do Murderer", key = "AvoidMurdererCoins", parentKey = "AutoFarm" },
-            { kind = "toggle", title = "Reset com a bolsa cheia (inocente)", key = "ResetWhenBagFull", parentKey = "AutoFarm" },
+            { kind = "toggle", title = "Evitar moedas perto do Murderer", key = "AvoidMurdererCoins", under = "AutoFarm" },
+            { kind = "toggle", title = "Reset com a bolsa cheia (inocente)", key = "ResetWhenBagFull", under = "AutoFarm" },
             {
               kind = "slider",
               title = "Velocidade do Auto Farm",

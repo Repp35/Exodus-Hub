@@ -120,7 +120,7 @@ local definition = {
               title = "Religar AP ao morrer",
               description = "Religa o Auto Parry ao morrer.",
               key = "ParryOnDeath",
-              parentKey = "AutoParry",
+              under = "AutoParry",
             },
             {
               kind = "toggle",
