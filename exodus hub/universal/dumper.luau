@@ -1073,7 +1073,9 @@ local function run(token)
     return added
   end
   collectDescendants()
-  collectExecutorViews()
+  if token.collectExecutorViews then
+    collectExecutorViews()
+  end
   -- Settle passes catch maps/UI still replicating when the dump starts;
   -- the pass count is bounded so a busy game cannot extend it forever.
   for _ = 1, 3 do
@@ -1083,7 +1085,9 @@ local function run(token)
     if added == 0 then
       break
     end
-    collectExecutorViews()
+    if token.collectExecutorViews then
+      collectExecutorViews()
+    end
   end
   observing = false
   for _, event in ipairs(token.connections) do
@@ -1230,6 +1234,29 @@ local function run(token)
     return serializeValue(attributes, ids, 0)
   end
 
+  -- Assets stay in the basic set even when full properties are off: probe
+  -- only asset-bearing properties, cached per class like readProperties.
+  local assetPropertyCache = {}
+  local function scanAssets(item)
+    local names = assetPropertyCache[item.class]
+    if not names then
+      names = {}
+      for name in pairs(ASSET_PROPERTIES) do
+        local ok, value = pcall(function() return item.instance[name] end)
+        if ok and type(value) == "string" then
+          names[#names + 1] = name
+        end
+      end
+      assetPropertyCache[item.class] = names
+    end
+    for _, name in ipairs(names) do
+      local ok, value = pcall(function() return item.instance[name] end)
+      if ok then
+        recordAsset(name, value, item)
+      end
+    end
+  end
+
   -- Complete structure: one JSON object per instance, plus a readable tree.
   emit(callbacks, "onStatus", ("Saving structure of %d instances..."):format(#catalog))
   local instancesStream = makeStream(token, save, appendFile, base .. "/index/instances.jsonl")
@@ -1242,10 +1269,13 @@ local function run(token)
       path = item.path,
       origin = item.origin,
       childCount = children[item.id] and #children[item.id] or 0,
-      properties = readProperties(item),
-      attributes = attributesOf(item),
+      properties = token.saveProperties and readProperties(item) or nil,
+      attributes = token.saveProperties and attributesOf(item) or nil,
       tags = tagsById[item.id],
     }
+    if not token.saveProperties then
+      scanAssets(item)
+    end
     local ok, encoded = pcall(function() return http:JSONEncode(record) end)
     if ok then
       local written, reason = instancesStream.write(encoded .. "\n")
@@ -1264,8 +1294,11 @@ local function run(token)
   if not closedOk then
     error("Cannot save instances index: " .. tostring(closeReason), 0)
   end
-  local treeStream = makeStream(token, save, appendFile, base .. "/index/tree.txt")
+  local treeStream = token.saveTree and makeStream(token, save, appendFile, base .. "/index/tree.txt") or nil
   local function writeTree(item, depth)
+    if not treeStream then
+      return
+    end
     local indent = string.rep("  ", math.min(depth, 40))
     treeStream.write(("%s%s [%s] #%d\n"):format(indent, item.name, item.class, item.id))
     local siblings = children[item.id]
@@ -1288,7 +1321,9 @@ local function run(token)
       writeTree(item, 0)
     end
   end
-  treeStream.close()
+  if treeStream then
+    treeStream.close()
+  end
   local classList = {}
   for class, count in pairs(classCounts) do
     classList[#classList + 1] = { class = class, count = count }
@@ -1672,10 +1707,10 @@ local function run(token)
   emit(callbacks, "onStatus", "Saving UI, models and animations...")
   local uiRoots, modelRoots = 0, 0
   for _, item in ipairs(catalog) do
-    if GUI_CLASSES[item.class] and not hasAncestorClass(item, GUI_CLASSES) then
+    if token.saveUI and GUI_CLASSES[item.class] and not hasAncestorClass(item, GUI_CLASSES) then
       uiRoots += 1
       saveExtract(item, "ui")
-    elseif MODEL_CLASSES[item.class] and not hasAncestorClass(item, MODEL_CLASSES) then
+    elseif token.saveModels and MODEL_CLASSES[item.class] and not hasAncestorClass(item, MODEL_CLASSES) then
       modelRoots += 1
       saveExtract(item, "models")
     end
@@ -1694,7 +1729,7 @@ local function run(token)
       }
       recordAsset("AnimationId", animationId, item)
     elseif item.class == "KeyframeSequence" then
-      local file = saveExtract(item, "animations/keyframes")
+      local file = token.saveKeyframes and saveExtract(item, "animations/keyframes") or nil
       keyframeEntries[#keyframeEntries + 1] = {
         id = item.id,
         name = item.name,
@@ -1759,6 +1794,14 @@ local function run(token)
     decompileSeconds = token.decompileLocal and scriptSeconds or 0,
     extraction = token.decompileLocal and "decompiled_source" or "raw_bytecode",
     workers = token.plan.concurrency,
+    options = {
+      saveUI = token.saveUI,
+      saveModels = token.saveModels,
+      saveKeyframes = token.saveKeyframes,
+      saveProperties = token.saveProperties,
+      saveTree = token.saveTree,
+      collectExecutorViews = token.collectExecutorViews,
+    },
     filesWritten = token.filesWritten or 0,
     bytesWritten = token.bytesWritten or 0,
     errors = #errors,
@@ -1789,6 +1832,7 @@ local function run(token)
       failed = result.failed,
       unavailable = result.unavailable,
       workers = result.workers,
+      options = result.options,
       filesWritten = result.filesWritten,
       bytesWritten = result.bytesWritten,
       errors = result.errors,
@@ -1832,6 +1876,12 @@ function Dumper.start(callbacks)
     cancelled = false,
     decompileLocal = decompileLocal,
     extreme = Options.get("DumperExtremeOptimization") == true,
+    saveUI = Options.get("DumperSaveUI") ~= false,
+    saveModels = Options.get("DumperSaveModels") == true,
+    saveKeyframes = Options.get("DumperSaveKeyframes") ~= false,
+    saveProperties = Options.get("DumperSaveProperties") ~= false,
+    saveTree = Options.get("DumperSaveTree") ~= false,
+    collectExecutorViews = Options.get("DumperCollectExecutorViews") ~= false,
     restoreGraphics = {},
     decompiler = decompiler,
     callbacks = type(callbacks) == "table" and callbacks or {},
@@ -1893,9 +1943,31 @@ end
 function Dumper.isRunning() return activeToken ~= nil end
 function Dumper.getStatus() return table.clone(status) end
 function Dumper.teardown() return Dumper.stop() end
+-- Basics (scripts, remotes, animations, assets, game data and the
+-- instance index) always run. Heavy extracts are opt-in/out here because
+-- serializing every model/UI of a large map can dominate the dump time;
+-- their nodes are already in the instance index either way.
 Dumper.__config = {
-  schema = { DumperDecompileLocal = "boolean", DumperExtremeOptimization = "boolean" },
-  defaults = { DumperDecompileLocal = false, DumperExtremeOptimization = true },
+  schema = {
+    DumperDecompileLocal = "boolean",
+    DumperExtremeOptimization = "boolean",
+    DumperSaveUI = "boolean",
+    DumperSaveModels = "boolean",
+    DumperSaveKeyframes = "boolean",
+    DumperSaveProperties = "boolean",
+    DumperSaveTree = "boolean",
+    DumperCollectExecutorViews = "boolean",
+  },
+  defaults = {
+    DumperDecompileLocal = false,
+    DumperExtremeOptimization = true,
+    DumperSaveUI = true,
+    DumperSaveModels = false,
+    DumperSaveKeyframes = true,
+    DumperSaveProperties = true,
+    DumperSaveTree = true,
+    DumperCollectExecutorViews = true,
+  },
 }
 Dumper.__contract = {
   access = { default = "tooling.execute" },
