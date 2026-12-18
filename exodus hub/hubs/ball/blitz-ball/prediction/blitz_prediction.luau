@@ -29,7 +29,8 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
     end
     local contact = s.contact
     if finite(contact) then
-      return contact <= t + horizon and t - contact <= T.LateWindow
+      local predicted = contact <= t + horizon and t - contact <= T.LateWindow
+      return predicted, predicted and contact or nil
     end
     if isClash and s.clashTrailing == uid then
       return false
@@ -82,11 +83,13 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
       end
       if f ~= nil then
         local hitAt = sim + f * dt
-        return hitAt >= t - T.LateWindow and hitAt <= t + horizon
+        if hitAt >= t - T.LateWindow and hitAt <= t + horizon then
+          return true, hitAt
+        end
       end
       pos, direction, speed, sim, previousAim = newPos, newDir, newSpeed, when, aim
       if when >= t and when <= finish and Flight.canDeflect(pos, direction, speed, aim, when, nil, reach) then
-        return true
+        return true, when
       end
     end
     return false

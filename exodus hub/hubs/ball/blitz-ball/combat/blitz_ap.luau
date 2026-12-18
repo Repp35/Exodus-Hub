@@ -7,6 +7,24 @@ function AP.create(player, uid, T, input, predict)
   local attempted, armUntil, nextReady = nil, 0, 0
   local function finite(x) return type(x) == "number" and x == x and math.abs(x) < math.huge end
   local function legKey(s) return tostring(s.r) .. ":" .. tostring(s.l) .. ":" .. tostring(s.recovery) end
+  local function earlyLead()
+    local window = finite(T.DeflectDuration) and math.max(0, T.DeflectDuration) or 0
+    if window <= 0 then
+      return 0
+    end
+    local frame = finite(T.Step) and math.max(T.Step, 1 / 240) or 1 / 60
+    local inputGap = finite(T.InputMinGap) and math.max(0, T.InputMinGap) or 0
+    local ceiling = math.max(0, window - math.max(frame * 2, inputGap))
+    local base = math.min(window * 0.45, ceiling)
+    local ping = 0
+    local ok, roundTrip = pcall(function()
+      return player:GetNetworkPing()
+    end)
+    if ok and finite(roundTrip) and roundTrip > 0 then
+      ping = math.clamp(roundTrip * 0.5, 0, window)
+    end
+    return math.min(ceiling, base + ping)
+  end
   local controller = {}
   function controller.reset()
     attempted, armUntil, nextReady = nil, 0, 0
@@ -57,9 +75,13 @@ function AP.create(player, uid, T, input, predict)
     if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then
       return
     end
-    -- Use the native rules at this input timestamp. They already handle
-    -- latency and late inputs; a future horizon can start the deflect too early.
-    if predict(s, me, t, 0) and press(t, parryGap, "AP") then
+    -- The prediction follows live snapshot speed through the native flight model.
+    -- Its first eligible timestamp is the TTI to the game's actual deflect reach.
+    local horizon = earlyLead()
+    local predicted, eligibleAt = predict(s, me, t, horizon)
+    local tti = finite(eligibleAt) and eligibleAt - t or nil
+    local lateWindow = finite(T.LateWindow) and T.LateWindow or 0
+    if predicted and finite(tti) and tti >= -lateWindow and tti <= horizon + 1e-4 and press(t, parryGap, "AP") then
       attempted, armUntil = key, math.max(t, ready) + T.DeflectDuration
     end
   end
