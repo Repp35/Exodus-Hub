@@ -68,11 +68,14 @@ local function create(API)
 
   -- One marker shape for players, coins and guns: highlight + billboard with
   -- an optional top label (username) and a main label below it.
-  local function makeMarker(name, adornee, parent, color, withTop)
+  -- Billboard anchors to `adornee` (head for players); the highlight covers
+  -- `highlightAdornee` (the whole character) so the body lights up, not just
+  -- the head.
+  local function makeMarker(name, adornee, parent, color, withTop, highlightAdornee)
     local gui = createBillboard(name .. "Name", adornee, parent)
     gui.Size = UDim2.fromOffset(260, withTop and 36 or 24)
     gui.StudsOffset = Vector3.new(0, adornee.Size.Y * 0.5 + 0.55, 0)
-    local marker = { Highlight = createHighlight(ESP, name .. "ESP", adornee, color), Gui = gui, Adornee = adornee }
+    local marker = { Highlight = createHighlight(ESP, name .. "ESP", highlightAdornee or adornee, color), Gui = gui, Adornee = adornee }
     if withTop then
       marker.Top = createLabel("Username", gui)
       marker.Top.Position = UDim2.fromOffset(0, 0)
@@ -166,7 +169,7 @@ local function create(API)
         if marker then
           destroyMarker(marker)
         end
-        marker = makeMarker("ExodusPlayer", adornee, root, ESP.Colors[category], true)
+        marker = makeMarker("ExodusPlayer", adornee, root, ESP.Colors[category], true, character)
         marker.Character, marker.Root = character, root
         ESP.PlayerMarkers[target] = marker
       end
