@@ -127,7 +127,7 @@ Combat.__contract = {
     NativeUI = "uinativeability",
   },
   requiresMethods = {
-    Utils = { "getLocalPlayer", "getConfigValue", "isActive", "setConfig", "recordError" },
+    Utils = { "getLocalPlayer", "getConfigValue", "observeConfig", "isActive", "setConfig", "recordError" },
     Lifetime = { "scope" },
     BlitzNative = { "load" },
     BlitzRemotes = { "create" },
