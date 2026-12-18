@@ -370,9 +370,6 @@ local function watch(lifetime, deps, player)
   lifetime.connect(player.CharacterAdded, function()
     releaseTouch()
     snapshot, attempted, armUntil, nextReady, lastPress = nil, nil, 0, 0, -math.huge
-    if settings.Spam then
-      utils.setConfig({ BlitzSpam = false })
-    end
   end)
   local lastErrorAt = -math.huge
   deps.Scheduler.connectPhysics(lifetime, function()
@@ -410,7 +407,6 @@ end
 Combat.__config = {
   schema = { BlitzAutoParry = "boolean", BlitzAutoSpam = "boolean", BlitzSpam = "boolean", BlitzClickFX = "boolean" },
   defaults = { BlitzAutoParry = true, BlitzAutoSpam = true, BlitzSpam = false, BlitzClickFX = false },
-  persistent = { BlitzSpam = false },
 }
 Combat.__contract = {
   provides = { "setup", "teardown", "stop" },
