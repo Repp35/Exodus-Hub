@@ -1,8 +1,10 @@
 -- [[ MM2 runtime composition ]]
 --!optimize 2
 local Runtime = {}
-local api, owner, scope, modules
+local api, owner, scope
+
 function Runtime.setup() return true end
+
 function Runtime.teardown()
   if owner then
     owner.ShuttingDown = true
@@ -10,34 +12,32 @@ function Runtime.teardown()
   if scope then
     scope.destroy()
   end
-  api, owner, scope, modules = nil, nil, nil, nil
+  api, owner, scope = nil, nil, nil
   return true
 end
+
 function Runtime.bind(loaded)
   Runtime.teardown()
-  modules, scope = loaded, loaded.lifetime.scope()
-  owner = { ShuttingDown = false, Tasks = {}, Connections = {} }
+  scope = loaded.lifetime.scope()
+  owner = { ShuttingDown = false }
   function owner:Track(connection)
-    if not connection then
-      return nil
+    if connection then
+      scope.add(connection)
     end
-    self.Connections[connection] = true
-    scope.add(connection)
     return connection
   end
   function owner:TrackTask(thread)
-    if not thread then
-      return nil
+    if thread then
+      scope.add(thread, function()
+        if coroutine.status(thread) ~= "dead" then
+          pcall(task.cancel, thread)
+        end
+      end)
     end
-    self.Tasks[thread] = true
-    scope.add(thread, function()
-      if coroutine.status(thread) ~= "dead" then
-        pcall(task.cancel, thread)
-      end
-    end)
     return thread
   end
   function owner:OnShutdown(callback) scope.add(callback) end
+
   local services = {}
   for _, name in ipairs({
     "Players",
@@ -52,24 +52,21 @@ function Runtime.bind(loaded)
   }) do
     services[name] = game:GetService(name)
   end
-  local pending = {}
-  local function notify(title, message, options)
-    options = options or { duration = 5 }
-    if not loaded.ui.notifyCorner(title, message, options) then
-      if #pending >= 6 then
-        table.remove(pending, 1)
-      end
-      pending[#pending + 1] = { title, message, options, os.clock() }
-    end
-  end
+
   api = {
     Roblox = services,
     UI = loaded.ui,
     Player = loaded.utils.getLocalPlayer(),
     Runtime = owner,
-    Features = {},
+    Features = {
+      Noclip = {
+        Acquire = function(_, lease) return loaded.noclip.acquire(lease) end,
+        Release = function(_, lease) return loaded.noclip.release(lease) end,
+      },
+      Invisicam = { SetSource = function(_, source, value) return loaded.invisicam.setSource(source, value) end },
+    },
     Services = {},
-    Notify = notify,
+    Notify = function(title, message, options) return loaded.ui.notifyCorner(title, message, options or { duration = 5 }) end,
     IsActive = loaded.utils.isActive,
     Get = loaded.utils.getConfigValue,
     Util = {
@@ -80,21 +77,10 @@ function Runtime.bind(loaded)
         end
       end,
       IsFiniteVector3 = function(v)
-        return typeof(v) == "Vector3"
-          and v.X == v.X
-          and v.Y == v.Y
-          and v.Z == v.Z
-          and math.abs(v.X) < 1000000
-          and math.abs(v.Y) < 1000000
-          and math.abs(v.Z) < 1000000
+        return typeof(v) == "Vector3" and v.X == v.X and v.Y == v.Y and v.Z == v.Z and math.abs(v.X) < 1e6 and math.abs(v.Y) < 1e6 and math.abs(v.Z) < 1e6
       end,
     },
   }
-  api.Features.Noclip = {
-    Acquire = function(_, lease) return loaded.noclip.acquire(lease) end,
-    Release = function(_, lease) return loaded.noclip.release(lease) end,
-  }
-  api.Features.Invisicam = { SetSource = function(_, source, value) return loaded.invisicam.setSource(source, value) end }
   for _, entry in ipairs({ { "Coin", "mm2coin" }, { "Match", "mm2match" }, { "Drops", "mm2drops" }, { "Map", "mm2map" } }) do
     api.Services[entry[1]] = loaded[entry[2]].create(api)
   end
@@ -109,6 +95,7 @@ function Runtime.bind(loaded)
   }) do
     api.Features[entry[1]] = loaded[entry[2]].create(api)
   end
+
   local f = api.Features
   local function toggle(target, value)
     if value then
@@ -171,6 +158,7 @@ function Runtime.bind(loaded)
       loaded.utils.recordError("MM2." .. key, tostring(err))
     end
   end
+  -- Settings first, then the features that start loops.
   for key in pairs(bindings) do
     if key ~= "AutoFarm" and key ~= "ESPEnabled" and key ~= "AutoGunPickup" then
       apply(key, loaded.utils.getConfigValue(key))
@@ -183,75 +171,40 @@ function Runtime.bind(loaded)
     for key, value in pairs(changes) do
       apply(key, value)
       if value == true and key == "ManualShootMurder" then
-        notify("Shoot Murder manual", "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.", {
-          id = "mm2.manual-shoot-role",
-          duration = 5,
-          color = Color3.fromRGB(70, 155, 255),
-        })
+        api.Notify(
+          "Shoot Murder manual",
+          "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.",
+          {
+            id = "mm2.manual-shoot-role",
+            duration = 5,
+            color = Color3.fromRGB(70, 155, 255),
+          }
+        )
       elseif value == true and key == "ManualKnifeThrow" then
-        notify("Lançamento manual", "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.", {
-          id = "mm2.manual-knife-role",
-          duration = 5,
-          color = Color3.fromRGB(255, 65, 65),
-        })
+        api.Notify(
+          "Lançamento manual",
+          "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.",
+          {
+            id = "mm2.manual-knife-role",
+            duration = 5,
+            color = Color3.fromRGB(255, 65, 65),
+          }
+        )
       end
     end
   end))
-  local elapsed = 0
-  scope.connect(services.RunService.Heartbeat, function(dt)
-    elapsed += dt
-    if elapsed < 1 then
-      return
-    end
-    elapsed = 0
-    for connection in pairs(owner.Connections) do
-      if connection.Connected == false then
-        owner.Connections[connection] = nil
-        scope.forget(connection)
-      end
-    end
-    for thread in pairs(owner.Tasks) do
-      if coroutine.status(thread) == "dead" then
-        owner.Tasks[thread] = nil
-        scope.forget(thread)
-      end
-    end
-    for i = #pending, 1, -1 do
-      local notice = pending[i]
-      if os.clock() - notice[4] > 8 or loaded.ui.notifyCorner(notice[1], notice[2], notice[3]) then
-        table.remove(pending, i)
-      end
-    end
-  end)
   return { mode = "mm2" }
 end
+
 function Runtime.createAPI(loaded)
   local function feature(name) return api and api.Features[name] end
   local function shoot()
-    if loaded.utils.getConfigValue("ManualShootMurder") ~= true then
-      return false
-    end
     local f = feature("ShootMurder")
-    if not f then
-      return false
-    end
-    if f:TryShoot(false) then
-      return true
-    end
-    return false
+    return loaded.utils.getConfigValue("ManualShootMurder") == true and f ~= nil and f:TryShoot(false) == true
   end
   local function throw()
-    if loaded.utils.getConfigValue("ManualKnifeThrow") ~= true then
-      return false
-    end
     local f = feature("MurderCombat")
-    if not f then
-      return false
-    end
-    if f:ThrowManual() then
-      return true
-    end
-    return false
+    return loaded.utils.getConfigValue("ManualKnifeThrow") == true and f ~= nil and f:ThrowManual() == true
   end
   return {
     getUIConfig = function() return loaded.gameui.definition end,
@@ -315,8 +268,6 @@ function Runtime.createAPI(loaded)
     },
   }
 end
-Runtime.__contract = {
-  provides = { "setup", "teardown", "bind", "createAPI" },
-  requires = {},
-}
+
+Runtime.__contract = { provides = { "setup", "teardown", "bind", "createAPI" }, requires = {} }
 return Runtime

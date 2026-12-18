@@ -1,76 +1,57 @@
 --!optimize 2
 -- @modules mm2coin
--- [[ coinservice ]]
-
+-- [[ coin service ]]
 local function create(API)
+  local Coin = {}
 
-  -- services
-  local CoinService = {}
-
-  -- cointypes
-  function CoinService:NormalizeKind(value)
+  function Coin:NormalizeKind(value)
     if type(value) ~= "string" then
       return nil
     end
     local normalized = string.lower(value)
-    if normalized == "candy" then
-      return "candy"
-    end
-    if normalized == "coin" then
-      return "coin"
+    if normalized == "coin" or normalized == "candy" then
+      return normalized
     end
     return nil
   end
-  function CoinService:GetKind(part)
+
+  function Coin:GetKind(part)
     if not part then
       return nil
     end
-    local kind = self:NormalizeKind(part:GetAttribute("CoinType")) or self:NormalizeKind(part.Name)
-    if kind then
-      return kind
-    end
-    -- CoinID is an individual ID in the current CoinVisualizer, not a type.
-    if part:GetAttribute("CoinID") ~= nil or part:FindFirstChild("CoinVisual") then
-      return "coin"
-    end
-    return nil
+    return self:NormalizeKind(part:GetAttribute("CoinType"))
+      or self:NormalizeKind(part.Name)
+      or ((part:GetAttribute("CoinID") ~= nil or part:HasTag("CoinVisual") or part:FindFirstChild("CoinVisual")) and "coin" or nil)
   end
 
-  -- eligibility
-  function CoinService:IsCollectable(part, container)
-    if not part or not part:IsA("BasePart") or not part.Parent or not container then
+  function Coin:IsCollectable(part, container)
+    if not part or not container or not part:IsA("BasePart") or not part.Parent or not part:IsDescendantOf(container) then
       return false
     end
-    if not part:IsDescendantOf(container) or part:GetAttribute("Collected") then
-      return false
-    end
-    local kind = self:GetKind(part)
-    if not kind then
+    if part:GetAttribute("Collected") or part:GetAttribute("Delete") then
       return false
     end
     local visual = part:FindFirstChild("CoinVisual")
-    if visual then
-      if visual:GetAttribute("Delete") or visual:GetAttribute("Collected") then
-        return false
-      end
+    if visual and (visual:GetAttribute("Collected") or visual:GetAttribute("Delete")) then
+      return false
     end
-    return true
+    return self:GetKind(part) ~= nil
   end
 
-  -- enumeration
-  function CoinService:GetCollectableParts(container)
+  function Coin:GetCollectableParts(container)
     local parts = {}
     if not container then
       return parts
     end
     for _, instance in ipairs(container:GetChildren()) do
       if instance:IsA("BasePart") and self:IsCollectable(instance, container) then
-        table.insert(parts, instance)
+        parts[#parts + 1] = instance
       end
     end
     return parts
   end
-  return CoinService
+
+  return Coin
 end
 local Module = { create = create }
 function Module.setup() return true end

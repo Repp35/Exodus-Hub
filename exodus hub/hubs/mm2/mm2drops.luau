@@ -1,26 +1,38 @@
--- [[ shared dropped gun index ]]
 --!optimize 2
-local Module = {}
-function Module.setup() return true end
-function Module.create(API)
+-- @modules mm2drops
+-- [[ shared dropped gun index ]]
+local function create(API)
   local workspace, collection = API.Roblox.Workspace, API.Roblox.CollectionService
   local runtime, players = API.Runtime, API.Roblox.Players
   local records, tagged, listeners = {}, {}, {}
   local Drops = {}
-  local function held(object)
-    for _, player in ipairs(players:GetPlayers()) do
-      local model = player.Character
-      if model and object:IsDescendantOf(model) then
+
+  local function characterSet()
+    local set = {}
+    for _, target in ipairs(players:GetPlayers()) do
+      if target.Character then
+        set[target.Character] = true
+      end
+    end
+    return set
+  end
+
+  local function held(object, characters)
+    local ancestor = object.Parent
+    while ancestor and ancestor ~= workspace do
+      if characters[ancestor] then
         return true
       end
+      ancestor = ancestor.Parent
     end
     return false
   end
+
   local function add(object)
-    if records[object] or not object.Parent or object.Name ~= "GunDrop" and not tagged[object] then
+    if records[object] or not object.Parent or (object.Name ~= "GunDrop" and not tagged[object]) then
       return
     end
-    if not object:IsDescendantOf(workspace) or held(object) then
+    if not object:IsDescendantOf(workspace) or held(object, characterSet()) then
       return
     end
     records[object] = true
@@ -30,6 +42,7 @@ function Module.create(API)
       end
     end
   end
+
   function Drops:GetPart(object)
     if not object or not object.Parent then
       return nil
@@ -42,10 +55,12 @@ function Module.create(API)
     end
     return object:FindFirstChildWhichIsA("BasePart", true)
   end
+
   function Drops:GetAll()
+    local characters = characterSet()
     local result = {}
     for object in pairs(records) do
-      if object.Parent and object:IsDescendantOf(workspace) and not held(object) then
+      if object.Parent and object:IsDescendantOf(workspace) and not held(object, characters) then
         result[#result + 1] = object
       else
         records[object] = nil
@@ -53,6 +68,7 @@ function Module.create(API)
     end
     return result
   end
+
   function Drops:ObserveAdded(callback)
     local connection = { Connected = true }
     listeners[connection] = callback
@@ -62,6 +78,7 @@ function Module.create(API)
     end
     return connection
   end
+
   runtime:Track(workspace.DescendantAdded:Connect(add))
   runtime:Track(workspace.DescendantRemoving:Connect(function(object) records[object] = nil end))
   runtime:Track(collection:GetInstanceAddedSignal("GunDrop"):Connect(function(object)
@@ -78,13 +95,6 @@ function Module.create(API)
     tagged[object] = true
     add(object)
   end
-  if type(workspace.GetDescendants) == "function" then
-    for _, object in ipairs(workspace:GetDescendants()) do
-      if object.Name == "GunDrop" then
-        add(object)
-      end
-    end
-  end
   runtime:OnShutdown(function()
     table.clear(records)
     table.clear(tagged)
@@ -92,5 +102,7 @@ function Module.create(API)
   end)
   return Drops
 end
+local Module = { create = create }
+function Module.setup() return true end
 Module.__contract = { provides = { "setup", "create" }, requires = {} }
 return Module

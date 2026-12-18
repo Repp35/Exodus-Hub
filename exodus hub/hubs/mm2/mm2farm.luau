@@ -1,385 +1,143 @@
 --!optimize 2
 -- @modules mm2farm
 -- [[ autofarm ]]
+-- Deita o personagem pra ficar dentro do chão e faz tween de moeda em moeda.
 
 local function create(API)
-  local Services = API.Roblox
-  local Player = API.Player
-  local Runtime = API.Runtime
-  local Util = API.Util
-  local Workspace = Services.Workspace
-  local CoinService = API.Services.Coin
-  local MapService = API.Services.Map
-  local MatchService = API.Services.Match
-  local TOUCH_DISTANCE = 3.5
-  local PASS_THROUGH_DISTANCE = 1.5
-  local ROLE_REFRESH_INTERVAL = 0.5
-  local AVOID_MURDERER_COIN_DISTANCE = 45
-  local CONFIG = {
-    AVOID_MURDERER_PLAYER_DISTANCE = 40,
-  }
+  local Services, Player, Runtime, Util = API.Roblox, API.Player, API.Runtime, API.Util
+  local Match, Map, Coin = API.Services.Match, API.Services.Map, API.Services.Coin
+  local TOUCH_DISTANCE, PASS_THROUGH = 3.5, 1.5
+  local AVOID_COIN, AVOID_PLAYER = 45, 40
 
-  local AVOID_MURDERER_PLAYER_DISTANCE = CONFIG.AVOID_MURDERER_PLAYER_DISTANCE
-  local NO_ROLE_VALUES = { unknown = true, none = true, norole = true, sempapel = true, unassigned = true, waiting = true, lobby = true }
+  local Farm = { Enabled = false, Farming = false, Speed = 40, AvoidMurderer = false, BagFull = false, ResetWhenBagFull = false }
+  Farm.PassedCoins = setmetatable({}, { __mode = "k" })
+  local thread, generation, tween = nil, 0, nil
+  local lyingCharacter, lyingHumanoid, savedState, noclipLease = nil, nil, nil, false
+  local activationCharacter, activationCFrame = nil, nil
+  local bagResetThread, collectionSerial, lastErrorAt = nil, 0, 0
+  local threatRoot, threatAt = nil, 0
 
-  -- state
-  local Farm = {
-    Enabled = false,
-    Farming = false,
-    Speed = 40,
-    Thread = nil,
-    Tween = nil,
-    ProximityConnection = nil,
-    BagFull = false,
-    ResetWhenBagFull = false,
-    AvoidMurderer = false,
-    BagResetTriggered = false,
-    BagResetThread = nil,
-    MaintenanceConnection = nil,
-    NoclipLease = false,
-    FarmingCharacter = nil,
-    FarmingHumanoid = nil,
-    SavedHumanoidState = nil,
-    ActivationCharacter = nil,
-    ActivationRoot = nil,
-    ActivationCFrame = nil,
-    PassedCoins = setmetatable({}, { __mode = "k" }),
-    CollectionSerial = 0,
-    PassedContainer = nil,
-    LastErrorAt = 0,
-    RoleData = nil,
-    NextRoleRefreshAt = 0,
-    ThreatRoot = nil,
-    ThreatRefreshAt = 0,
-  }
-
-  -- touchsupport
   local function getTouchFunction()
     local ok, touchFunction = pcall(function() return firetouchinterest end)
-    if ok and type(touchFunction) == "function" then
-      return touchFunction
-    end
-    return nil
+    return ok and type(touchFunction) == "function" and touchFunction or nil
   end
-
-  -- diagnostics
-  function Farm:ReportError(context, errorMessage)
-    local now = os.clock()
-    if now - self.LastErrorAt < 5 then
+  local function reportError(context, message)
+    if os.clock() - lastErrorAt < 5 then
       return
     end
-    self.LastErrorAt = now
-    warn("[Exodus MM2] Auto Farm recuperando após erro em " .. context .. ": " .. tostring(errorMessage))
+    lastErrorAt = os.clock()
+    warn("[Exodus MM2] Auto Farm recuperando após erro em " .. context .. ": " .. tostring(message))
   end
-  function Farm:GetRoleData(force)
-    local now = os.clock()
-    if not force and now < self.NextRoleRefreshAt then
-      return self.RoleData
-    end
-    self.NextRoleRefreshAt = now + ROLE_REFRESH_INTERVAL
-    local ok, roleData = pcall(MatchService.GetPlayerData, MatchService)
-    self.RoleData = ok and type(roleData) == "table" and roleData or nil
-    return self.RoleData
+  local function profile()
+    local data = Match:GetPlayerData()
+    local mine = data and data[Player.Name]
+    return type(mine) == "table" and mine or nil, data
   end
-  function Farm:HasAssignedRole()
-    local roleData = self:GetRoleData()
-    local profile = roleData and roleData[Player.Name]
-    local role = type(profile) == "table" and profile.Role or nil
-    if type(role) ~= "string" or profile.Dead == true or profile.Killed == true then
-      return false
-    end
-    local normalizedRole = string.lower(role):gsub("[%s_%-]", "")
-    return normalizedRole ~= "" and not NO_ROLE_VALUES[normalizedRole]
+  local function hasRole()
+    local mine = profile()
+    return mine ~= nil and type(mine.Role) == "string" and mine.Role ~= "" and mine.Dead ~= true and mine.Killed ~= true
   end
-  function Farm:GetMurdererRoot()
-    if not self.AvoidMurderer then
+  local function murdererRoot()
+    if not Farm.AvoidMurderer then
       return nil
     end
-    local now = os.clock()
-    if now < self.ThreatRefreshAt then
-      return self.ThreatRoot and self.ThreatRoot.Parent and self.ThreatRoot or nil
+    if os.clock() < threatAt then
+      return threatRoot and threatRoot.Parent and threatRoot or nil
     end
-    self.ThreatRefreshAt = now + 0.2
-    self.ThreatRoot = nil
-    local roleData = self:GetRoleData()
-    local localProfile = roleData and roleData[Player.Name]
-    if type(localProfile) == "table" and localProfile.Role == "Murderer" then
+    threatAt, threatRoot = os.clock() + 0.2, nil
+    local mine, data = profile()
+    if not data or (mine and mine.Role == "Murderer") then
       return nil
     end
-    if type(roleData) ~= "table" then
-      return nil
-    end
-    for name, profile in pairs(roleData) do
-      if name ~= Player.Name and type(profile) == "table" and profile.Role == "Murderer" and profile.Dead ~= true and profile.Killed ~= true then
+    for name, other in pairs(data) do
+      if name ~= Player.Name and type(other) == "table" and other.Role == "Murderer" then
         local target = Services.Players:FindFirstChild(name)
         local character = target and target.Character
-        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
         local root = character and character:FindFirstChild("HumanoidRootPart")
-        if MatchService:IsAlive(target, profile) and humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") then
-          self.ThreatRoot = root
+        if root and root:IsA("BasePart") and Match:IsAlive(target, other) then
+          threatRoot = root
           return root
         end
       end
     end
     return nil
   end
-  function Farm:IsNearMurderer(position, threshold)
-    if not self.AvoidMurderer or not Util.IsFiniteVector3(position) then
-      return false
-    end
-    local threatRoot = self:GetMurdererRoot()
-    return threatRoot ~= nil and (threatRoot.Position - position).Magnitude < (threshold or AVOID_MURDERER_COIN_DISTANCE)
+  local function nearMurderer(position, distance)
+    local root = murdererRoot()
+    return root ~= nil and Util.IsFiniteVector3(position) and (root.Position - position).Magnitude < distance
   end
-  function Farm:GetActiveContext()
-    if Player:GetAttribute("Alive") == false then
-      self.RoleData = nil
-      self.NextRoleRefreshAt = 0
+  -- Contexto válido: rodada ativa, vivo, com papel e CoinContainer.
+  local function context()
+    if Player:GetAttribute("Alive") == false or not hasRole() then
       return false
     end
-    local character = Player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if
-      not character
-      or not character:IsDescendantOf(Workspace)
-      or not humanoid
-      or humanoid.Health <= 0
-      or not root
-      or not root:IsA("BasePart")
-      or not self:HasAssignedRole()
-    then
-      return false
-    end
-    local container = MapService:GetCoinContainer()
-    if not container or not container.Parent then
+    local active, character, humanoid, root, container = Match:GetContext()
+    if not active or not container or not container.Parent then
       return false
     end
     return true, character, humanoid, root, container
   end
-  function Farm:ResetCharacterForFullBag()
-    if not self.Enabled or not self.BagFull or not self.ResetWhenBagFull or self.BagResetTriggered or Runtime.ShuttingDown then
-      return false
-    end
-    if MatchService:GetLocalRole() ~= "Innocent" then
-      return false
-    end
-    local inMatch, character, humanoid = MatchService:GetContext()
-    if not inMatch or not character or not humanoid then
-      return false
-    end
-    self.BagResetTriggered = true
-    self:StopFarming()
-    local thread
-    thread = task.spawn(function()
-      task.wait(0.5)
-      local canReset = self.Enabled
-        and self.BagFull
-        and self.ResetWhenBagFull
-        and not Runtime.ShuttingDown
-        and Player.Character == character
-        and humanoid.Parent ~= nil
-        and humanoid.Health > 0
-        and Player:GetAttribute("Alive") ~= false
-      if canReset and MatchService:GetLocalRole() == "Innocent" then
-        local resetOk, resetError = pcall(function() humanoid.Health = 0 end)
-        if not resetOk then
-          self.BagResetTriggered = false
-          self:ReportError("reset da bolsa cheia", resetError)
-        end
-      else
-        self.BagResetTriggered = false
-      end
-      if self.BagResetThread == thread then
-        self.BagResetThread = nil
-      end
-    end)
-    self.BagResetThread = thread
-    return true
-  end
-  function Farm:SetResetWhenBagFull(enabled)
-    self.ResetWhenBagFull = enabled == true
-    if not self.ResetWhenBagFull then
-      self:CancelBagReset()
-    elseif self.Enabled and self.BagFull then
-      self:ResetCharacterForFullBag()
-    end
-  end
-  function Farm:CancelBagReset()
-    local thread = self.BagResetThread
-    self.BagResetThread = nil
-    if thread then
-      pcall(task.cancel, thread)
-      self.BagResetTriggered = false
-    end
-  end
-  function Farm:ResetBagState()
-    self:CancelBagReset()
-    self.BagFull = false
-    self.BagResetTriggered = false
-  end
 
-  -- noclip
-  function Farm:EnableNoclip()
-    if self.NoclipLease then
-      return
-    end
+  -- Deitar dentro do chão (comportamento intencional) e levantar.
+  local function setNoclip(on)
     local noclip = API.Features.Noclip
-    if noclip and type(noclip.Acquire) == "function" then
-      self.NoclipLease = noclip:Acquire(self) == true
-    end
-  end
-  function Farm:DisableNoclip()
-    if not self.NoclipLease then
+    if not noclip then
       return
     end
-    self.NoclipLease = false
-    local noclip = API.Features.Noclip
-    if noclip and type(noclip.Release) == "function" then
-      noclip:Release(self)
+    if on and not noclipLease then
+      noclipLease = noclip:Acquire(Farm) == true
+    elseif not on and noclipLease then
+      noclipLease = false
+      noclip:Release(Farm)
     end
   end
-
-  -- coincollection
-  function Farm:TouchOnce(root, coin)
-    if not self.Enabled or not root or not root.Parent or not coin or not coin.Parent then
-      return
-    end
-    local touchFunction = getTouchFunction()
-    if not touchFunction then
-      return false
-    end
-    local enterOk = pcall(touchFunction, root, coin, 0)
-    local exitOk = pcall(touchFunction, root, coin, 1)
-    return enterOk and exitOk
-  end
-  function Farm:TouchCoinInRange(root, coin, container, coinPosition)
-    if
-      not self.Enabled
-      or not self.Farming
-      or not self:HasAssignedRole()
-      or Player:GetAttribute("Alive") == false
-      or not root
-      or not root.Parent
-      or self:IsNearMurderer(root.Position, AVOID_MURDERER_PLAYER_DISTANCE)
-      or (self.PassedCoins[coin] or 0) > os.clock()
-      or not CoinService:IsCollectable(coin, container)
-    then
-      return false
-    end
-    coinPosition = coinPosition or MapService:GetCoinPositions(container)[coin]
-    if not coinPosition or (root.Position - coinPosition).Magnitude > TOUCH_DISTANCE then
-      return false
-    end
-    self:TouchOnce(root, coin)
-    return true
-  end
-
-  -- proximitycollection
-  function Farm:StartProximityCollection()
-    if self.ProximityConnection then
-      return
-    end
-    self.ProximityConnection = Services.RunService.Heartbeat:Connect(function()
-      if not self.Enabled or not self.Farming or self.BagFull then
-        return
+  local function hold(root, humanoid)
+    pcall(function()
+      root.AssemblyLinearVelocity = Vector3.zero
+      root.AssemblyAngularVelocity = Vector3.zero
+      local gravity = root:FindFirstChild("FarmGravity")
+      if gravity and gravity:IsA("BodyPosition") then
+        gravity.Position = root.Position
       end
-      local ok, errorMessage = xpcall(function()
-        local inMatch, _, _, root, container = self:GetActiveContext()
-        if not inMatch then
-          return
-        end
-        for coin, coinPosition in pairs(MapService:GetCoinPositions(container)) do
-          self:TouchCoinInRange(root, coin, container, coinPosition)
-        end
-      end, Util.FormatError)
-      if not ok then
-        self:ReportError("coleta por proximidade", errorMessage)
+      if humanoid.Parent then
+        humanoid.PlatformStand = true
       end
     end)
   end
-  function Farm:StopProximityCollection()
-    if self.ProximityConnection then
-      pcall(function() self.ProximityConnection:Disconnect() end)
-      self.ProximityConnection = nil
-    end
-  end
-
-  -- farmmovement
-  function Farm:StartFarming(character, humanoid, root)
-    if self.Farming and self.FarmingCharacter == character then
+  local function lieDown(character, humanoid, root)
+    if Farm.Farming and lyingCharacter == character then
       return true
     end
-    if
-      not character
-      or not humanoid
-      or humanoid.Health <= 0
-      or not root
-      or Player:GetAttribute("Alive") == false
-      or not Util.IsFiniteVector3(root.Position)
-    then
+    if humanoid.Health <= 0 or not Util.IsFiniteVector3(root.Position) then
       return false
     end
-    self.FarmingCharacter = character
-    self.FarmingHumanoid = humanoid
-    self.SavedHumanoidState = {
-      PlatformStand = humanoid.PlatformStand,
-      FallingDown = humanoid:GetStateEnabled(Enum.HumanoidStateType.FallingDown),
-      Ragdoll = humanoid:GetStateEnabled(Enum.HumanoidStateType.Ragdoll),
-    }
-    self.Farming = true
-    local oldGravity = root:FindFirstChild("FarmGravity")
-    if oldGravity then
-      oldGravity:Destroy()
+    lyingCharacter, lyingHumanoid = character, humanoid
+    savedState =
+      { humanoid.PlatformStand, humanoid:GetStateEnabled(Enum.HumanoidStateType.FallingDown), humanoid:GetStateEnabled(Enum.HumanoidStateType.Ragdoll) }
+    Farm.Farming = true
+    local old = root:FindFirstChild("FarmGravity")
+    if old then
+      old:Destroy()
     end
     local gravity = Instance.new("BodyPosition")
-    gravity.Name = "FarmGravity"
-    gravity.MaxForce = Vector3.new(0, math.huge, 0)
-    gravity.D = 1000
-    gravity.P = 10000
-    gravity.Position = root.Position
+    gravity.Name, gravity.MaxForce = "FarmGravity", Vector3.new(0, math.huge, 0)
+    gravity.D, gravity.P, gravity.Position = 1000, 10000, root.Position
     gravity.Parent = root
-    root.CFrame = root.CFrame - Vector3.new(0, 2.5, 0)
-    root.CFrame = root.CFrame * CFrame.Angles(math.rad(90), 0, 0)
+    root.CFrame = (root.CFrame - Vector3.new(0, 2.5, 0)) * CFrame.Angles(math.rad(90), 0, 0)
     humanoid.PlatformStand = true
     humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
     humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-    self:EnableNoclip()
-    self.MaintenanceConnection = Services.RunService.Heartbeat:Connect(function()
-      if not self.Enabled or not self.Farming or Player.Character ~= character or Player:GetAttribute("Alive") == false or not root.Parent then
-        self:StopFarming()
-        return
-      end
-      pcall(function()
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        local activeGravity = root:FindFirstChild("FarmGravity")
-        if activeGravity and activeGravity:IsA("BodyPosition") then
-          activeGravity.Position = root.Position
-        end
-        if humanoid.Parent then
-          humanoid.PlatformStand = true
-        end
-      end)
-    end)
+    setNoclip(true)
     return true
   end
-
-  -- movementcleanup
-  function Farm:StopFarming()
-    local wasFarming = self.Farming
-    local character = self.FarmingCharacter
-    local humanoid = self.FarmingHumanoid
-    local savedState = self.SavedHumanoidState
-    self.Farming = false
-    if self.Tween then
-      pcall(function() self.Tween:Cancel() end)
-      self.Tween = nil
+  local function standUp()
+    local wasFarming, character, humanoid, saved = Farm.Farming, lyingCharacter, lyingHumanoid, savedState
+    Farm.Farming, lyingCharacter, lyingHumanoid, savedState = false, nil, nil, nil
+    if tween then
+      pcall(function() tween:Cancel() end)
+      tween = nil
     end
-    if self.MaintenanceConnection then
-      pcall(function() self.MaintenanceConnection:Disconnect() end)
-      self.MaintenanceConnection = nil
-    end
-    self:DisableNoclip()
+    setNoclip(false)
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if root then
       local gravity = root:FindFirstChild("FarmGravity")
@@ -390,308 +148,256 @@ local function create(API)
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         if wasFarming then
-          root.CFrame = root.CFrame * CFrame.Angles(math.rad(-90), 0, 0)
-          root.CFrame = root.CFrame + Vector3.new(0, 2.5, 0)
+          root.CFrame = root.CFrame * CFrame.Angles(math.rad(-90), 0, 0) + Vector3.new(0, 2.5, 0)
         end
       end)
     end
-    if humanoid and humanoid.Parent and savedState then
+    if humanoid and humanoid.Parent and saved then
       pcall(function()
-        humanoid.PlatformStand = savedState.PlatformStand
-        humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, savedState.FallingDown)
-        humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, savedState.Ragdoll)
+        humanoid.PlatformStand = saved[1]
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, saved[2])
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, saved[3])
       end)
     end
-    self.FarmingCharacter = nil
-    self.FarmingHumanoid = nil
-    self.SavedHumanoidState = nil
-  end
-  function Farm:StopMotion() self:StopFarming() end
-  function Farm:RestoreActivationPosition()
-    local character = self.ActivationCharacter
-    local savedRoot = self.ActivationRoot
-    local savedCFrame = self.ActivationCFrame
-    self.ActivationCharacter = nil
-    self.ActivationRoot = nil
-    self.ActivationCFrame = nil
-    if not character or Player.Character ~= character or not savedRoot or not savedCFrame then
-      return false
-    end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    local root = character:FindFirstChild("HumanoidRootPart")
-    if not humanoid or humanoid.Health <= 0 or root ~= savedRoot or not root:IsA("BasePart") then
-      return false
-    end
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.IgnoreWater = true
-    local excluded = {}
-    for _, target in ipairs(Services.Players:GetPlayers()) do
-      if target.Character then
-        table.insert(excluded, target.Character)
-      end
-    end
-    params.FilterDescendantsInstances = excluded
-    pcall(function() params.RespectCanCollide = true end)
-    local savedPosition = savedCFrame.Position
-    local floor = Workspace:Raycast(savedPosition + Vector3.new(0, 0.5, 0), Vector3.new(0, -8.5, 0), params)
-    if not floor or savedPosition.Y - floor.Position.Y > 8 or floor.Position.Y > savedPosition.Y + 0.5 then
-      return false
-    end
-    local restored = pcall(function()
-      local antiFling = API.Features.AntiFling
-      if antiFling and type(antiFling.AllowTeleport) == "function" then
-        antiFling:AllowTeleport(0.35)
-      end
-      root.CFrame = savedCFrame
-      root.AssemblyLinearVelocity = Vector3.zero
-      root.AssemblyAngularVelocity = Vector3.zero
-    end)
-    return restored
   end
 
-  -- coincollectionloop
-  function Farm:CollectCoin(coin, character, humanoid, root, container, coinPosition)
-    if not self.Enabled or not self:HasAssignedRole() or Player:GetAttribute("Alive") == false or not CoinService:IsCollectable(coin, container) then
+  local function touch(root, coin)
+    local touchFunction = getTouchFunction()
+    if touchFunction and root.Parent and coin.Parent then
+      pcall(touchFunction, root, coin, 0)
+      pcall(touchFunction, root, coin, 1)
+    end
+  end
+  local function collect(coin, character, humanoid, root, container, coinPosition)
+    if not lieDown(character, humanoid, root) then
       return
     end
-    local succeeded, errorMessage = xpcall(function()
-      local collectionSerial = self.CollectionSerial
-      if self.Farming and self.FarmingCharacter ~= character then
-        self:StopFarming()
+    local serial = collectionSerial
+    local target = coinPosition - Vector3.new(0, 2.5, 0)
+    local approach = target - root.Position
+    if approach.Magnitude > 0.001 then
+      target += approach.Unit * PASS_THROUGH
+    end
+    if not Util.IsFiniteVector3(target) then
+      return
+    end
+    local speed = math.clamp(tonumber(Farm.Speed) or 40, 5, 100)
+    local duration = math.max((target - root.Position).Magnitude / speed, 1 / 60)
+    tween = Services.TweenService:Create(
+      root,
+      TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out),
+      { CFrame = CFrame.new(target) * CFrame.Angles(math.rad(90), 0, 0) }
+    )
+    tween:Play()
+    local deadline = os.clock() + duration + 0.5
+    while
+      Farm.Enabled
+      and Farm.Farming
+      and not Farm.BagFull
+      and Player.Character == character
+      and humanoid.Health > 0
+      and root.Parent
+      and os.clock() < deadline
+    do
+      hold(root, humanoid)
+      if nearMurderer(root.Position, AVOID_PLAYER) or nearMurderer(coinPosition, AVOID_COIN) then
+        break
       end
-      if not self.Farming and not self:StartFarming(character, humanoid, root) then
-        return
+      if not coin.Parent or not Coin:IsCollectable(coin, container) or collectionSerial ~= serial then
+        break
       end
-      coinPosition = coinPosition or MapService:GetCoinPositions(container)[coin] or coin.Position
-      if not Util.IsFiniteVector3(coinPosition) or not Util.IsFiniteVector3(root.Position) then
-        return
+      if (root.Position - coinPosition).Magnitude <= TOUCH_DISTANCE and (Farm.PassedCoins[coin] or 0) <= os.clock() then
+        touch(root, coin)
       end
-      local speed = tonumber(self.Speed)
-      if not speed or speed ~= speed or speed == math.huge then
-        speed = 40
+      if tween.PlaybackState ~= Enum.PlaybackState.Playing then
+        break
       end
-      speed = math.max(speed, 1)
-      local target = coinPosition - Vector3.new(0, 2.5, 0)
-      local approach = target - root.Position
-      local approachDistance = approach.Magnitude
-      if approachDistance ~= approachDistance or approachDistance == math.huge then
-        return
+      Services.RunService.Heartbeat:Wait()
+    end
+    local completed = tween.PlaybackState == Enum.PlaybackState.Completed
+    pcall(function() tween:Cancel() end)
+    tween = nil
+    if Farm.Enabled and Farm.Farming and coin.Parent and Coin:IsCollectable(coin, container) then
+      if (root.Position - coinPosition).Magnitude <= TOUCH_DISTANCE then
+        touch(root, coin)
       end
-      if approachDistance > 0.001 then
-        target += approach.Unit * PASS_THROUGH_DISTANCE
+      if completed then
+        -- Pode continuar visível enquanto o servidor processa; tenta de novo depois.
+        Farm.PassedCoins[coin] = os.clock() + 2
       end
-      if not Util.IsFiniteVector3(target) then
-        return
-      end
-      local duration = math.max((target - root.Position).Magnitude / speed, 1 / 60)
-      local targetCFrame = CFrame.new(target) * CFrame.Angles(math.rad(90), 0, 0)
-      local tween = Services.TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), { CFrame = targetCFrame })
-      self.Tween = tween
-      tween:Play()
-      local deadline = os.clock() + duration + 0.5
-      while
-        self.Enabled
-        and self.Farming
-        and Player.Character == character
-        and Player:GetAttribute("Alive") ~= false
-        and humanoid.Health > 0
-        and root.Parent
-        and os.clock() < deadline
-      do
-        if self:IsNearMurderer(root.Position, AVOID_MURDERER_PLAYER_DISTANCE) or self:IsNearMurderer(coinPosition, AVOID_MURDERER_COIN_DISTANCE) then
-          pcall(function() tween:Cancel() end)
-          if self.Tween == tween then
-            self.Tween = nil
-          end
-          return
-        end
-        local inMatch, activeCharacter, activeHumanoid, activeRoot, activeContainer = self:GetActiveContext()
-        if
-          not inMatch
-          or activeCharacter ~= character
-          or activeHumanoid ~= humanoid
-          or activeRoot ~= root
-          or activeContainer ~= container
-          or not self:HasAssignedRole()
-          or not coin.Parent
-          or not coin:IsDescendantOf(container)
-          or not CoinService:IsCollectable(coin, container)
-        then
-          break
-        end
-        self:TouchCoinInRange(root, coin, container, coinPosition)
-        if self.CollectionSerial ~= collectionSerial or not CoinService:IsCollectable(coin, container) then
-          break
-        end
-        if tween.PlaybackState ~= Enum.PlaybackState.Playing then
-          break
-        end
-        Services.RunService.Heartbeat:Wait()
-      end
-      local routeCompleted = tween.PlaybackState == Enum.PlaybackState.Completed
-      if self.Tween == tween then
-        pcall(function() tween:Cancel() end)
-        self.Tween = nil
-      end
-      if self.Enabled and self.Farming and root.Parent and coin.Parent and coin:IsDescendantOf(container) and CoinService:IsCollectable(coin, container) then
-        self:TouchCoinInRange(root, coin, container, coinPosition)
-      end
-      if routeCompleted and coin.Parent and coin:IsDescendantOf(container) and CoinService:IsCollectable(coin, container) then
-        -- The coin can remain visible while the server processes the touch.
-        -- Retry after a short interval if it was not actually collected.
-        self.PassedCoins[coin] = os.clock() + 2
-      end
-    end, Util.FormatError)
-    if not succeeded then
-      self:ReportError("coleta", errorMessage)
     end
   end
 
-  -- lifecycle
+  -- Bolsa cheia: mata o personagem (só Innocent) se configurado.
+  local function resetForFullBag()
+    if bagResetThread or not Farm.Enabled or not Farm.BagFull or not Farm.ResetWhenBagFull or Runtime.ShuttingDown then
+      return
+    end
+    local mine = profile()
+    local character, humanoid = Player.Character, nil
+    humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not mine or mine.Role ~= "Innocent" or not humanoid then
+      return
+    end
+    bagResetThread = task.spawn(function()
+      task.wait(0.5)
+      bagResetThread = nil
+      local now = profile()
+      if
+        Farm.Enabled
+        and Farm.BagFull
+        and Farm.ResetWhenBagFull
+        and now
+        and now.Role == "Innocent"
+        and Player.Character == character
+        and humanoid.Parent
+        and humanoid.Health > 0
+      then
+        local ok, err = pcall(function() humanoid.Health = 0 end)
+        if not ok then
+          reportError("reset da bolsa cheia", err)
+        end
+      end
+    end)
+  end
+  function Farm:SetResetWhenBagFull(enabled)
+    self.ResetWhenBagFull = enabled == true
+    if not self.ResetWhenBagFull and bagResetThread then
+      pcall(task.cancel, bagResetThread)
+      bagResetThread = nil
+    elseif self.ResetWhenBagFull then
+      resetForFullBag()
+    end
+  end
+
+  -- Remotes com retry: se ainda não replicaram, liga quando aparecerem.
+  local bound = {}
+  local function bindRemote(name, callback)
+    local current = bound[name]
+    if current and current.Parent then
+      return
+    end
+    local remote = Match:GetRemote({ name }, "RemoteEvent")
+    if remote then
+      bound[name] = remote
+      Runtime:Track(remote.OnClientEvent:Connect(callback))
+    end
+  end
+  Runtime:TrackTask(task.spawn(function()
+    while not Runtime.ShuttingDown do
+      bindRemote("CoinCollected", function(_, count, maximum)
+        collectionSerial += 1
+        count, maximum = tonumber(count), tonumber(maximum)
+        if count and maximum and maximum > 0 and count >= maximum then
+          Farm.BagFull = true
+          standUp()
+          resetForFullBag()
+        end
+      end)
+      for _, name in ipairs({ "RoundStart", "CoinsStarted", "RoundEndFade" }) do
+        bindRemote(name, function()
+          Farm.BagFull = false
+          table.clear(Farm.PassedCoins)
+          if name == "RoundEndFade" then
+            standUp()
+          end
+        end)
+      end
+      task.wait(1)
+    end
+  end))
+  Runtime:Track(Player.CharacterAdded:Connect(standUp))
+  Runtime:Track(Player:GetAttributeChangedSignal("Alive"):Connect(function()
+    if Player:GetAttribute("Alive") == false then
+      standUp()
+    end
+  end))
+
+  local function setInvisicam(on)
+    local invisicam = API.Features.Invisicam
+    if invisicam and type(invisicam.SetSource) == "function" then
+      pcall(invisicam.SetSource, invisicam, "AutoFarm", on)
+    end
+  end
   function Farm:Start()
     if self.Enabled or Runtime.ShuttingDown then
       return
     end
     local character = Player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
-    self.ActivationCharacter = character
-    self.ActivationRoot = root
-    self.ActivationCFrame = root and root:IsA("BasePart") and root.CFrame or nil
+    activationCharacter = character
+    activationCFrame = root and root:IsA("BasePart") and root.CFrame or nil
     self.Enabled = true
-    self.RoleData = nil
-    self.NextRoleRefreshAt = 0
-    self.ThreatRoot = nil
-    self.ThreatRefreshAt = 0
+    generation += 1
+    local gen, passedContainer = generation, nil
     table.clear(self.PassedCoins)
-    self.PassedContainer = nil
-    local invisicam = API.Features.Invisicam
-    if invisicam and type(invisicam.SetSource) == "function" then
-      pcall(invisicam.SetSource, invisicam, "AutoFarm", true)
-    end
-    local thread
+    setInvisicam(true)
     thread = task.spawn(function()
-      while self.Enabled and not Runtime.ShuttingDown do
-        local ok, errorMessage = xpcall(function()
-          local inMatch, character, humanoid, root, container = self:GetActiveContext()
-          if not inMatch then
-            self:StopFarming()
-            Services.RunService.Heartbeat:Wait()
+      while self.Enabled and generation == gen and not Runtime.ShuttingDown do
+        local ok, err = xpcall(function()
+          local active, char, humanoid, rootPart, container = context()
+          if not active or self.BagFull or nearMurderer(rootPart and rootPart.Position, AVOID_PLAYER) then
+            standUp()
+            task.wait(0.15)
             return
           end
-          if self.BagFull then
-            self:StopFarming()
-            Services.RunService.Heartbeat:Wait()
-            return
-          end
-          if self:IsNearMurderer(root.Position, AVOID_MURDERER_PLAYER_DISTANCE) then
-            self:StopFarming()
-            Services.RunService.Heartbeat:Wait()
-            return
-          end
-          if self.PassedContainer ~= container then
+          if passedContainer ~= container then
+            passedContainer = container
             table.clear(self.PassedCoins)
-            self.PassedContainer = container
           end
-          local coin, _, coinPosition = MapService:GetNearestCoin(
+          local coin, _, coinPosition = Map:GetNearestCoin(
             container,
-            root.Position,
+            rootPart.Position,
             nil,
             self.PassedCoins,
-            function(_, position) return not self:IsNearMurderer(position, AVOID_MURDERER_COIN_DISTANCE) end
+            function(_, position) return not nearMurderer(position, AVOID_COIN) end
           )
-          if coin then
-            self:CollectCoin(coin, character, humanoid, root, container, coinPosition)
+          if coin and coinPosition then
+            collect(coin, char, humanoid, rootPart, container, coinPosition)
+          elseif self.Farming then
+            hold(rootPart, humanoid)
+            task.wait(0.15)
           else
             task.wait(0.15)
           end
         end, Util.FormatError)
         if not ok then
-          self:ReportError("ciclo", errorMessage)
-          Services.RunService.Heartbeat:Wait()
+          reportError("ciclo", err)
+          task.wait(0.15)
         end
       end
-      if self.Thread == thread then
-        self.Thread = nil
+      if generation == gen then
+        thread = nil
       end
-      self:StopFarming()
-      self:StopProximityCollection()
     end)
-    self.Thread = thread
-    self:StartProximityCollection()
-    if self.BagFull then
-      self:ResetCharacterForFullBag()
-    end
+    resetForFullBag()
   end
   function Farm:Stop(restoreActivationPosition)
     self.Enabled = false
-    local thread = self.Thread
-    self.Thread = nil
+    generation += 1
     if thread then
       pcall(task.cancel, thread)
+      thread = nil
     end
-    self:CancelBagReset()
-    self:StopFarming()
-    self:StopProximityCollection()
-    local invisicam = API.Features.Invisicam
-    if invisicam and type(invisicam.SetSource) == "function" then
-      pcall(invisicam.SetSource, invisicam, "AutoFarm", false)
+    if bagResetThread then
+      pcall(task.cancel, bagResetThread)
+      bagResetThread = nil
     end
-    if restoreActivationPosition == true then
-      self:RestoreActivationPosition()
-    else
-      self.ActivationCharacter = nil
-      self.ActivationRoot = nil
-      self.ActivationCFrame = nil
-    end
-  end
-  Runtime:Track(Player.CharacterAdded:Connect(function() Farm:StopMotion() end))
-  Runtime:Track(Player:GetAttributeChangedSignal("Alive"):Connect(function()
-    if Player:GetAttribute("Alive") == false then
-      Farm:StopMotion()
-    end
-  end))
-
-  -- roundevents
-  local function bindFarmRoundEvents()
-    local remotes = Services.ReplicatedStorage:FindFirstChild("Remotes")
-    local gameplay = remotes and remotes:FindFirstChild("Gameplay")
-    if not gameplay then
-      return
-    end
-    local coinCollected = gameplay:FindFirstChild("CoinCollected")
-    if coinCollected and coinCollected:IsA("RemoteEvent") then
-      Runtime:Track(coinCollected.OnClientEvent:Connect(function(coinType, count, maximum)
-        -- The first argument is the currency/bag ID, which varies by event.
-        Farm.CollectionSerial += 1
-        local collected = tonumber(count)
-        local capacity = tonumber(maximum)
-        if not collected or not capacity or capacity <= 0 then
-          return
-        end
-        if collected >= capacity then
-          Farm.BagFull = true
-          Farm:StopFarming()
-          Farm:ResetCharacterForFullBag()
-        end
-      end))
-    end
-    for _, eventName in ipairs({ "RoundStart", "CoinsStarted", "RoundEndFade" }) do
-      local event = gameplay:FindFirstChild(eventName)
-      if event and event:IsA("RemoteEvent") then
-        local isRoundEnd = eventName == "RoundEndFade"
-        Runtime:Track(event.OnClientEvent:Connect(function()
-          Farm:ResetBagState()
-          Farm.PassedCoins = setmetatable({}, { __mode = "k" })
-          Farm.PassedContainer = nil
-          if isRoundEnd then
-            Farm:StopFarming()
-          end
-        end))
+    standUp()
+    setInvisicam(false)
+    if restoreActivationPosition == true and activationCharacter and activationCFrame and Player.Character == activationCharacter then
+      local humanoid = activationCharacter:FindFirstChildOfClass("Humanoid")
+      local root = activationCharacter:FindFirstChild("HumanoidRootPart")
+      if humanoid and humanoid.Health > 0 and root and root:IsA("BasePart") then
+        pcall(function()
+          root.CFrame = activationCFrame
+          root.AssemblyLinearVelocity = Vector3.zero
+          root.AssemblyAngularVelocity = Vector3.zero
+        end)
       end
     end
+    activationCharacter, activationCFrame = nil, nil
   end
-  bindFarmRoundEvents()
   Runtime:OnShutdown(function() Farm:Stop(false) end)
   return Farm
 end

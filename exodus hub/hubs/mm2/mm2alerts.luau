@@ -2,151 +2,124 @@
 -- @modules mm2alerts
 -- [[ alerts ]]
 
--- code
-
 local function create(API)
-  local Player = API.Player
-  local Services = API.Roblox
-  local Runtime = API.Runtime
-  local MatchService = API.Services.Match
-  local Alerts = {
-    RoleAndMurdererEnabled = true,
-    GunDroppedEnabled = true,
-    Running = false,
-    Thread = nil,
-    Connections = {},
-    ActiveMap = nil,
-    LastRoleSignature = nil,
-    SeenGuns = setmetatable({}, { __mode = "k" }),
-  }
+  local Player, Services, Runtime = API.Player, API.Roblox, API.Runtime
+  local Match, Drops = API.Services.Match, API.Services.Drops
+  local Alerts = { RoleAndMurdererEnabled = true, GunDroppedEnabled = true, Running = false, Generation = 0, SeenGuns = setmetatable({}, { __mode = "k" }) }
 
-  local function notify(title, content) API.Notify(title, content) end
-  local function isAlive(target, profile)
-    if not target or type(profile) ~= "table" or profile.Dead == true or profile.Killed == true or target:GetAttribute("Alive") == false then
-      return false
-    end
-    local character = target.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    return character ~= nil and humanoid ~= nil and humanoid.Health > 0 and character:IsDescendantOf(Services.Workspace)
-  end
-  function Alerts:RefreshRoles()
-    if not self.RoleAndMurdererEnabled then
+  local function refreshRoles()
+    if not Alerts.RoleAndMurdererEnabled then
       return
     end
-    local inRound, map = MatchService:GetRoundContext()
+    local inRound, map = Match:GetRoundContext()
     if not inRound or not map then
-      self.ActiveMap = nil
-      self.LastRoleSignature = nil
+      Alerts.ActiveMap, Alerts.LastSignature = nil, nil
       return
     end
-    if self.ActiveMap ~= map then
-      self.ActiveMap = map
-      self.LastRoleSignature = nil
+    if Alerts.ActiveMap ~= map then
+      Alerts.ActiveMap, Alerts.LastSignature = map, nil
     end
-    local data = MatchService:GetPlayerData()
-    local localProfile = data and data[Player.Name]
-    if type(localProfile) ~= "table" or type(localProfile.Role) ~= "string" or localProfile.Role == "" or not isAlive(Player, localProfile) then
+    local data = Match:GetPlayerData()
+    local mine = data and data[Player.Name]
+    if type(mine) ~= "table" or type(mine.Role) ~= "string" or mine.Role == "" or not Match:IsAlive(Player, mine) then
       return
     end
-    local murdererName = localProfile.Role == "Murderer" and (Player.DisplayName or Player.Name) or nil
+    local murdererName = mine.Role == "Murderer" and (Player.DisplayName or Player.Name) or nil
     if not murdererName then
-      for playerName, profile in pairs(data) do
-        if playerName ~= Player.Name and type(profile) == "table" and profile.Role == "Murderer" then
-          local target = Services.Players:FindFirstChild(playerName)
-          if isAlive(target, profile) then
-            murdererName = target.DisplayName or target.Name
-            break
-          end
+      for name, profile in pairs(data) do
+        local target = name ~= Player.Name and type(profile) == "table" and profile.Role == "Murderer" and Services.Players:FindFirstChild(name)
+        if target and Match:IsAlive(target, profile) then
+          murdererName = target.DisplayName or target.Name
+          break
         end
       end
     end
     if not murdererName then
       return
     end
-    local signature = tostring(localProfile.Role) .. "|" .. murdererName
-    if signature == self.LastRoleSignature then
+    local signature = mine.Role .. "|" .. murdererName
+    if signature == Alerts.LastSignature then
       return
     end
-    self.LastRoleSignature = signature
+    Alerts.LastSignature = signature
     API.Notify("Papéis da rodada", {
       { text = "Seu cargo: " },
-      { text = localProfile.Role, color = localProfile.Role == "Murderer" and Color3.fromRGB(255, 65, 65) or Color3.fromRGB(70, 155, 255) },
+      { text = mine.Role, color = mine.Role == "Murderer" and Color3.fromRGB(255, 65, 65) or Color3.fromRGB(70, 155, 255) },
       { text = " · Assassino: " },
       { text = murdererName, color = Color3.fromRGB(255, 65, 65) },
     }, { duration = 5, color = Color3.fromRGB(255, 65, 65), id = "mm2.roles" })
   end
-  function Alerts:OnGunDropped(instance)
-    if not self.GunDroppedEnabled or self.SeenGuns[instance] then
+
+  local function onGunDropped(gun)
+    if not Alerts.GunDroppedEnabled or Alerts.SeenGuns[gun] then
       return
     end
-    self.SeenGuns[instance] = true
+    Alerts.SeenGuns[gun] = true
     task.delay(0.15, function()
-      if not self.Running or not self.GunDroppedEnabled or not instance or not instance.Parent or not instance:IsDescendantOf(Services.Workspace) then
+      if not Alerts.Running or not Alerts.GunDroppedEnabled or not gun.Parent or not gun:IsDescendantOf(Services.Workspace) then
         return
       end
-      local inRound, map = MatchService:GetRoundContext()
+      local inRound, map = Match:GetRoundContext()
       if inRound and map then
-        notify("Arma caiu", "Uma arma foi derrubada no mapa.")
+        API.Notify("Arma caiu", "Uma arma foi derrubada no mapa.")
       end
     end)
   end
+
   function Alerts:Start()
     if self.Running or Runtime.ShuttingDown then
       return
     end
     self.Running = true
+    self.Generation += 1
+    local generation = self.Generation
     table.clear(self.SeenGuns)
-    for _, gun in ipairs(API.Services.Drops:GetAll()) do
+    for _, gun in ipairs(Drops:GetAll()) do
       self.SeenGuns[gun] = true
     end
-    self.Connections.GunAdded = Runtime:Track(API.Services.Drops:ObserveAdded(function(instance) self:OnGunDropped(instance) end))
-    local thread
-    thread = task.spawn(function()
-      while self.Running and not Runtime.ShuttingDown do
-        local ok, errorMessage = pcall(function() self:RefreshRoles() end)
+    self.GunConnection = Runtime:Track(Drops:ObserveAdded(onGunDropped))
+    self.Thread = Runtime:TrackTask(task.spawn(function()
+      while self.Running and generation == self.Generation and not Runtime.ShuttingDown do
+        local ok, message = pcall(refreshRoles)
         if not ok then
-          warn("[Exodus MM2] Avisos recuperando após erro: " .. tostring(errorMessage))
+          warn("[Exodus MM2] Avisos recuperando após erro: " .. tostring(message))
         end
         task.wait(1)
       end
-      if self.Thread == thread then
-        self.Thread = nil
-      end
-    end)
-    self.Thread = Runtime:TrackTask(thread)
+    end))
   end
+
   function Alerts:Stop()
     self.Running = false
-    local thread = self.Thread
-    self.Thread = nil
-    if thread then
-      pcall(task.cancel, thread)
+    self.Generation += 1
+    if self.Thread then
+      pcall(task.cancel, self.Thread)
+      self.Thread = nil
     end
-    for key, connection in pairs(self.Connections) do
-      if connection then
-        pcall(function() connection:Disconnect() end)
-      end
-      self.Connections[key] = nil
+    if self.GunConnection then
+      pcall(function() self.GunConnection:Disconnect() end)
+      self.GunConnection = nil
     end
-    self.ActiveMap = nil
-    self.LastRoleSignature = nil
+    self.ActiveMap, self.LastSignature = nil, nil
   end
+
+  local function sync()
+    if Alerts.RoleAndMurdererEnabled or Alerts.GunDroppedEnabled then
+      Alerts:Start()
+    else
+      Alerts:Stop()
+    end
+  end
+
   function Alerts:SetRoleAndMurdererEnabled(enabled)
     self.RoleAndMurdererEnabled = enabled == true
-    if self.RoleAndMurdererEnabled or self.GunDroppedEnabled then
-      self:Start()
-    else
-      self:Stop()
-    end
+    sync()
   end
   function Alerts:SetGunDroppedEnabled(enabled)
     self.GunDroppedEnabled = enabled == true
-    if self.RoleAndMurdererEnabled or self.GunDroppedEnabled then
-      self:Start()
-    else
-      self:Stop()
-    end
+    sync()
   end
+
   Runtime:OnShutdown(function() Alerts:Stop() end)
   return Alerts
 end

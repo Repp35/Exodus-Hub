@@ -3,34 +3,62 @@
 -- [[ shared MM2 round state ]]
 local function create(API)
   local services, player, runtime = API.Roblox, API.Player, API.Runtime
-  local Match = { Data = nil, DataAt = 0, NextPoll = 0, Polling = false, Generation = 0, RoundEnded = false }
-  local request, requestTimer
+  local Match = { Data = nil, DataAt = 0, DataMap = nil, RoundEnded = false }
+  local cachedMap, endedMap = nil, nil
+  local polling, attempt, nextAttempt = false, nil, 0
+  local remoteCache = {}
+
   local function gameplay()
     local remotes = services.ReplicatedStorage:FindFirstChild("Remotes")
     return remotes and remotes:FindFirstChild("Gameplay")
   end
-  local function findRoundMap()
-    for _, map in ipairs(services.Workspace:GetChildren()) do
-      if map:IsA("Model") and (map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer")) then
-        return map
-      end
-    end
-    return nil
-  end
+
   function Match:GetRemote(names, class)
     local folder = gameplay()
     for _, name in ipairs(names) do
-      local remote = folder and folder:FindFirstChild(name)
-      if remote and remote:IsA(class) then
-        return remote
+      local cached = remoteCache[name]
+      if cached and cached.Parent and cached:IsA(class) then
+        return cached
       end
-      remote = services.ReplicatedStorage:FindFirstChild(name, true)
+      local remote = folder and folder:FindFirstChild(name)
+      if not (remote and remote:IsA(class)) then
+        remote = services.ReplicatedStorage:FindFirstChild(name, true)
+      end
       if remote and remote:IsA(class) then
+        remoteCache[name] = remote
         return remote
       end
     end
     return nil
   end
+
+  local function isRoundMap(map) return map ~= nil and map:IsA("Model") and (map:GetAttribute("MapID") ~= nil or map:FindFirstChild("CoinContainer") ~= nil) end
+
+  local function roundMap()
+    if cachedMap and cachedMap.Parent == services.Workspace and isRoundMap(cachedMap) then
+      return cachedMap
+    end
+    cachedMap = nil
+    for _, child in ipairs(services.Workspace:GetChildren()) do
+      if isRoundMap(child) then
+        cachedMap = child
+        break
+      end
+    end
+    return cachedMap
+  end
+
+  runtime:Track(services.Workspace.ChildAdded:Connect(function(child)
+    if isRoundMap(child) then
+      cachedMap = child
+    end
+  end))
+  runtime:Track(services.Workspace.ChildRemoved:Connect(function(child)
+    if child == cachedMap then
+      cachedMap = nil
+    end
+  end))
+
   local function normalize(data)
     if type(data) ~= "table" then
       return nil
@@ -52,82 +80,75 @@ local function create(API)
     end
     return profiles
   end
+
   function Match:Invalidate(ended, preserveData)
-    self.Generation += 1
-    self.NextPoll, self.Polling = 0, false
+    attempt, polling, nextAttempt = nil, false, 0
     if not preserveData then
       self.Data, self.DataAt, self.DataMap = nil, 0, nil
     end
     if ended ~= nil then
       self.RoundEnded = ended
-      self.EndedMap = ended and findRoundMap() or nil
-    end
-    if request then
-      pcall(task.cancel, request)
-      request = nil
-    end
-    if requestTimer then
-      pcall(task.cancel, requestTimer)
-      requestTimer = nil
+      endedMap = ended and roundMap() or nil
     end
   end
+
   function Match:GetRoundContext()
-    local map = findRoundMap()
+    local map = roundMap()
     if self.RoundEnded then
-      if not map or map == self.EndedMap then
+      if not map or map == endedMap then
         return false
       end
       self:Invalidate(false)
     end
-    if map then
-      local container = map:FindFirstChild("CoinContainer")
-      if container and not (container:IsA("Folder") or container:IsA("Model")) then
-        container = nil
-      end
-      return true, map, container
+    if not map then
+      return false
     end
-    return false
+    local container = map:FindFirstChild("CoinContainer")
+    if container and not (container:IsA("Folder") or container:IsA("Model")) then
+      container = nil
+    end
+    return true, map, container
   end
+
   function Match:Poll()
     local now = os.clock()
-    if self.Polling or now < self.NextPoll or runtime.ShuttingDown or self.RoundEnded then
+    if polling or runtime.ShuttingDown or self.RoundEnded or now < nextAttempt then
       return
     end
-    self.NextPoll = now + (self.Data and 2 or 0.75)
+    if self.Data and now - self.DataAt < 5 then
+      return
+    end
     local remote = self:GetRemote({ "GetCurrentPlayerData", "GetPlayerData" }, "RemoteFunction")
     if not remote then
+      nextAttempt = now + 1
       return
     end
-    self.Polling = true
-    local generation = self.Generation
+    polling = true
+    nextAttempt = now + 1
+    local token = {}
+    attempt = token
     local _, requestedMap = self:GetRoundContext()
-    request = runtime:TrackTask(task.spawn(function()
+    runtime:TrackTask(task.spawn(function()
       local ok, data = pcall(function() return remote:InvokeServer() end)
-      if self.Generation ~= generation or runtime.ShuttingDown then
+      if attempt ~= token then
+        return
+      end
+      attempt, polling = nil, false
+      if runtime.ShuttingDown or not ok or type(data) ~= "table" then
         return
       end
       local _, currentMap = self:GetRoundContext()
-      if currentMap ~= requestedMap then
-        self.NextPoll = 0
-      elseif ok and type(data) == "table" then
-        self.Data, self.DataAt = normalize(data), os.clock()
-        self.DataMap = currentMap
-      end
-      self.Polling = false
-      if requestTimer then
-        pcall(task.cancel, requestTimer)
-        requestTimer = nil
+      if currentMap == requestedMap then
+        self.Data, self.DataAt, self.DataMap = normalize(data), os.clock(), currentMap
       end
     end))
-    if self.Polling then
-      requestTimer = runtime:TrackTask(task.delay(4, function()
-        requestTimer = nil
-        if self.Generation == generation and self.Polling then
-          self:Invalidate(nil, true)
-        end
-      end))
-    end
+    runtime:TrackTask(task.delay(4, function()
+      if attempt == token then
+        attempt, polling = nil, false
+      end
+    end))
   end
+
   function Match:GetPlayerData()
     local _, map = self:GetRoundContext()
     if self.DataMap and self.DataMap ~= map then
@@ -139,55 +160,120 @@ local function create(API)
     end
     return self.Data
   end
-  function Match:IsAlive(target, profile)
-    if not target or target:GetAttribute("Alive") == false or type(profile) ~= "table" or profile.Dead == true or profile.Killed == true then
-      return false
+
+  function Match:AliveCharacter(target, profile)
+    if not target or target:GetAttribute("Alive") == false then
+      return nil
+    end
+    if profile ~= nil and (type(profile) ~= "table" or profile.Dead == true or profile.Killed == true) then
+      return nil
     end
     local character = target.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    return character ~= nil and character:IsDescendantOf(services.Workspace) and humanoid ~= nil and humanoid.Health > 0
+    if not character or not character:IsDescendantOf(services.Workspace) then
+      return nil
+    end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if not humanoid or humanoid.Health <= 0 or not root then
+      return nil
+    end
+    return character, humanoid, root
   end
+
+  function Match:IsAlive(target, profile) return type(profile) == "table" and self:AliveCharacter(target, profile) ~= nil end
+
   function Match:GetLocalRole()
     local data = self:GetPlayerData()
     local mine = data and data[player.Name]
     return type(mine) == "table" and mine.Role or nil
   end
-  function Match:FindWeapon(target, kind)
-    local tag = "Weapon_" .. kind
-    local function find(container)
-      if not container then
-        return nil
-      end
-      local named = container:FindFirstChild(kind)
-      if named and named:IsA("Tool") then
-        return named
-      end
-      for _, item in ipairs(container:GetChildren()) do
-        if item:IsA("Tool") and item:HasTag(tag) then
-          return item
-        end
-      end
+
+  local function findWeaponIn(container, kind)
+    if not container then
       return nil
     end
-    local equipped = find(target and target.Character)
-    if equipped then
-      return equipped
+    local named = container:FindFirstChild(kind)
+    if named and named:IsA("Tool") then
+      return named
     end
-    return find(target and target:FindFirstChildOfClass("Backpack"))
+    local tag = "Weapon_" .. kind
+    for _, item in ipairs(container:GetChildren()) do
+      if item:IsA("Tool") and item:HasTag(tag) then
+        return item
+      end
+    end
+    return nil
   end
+
+  function Match:EquippedWeapon(target, kind) return findWeaponIn(target and target.Character, kind) end
+
+  function Match:FindWeapon(target, kind) return self:EquippedWeapon(target, kind) or findWeaponIn(target and target:FindFirstChildOfClass("Backpack"), kind) end
+
   function Match:GetContext()
     local active, _, container = self:GetRoundContext()
+    if not active then
+      return false
+    end
     local data = self:GetPlayerData()
-    if not active or not self:IsAlive(player, data and data[player.Name]) then
+    local profile = data and data[player.Name]
+    if type(profile) ~= "table" then
       return false
     end
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if not root then
+    local character, humanoid, root = self:AliveCharacter(player, profile)
+    if not character then
       return false
     end
-    return true, character, character:FindFirstChildOfClass("Humanoid"), root, container
+    return true, character, humanoid, root, container
   end
+
+  local passthrough, passthroughAt = nil, 0
+  local function passthroughList()
+    local now = os.clock()
+    if not passthrough or now - passthroughAt > 2 then
+      passthrough = services.CollectionService:GetTagged("WeaponPassthrough")
+      passthroughAt = now
+    end
+    return passthrough
+  end
+
+  function Match:ClearRay(origin, part, ignoreList)
+    if not part or not part.Parent then
+      return false
+    end
+    local ignore = {}
+    for _, item in ipairs(passthroughList()) do
+      ignore[#ignore + 1] = item
+    end
+    if ignoreList then
+      for _, item in ipairs(ignoreList) do
+        ignore[#ignore + 1] = item
+      end
+    end
+    local model = part:FindFirstAncestorOfClass("Model")
+    if model and not services.Players:GetPlayerFromCharacter(model) then
+      model = nil
+    end
+    local direction = part.Position - origin
+    for _ = 1, 8 do
+      local params = RaycastParams.new()
+      params.FilterType = Enum.RaycastFilterType.Exclude
+      params.FilterDescendantsInstances = ignore
+      local hit = services.Workspace:Raycast(origin, direction, params)
+      if not hit then
+        return true
+      end
+      local instance = hit.Instance
+      if instance == part or instance:IsDescendantOf(part) or (model and instance:IsDescendantOf(model)) then
+        return true
+      end
+      if instance.Transparency < 0.9 then
+        return false
+      end
+      ignore[#ignore + 1] = instance
+    end
+    return false
+  end
+
   local events = {}
   local function bind(name, callback)
     local event = Match:GetRemote({ name }, "RemoteEvent")
@@ -203,36 +289,26 @@ local function create(API)
       events[name] = { remote = event, connection = runtime:Track(event.OnClientEvent:Connect(callback)) }
     end
   end
+
   runtime:TrackTask(task.spawn(function()
     while not runtime.ShuttingDown do
       Match:Poll()
       bind("RoundEndFade", function() Match:Invalidate(true) end)
       bind("RoundStart", function()
         local _, map = Match:GetRoundContext()
-        -- Roles can arrive before RoundStart. Keep the snapshot for this map.
         local preserve = not Match.RoundEnded and map ~= nil and Match.DataMap == map
         Match:Invalidate(false, preserve)
       end)
-      bind("PlayerDataChanged", function(patch)
+      bind("PlayerDataChanged", function(snapshot)
         if Match.RoundEnded then
           return
         end
-        local data = normalize(patch)
+        local data = normalize(snapshot)
         if not data then
           return
         end
-        -- CurrentRoundClient publishes a complete snapshot, not a delta.
-        if not Match:GetRemote({ "GetCurrentPlayerData" }, "RemoteFunction") then
-          local merged = table.clone(Match.Data or {})
-          for name, profile in pairs(data) do
-            merged[name] = profile
-          end
-          data = merged
-        end
-        -- A pushed snapshot supersedes any older, still-yielding poll.
-        Match:Invalidate()
+        attempt, polling = nil, false
         Match.Data, Match.DataAt = data, os.clock()
-        Match.NextPoll = Match.DataAt + 2
         local _, map = Match:GetRoundContext()
         Match.DataMap = map
       end)
