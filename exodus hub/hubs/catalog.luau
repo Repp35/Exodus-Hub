@@ -7,6 +7,7 @@ return {
   {
     id = "blitz-ball",
     title = "Blitz Ball",
+    placeIds = { 110749104221136 },
     version = "1.0.0",
     fingerprint = {
       all = {
@@ -23,8 +24,8 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Blitz Ball carregado.",
     modules = {
-      { name = "blitzcombat", path = "hubs/ball/blitz-ball/blitz_combat.luau", hash = "7cfa5720f053040ad0519c39b4333ad1bb2f670498349ee5129da2e07538bd78" },
-      { name = "gameruntime", path = "hubs/ball/blitz-ball/game_runtime.luau", hash = "ceb10b57d1e03a186630767320814b914bdeedd54c38b9a3a8c0ccab476b6815" },
+      { name = "blitzcombat", path = "hubs/ball/blitz-ball/blitz_combat.luau", hash = "29f35de5b2ebcd88bade1440e240fa0c3e15632fa97a7262dff223c18dadeb24" },
+      { name = "gameruntime", path = "hubs/ball/blitz-ball/game_runtime.luau", hash = "2d2764bca4360e2b0e81a197dc57beef9d02dda23f1eabf94047c7b937d195a2" },
       { name = "gameui", path = "hubs/ball/blitz-ball/game_ui.luau", hash = "f5a9765220827e31341cf05cafa48997e7599b5e4a527c1e011d60ef0d359099" },
     },
   },
