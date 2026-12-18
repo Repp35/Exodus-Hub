@@ -208,6 +208,73 @@ function Ability.createStateIndicator(button)
   handle.setState(false)
   return handle
 end
+
+-- Edits the original game control in place; never clones or replaces its input handlers.
+function Ability.editButton(button)
+  assert(button and button:IsA("GuiButton"), "GuiButton required")
+  local scope = lifetime.scope()
+  local wasColor, wasTransparency = button.BackgroundColor3, button.BackgroundTransparency
+  local imageButton = button:IsA("ImageButton") and button or nil
+  local wasImageColor = imageButton and imageButton.ImageColor3
+  local caption = button:FindFirstChild("AbilityName", true)
+  if not (caption and caption:IsA("TextLabel")) then
+    caption = nil
+  end
+  local existing = caption ~= nil
+  if not caption then
+    caption = Instance.new("TextLabel")
+    caption.Name = "ExodusDynamicParry"
+    caption.BackgroundTransparency = 1
+    caption.AnchorPoint = Vector2.new(0.5, 0.5)
+    caption.Position = UDim2.fromScale(0.5, 0.5)
+    caption.Size = UDim2.fromScale(0.8, 0.58)
+    caption.Font = Enum.Font.GothamBold
+    caption.TextScaled = true
+    caption.TextWrapped = true
+    caption.TextStrokeTransparency = 0.45
+    caption.Active = false
+    caption.ZIndex = button.ZIndex + 2
+    caption.Parent = button
+    scope.add(caption)
+  end
+  local oldText, oldTextColor, oldVisible = caption.Text, caption.TextColor3, caption.Visible
+  local destroyed = false
+  local handle = {}
+  function handle.setState(active)
+    if destroyed or not scope.alive or not button.Parent then
+      return
+    end
+    local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
+    button.BackgroundColor3 = color
+    button.BackgroundTransparency = math.min(wasTransparency, 0.3)
+    if imageButton then
+      imageButton.ImageColor3 = color
+    end
+    caption.Text = active and "DYNAMIC\nON" or "DYNAMIC\nOFF"
+    caption.TextColor3 = Color3.new(1, 1, 1)
+    caption.Visible = true
+  end
+  scope.add(function()
+    destroyed = true
+    if button.Parent then
+      button.BackgroundColor3 = wasColor
+      button.BackgroundTransparency = wasTransparency
+      if imageButton then
+        imageButton.ImageColor3 = wasImageColor
+      end
+    end
+    if existing and caption.Parent then
+      caption.Text, caption.TextColor3, caption.Visible = oldText, oldTextColor, oldVisible
+    end
+  end)
+  function handle.destroy() scope.destroy() end
+  scope.connect(button.Destroying, function()
+    scope.destroy()
+  end)
+  handle.setState(false)
+  return handle
+end
+
 function Ability.reveal(ability)
   local frame = ability and ability.Interface and ability.Interface.MobileUIAbilityFrame
   if frame and frame.Parent then
@@ -215,8 +282,8 @@ function Ability.reveal(ability)
   end
 end
 Ability.__contract = {
-  access = { methods = { create = "ui.use", reveal = "ui.use", createStateIndicator = "ui.use" } },
-  provides = { "setup", "create", "reveal", "createStateIndicator" },
+  access = { methods = { create = "ui.use", reveal = "ui.use", createStateIndicator = "ui.use", editButton = "ui.use" } },
+  provides = { "setup", "create", "reveal", "createStateIndicator", "editButton" },
   requires = { Lifetime = "lifetime" },
   requiresMethods = { Lifetime = { "scope" } },
 }

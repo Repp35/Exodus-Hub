@@ -153,16 +153,6 @@ GameUI.definition = {
                 { value = "Auto", label = "Auto", readOnly = true },
               },
             },
-            {
-              kind = "dropdown",
-              title = "Click Method",
-              key = "BlitzClickMethod",
-              options = {
-                { value = "Standard", label = "Standard" },
-                { value = "Key", label = "Key input" },
-                { value = "Mouse", label = "Mouse click" },
-              },
-            },
           },
         },
         {
@@ -258,7 +248,7 @@ GameUI.definition = {
         {
           title = "Clash Indicators",
           components = {
-            { kind = "toggle", title = "AP CPS and maximum", key = "BlitzAPInfoVisible" },
+            { kind = "toggle", title = "AP Max CPS", key = "BlitzAPInfoVisible" },
             { kind = "toggle", title = "Spam CPS", key = "BlitzSpamInfoVisible" },
             { kind = "toggle", title = "Ball and clash", key = "BlitzBallInfoVisible" },
             { kind = "toggle", title = "Clash Distance", key = "BlitzClashDistanceVisible", shortcutKey = "BlitzDistanceKeybind" },
@@ -294,7 +284,6 @@ GameUI.__config = {
     BlitzCPS = "rate",
     BlitzCPF = "rate",
     BlitzMS = "rate",
-    BlitzClickMethod = "text",
     BlitzAPInfoVisible = "boolean",
     BlitzSpamInfoVisible = "boolean",
     BlitzBallInfoVisible = "boolean",
@@ -338,7 +327,6 @@ GameUI.__config = {
     BlitzCPS = 40,
     BlitzCPF = 1,
     BlitzMS = 25,
-    BlitzClickMethod = "Standard",
     BlitzAPInfoVisible = false,
     BlitzSpamInfoVisible = false,
     BlitzBallInfoVisible = false,
@@ -358,7 +346,6 @@ GameUI.__config = {
     BlitzDynamicMode = { choices = { "Toggle", "Hold" } },
     BlitzManualMode = { choices = { "Toggle", "Hold" } },
     BlitzSpamRateMode = { choices = { "Auto", "CPS", "CPF", "MS" } },
-    BlitzClickMethod = { choices = { "Standard", "Key", "Mouse" } },
     BlitzCPS = { max = 1000 },
     BlitzCPF = { max = 100 },
     BlitzMS = { max = 10000 },
@@ -384,7 +371,6 @@ GameUI.translations = {
     ["Main"] = "Combate",
     ["Mini Clash UI"] = "Mini UI do Auto Spam",
     ["Mini Parry UI"] = "Mini UI do Parry",
-    ["Mouse click"] = "Clique do mouse",
     ["PC / Controller Button"] = "Tecla / botão do controle",
     ["Settings"] = "Informações",
     ["Spam"] = "Configurações do spam",

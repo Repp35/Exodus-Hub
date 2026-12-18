@@ -13,7 +13,7 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     if state ~= lastDisplay then
       lastDisplay = state
       for _, entry in pairs(buttons) do
-        entry.indicator.setState(state)
+        entry.view.setState(state)
       end
     end
   end
@@ -104,15 +104,15 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
         found[button] = true
         if not buttons[button] then
           local child = scope.child()
-          local indicator = nativeUI.createStateIndicator(button)
-          child.add(indicator, indicator.destroy)
+          local view = nativeUI.editButton(button)
+          child.add(view, view.destroy)
           child.connect(button.InputBegan, function(event)
             if event.UserInputType == Enum.UserInputType.Touch or event.UserInputType == Enum.UserInputType.MouseButton1 then
               begin(event, true)
             end
           end)
-          buttons[button] = { scope = child, indicator = indicator }
-          indicator.setState(active or held ~= nil)
+          buttons[button] = { scope = child, view = view }
+          view.setState(active or held ~= nil)
         end
       end
     end

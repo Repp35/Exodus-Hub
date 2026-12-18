@@ -2,10 +2,12 @@
 -- AP Lab ALT combat engine (Repp35/random-), adapted for Exodus configuration and lifetime.
 local Combat = {}
 local utils, scope, inputModule, prediction, native, rate, dynamicModule, statsModule, inputMode, nativeUI
+local apModule, autoSpamModule, remotesModule
 local stats, status = nil, {}
 
 local function watch(lifetime, player)
-  local T, Flight, Rules, AbilityFlight, Preferences, Motion, Control = native.load()
+  local T, Flight, Rules, AbilityFlight, Preferences = native.load()
+  local Motion, Control = remotesModule.load()
   if not lifetime.alive then
     return
   end
@@ -28,18 +30,15 @@ local function watch(lifetime, player)
     settings.cps = utils.getConfigValue("BlitzCPS")
     settings.cpf = utils.getConfigValue("BlitzCPF")
     settings.ms = utils.getConfigValue("BlitzMS")
-    settings.method = utils.getConfigValue("BlitzClickMethod")
     settings.duelPanel = utils.getConfigValue("BlitzManualUIOnDuel") == true
     settings.distanceInfo = utils.getConfigValue("BlitzClashDistanceVisible") == true
   end
   readSettings()
-  local snapshot, attempted
-  local armUntil, nextReady = 0, 0
+  local snapshot
   local input = inputModule.create(player, Preferences, T)
   local dynamic = dynamicModule.create(lifetime, utils, player, input, inputMode, nativeUI)
   local frameDuration = 1 / 60
   local stepBusy = false
-  local ping, pingAt, jitter = 0, 0, 0
   local function now() return workspace:GetServerTimeNow() end
   local function root(id)
     local character
@@ -58,7 +57,8 @@ local function watch(lifetime, player)
   end
   local function finite(x) return type(x) == "number" and x == x and math.abs(x) < math.huge end
   local function valid(s) return type(s) == "table" and finite(s.r) and finite(s.l) and finite(s.t) end
-  local function legKey(s) return tostring(s.r) .. ":" .. tostring(s.l) .. ":" .. tostring(s.recovery) end
+  local ap = apModule.create(player, uid, T, input, prediction.create(T, Flight, Rules, AbilityFlight, root, uid))
+  local autoSpam = autoSpamModule.create(status)
   local function accept(s)
     if not valid(s) then
       return false
@@ -70,16 +70,7 @@ local function watch(lifetime, player)
     if old and s.r == old.r and s.l == old.l and s.t == old.t and s.recovery == old.recovery and s.target == old.target and s.active == old.active then
       return false
     end
-    if old and s.r ~= old.r then
-      attempted, armUntil, nextReady = nil, 0, 0
-      input.resetPress()
-    elseif old and (s.l ~= old.l or s.recovery ~= old.recovery or s.target ~= old.target) then
-      attempted, armUntil = nil, 0
-      nextReady = finite(s.targetReady) and s.targetReady or 0
-    end
-    if not s.active then
-      attempted, armUntil, nextReady = nil, 0, 0
-    end
+    ap.onSnapshot(old, s)
     snapshot = s
     stats.snapshot(s, uid)
     status.observedAt = s.t
@@ -113,10 +104,8 @@ local function watch(lifetime, player)
   end
   lifetime.add(utils.observeConfig(readSettings))
   local function inClash(s) return finite(s.clash) and s.clash > 0 and (s.target == uid or s.other == uid) end
-  -- One prediction per decision, native flight/curve/capture rules, no visual ball polling.
-  local predict = prediction.create(T, Flight, Rules, AbilityFlight, root, uid)
-  local function press(t, gap, mode, method)
-    local sent, reason = input.press(t, gap, mode, method or settings.method)
+  local function press(t, gap, mode)
+    local sent, reason = input.press(t, gap, mode, "Standard")
     if sent then
       stats.record(mode)
     elseif mode == "Auto Spam" and reason ~= "rate limit" then
@@ -138,74 +127,22 @@ local function watch(lifetime, player)
     local gap = rate.gap(settings.rateMode, settings.cps, settings.cpf, settings.ms, T, clash, frameDuration)
     local inRoster = s and type(s.players) == "table" and table.find(s.players, uid) ~= nil
     local validRound = s and s.active and inRoster and t - s.t <= 0.45 and not (s.serveAt and t < s.serveAt)
-    local autoActive = validRound and not settings.Spam and not dynamicActive and settings.AutoSpam and clash and gap ~= math.huge or false
-    local reason = settings.Spam and "manual spam priority"
-      or not validRound and "waiting for an active round"
-      or dynamicActive and "dynamic parry priority"
-      or not settings.AutoSpam and "disabled"
-      or not clash and "not in clash"
-      or gap == math.huge and "rate disabled"
-      or "active"
-    if status.autoActive ~= autoActive then
-      if autoActive then
-        status.lastActivation = "clash"
-      elseif status.autoActive then
-        status.lastDeactivation = reason
-      end
-      status.autoActive = autoActive
-    end
-    status.autoGate = reason
-    if settings.Spam then
-      press(t, gap, "Spam")
+    autoSpam.update(settings, validRound, dynamicActive, clash, gap)
+    if autoSpam.manual(t, settings, gap, press) then
       return
     end
-    if not s or not s.active or not inRoster or t - s.t > 0.45 then
-      return
-    end
-    if s.serveAt and t < s.serveAt then
+    if not validRound then
       return
     end
     if dynamicActive then
-      -- Native dispatch prevents synthetic key input from retriggering the hold controller.
-      press(t, gap, "Dynamic", "Standard")
+      -- The native input path owns the press serial and client-side buffering.
+      press(t, gap, "Dynamic")
       return
     end
-    if settings.AutoSpam and clash then
-      press(t, gap, "Auto Spam")
+    if autoSpam.auto(t, settings, clash, gap, press) then
       return
     end
-    if not settings.AP or s.target ~= uid or s.clashTrailing == uid or not finite(s.s) then
-      return
-    end
-    local key = legKey(s)
-    if attempted == key and t < armUntil then
-      return
-    end
-    local parryGap = clash and 1 / 40 or T.InputMinGap
-    if t - input.lastPress() < parryGap then
-      return
-    end
-    local cooldown = clash and 0 or (player:GetAttribute("BlockCooldownEndsAt") or 0)
-    local ready = math.max(nextReady, s.targetReady or 0, cooldown, player:GetAttribute("BlockMissCooldownEndsAt") or 0)
-    if t + (clash and T.ClashInputBuffer or T.DeflectInputBuffer) < ready then
-      return
-    end
-    if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then
-      return
-    end
-    if t >= pingAt then
-      pingAt = t + 0.5
-      local ok, value = pcall(player.GetNetworkPing, player)
-      if ok and finite(value) then
-        jitter = jitter * 0.75 + math.abs(value - ping) * 0.25
-        ping = value
-      end
-    end
-    local dynamic = math.clamp(s.s / T.ClashMaxSpeed, 0, 1) * 0.09
-    local lead = math.clamp(ping * 2 + jitter * 2 + 3 * T.Step + dynamic, 0.065, 0.28)
-    if predict(s, me, t, lead) and press(t, parryGap, "AP") then
-      attempted, armUntil = key, math.max(t, ready) + T.DeflectDuration
-    end
+    ap.step(t, s, me, clash, press, settings.AP)
   end
   local lastErrorAt = -math.huge
   local function safeTick()
@@ -237,19 +174,7 @@ local function watch(lifetime, player)
       if not snapshot or c.r ~= snapshot.r or c.l ~= snapshot.l then
         return
       end
-      if finite(d) then
-        nextReady = math.max(nextReady, d)
-      end
-      if b == "Too early" or b == "Window missed" or b == "Too late" or b == "Cooldown" then
-        if not attempted or attempted == legKey(c) then
-          attempted, armUntil = nil, 0
-        end
-      elseif b == "Returned" then
-        -- A response for an older press must not clear a newer AP reservation.
-        if attempted and attempted ~= legKey(snapshot) then
-          attempted, armUntil = nil, 0
-        end
-      end
+      ap.onResult(b, c, d, snapshot)
     end
     safeTick()
   end)
@@ -260,7 +185,8 @@ local function watch(lifetime, player)
     end
   end
   lifetime.connect(player.CharacterAdded, function()
-    snapshot, attempted, armUntil, nextReady = nil, nil, 0, 0
+    snapshot = nil
+    ap.reset()
     stats.resetSnapshot()
     status.ballSpeed, status.clash, status.duel = nil, false, false
     input.resetPress()
@@ -293,6 +219,7 @@ function Combat.setup(deps)
   utils = deps.Utils
   inputModule, prediction, native = deps.BlitzInput, deps.BlitzPrediction, deps.BlitzNative
   rate, dynamicModule, statsModule, inputMode, nativeUI = deps.BlitzRate, deps.BlitzDynamic, deps.BlitzStats, deps.InputMode, deps.NativeUI
+  apModule, autoSpamModule, remotesModule = deps.BlitzAP, deps.BlitzAutoSpam, deps.BlitzRemotes
   stats, status = statsModule.create(), {}
   local player = utils.getLocalPlayer()
   local lifetime = deps.Lifetime.scope()
@@ -327,6 +254,9 @@ Combat.__contract = {
     Utils = "utils",
     Lifetime = "lifetime",
     BlitzInput = "blitzinput",
+    BlitzAP = "blitzap",
+    BlitzAutoSpam = "blitzautospam",
+    BlitzRemotes = "blitzremotes",
     BlitzPrediction = "blitzprediction",
     BlitzNative = "blitznative",
     BlitzRate = "blitzrate",
@@ -339,13 +269,16 @@ Combat.__contract = {
     Utils = { "getLocalPlayer", "getConfigValue", "observeConfig", "isActive", "setConfig", "recordError" },
     Lifetime = { "scope" },
     BlitzInput = { "create" },
+    BlitzAP = { "create" },
+    BlitzAutoSpam = { "create" },
+    BlitzRemotes = { "load" },
     BlitzPrediction = { "create" },
     BlitzNative = { "load" },
     BlitzRate = { "gap" },
     BlitzDynamic = { "create" },
     BlitzStats = { "create" },
     InputMode = { "isBlocked" },
-    NativeUI = { "createStateIndicator" },
+    NativeUI = { "editButton" },
   },
 }
 return Combat
