@@ -96,8 +96,14 @@ function BlitzInput.create(player, Preferences, T)
   end
   local function press(t, gap, _mode, method)
     local missReady = player:GetAttribute("BlockMissCooldownEndsAt") or 0
-    if t - lastPress + 1e-5 < gap or t + T.DeflectInputBuffer < missReady or UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then
-      return false
+    if t - lastPress + 1e-5 < gap then
+      return false, "rate limit"
+    end
+    if t + T.DeflectInputBuffer < missReady then
+      return false, "miss cooldown"
+    end
+    if UIS:GetFocusedTextBox() or player:GetAttribute("CapturingCombatKey") == true then
+      return false, "input capture"
     end
     local fn
     if method == "Key" then
@@ -108,7 +114,7 @@ function BlitzInput.create(player, Preferences, T)
       fn = resolveBackend(t)
     end
     if not fn then
-      return false
+      return false, "input method unavailable"
     end
     local ok, sent = pcall(fn)
     if not ok or not sent then
@@ -118,7 +124,7 @@ function BlitzInput.create(player, Preferences, T)
         end
         backend, backendAt = nil, t
       end
-      return false
+      return false, ok and "input method unavailable" or "input method failed"
     end
     lastPress = t
     return true
