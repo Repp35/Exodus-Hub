@@ -101,9 +101,9 @@ UIPage.definition = {
             description = "As configurações voltarão aos valores padrão. Deseja continuar?",
             actions = { { id = "cancel", label = "Cancelar" }, { id = "confirm", label = "Restaurar", primary = true } },
           },
-        }
+        },
       },
-    }
+    },
   },
 }
 function UIPage.setup() return true end

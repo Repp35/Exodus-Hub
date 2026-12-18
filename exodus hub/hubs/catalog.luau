@@ -28,19 +28,19 @@ return {
       {
         name = "blitzautospam",
         path = "hubs/ball/blitz-ball/combat/blitz_auto_spam.luau",
-        hash = "4136f543a4f7e8bb1522b3bcad05307227a67a24983753f409b4b02fdd6ba34f",
+        hash = "abeab7e48171d22699ca5e3ded19df7c473845689ff63141ad7f57d4cd3ad914",
       },
       {
         name = "blitzcombat",
         path = "hubs/ball/blitz-ball/combat/blitz_combat.luau",
-        hash = "445b1594a6e9e225d711a02abce8957caf578a09f4251ea528f741b058a36677",
+        hash = "efc236e4b1e0308c3ff2f5a21b98024c18ae0fd6de60a07c9637d26da09c7ffb",
       },
       {
         name = "blitzdynamic",
         path = "hubs/ball/blitz-ball/combat/blitz_dynamic.luau",
-        hash = "e44842ec42f9491feac319abf4d2ea2902f33380f04231b962e4b4d6a480b0df",
+        hash = "fc5f65dd8ea7229b5f48a11dc83bb3a2c25ce78cf3655e1feed1c635e64f6197",
       },
-      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "aee443e796d5fbfa66ca598a44ce3d420426afa78e5470ad6d68f28d18f05b21" },
+      { name = "blitzloop", path = "hubs/ball/blitz-ball/combat/blitz_loop.luau", hash = "767a745cbe3a3737cd50e272592ed4d0f83bbeaf4a34feedd5695f9e8f9226c8" },
       { name = "blitzrate", path = "hubs/ball/blitz-ball/combat/blitz_rate.luau", hash = "7ab88dd823b6cfa49767281ced296d1e447814992cffba8b93d6c25eb002aa04" },
       { name = "blitzstats", path = "hubs/ball/blitz-ball/combat/blitz_stats.luau", hash = "ea804397b661c99541ae429c83ab31ba092b1712e1a076ec79c10e6c37b5c355" },
       {
@@ -66,7 +66,7 @@ return {
       {
         name = "blitzmatch",
         path = "hubs/ball/blitz-ball/game/state/blitz_match.luau",
-        hash = "9285ae7755c7c408d05613c6a4f8f07ae16f3b91bdde13112193054f9b9f318f",
+        hash = "47194ed29df3db2c91558be3af4172dba221f7c6253cd65c0687466dc420ae3f",
       },
       {
         name = "blitzrespawn",
@@ -87,9 +87,9 @@ return {
       {
         name = "blitztelemetry",
         path = "hubs/ball/blitz-ball/presentation/blitz_telemetry.luau",
-        hash = "93f17ca08ec3dc7e538e67f8d797d128c84051201f2858816fee2b42206e8673",
+        hash = "2725a6c78e00162b6e3f6e326630c3c0f28ef1f061b8379f8a0db89caf528f09",
       },
-      { name = "gameui", path = "hubs/ball/blitz-ball/presentation/game_ui.luau", hash = "195f9fcd072ebad3d8960e59a209d38ea25ec440c2d7d37554300b83323f0295" },
+      { name = "gameui", path = "hubs/ball/blitz-ball/presentation/game_ui.luau", hash = "eb64435e46999d8cb886bee28d9231cc8a0b03564442ea8a7ca3ae467e682992" },
     },
   },
   {
@@ -239,7 +239,7 @@ return {
         path = "hubs/ball/phantom-ball/prediction/trajectory.luau",
         hash = "4686c7e93b752e0aea979e9fc328e6a7cf45d2bff49da815a512135606b8ca0a",
       },
-      { name = "gameui", path = "hubs/ball/phantom-ball/presentation/game_ui.luau", hash = "e8c377af9f760ba41d2b681d130451357dfd4f31a08ab7f4fcec5eed1eb6bf2f" },
+      { name = "gameui", path = "hubs/ball/phantom-ball/presentation/game_ui.luau", hash = "e54db4f7b273e006f9aaeb7f0a6d6f6d67b6394bcd8588b7c025aec6887662b9" },
       {
         name = "telemetry",
         path = "hubs/ball/phantom-ball/presentation/telemetry.luau",
@@ -279,7 +279,7 @@ return {
     notification = "Exodus Hub · Murder Mystery 2 / MMV carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/mm2/game_runtime.luau", hash = "ec199c76f4e9ecb8c371ffe339faf6a48e1c620219c97a13ab9df94b3a35afca" },
-      { name = "gameui", path = "hubs/mm2/game_ui.luau", hash = "6f9692ec8beb6e08bd2befc26f3375bdc57ed536f19d13708347d435713f6d1d" },
+      { name = "gameui", path = "hubs/mm2/game_ui.luau", hash = "cb844a86262c477627fb425ae32866e9c5e51b9ee303522df84994d0a45e24e4" },
       { name = "mm2alerts", path = "hubs/mm2/mm2alerts.luau", hash = "74b5902769cfe8cdd7f62fa705c999841e5b96ab065e166d56cda25302ed4e64" },
       { name = "mm2coin", path = "hubs/mm2/mm2coin.luau", hash = "e5e15da18dd9dd6c6cac7410307f545e19ae032e92576cf0527a4df1a0f3b59e" },
       { name = "mm2combat", path = "hubs/mm2/mm2combat.luau", hash = "ae17e5c69eb8c7dc57e3e0060f15b77ab4fc266cd7dadbe8e35c4bbf12c9069d" },
@@ -333,7 +333,7 @@ return {
       { name = "mcpunits", path = "hubs/pvp/mcpvp/game/mcp_units.luau", hash = "75eeebf07c1cd2a304832018c0da12cdbc2ca04fb2bfe25455513f336a4d18ba" },
       { name = "mcpworld", path = "hubs/pvp/mcpvp/game/mcp_world.luau", hash = "5ac2372bdf4ead4b60ccd7cd47475e9654bbbd09714bb85e6339561e09d9471c" },
       { name = "gameruntime", path = "hubs/pvp/mcpvp/game_runtime.luau", hash = "fecc0db7707f7df87512f5464ac1dc8a5afbb7b78781c4a3556aa8d78a2ecf1b" },
-      { name = "gameui", path = "hubs/pvp/mcpvp/game_ui.luau", hash = "fde3566fe74ff452ab93ba1bb863e5a904d28b0e346bf4632f54940143a9d288" },
+      { name = "gameui", path = "hubs/pvp/mcpvp/game_ui.luau", hash = "4b66d8542feffb7fa32b9c5e2510917245985eff0373ce91e3b54a4b121d3d78" },
       {
         name = "mcpattackclock",
         path = "hubs/pvp/mcpvp/input/mcp_attackclock.luau",

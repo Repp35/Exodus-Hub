@@ -194,9 +194,9 @@ GameUI.definition = {
             { kind = "dropdown", title = "Player", key = "MapTargetPlayer", choiceSource = "mm2Players", options = { "None" } },
             { kind = "button", title = "Teleport para o player", action = "mm2Player" },
             { kind = "button", title = "Andar até o player", action = "mm2Walk" },
-            { kind = "dropdown", title = "Mapa preferido para votar", key = "FavoriteMap", choiceSource = "mm2Maps", options = { "None" } }
+            { kind = "dropdown", title = "Mapa preferido para votar", key = "FavoriteMap", choiceSource = "mm2Maps", options = { "None" } },
           },
-        }
+        },
       },
     },
     {

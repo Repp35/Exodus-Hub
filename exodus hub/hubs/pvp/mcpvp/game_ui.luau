@@ -209,7 +209,7 @@ GameUI.definition = {
               title = "Fuga automática",
               key = "MCAutoEscape",
               description = "Usa pérola ou caminhada com pouca vida apenas se não houver nenhum totem.",
-            }
+            },
           },
         },
         {
@@ -247,7 +247,7 @@ GameUI.definition = {
               description = "Repõe itens na mesma posição da barra rápida.",
             },
           },
-        }
+        },
       },
     },
     {

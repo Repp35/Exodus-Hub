@@ -129,7 +129,7 @@ GameUI.definition = {
               options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
             },
             { kind = "toggle", title = "Dynamic Deactivation", key = "BlitzDynamicDeactivation", parentKey = "BlitzDynamicParry" },
-            { kind = "keybind", title = "PC / Controller Button", key = "BlitzDynamicKey", desktopOnly = true, parentKey = "BlitzDynamicParry" }
+            { kind = "keybind", title = "PC / Controller Button", key = "BlitzDynamicKey", desktopOnly = true, parentKey = "BlitzDynamicParry" },
           },
         },
         {
@@ -209,9 +209,9 @@ GameUI.definition = {
               key = "BlitzManualUIOnDuel",
               mobileOnly = true,
               parentAction = "manualSpam",
-            }
+            },
           },
-        }
+        },
       },
     },
     {
@@ -228,11 +228,11 @@ GameUI.definition = {
             { kind = "toggle", title = "Clash Distance", key = "BlitzClashDistanceVisible", shortcutKey = "BlitzDistanceKeybind" },
             { kind = "toggle", title = "Ball travel time", key = "BlitzTravelVisible", shortcutKey = "BlitzTravelKeybind" },
             { kind = "toggle", title = "AutoSpam Gates", key = "BlitzGateVisible", shortcutKey = "BlitzGateKeybind" },
-            { kind = "toggle", title = "Remover som da espada", key = "BlitzMuteSword" }
+            { kind = "toggle", title = "Remover som da espada", key = "BlitzMuteSword" },
           },
-        }
+        },
       },
-    }
+    },
   },
 }
 

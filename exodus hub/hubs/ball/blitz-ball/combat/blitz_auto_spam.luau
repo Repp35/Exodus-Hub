@@ -50,9 +50,7 @@ function Spam.create(status)
     status.autoGate = reason
     status.autoInputGate = nil
   end
-  function controller.isActive()
-    return status.autoActive == true
-  end
+  function controller.isActive() return status.autoActive == true end
   return controller
 end
 Spam.__contract = { provides = { "setup", "create" }, requires = {} }

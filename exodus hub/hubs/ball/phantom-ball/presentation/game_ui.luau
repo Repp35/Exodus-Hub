@@ -172,7 +172,7 @@ GameUI.definition = {
               parentKey = "DynamicParry",
             },
             { kind = "toggle", title = "Dynamic Deactivation", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
-            { kind = "keybind", title = "PC / Controller Button", key = "DynamicParryKey", desktopOnly = true, parentKey = "DynamicParry" }
+            { kind = "keybind", title = "PC / Controller Button", key = "DynamicParryKey", desktopOnly = true, parentKey = "DynamicParry" },
           },
         },
         {
@@ -267,9 +267,9 @@ GameUI.definition = {
               key = "ManualSpamUIOnDuel",
               parentAction = "manualSpam",
               mobileOnly = true,
-            }
+            },
           },
-        }
+        },
       },
     },
     {
@@ -314,9 +314,9 @@ GameUI.definition = {
               shortcutPriority = 0,
               shortcutKey = "Keybind",
               desktopOnly = true,
-            }
+            },
           },
-        }
+        },
       },
     },
     {
@@ -331,9 +331,9 @@ GameUI.definition = {
             { kind = "toggle", title = "Clash Distance", key = "ClashDistanceVisible", shortcutKey = "DistanceInfoKeybind" },
             { kind = "toggle", title = "Ball travel time", key = "ClashTravelTimeVisible", shortcutKey = "TravelInfoKeybind" },
             { kind = "toggle", title = "AutoSpam Gates", key = "ClashGateInfoVisible", shortcutKey = "GateInfoKeybind" },
-            { kind = "toggle", title = "AP Max CPS", key = "APMaxCpsVisible" }
+            { kind = "toggle", title = "AP Max CPS", key = "APMaxCpsVisible" },
           },
-        }
+        },
       },
     },
     {
@@ -348,11 +348,11 @@ GameUI.definition = {
             { kind = "toggle", title = "Sword", action = "spinSword", shortcutKey = "SwordKeybind" },
             { kind = "toggle", title = "Emote", action = "spinEmote", shortcutKey = "EmoteKeybind" },
             { kind = "toggle", title = "Explosion", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
-            { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" }
+            { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" },
           },
-        }
+        },
       },
-    }
+    },
   },
 }
 GameUI.__config = {

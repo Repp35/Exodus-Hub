@@ -16,9 +16,9 @@ UIPage.definition = {
         { kind = "readout", info = "game" },
         { kind = "readout", info = "server" },
         { kind = "readout", info = "versions" },
-        { kind = "readout", info = "developers" }
+        { kind = "readout", info = "developers" },
       },
-    }
+    },
   },
 }
 function UIPage.setup() return true end

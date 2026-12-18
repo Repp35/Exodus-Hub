@@ -187,9 +187,7 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
     held = nil
     stop("reset")
   end
-  function controller.status()
-    return { active = active, held = held ~= nil, gate = currentGate, lastStopReason = lastStopReason }
-  end
+  function controller.status() return { active = active, held = held ~= nil, gate = currentGate, lastStopReason = lastStopReason } end
   return controller
 end
 Dynamic.__contract = { provides = { "setup", "create" }, requires = {} }
