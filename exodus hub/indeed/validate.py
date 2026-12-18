@@ -12,7 +12,14 @@ Groups:
   GLOBAL EXECUTOR bare executor global (must go through env.get)
   API INTERNA    import(id) exists; api.* stays inside the SPEC set
   CONFIG/UI      config keys unique, default matches kind, page ids
-                 unique, parentKey/minis reference existing keys
+                 unique, parentKey/minis reference existing keys (or the
+                 core-generated <id>MiniInvisible/<id>MiniMovable and
+                 <scaleKey>Locked mini keys), locked/lockedChildren are
+                 booleans with lockedChildren only under locked, a
+                 page/section/component transition is only "top", and
+                 joined `with` parts follow the ui/kit contract (host/
+                 part kinds, 1-3 parts, no host-restriction fields on a
+                 part, part keys unique and defaulted like components)
   FRONTEIRA UI   GUI/Drawing creation outside ui/; TweenService outside
                  ui/motion.luau
   GERADOS        dist/runtime.json + dist/index.json match the sources
@@ -70,10 +77,24 @@ COMPONENT_KINDS = {"toggle", "checkbox", "slider", "scroll", "number",
                    "input", "textInput", "display", "label", "group", "click",
                    "warning", "readout", "custom", "segmented", "rate_selector",
                    "multiSelect", "tabs", "colorPicker", "paragraph", "alert",
-                   "divider", "progressBar", "mini"}
+                   "divider", "progressBar", "mini", "row"}
 KEYED_KINDS = {"toggle", "checkbox", "slider", "scroll", "number",
-               "dropdown", "selection", "keybind", "color", "input",
-               "textInput", "segmented", "rate_selector"}
+               "dropdown", "selection", "keybind", "color", "colorPicker",
+               "input", "textInput", "segmented", "rate_selector"}
+# Joined-component contract, mirrored from ui/kit.luau
+# (Kit.WITH_PART_KINDS / Kit.WITH_HOST_KINDS and its header comment).
+WITH_PART_KINDS = {"color", "colorPicker", "toggle", "checkbox", "keybind",
+                   "button", "click", "input", "textInput", "number"}
+WITH_HOST_KINDS = {"row", "label", "group", "button", "click", "toggle",
+                   "off_on", "checkbox", "keybind", "keybind_selector",
+                   "slider", "scroll", "input", "textInput", "number",
+                   "dropdown", "multiSelect", "segmented", "selection",
+                   "tabs", "rate_selector", "color", "colorPicker"}
+WITH_PART_FORBIDDEN = ("children", "with", "parentKey", "parentId",
+                       "parentAction", "mobileOnly", "desktopOnly",
+                       "visibleWhen", "description")
+WITH_SHORTCUT_PART_KINDS = {"toggle", "checkbox", "button", "click",
+                            "keybind"}
 GUI_CLASSES = {
     "ScreenGui", "BillboardGui", "SurfaceGui", "Frame", "CanvasGroup",
     "ScrollingFrame", "TextLabel", "TextButton", "TextBox", "ImageLabel",
@@ -441,10 +462,19 @@ def default_problem(kind, fields):
                 allowed.append(const(option, "AstExprConstantString"))
             if all(option is not None for option in allowed) and value not in allowed:
                 return f"{kind} default '{value}' is not one of its options"
-    elif kind in ("keybind", "input", "textInput"):
+    elif kind == "keybind":
+        # Config accepts a key name ("F") or an EnumItem default
+        # (Enum.KeyCode.RightShift, as HubToggleKey declares).
+        if const(default, "AstExprConstantString") is None:
+            root, fields = chain_root(default)
+            if not (root_name(root) == "Enum" and len(fields) == 2
+                    and fields[0] in ("KeyCode", "UserInputType")):
+                return "keybind default must be a string or an " \
+                    "Enum.KeyCode/UserInputType item"
+    elif kind in ("input", "textInput"):
         if const(default, "AstExprConstantString") is None:
             return f"{kind} default must be a string"
-    elif kind == "color":
+    elif kind in ("color", "colorPicker"):
         if default.get("type") == "AstExprTable":
             parts = [number_value(item["value"]) for item in default.get("items", [])]
             if len(parts) != 3 or any(part is None or not 0 <= part <= 255
@@ -455,6 +485,140 @@ def default_problem(kind, fields):
     return None
 
 
+def check_locked(report, fields, where):
+    """locked/lockedChildren declarations: booleans, children need the lock."""
+    for field in ("locked", "lockedChildren"):
+        node = fields.get(field)
+        if node is None or const(node, "AstExprConstantBool") is not None:
+            continue
+        if node.get("type", "").startswith("AstExprConstant"):
+            report.error("CONFIG/UI", f"{where}: {field} must be a boolean")
+        else:
+            report.warn("CONFIG/UI",
+                        f"{where}: {field} is not a literal, cannot verify")
+    if "lockedChildren" in fields:
+        locked = fields.get("locked")
+        if locked is None or const(locked, "AstExprConstantBool") is False:
+            report.error("CONFIG/UI",
+                         f"{where}: lockedChildren needs locked = true")
+
+
+def check_transition(report, fields, where):
+    """The only declared transition is "top" (page enters from the top)."""
+    node = fields.get("transition")
+    if node is None:
+        return
+    value = const(node, "AstExprConstantString")
+    if value is not None:
+        if value != "top":
+            report.error("CONFIG/UI",
+                         f"{where}: transition '{value}' is not supported; "
+                         "only \"top\"")
+    elif node.get("type", "").startswith("AstExprConstant"):
+        report.error("CONFIG/UI", f"{where}: transition must be \"top\"")
+    else:
+        report.warn("CONFIG/UI",
+                    f"{where}: transition is not a literal, cannot verify")
+
+
+def check_with(report, fields, where, scope, keys, components, part_nodes):
+    """Joined `with` parts (ui/kit contract) on one component table.
+
+    Keyed part kinds are also visited as standalone component tables by
+    check_config, which registers their key, checks the default shape
+    and requires a default (on the part or in defaults) exactly like a
+    component; duplicate part keys on the page therefore surface as
+    duplicate config keys. This adds what that flat walk cannot see:
+    host/part kind compatibility, the 1-3 part limit, forbidden part
+    fields, shortcutKey placement, part key equal to the host key (when
+    the host kind is unkeyed and unregistered) or to a shortcutKey, and
+    registration of unkeyed-kind part keys (button/click) so they get
+    the same duplicate/default treatment.
+    """
+    node = fields.get("with")
+    if node is None:
+        return
+    host_kind = const(fields.get("kind"), "AstExprConstantString")
+    if host_kind is None:
+        report.warn("CONFIG/UI",
+                    f"{where}: `with` host kind is not a literal, "
+                    "cannot verify it can host parts")
+    elif host_kind not in WITH_HOST_KINDS:
+        report.error("CONFIG/UI",
+                     f"{where}: component kind '{host_kind}' cannot host "
+                     "`with` parts")
+    if node.get("type") != "AstExprTable":
+        if node.get("type", "").startswith("AstExprConstant"):
+            report.error("CONFIG/UI",
+                         f"{where}: `with` must be a list of 1-3 parts")
+        else:
+            report.warn("CONFIG/UI",
+                        f"{where}: `with` is not a literal list, "
+                        "cannot verify its parts")
+        return
+    items = node.get("items", [])
+    parts = [item["value"] for item in items if item.get("kind") == "item"]
+    if len(parts) != len(items):
+        report.error("CONFIG/UI",
+                     f"{where}: `with` must be a plain list of parts")
+    if not 1 <= len(parts) <= 3:
+        report.error("CONFIG/UI",
+                     f"{where}: `with` needs 1-3 parts, got {len(parts)}")
+    host_key = const(fields.get("key"), "AstExprConstantString")
+    host_shortcut = const(fields.get("shortcutKey"), "AstExprConstantString")
+    for part in parts:
+        part_where = f"{where.rsplit(':', 1)[0]}:{line_of(part)}"
+        if part.get("type") != "AstExprTable":
+            report.warn("CONFIG/UI",
+                        f"{part_where}: `with` part is not a literal "
+                        "table, cannot verify it")
+            continue
+        part_nodes.add(id(part))
+        part_fields = table_fields(part)
+        part_kind = const(part_fields.get("kind"), "AstExprConstantString")
+        if part_kind is None:
+            if "kind" in part_fields:
+                report.warn("CONFIG/UI",
+                            f"{part_where}: `with` part kind is not a "
+                            "literal, cannot verify it")
+            else:
+                report.error("CONFIG/UI",
+                             f"{part_where}: `with` part needs a kind")
+        elif part_kind not in WITH_PART_KINDS:
+            report.error("CONFIG/UI",
+                         f"{part_where}: invalid joined `with` part kind "
+                         f"'{part_kind}'")
+        for field in WITH_PART_FORBIDDEN:
+            if field in part_fields:
+                report.error("CONFIG/UI",
+                             f"{part_where}: `with` part cannot declare "
+                             f"{field} (parts inherit the host's "
+                             "restrictions)")
+        if "shortcutKey" in part_fields and part_kind is not None \
+                and part_kind not in WITH_SHORTCUT_PART_KINDS:
+            report.error("CONFIG/UI",
+                         f"{part_where}: shortcutKey is not allowed on a "
+                         f"{part_kind} `with` part")
+        part_key = const(part_fields.get("key"), "AstExprConstantString")
+        if "key" in part_fields and part_key is None:
+            report.warn("CONFIG/UI",
+                        f"{part_where}: `with` part key is not a literal, "
+                        "cannot verify it")
+        if part_key is not None:
+            part_shortcut = const(part_fields.get("shortcutKey"),
+                                  "AstExprConstantString")
+            if part_key in (host_shortcut, part_shortcut) or (
+                    host_kind not in KEYED_KINDS and part_key == host_key):
+                report.error("CONFIG/UI",
+                             f"{part_where}: `with` part key '{part_key}' "
+                             "duplicates the host key or a shortcutKey")
+            if part_kind not in KEYED_KINDS:
+                keys.append((part_key, scope, part_where,
+                             "default" in part_fields, "component"))
+                if "default" not in part_fields:
+                    components.append((part_key, scope, part_where))
+
+
 def check_config(report, facts, prefixes):
     keys = []        # (key, scope, where, has_default, origin)
     pages = []       # (page_id, scope, where)
@@ -462,6 +626,7 @@ def check_config(report, facts, prefixes):
     component_ids = []  # (id, scope, where)
     components = []  # (key, scope, where) keyed components without default
     dynamic_default_scopes = set()
+    with_part_nodes = set()  # part tables: not hosts, skip their `with`
     for fact in facts.values():
         rel = fact.relative
         scope = scope_of(fact.module_id, prefixes)
@@ -535,6 +700,32 @@ def check_config(report, facts, prefixes):
                 if defaults and defaults.get("type") == "AstExprTable":
                     for key, _value in table_fields(defaults).items():
                         keys.append((key, scope, where, True, "defaults"))
+                # A declaration's keys map ({ PanelWidth = "number", ... })
+                # registers keys that intentionally have no default, the
+                # same form core/config's schema honors.
+                keys_map = fields.get("keys")
+                if keys_map and keys_map.get("type") == "AstExprTable" and any(
+                        sibling in fields for sibling in
+                        ("pages", "sections", "defaults", "minis", "additions")):
+                    for key, value in table_fields(keys_map).items():
+                        if const(value, "AstExprConstantString") is not None:
+                            keys.append((key, scope, where, True, "keys"))
+                # locked/lockedChildren live on components (and minis,
+                # sections, pages); transition on pages/sections/components.
+                # lockedChildren is specific enough to check wherever it is
+                # declared, so a misplaced one cannot slip through.
+                page_like = "id" in fields and ("sections" in fields
+                                                or "components" in fields)
+                section_like = kind is None and "components" in fields
+                if kind in COMPONENT_KINDS or page_like or section_like:
+                    check_locked(report, fields, where)
+                    check_transition(report, fields, where)
+                elif "lockedChildren" in fields or ("locked" in fields
+                                                    and "id" in fields):
+                    check_locked(report, fields, where)
+                if "with" in fields and id(node) not in with_part_nodes:
+                    check_with(report, fields, where, scope, keys,
+                               components, with_part_nodes)
                 parent = const(fields.get("parentKey"), "AstExprConstantString")
                 if parent is not None:
                     references.append((parent, scope, where, "parentKey"))
@@ -554,7 +745,25 @@ def check_config(report, facts, prefixes):
                         entry_fields = table_fields(entry)
                         # SPEC shape {key=...} and the current shape
                         # {id=..., visibleKey=..., squareKey=..., xKey=...}:
-                        # every *Key field must reference an existing key.
+                        # every *Key field must reference an existing key,
+                        # except the keys core generates for this very mini:
+                        # invisibleKey=<id>MiniInvisible, movableKey=
+                        # <id>MiniMovable and lockKey=<scaleKey>Locked need
+                        # no declared default, like ScaleLocked components.
+                        mini_id = const(entry_fields.get("id"),
+                                        "AstExprConstantString")
+                        scale_key = const(entry_fields.get("scaleKey"),
+                                          "AstExprConstantString")
+                        generated = {}
+                        if mini_id is not None:
+                            generated["invisibleKey"] = mini_id + "MiniInvisible"
+                            generated["movableKey"] = mini_id + "MiniMovable"
+                        if scale_key is not None:
+                            generated["lockKey"] = scale_key + "Locked"
+                            # Bootstrap registers <scaleKey>Locked for every
+                            # mini with a scaleKey, declared or not.
+                            keys.append((scale_key + "Locked", scope, where,
+                                         True, "generated"))
                         referenced = False
                         for field, value in entry_fields.items():
                             if field == "key" or (field.endswith("Key")
@@ -562,7 +771,10 @@ def check_config(report, facts, prefixes):
                                 key = const(value, "AstExprConstantString")
                                 if key is not None:
                                     referenced = True
-                                    if field == "key" and "default" in entry_fields:
+                                    if generated.get(field) == key:
+                                        keys.append((key, scope, where,
+                                                     True, "generated"))
+                                    elif field == "key" and "default" in entry_fields:
                                         keys.append((key, scope, where, True, "mini"))
                                     else:
                                         references.append((key, scope, where, "mini"))
@@ -571,7 +783,7 @@ def check_config(report, facts, prefixes):
                                          f"{where}: mini entry needs a key or an id")
     key_entries = [(name, scope, where, origin)
                    for name, scope, where, _has, origin in keys
-                   if origin in ("component", "defaults")]
+                   if origin in ("component", "defaults", "keys")]
     for label, entries in (("config key", key_entries), ("page id", pages)):
         for index, entry in enumerate(entries):
             name, scope, where = entry[0], entry[1], entry[2]
@@ -727,6 +939,10 @@ def main():
     services = load_allowlist(checks_dir, "roblox-services.txt")
     compile_bin = find_tool("LUAU_COMPILE_BIN", "luau-compile")
     ast_bin = find_tool("LUAU_AST_BIN", "luau-ast")
+    if ast_bin:
+        # The catalog builder only honors LUAU_AST_BIN/PATH; hand it the
+        # binary found via LUAU_BIN so one variable configures everything.
+        os.environ.setdefault("LUAU_AST_BIN", ast_bin)
     check_syntax(report, root, modules, compile_bin, ast_bin, args.require_tools)
     facts = parse_asts(report, root, modules, ast_bin)
     if facts:

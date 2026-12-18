@@ -2,24 +2,36 @@
 --!optimize 2
 --
 -- Page declaration: { id, title, description?, icon?, columns = 1|2,
--- utility?, blocks? = { { title, description?, columns, sections } },
+-- utility?, transition? = "top" (enters from above, leaves back up; the
+-- page it returns to enters from below), blocks? = { { title,
+-- description?, columns, sections } },
 -- sections = { { title?, description?, column?, components = { ... } } } }
+-- A declared 2-column block with visible content in only one column
+-- collapses to a centered single column until the other column fills.
 -- Component declaration: { kind, title, description?, key?, default?,
 -- value?, shortcutKey?, parentKey?/parentId?/parentAction? or children =
 -- { ... } (disclosure, nested inline), childrenExpanded?, visibleWhen?
 -- (config key | function(api) -> boolean), abilityOnly?, mobileOnly?,
 -- desktopOnly?, touchOnly?, requiresCapability?, info? (readout key),
--- enabled?, ...kind fields (see ui/components/*) }.
+-- enabled?, locked?/lockedChildren? (locked disclosure children stay
+-- shut unless lockedChildren), with? = { compact joined parts, 1-3;
+-- contract in ui/kit }, ...kind fields (see ui/components/*) }.
 -- pages.create(kit, parent, definitions, ctx) -> controller { select(id,
--- animated?), step(dir), toggle(id), state(), refresh(), suspend(),
--- snapshot(), restore(s), getControl(key), getReadout(info),
--- setReadout(info, text), destroy() }. ctx: api, desktop, touchEnabled,
--- capabilities, compactColumns, yieldWork, onError(name, reason, title),
--- onNavigate(state), abilitiesEnabled(), initialPage.
--- Row/section/column visibility animates: Visible flips only at fade ends.
+-- animated?, direction?), step(dir), toggle(id), state(), refresh(),
+-- resize(panelWidth, panelHeight), suspend(), snapshot(), restore(s),
+-- getControl(key), getReadout(info), setReadout(info, text), destroy() }.
+-- ctx: api, desktop, touchEnabled, capabilities, compactColumns,
+-- panelWidth/panelHeight (initial panel size), yieldWork,
+-- onError(name, reason, title), onNavigate(state), abilitiesEnabled(),
+-- initialPage.
+-- Row/section/column visibility animates as a cascade (headings before
+-- rows showing, rows in reverse before headings hiding); disclosure
+-- children are born from their parent row and collapse back into it.
+-- Visible flips only at fade ends.
 
 local Theme = import("ui/theme")
 local Locale = import("ui/localization")
+local Kit = import("ui/kit")
 
 local Pages = {}
 
@@ -74,6 +86,67 @@ local function pageBlocks(page)
   return result
 end
 
+-- Locked / joined-component contract, mirrored from ui/kit
+-- (Kit.WITH_PART_KINDS / Kit.WITH_HOST_KINDS): 1-3 parts of compatible
+-- kinds on a compatible host; parts inherit the host's restrictions, so
+-- they declare no children/with/parent*/mobileOnly/desktopOnly/
+-- visibleWhen/description, and shortcutKey only rides toggle/checkbox/
+-- button/click/keybind parts. Part keys join the page key set, so a part
+-- key duplicated on the page (or equal to the host key/shortcutKey or
+-- its own shortcutKey) is rejected like any duplicate component key.
+local WITH_PART_FORBIDDEN = {
+  children = true,
+  with = true,
+  parentKey = true,
+  parentId = true,
+  parentAction = true,
+  mobileOnly = true,
+  desktopOnly = true,
+  visibleWhen = true,
+  description = true,
+}
+local WITH_SHORTCUT_PART_KINDS = { toggle = true, checkbox = true, button = true, click = true, keybind = true }
+
+local function validateLocked(definition, pageId)
+  assert(definition.locked == nil or type(definition.locked) == "boolean", "locked must be a boolean in " .. pageId)
+  assert(definition.lockedChildren == nil or type(definition.lockedChildren) == "boolean", "lockedChildren must be a boolean in " .. pageId)
+  assert(definition.lockedChildren ~= true or definition.locked == true, "lockedChildren requires locked = true in " .. pageId)
+end
+
+local function validateWith(definition, pageId, pageKeys)
+  if definition.with == nil then
+    return
+  end
+  assert(Kit.WITH_HOST_KINDS[definition.kind], "Component kind cannot host `with` parts: " .. tostring(definition.kind) .. " in " .. pageId)
+  assert(type(definition.with) == "table" and #definition.with >= 1 and #definition.with <= 3, "`with` needs 1-3 parts in " .. pageId)
+  local count = 0
+  for _ in pairs(definition.with) do
+    count += 1
+  end
+  assert(count == #definition.with, "`with` must be a plain list of parts in " .. pageId)
+  for _, part in ipairs(definition.with) do
+    assert(type(part) == "table", "`with` part must be a table in " .. pageId)
+    assert(Kit.WITH_PART_KINDS[part.kind], "Invalid joined `with` part kind: " .. tostring(part.kind) .. " in " .. pageId)
+    validateLocked(part, pageId)
+    for field in pairs(WITH_PART_FORBIDDEN) do
+      assert(part[field] == nil, "`with` part cannot declare " .. field .. " in " .. pageId)
+    end
+    assert(
+      part.shortcutKey == nil or WITH_SHORTCUT_PART_KINDS[part.kind],
+      "shortcutKey is not allowed on a " .. tostring(part.kind) .. " `with` part in " .. pageId
+    )
+    if part.key ~= nil then
+      assert(type(part.key) == "string" and part.key ~= "", "`with` part key must be a non-empty string in " .. pageId)
+      assert(
+        part.key ~= definition.key and part.key ~= definition.shortcutKey and part.key ~= part.shortcutKey,
+        "Duplicate `with` part key in " .. pageId .. ": " .. part.key
+      )
+      assert(not pageKeys[part.key], "Duplicate UI key/action in " .. pageId .. ": " .. part.key)
+      pageKeys[part.key] = true
+    end
+  end
+end
+
 function Pages.validate(definitions, kit)
   assert(type(definitions) == "table" and #definitions > 0, "UI pages must be a non-empty ordered list")
   local ids, normal = {}, 0
@@ -81,6 +154,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
+    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
@@ -113,6 +187,8 @@ function Pages.validate(definitions, kit)
               keys[key], pageKeys[key] = true, true
             end
           end
+          validateLocked(definition, page.id)
+          validateWith(definition, page.id, pageKeys)
           local parent = parentKeyOf(definition)
           if parent then
             local count = (definition.parentKey and 1 or 0) + (definition.parentAction and 1 or 0) + (definition.parentId and 1 or 0)
@@ -145,13 +221,19 @@ function Pages.create(kit, parent, definitions, context)
   context = context or {}
   Pages.validate(definitions, kit)
   local T, inst, read = Theme, kit.instance, kit.read
-  local width = T.PANEL_W - T.PAD * 2
-  local height = T.PANEL_H - T.TITLE_H - 60
+  local panelWidth = tonumber(context.panelWidth) or T.PANEL_W
+  local panelHeight = tonumber(context.panelHeight) or T.PANEL_H
+  local width = panelWidth - T.PAD * 2
+  local height = panelHeight - T.TITLE_H - 60
   local edge = math.min(10, math.max(0, T.PAD - T.DRAG_EDGE - 2))
   local frameWidth = width + edge * 2
   local origin = UDim2.fromOffset(T.PAD - edge, T.TITLE_H + T.PAD)
   local registry, normal, rows, bindings, readouts = {}, {}, {}, {}, {}
-  local readoutRows, sections = {}, {}
+  local readoutRows, sections, blocks = {}, {}, {}
+  -- Centered content: proportional to the panel, capped, never full width.
+  local function singleColumnWidth()
+    return math.min(width, math.max(260, math.min(T.SINGLE_COLUMN_W, math.floor(width * 0.8))))
+  end
   local active, returnId, generation = nil, nil, 0
   local tweens, transitioning, alive = {}, false, true
   local controller = {}
@@ -160,7 +242,20 @@ function Pages.create(kit, parent, definitions, context)
   local bleed = T.CONTROL_BLEED
   local refreshDisclosure
 
+  -- A locked owner without lockedChildren never expands: saved
+  -- ExpandedControls / childrenExpanded / local state cannot open it
+  -- (kit.attachDisclosure already refuses the click; this keeps the
+  -- rendered state shut too). lockedChildren=true opens normally.
+  local function disclosureLocked(owner)
+    local locked = owner.definition.locked == true or owner.handle and owner.handle.locked == true
+    local lockedChildren = owner.definition.lockedChildren == true or owner.handle and owner.handle.lockedChildren == true
+    return locked and not lockedChildren
+  end
+
   local function isExpanded(owner)
+    if disclosureLocked(owner) then
+      return false
+    end
     if owner.localExpanded ~= nil then
       return owner.localExpanded
     end
@@ -257,8 +352,6 @@ function Pages.create(kit, parent, definitions, context)
     for blockIndex, block in ipairs(pageBlocks(definition)) do
       if included(block) then
         local columnCount = context.compactColumns and 1 or (block.columns or 1)
-        local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
-        local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
         local blockRoot = inst(
           "Frame",
           { Name = "Block" .. blockIndex, Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, LayoutOrder = blockIndex, ZIndex = 6 },
@@ -269,22 +362,70 @@ function Pages.create(kit, parent, definitions, context)
         heading.Size = UDim2.fromOffset(width, 0)
         heading.Position = UDim2.fromOffset(edge, 0)
         local columns = {}
-        local function layoutBlock()
+        -- occupied[column] is maintained by refresh(); a 2-column block with
+        -- content on one side only becomes a centered single column.
+        local record = { root = blockRoot, heading = heading, columns = columns, columnCount = columnCount, occupied = {}, single = columnCount == 1 }
+        blocks[#blocks + 1] = record
+        local function layoutBlock(animate)
+          local occupiedCount, occupiedColumn = 0, nil
+          for column = 1, columnCount do
+            if record.occupied[column] then
+              occupiedCount += 1
+              occupiedColumn = column
+            end
+          end
+          local single = columnCount == 1 or occupiedCount == 1
+          local pageWidth = single and singleColumnWidth() or width
+          local columnWidth = single and pageWidth or (pageWidth - T.GAP * (columnCount - 1)) / columnCount
           local scale = math.max(0.01, root.AbsoluteSize.X / frameWidth)
           local top = math.ceil(heading.AbsoluteSize.Y / scale) + 4
           local contentHeight = 0
+          local modeChanged = record.single ~= single
+          record.single = single
+          if animate and modeChanged then
+            record.layoutGeneration = (record.layoutGeneration or 0) + 1
+            record.animating = 0
+          end
+          local layoutGeneration = record.layoutGeneration
           for column, frame in ipairs(columns) do
-            frame.Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
+            local x
+            if single then
+              x = edge + (width - pageWidth) / 2
+              if columnCount == 2 and column ~= occupiedColumn then
+                -- Park the empty column on its own side, out of the way.
+                x = edge + (column - 1) * (width - columnWidth)
+              end
+            else
+              x = edge + (column - 1) * (columnWidth + T.GAP)
+            end
+            local position = UDim2.fromOffset(x, top)
+            local size = UDim2.fromOffset(columnWidth, 0)
+            if animate and modeChanged and frame.Visible then
+              record.animating = (record.animating or 0) + 1
+              record.layoutTween = motion.play(frame, "control", { Position = position, Size = size }, function()
+                if record.layoutGeneration ~= layoutGeneration then
+                  return
+                end
+                record.animating -= 1
+                if record.animating <= 0 then
+                  record.animating = nil
+                  layoutBlock()
+                end
+              end)
+            elseif not record.animating or record.animating <= 0 then
+              frame.Position, frame.Size = position, size
+            end
             if frame.Visible then
               contentHeight = math.max(contentHeight, frame.AbsoluteSize.Y / scale)
             end
           end
           blockRoot.Size = UDim2.new(1, 0, 0, top + math.ceil(contentHeight))
         end
+        record.layout = layoutBlock
         for column = 1, columnCount do
           local frame = inst("Frame", {
             Name = "Column" .. column,
-            Size = UDim2.fromOffset(columnWidth, 0),
+            Size = UDim2.fromOffset(singleColumnWidth(), 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             ZIndex = 6,
@@ -312,6 +453,7 @@ function Pages.create(kit, parent, definitions, context)
             if section.title or section.description then
               local sectionHeading = kit.heading(sectionRoot, section, "section")
               sectionHeading.LayoutOrder = 0
+              sections[sectionRoot].heading = sectionHeading
               sections[sectionRoot].contentOnly = #(section.components or {}) == 0
             end
             for index, source in ipairs(flatten(section.components, definition.id, "s" .. sectionIndex)) do
@@ -401,6 +543,9 @@ function Pages.create(kit, parent, definitions, context)
       if not owner.children then
         owner.disclosureId = definition.id .. "/" .. identity(owner.definition)
         owner.disclosureIcon = kit.attachDisclosure(owner.handle, function()
+          if disclosureLocked(owner) then
+            return
+          end
           local expanded = not isExpanded(owner)
           local saved = table.clone(read("ExpandedControls") or {})
           saved[owner.disclosureId] = expanded
@@ -478,7 +623,7 @@ function Pages.create(kit, parent, definitions, context)
       transitioning = transitioning,
     }
   end
-  function controller.select(id, animated)
+  function controller.select(id, animated, directionOverride)
     assert(registry[id], "Unknown UI page: " .. tostring(id))
     if not alive or kit.suspended or (id == active and animated ~= false) then
       return
@@ -487,9 +632,21 @@ function Pages.create(kit, parent, definitions, context)
     cancel()
     local old = active
     local oldIndex, nextIndex = table.find(normal, old), table.find(normal, id)
-    local direction = oldIndex and nextIndex and (nextIndex < oldIndex and -1 or 1) or (oldIndex and 1 or -1)
+    local direction = directionOverride and (directionOverride < 0 and -1 or 1)
+      or (oldIndex and nextIndex and (nextIndex < oldIndex and -1 or 1) or (oldIndex and 1 or -1))
     if oldIndex and not nextIndex then
       returnId = old
+    end
+    -- transition="top" pages drop in from above and leave back up; the page
+    -- underneath moves the opposite way on the same vertical axis.
+    local incomingTop = registry[id].definition.transition == "top"
+    local outgoingTop = old and registry[old].definition.transition == "top"
+    local vertical = incomingTop or outgoingTop
+    local enterOffset, exitOffset
+    if incomingTop then
+      enterOffset, exitOffset = -T.PAGE_TOP_OFFSET, T.PAGE_TOP_OFFSET
+    elseif outgoingTop then
+      enterOffset, exitOffset = T.PAGE_TOP_OFFSET, -T.PAGE_TOP_OFFSET
     end
     local outgoing = old and registry[old].Root
     for _, page in pairs(registry) do
@@ -509,13 +666,15 @@ function Pages.create(kit, parent, definitions, context)
     local revision = generation
     local incoming = registry[active].Root
     if not incoming.Visible then
-      incoming.Position = UDim2.fromOffset(origin.X.Offset + T.PAGE_OFFSET * direction, origin.Y.Offset + 8)
+      incoming.Position = vertical and UDim2.fromOffset(origin.X.Offset, origin.Y.Offset + enterOffset)
+        or UDim2.fromOffset(origin.X.Offset + T.PAGE_OFFSET * direction, origin.Y.Offset)
       incoming.GroupTransparency = 1
     end
     incoming.Visible = true
     local exit = motion.group(outgoing, "page", {
       GroupTransparency = 1,
-      Position = UDim2.fromOffset(origin.X.Offset - T.PAGE_OFFSET * direction, origin.Y.Offset - 8),
+      Position = vertical and UDim2.fromOffset(origin.X.Offset, origin.Y.Offset + exitOffset)
+        or UDim2.fromOffset(origin.X.Offset - T.PAGE_OFFSET * direction, origin.Y.Offset),
     })
     if exit then
       tweens[#tweens + 1] = exit
@@ -541,14 +700,44 @@ function Pages.create(kit, parent, definitions, context)
   function controller.step(direction)
     local index = table.find(normal, active)
     if index then
-      controller.select(normal[math.clamp(index + direction, 1, #normal)])
+      local target = math.clamp(index + direction, 1, #normal)
+      if target ~= index then
+        controller.select(normal[target], true, direction)
+      end
     end
   end
+  -- Idempotent utility toggle: pressing again returns to the page the
+  -- utility was opened from, even mid-transition.
   function controller.toggle(id)
     if active == id then
       controller.select(returnId or normal[1])
     else
       controller.select(id)
+    end
+  end
+
+  function controller.resize(nextPanelWidth, nextPanelHeight)
+    if not alive then
+      return
+    end
+    panelWidth = tonumber(nextPanelWidth) or panelWidth
+    panelHeight = tonumber(nextPanelHeight) or panelHeight
+    width = math.max(0, panelWidth - T.PAD * 2)
+    height = math.max(0, panelHeight - T.TITLE_H - 60)
+    frameWidth = width + edge * 2
+    for _, page in pairs(registry) do
+      page.Root.Size = UDim2.fromOffset(frameWidth, height)
+      if not transitioning then
+        page.Root.Position = origin
+      end
+    end
+    shield.Size = UDim2.fromOffset(frameWidth, height)
+    shield.Position = origin
+    for _, record in ipairs(blocks) do
+      record.heading.Size = UDim2.fromOffset(width, 0)
+      motion.cancel(record.layoutTween)
+      record.animating = nil
+      record.layout()
     end
   end
 
@@ -602,58 +791,92 @@ function Pages.create(kit, parent, definitions, context)
       motion.cancel(owner.disclosureSlide)
       owner.disclosureSlide = nil
     end
+    if owner.disclosureCascade then
+      owner.disclosureCascade.cancel()
+      owner.disclosureCascade = nil
+    end
+    -- Rows cascade out of / back into the parent: the child content slides
+    -- (its Position is not layout-managed) while each visible row fades in
+    -- order, or out in reverse order. Row Positions are UIListLayout-owned
+    -- and are never tweened.
+    local rowNodes = {}
+    for _, entry in ipairs(owner.childRows) do
+      if entry.shown ~= false then
+        rowNodes[#rowNodes + 1] = { root = entry.Root, hide = false }
+      end
+    end
     if immediate then
       owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
       owner.children.Visible = expanded
       owner.childContent.Position = UDim2.fromOffset(0, 0)
+      for _, node in ipairs(rowNodes) do
+        motion.fade(node.root, 0, expanded and 0 or 1)
+      end
       return
     end
     if expanded then
       if not owner.children.Visible then
         owner.childContent.Position = UDim2.fromOffset(0, -14)
+        for _, node in ipairs(rowNodes) do
+          motion.fade(node.root, 0, 1)
+        end
       end
       owner.children.Visible = true
     end
     owner.disclosureSlide = motion.play(owner.childContent, "control", { Position = UDim2.fromOffset(0, expanded and 0 or -14) })
+    local pending = 2
     local function finish()
       if not alive or revision ~= owner.revision then
         return
       end
+      pending -= 1
+      if pending > 0 then
+        return
+      end
       owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
       owner.children.Visible = expanded
-      owner.disclosureTween, owner.disclosureSlide = nil, nil
+      owner.disclosureTween, owner.disclosureSlide, owner.disclosureCascade = nil, nil, nil
     end
+    owner.disclosureCascade = motion.cascade(rowNodes, {
+      direction = expanded and "in" or "out",
+      preset = "cascade",
+      settleOnCancel = true,
+      onComplete = finish,
+    })
     owner.disclosureTween = motion.play(owner.children, "control", { Size = UDim2.new(1, -12, 0, targetHeight) }, finish)
     if not owner.disclosureTween then
       finish()
-    else
-      lifetime.delay(0.8, function()
-        if alive and revision == owner.revision and owner.disclosureTween then
-          motion.cancel(owner.disclosureTween)
-          finish()
-        end
-      end)
     end
+    lifetime.delay(1, function()
+      if alive and revision == owner.revision and pending > 0 then
+        motion.cancel(owner.disclosureTween)
+        if owner.disclosureCascade then
+          owner.disclosureCascade.cancel()
+        end
+        pending = 1
+        finish()
+      end
+    end)
   end
 
-  -- Section/column visibility follows row fades: show immediately, hide
-  -- only after the fade duration so nothing vanishes dry mid-animation.
-  local desiredVisible = {}
-  local function applyContainerVisibility(root, visible)
-    desiredVisible[root] = visible
-    if visible then
-      root.Visible = true
-    elseif root.Visible then
-      lifetime.delay(T.MOTION.control.duration, function()
-        if alive and desiredVisible[root] == false then
-          root.Visible = false
-        end
-      end)
+  -- Section/column visibility cascades with row fades: headings before
+  -- rows when showing, rows in reverse before headings when hiding, and
+  -- containers only hide after the cascade so nothing vanishes dry.
+  local desiredVisible, containerShown, pendingHides = {}, {}, {}
+  local refreshCascades, refreshedOnce = {}, false
+  local function flushHides()
+    for root in pairs(pendingHides) do
+      if desiredVisible[root] == false then
+        root.Visible = false
+      end
     end
+    pendingHides = {}
   end
 
   function controller.refresh()
-    local layoutChanged = false
+    local immediate = not refreshedOnce
+    refreshedOnce = true
+    local showing, hiding = {}, {}
     for _, entry in ipairs(rows) do
       local definition = entry.definition
       local visible = entry.available ~= false and (not definition.abilityOnly or not context.abilitiesEnabled or context.abilitiesEnabled())
@@ -666,44 +889,112 @@ function Pages.create(kit, parent, definitions, context)
         end
       end
       if entry.shown ~= visible then
-        layoutChanged = true
         entry.shown = visible
-        entry.visibilityRevision = (entry.visibilityRevision or 0) + 1
-        local revision = entry.visibilityRevision
-        if visible then
-          entry.Root.Visible = true
+        if immediate then
+          entry.Root.Visible = visible
+          motion.fade(entry.Root, 0, visible and 0 or 1)
+        elseif visible then
+          showing[#showing + 1] = entry
+        else
+          hiding[#hiding + 1] = entry
         end
-        motion.fade(entry.Root, "control", visible and 0 or 1, function()
-          if alive and revision == entry.visibilityRevision then
-            entry.Root.Visible = visible
-          end
-        end)
       end
     end
-    if layoutChanged then
+    if immediate or #showing > 0 or #hiding > 0 then
+      local sectionVisible, occupiedColumns = {}, {}
       for root, entries in pairs(sections) do
         local visible = entries.contentOnly == true
         for _, entry in ipairs(entries) do
-          visible = visible or entry.shown
+          visible = visible or entry.shown == true
         end
-        applyContainerVisibility(root, visible)
+        sectionVisible[root] = visible
+        if visible then
+          occupiedColumns[root.Parent] = true
+        end
+      end
+      local headingsShowing, headingsHiding = {}, {}
+      local function container(root, visible, heading)
+        desiredVisible[root] = visible
+        if visible then
+          root.Visible = true
+          pendingHides[root] = nil
+        end
+        if containerShown[root] ~= visible then
+          containerShown[root] = visible
+          if heading then
+            if immediate then
+              motion.fade(heading, 0, visible and 0 or 1)
+            elseif visible then
+              headingsShowing[#headingsShowing + 1] = heading
+            else
+              headingsHiding[#headingsHiding + 1] = heading
+            end
+          end
+          if not visible then
+            pendingHides[root] = true
+          end
+        end
+      end
+      for root, visible in pairs(sectionVisible) do
+        container(root, visible, sections[root].heading)
       end
       for _, page in pairs(registry) do
-        local occupied = {}
-        for _, entry in ipairs(page.rows) do
-          if entry.shown and not entry.parentKey then
-            local column = entry.Root.Parent and entry.Root.Parent.Parent
-            occupied[column] = true
-          end
-        end
-        for root, entries in pairs(sections) do
-          if entries.contentOnly then
-            occupied[root.Parent] = true
-          end
-        end
         for _, column in ipairs(page.columns) do
-          applyContainerVisibility(column, occupied[column] == true)
+          container(column, occupiedColumns[column] == true)
         end
+      end
+      for _, record in ipairs(blocks) do
+        local changed = false
+        for column, frame in ipairs(record.columns) do
+          local occupied = occupiedColumns[frame] == true
+          if record.occupied[column] ~= occupied then
+            record.occupied[column] = occupied
+            changed = true
+          end
+        end
+        if changed then
+          record.layout(not immediate)
+        end
+      end
+      if immediate then
+        flushHides()
+      elseif #showing + #hiding + #headingsShowing + #headingsHiding > 0 then
+        for _, cascade in ipairs(refreshCascades) do
+          cascade.cancel()
+        end
+        refreshCascades = {}
+        flushHides()
+        local pending = (#showing + #headingsShowing > 0 and 1 or 0) + (#hiding + #headingsHiding > 0 and 1 or 0)
+        local function cascadeDone()
+          pending -= 1
+          if pending <= 0 then
+            flushHides()
+          end
+        end
+        if #showing + #headingsShowing > 0 then
+          local nodes = {}
+          for _, heading in ipairs(headingsShowing) do
+            nodes[#nodes + 1] = { root = heading, hide = false }
+          end
+          for _, entry in ipairs(showing) do
+            nodes[#nodes + 1] = { root = entry.Root }
+          end
+          refreshCascades[#refreshCascades + 1] = motion.cascade(nodes, { direction = "in", settleOnCancel = true, onComplete = cascadeDone })
+        end
+        if #hiding + #headingsHiding > 0 then
+          -- Exit order is the reverse of this list: rows last-to-first,
+          -- then their headings.
+          local nodes = {}
+          for _, heading in ipairs(headingsHiding) do
+            nodes[#nodes + 1] = { root = heading, hide = false }
+          end
+          for _, entry in ipairs(hiding) do
+            nodes[#nodes + 1] = { root = entry.Root }
+          end
+          refreshCascades[#refreshCascades + 1] = motion.cascade(nodes, { direction = "out", settleOnCancel = true, onComplete = cascadeDone })
+        end
+      else
+        flushHides()
       end
     end
     for _, page in pairs(registry) do
@@ -762,6 +1053,17 @@ function Pages.create(kit, parent, definitions, context)
   function controller.suspend()
     cancel()
     settle()
+    if #refreshCascades > 0 then
+      for _, cascade in ipairs(refreshCascades) do
+        cascade.cancel()
+      end
+      refreshCascades = {}
+      flushHides()
+      for _, entry in ipairs(rows) do
+        entry.Root.Visible = entry.shown == true
+        motion.fade(entry.Root, 0, entry.shown and 0 or 1)
+      end
+    end
     for _, page in pairs(registry) do
       for _, owner in ipairs(page.disclosures) do
         refreshDisclosure(owner, true)

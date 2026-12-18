@@ -54,7 +54,7 @@ function Slider.install(context)
       ZIndex = 11,
     })
     hit.NextSelectionLeft, hit.NextSelectionRight = hit, hit
-    local gradient
+    local gradient, gradientOn = nil, false
     function handle.setGradient(sequence, transparency)
       assert(sequence == nil or typeof(sequence) == "ColorSequence", "Slider gradient must be a ColorSequence")
       assert(transparency == nil or typeof(transparency) == "NumberSequence", "Slider gradient transparency must be a NumberSequence")
@@ -64,12 +64,25 @@ function Slider.install(context)
         end
         gradient.Color, gradient.Enabled = sequence, true
         gradient.Transparency = transparency or NumberSequence.new(0)
-        track.BackgroundColor3, fill.Visible = Color3.new(1, 1, 1), false
+        track.BackgroundColor3 = Color3.new(1, 1, 1)
+        if not gradientOn then
+          gradientOn = true
+          handle.motion.play(fill, "feedback", { BackgroundTransparency = 1 }, function()
+            if gradientOn then
+              fill.Visible = false
+            end
+          end)
+        end
       else
         if gradient then
           gradient.Enabled = false
         end
-        track.BackgroundColor3, fill.Visible = C.inputBg, true
+        track.BackgroundColor3 = C.inputBg
+        if gradientOn then
+          gradientOn = false
+          fill.Visible = true
+          handle.motion.play(fill, "feedback", { BackgroundTransparency = 0 })
+        end
       end
     end
     handle.setGradient(definition.gradient, definition.gradientTransparency)
@@ -77,48 +90,70 @@ function Slider.install(context)
     local function normalize(nextValue)
       return math.clamp(minimum + math.floor(((finite(nextValue) or minimum) - minimum) / step + 0.5) * step, minimum, maximum)
     end
-    function handle.setValue(nextValue)
+    -- Dragging sets the value dry (direct manipulation); external writes
+    -- and keyboard steps pass animated=true and glide with "feedback".
+    function handle.setValue(nextValue, animated)
       value = normalize(nextValue)
       local alpha = (value - minimum) / (maximum - minimum)
-      fill.Size = UDim2.fromScale(alpha, 1)
-      knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+      if animated then
+        handle.motion.play(fill, "feedback", { Size = UDim2.fromScale(alpha, 1) })
+        handle.motion.play(knob, "feedback", { Position = UDim2.new(alpha, 0, 0.5, 0) })
+      else
+        fill.Size = UDim2.fromScale(alpha, 1)
+        knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+      end
       label.Text = definition.format and tostring(definition.format(value))
         or tostring(math.floor(value * 1000 + 0.5) / 1000) .. (definition.valueName and " " .. definition.valueName or "")
     end
     function handle.getValue()
       return value
     end
-    local function change(nextValue)
+    local function change(nextValue, animated)
       local normalized = normalize(nextValue)
       if normalized ~= value and commit(handle, definition, normalized) then
-        handle.setValue(normalized)
+        handle.setValue(normalized, animated)
       end
     end
+    kit.feedback(handle.scope, hit, function(active, pressed)
+      local size = pressed and 18 or (active and 16 or 14)
+      handle.motion.play(knob, "feedback", { Size = UDim2.fromOffset(size, size) })
+    end, function()
+      return handle.enabled and not handle.locked and not kit.isLocked(handle)
+    end)
     local cancelDrag = kit.drag(handle.scope, hit, function(input)
-      if handle.enabled and track.AbsoluteSize.X > 0 then
+      if handle.enabled and not handle.locked and not kit.isLocked(handle) and track.AbsoluteSize.X > 0 then
         change(minimum + math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1) * (maximum - minimum))
       end
     end, function()
-      return handle.enabled and not kit.isBlocked(handle)
+      return handle.enabled and not handle.locked and not kit.isLocked(handle) and not kit.isBlocked(handle)
     end)
     context.drags[cancelDrag] = true
     handle.scope.add(function()
       context.drags[cancelDrag] = nil
     end)
     handle.scope.connect(UIS.InputBegan, function(input)
-      if kit.isBlocked(handle) or not handle.enabled or UIS:GetFocusedTextBox() or game:GetService("GuiService").SelectedObject ~= hit then
+      if
+        kit.isBlocked(handle)
+        or not handle.enabled
+        or handle.locked
+        or kit.isLocked(handle)
+        or UIS:GetFocusedTextBox()
+        or game:GetService("GuiService").SelectedObject ~= hit
+      then
         return
       end
       if input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.DPadLeft then
-        change(value - step)
+        change(value - step, true)
       end
       if input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.DPadRight then
-        change(value + step)
+        change(value + step, true)
       end
     end)
     context.shortcut(handle, definition.shortcutKey, -64, true)
     handle.setValue(read(definition.key, definition.value ~= nil and definition.value or definition.default))
-    bind(handle, definition.key, handle.setValue)
+    bind(handle, definition.key, function(nextValue)
+      handle.setValue(nextValue, true)
+    end)
     return handle
   end
 end

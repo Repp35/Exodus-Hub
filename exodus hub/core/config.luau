@@ -147,6 +147,7 @@ local componentKinds = {
   segmented = "text",
   keybind = "keyCode",
   color = "color",
+  colorPicker = "color",
   selection = "selection",
 }
 
@@ -234,6 +235,8 @@ function Config.schema(owners)
         register(component.key, kind, component.default, owner, component.persistent, constraints)
       end
       walkComponents(component.children, owner)
+      -- Joined `with` parts carry their own key+default, like children.
+      walkComponents(component.with, owner)
     end
   end
 

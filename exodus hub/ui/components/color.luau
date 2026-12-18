@@ -156,17 +156,26 @@ function Color.install(context)
       kit.stroke(previous)
       kit.corner(preview)
       kit.stroke(preview)
-      refresh = function()
+      -- Dragging the square refreshes dry (direct manipulation); a hex
+      -- commit passes animated=true and everything glides to the new color.
+      refresh = function(animated)
         local _, color = current()
-        square.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
-        cursor.Position = UDim2.new(saturation, (0.5 - saturation) * 12, 1 - brightness, (brightness - 0.5) * 12)
-        preview.BackgroundColor3, preview.BackgroundTransparency = color, 1 - alpha
+        local cursorTarget = UDim2.new(saturation, (0.5 - saturation) * 12, 1 - brightness, (brightness - 0.5) * 12)
+        if animated then
+          kit.motion.play(square, "feedback", { BackgroundColor3 = Color3.fromHSV(hue, 1, 1) })
+          kit.motion.play(cursor, "feedback", { Position = cursorTarget })
+          kit.motion.play(preview, "feedback", { BackgroundColor3 = color, BackgroundTransparency = 1 - alpha })
+        else
+          square.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
+          cursor.Position = cursorTarget
+          preview.BackgroundColor3, preview.BackgroundTransparency = color, 1 - alpha
+        end
         if game:GetService("UserInputService"):GetFocusedTextBox() ~= hex then
           hex.Text = "#" .. color:ToHex():upper()
         end
         opacitySlider.setGradient(ColorSequence.new(color), NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }))
-        hueSlider.setValue(hue * 360)
-        opacitySlider.setValue(alpha * 100)
+        hueSlider.setValue(hue * 360, animated)
+        opacitySlider.setValue(alpha * 100, animated)
       end
       owner.connect(hex.FocusLost, function()
         local value = hex.Text:gsub("#", "")
@@ -174,7 +183,7 @@ function Color.install(context)
           hue, saturation, brightness = Color3.fromHex(value):ToHSV()
         end
         hex.Text = "#" .. Color3.fromHSV(hue, saturation, brightness):ToHex():upper()
-        refresh()
+        refresh(true)
       end)
       kit.drag(owner, square, function(input)
         local position, size = square.AbsolutePosition, square.AbsoluteSize
@@ -200,17 +209,22 @@ function Color.install(context)
     local swatch = context.button(handle.Root, "", { Name = "Color", Size = UDim2.fromOffset(86, 28), Position = UDim2.new(1, -100, 0.5, -14), ZIndex = 14 })
     local value
     function handle.setValue(nextValue)
+      local first = value == nil
       value = normalized(nextValue)
       local color = Color3.new(value.r, value.g, value.b)
-      swatch.BackgroundColor3 = color
+      local textColor = color.R * 0.299 + color.G * 0.587 + color.B * 0.114 > 0.6 and Color3.new(0, 0, 0) or C.text
       swatch.Text = "#" .. color:ToHex():upper()
-      swatch.TextColor3 = color.R * 0.299 + color.G * 0.587 + color.B * 0.114 > 0.6 and Color3.new(0, 0, 0) or C.text
+      if first then
+        swatch.BackgroundColor3, swatch.TextColor3 = color, textColor
+      else
+        handle.motion.play(swatch, "feedback", { BackgroundColor3 = color, TextColor3 = textColor })
+      end
     end
     function handle.getValue()
       return table.clone(value)
     end
     handle.scope.connect(swatch.Activated, function()
-      if not handle.enabled or kit.isBlocked(handle) then
+      if not handle.enabled or handle.locked or kit.isLocked(handle) or kit.isBlocked(handle) then
         return
       end
       kit.openColorModal(value, function(color)

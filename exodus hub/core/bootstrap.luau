@@ -85,13 +85,24 @@ function Bootstrap.start(bundle, profile, transport)
     for _, owner in ipairs(owners) do
       local generated = {}
       for _, mini in ipairs(owner.declaration.minis or owner.declaration.miniBalls or {}) do
+        Pages.deriveMiniKeys(mini)
         if mini.scaleKey then
           generated[mini.scaleKey] = mini.scaleDefault or 1
           generated[mini.scaleKey .. "Locked"] = false
         end
+        if mini.lockKey then
+          generated[mini.lockKey] = false
+        end
         if mini.visibleKey then
           generated[mini.visibleKey] = mini.visibleDefault or false
         end
+        if mini.squareKey then
+          generated[mini.squareKey] = mini.squareDefault ~= false
+        end
+        -- Declared defaults for these keys (registered first) win over
+        -- the generated ones; derivation only fills the gaps.
+        generated[mini.invisibleKey] = false
+        generated[mini.movableKey] = true
       end
       if next(generated) ~= nil then
         owners[#owners + 1] = { declaration = { defaults = generated }, scope = owner.scope, category = owner.category, owner = owner.owner }

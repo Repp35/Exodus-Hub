@@ -3,11 +3,15 @@
 -- Definition fields are documented in ui/floating.luau (mini declarations);
 -- this factory also accepts the raw component fields: text/title, value,
 -- color/onColor/offColor, onText/offText, textSize/onTextSize/offTextSize,
--- size, shape, panel, action, pulse, draggable, locked/lockKey, scaleKey,
--- squareKey, visible, position, isBlocked(point), onActivate/onPress/
--- onRelease/onDragEnd/onScaleChanged, key.
+-- size, shape, panel, action, pulse, draggable, locked/lockKey (position
+-- lock, not component locked), movable/movableKey, invisibleKey,
+-- allowOffscreen (boolean | () -> boolean), scaleKey, squareKey, visible,
+-- position, isBlocked(point), onActivate/onPress/onRelease/onDragEnd/
+-- onScaleChanged, key. Invisible minis stay Active/clickable and may be
+-- dragged when movable; movable=false still clicks, never drags.
 -- Handle: Root, Header, Button, scope, setValue/getValue, setVisible,
--- setInvisible, setEnabled, setLocked/isLocked, setColor, setText,
+-- setInvisible/getInvisible, setEnabled, setLocked/isLocked,
+-- setMovable/isMovable, setColor, setText,
 -- setSize/setDimensions/setShape/setAppearance/getScale, setPosition,
 -- pulse, click, isDragging, destroy.
 
@@ -34,8 +38,9 @@ local function surface(context, parent, definition)
     local radius = kit.corner(button, 999)
     local outline = kit.stroke(button, nil, 2)
     outline.Transparency = 1
+    local icon
     if definition.icon then
-      inst("ImageLabel", {
+      icon = inst("ImageLabel", {
         Name = "Icon",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Position = UDim2.fromScale(0.5, 0.5),
@@ -47,7 +52,7 @@ local function surface(context, parent, definition)
         ZIndex = 9,
       }, button)
     end
-    return button, button, button, radius, outline
+    return button, button, button, radius, outline, icon
   end
   local root = inst("CanvasGroup", {
     Name = definition.name or "MiniPanel",
@@ -120,7 +125,7 @@ function Mini.install(context)
       )
     local scope = context.scope()
     local motion = kit.createMotion(scope)
-    local root, button, header, radius, outline = surface(context, parent, definition)
+    local root, button, header, radius, outline, icon = surface(context, parent, definition)
     scope.add(root)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
@@ -166,6 +171,7 @@ function Mini.install(context)
     local lockKey = definition.lockKey or definition.scaleKey and definition.scaleKey .. "Locked"
     function handle.setLocked(value)
       locked = value == true
+      handle.locked = locked
       if locked then
         dragStart, initial, dragged = nil, nil, false
       end
@@ -192,6 +198,23 @@ function Mini.install(context)
       refreshGlobalLock()
     end
     refreshLock()
+    local movable = definition.movable ~= false
+    function handle.setMovable(value)
+      movable = value ~= false
+      if not movable then
+        dragStart, initial, dragged = nil, nil, false
+      end
+    end
+    function handle.isMovable()
+      return movable
+    end
+    if definition.movableKey then
+      local function refreshMovable()
+        handle.setMovable(context.read(definition.movableKey, definition.movable ~= false) ~= false)
+      end
+      context.bind(handle, definition.movableKey, refreshMovable)
+      refreshMovable()
+    end
     local sizeScale = 1
     local function paint(immediate)
       button.Text = current and onText or offText
@@ -286,6 +309,9 @@ function Mini.install(context)
         return motion.group(root, "panel", { GroupTransparency = alpha })
       end
       motion.play(outline, "panel", { Transparency = alpha })
+      if icon then
+        motion.play(icon, "panel", { ImageTransparency = alpha })
+      end
       return motion.play(button, "panel", { TextTransparency = alpha, BackgroundTransparency = alpha })
     end
     function handle.setInvisible(value)
@@ -297,6 +323,16 @@ function Mini.install(context)
       if shown then
         fade(true)
       end
+    end
+    function handle.getInvisible()
+      return invisible
+    end
+    if definition.invisibleKey then
+      local function refreshInvisible()
+        handle.setInvisible(context.read(definition.invisibleKey, false) == true)
+      end
+      context.bind(handle, definition.invisibleKey, refreshInvisible)
+      refreshInvisible()
     end
     function handle.setPosition(position, offscreenX)
       if target == position and hiddenX == offscreenX then
@@ -373,13 +409,22 @@ function Mini.install(context)
         dragged = true
         local scale = math.max(0.01, root.AbsoluteSize.X / math.max(1, root.Size.X.Offset))
         local view = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or parent.AbsoluteSize
-        root.Position = UDim2.fromOffset(
-          math.clamp(initial.X.Offset + delta.X / scale, 0, math.max(0, view.X / scale - root.Size.X.Offset)),
-          math.clamp(initial.Y.Offset + delta.Y / scale, 0, math.max(0, view.Y / scale - root.Size.Y.Offset))
-        )
+        local x, y = initial.X.Offset + delta.X / scale, initial.Y.Offset + delta.Y / scale
+        local allowOffscreen = definition.allowOffscreen
+        if type(allowOffscreen) == "function" then
+          allowOffscreen = allowOffscreen() == true
+        elseif allowOffscreen == nil then
+          local ok, value = pcall(context.read, "AllowOffscreenUI", false)
+          allowOffscreen = ok and value == true
+        end
+        if not allowOffscreen then
+          x = math.clamp(x, 0, math.max(0, view.X / scale - root.Size.X.Offset))
+          y = math.clamp(y, 0, math.max(0, view.Y / scale - root.Size.Y.Offset))
+        end
+        root.Position = UDim2.fromOffset(x, y)
         target = root.Position
       end, function()
-        return available() and not locked
+        return available() and not locked and movable
       end)
     end
     local blockedPress = false

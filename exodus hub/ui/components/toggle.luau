@@ -1,7 +1,9 @@
--- [[ ui/components/toggle: toggle, checkbox, button, group ]]
+-- [[ ui/components/toggle: toggle, checkbox, button, group, row ]]
 --!optimize 2
 -- Fields: title, description, key, default/value, shortcutKey, color
--- (Color3), colorEditable + colorKey + onColorChange(api, color), getState
+-- (Color3), locked/lockedChildren, with = { compact parts } (see kit;
+-- legacy colorEditable + colorKey is migrated to a joined color part),
+-- getState
 -- (function(api) | state name), action (function(api) | action name),
 -- onClick(api), onChange(api, value), confirm (modal definition | true),
 -- toast (notify on toggle), expandedDescription, enabled.
@@ -24,7 +26,7 @@ function Toggle.install(context)
     definition = definition or {}
     local height = heightOf(definition)
     local handle = control(parent, definition, height)
-    title(handle, definition, (definition.shortcutKey and 102 or 58) + (definition.colorEditable and 32 or 0), height)
+    title(handle, definition, definition.shortcutKey and 102 or 58, height)
     local checkbox = definition.kind == "checkbox"
     local tint = definition.color or C.toggleOn
     local tintAlpha = 1
@@ -87,49 +89,17 @@ function Toggle.install(context)
         handle.motion.play(track, "control", { BackgroundColor3 = tint })
       end
       if handle.ColorButton then
-        handle.ColorButton.BackgroundColor3 = tint
+        handle.motion.play(handle.ColorButton, "feedback", { BackgroundColor3 = tint })
       end
     end
     function handle.getColor()
       return { r = tint.R, g = tint.G, b = tint.B, a = tintAlpha }
     end
-    if definition.colorEditable then
-      local swatch = inst("TextButton", {
-        Name = "Color",
-        Text = "",
-        Size = UDim2.fromOffset(24, 24),
-        Position = UDim2.new(1, -(definition.shortcutKey and 138 or 94), 0.5, -12),
-        BackgroundColor3 = tint,
-        ZIndex = 15,
-        Selectable = true,
-      }, handle.Root)
-      kit.corner(swatch, 6)
-      kit.stroke(swatch)
-      handle.ColorButton = swatch
-      handle.scope.connect(swatch.Activated, function()
-        if not handle.enabled or kit.isBlocked(handle) then
-          return
-        end
-        kit.openColorModal(handle.getColor(), function(color)
-          if definition.colorKey and context.write(definition.colorKey, color) == false then
-            return false
-          end
-          if definition.onColorChange and definition.onColorChange(context.api, color) == false then
-            return false
-          end
-          handle.setColor(color)
-        end)
-      end)
-    end
-    if definition.colorKey then
-      handle.setColor(read(definition.colorKey))
-      bind(handle, definition.colorKey, handle.setColor)
-    end
     function handle.getValue()
       return value
     end
     function handle.activate()
-      if not handle.enabled or kit.isBlocked(handle) then
+      if not handle.enabled or handle.locked or kit.isLocked(handle) or kit.isBlocked(handle) then
         return false
       end
       local current = kit.hasState(definition) and kit.getStateOf(definition) == true or value
@@ -161,7 +131,7 @@ function Toggle.install(context)
     local handle = control(parent, definition, height)
     title(handle, definition, definition.shortcutKey and 64 or 0, height)
     function handle.activate()
-      if not handle.enabled or kit.isBlocked(handle) then
+      if not handle.enabled or handle.locked or kit.isLocked(handle) or kit.isBlocked(handle) then
         return false
       end
       local callback = kit.resolveCallback(definition, "onClick")
@@ -182,12 +152,26 @@ function Toggle.install(context)
     hitbox(handle, handle.activate)
     shortcut(handle, definition.shortcutKey, -64)
     function handle.setText(value)
-      handle.Root:FindFirstChild("Title").Text = tostring(value)
+      local titleLabel = handle.Root:FindFirstChild("Title")
+      if titleLabel.Text ~= tostring(value) then
+        titleLabel.Text = tostring(value)
+        titleLabel.TextTransparency = 0.6
+        handle.motion.play(titleLabel, "feedback", { TextTransparency = 0 })
+      end
     end
     return handle
   end
 
   function components.group(parent, definition)
+    definition = definition or {}
+    local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H
+    local handle = control(parent, definition, height)
+    title(handle, definition, 0, height)
+    return handle
+  end
+
+  -- Empty host for joined `with` parts: title/description card only.
+  function components.row(parent, definition)
     definition = definition or {}
     local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H
     local handle = control(parent, definition, height)

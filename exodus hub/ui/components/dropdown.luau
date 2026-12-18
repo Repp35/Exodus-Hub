@@ -92,7 +92,7 @@ function Dropdown.install(context)
     kit.feedback(handle.scope, trigger, function(active, pressed)
       kit.hover(trigger, active and (pressed and 2 or 1) or 0)
     end, function()
-      return handle.enabled
+      return handle.enabled and not handle.locked and not kit.isLocked(handle)
     end)
     function handle.setValue(nextValue)
       value = multi and table.clone(type(nextValue) == "table" and nextValue or {}) or nextValue
@@ -112,7 +112,14 @@ function Dropdown.install(context)
         end
         label = #labels > 0 and table.concat(labels, ", ") or definition.placeholder or "Selecionar"
       end
-      selectedLabel.Text = label
+      if selectedLabel.Text ~= label then
+        local first = selectedLabel.Text == ""
+        selectedLabel.Text = label
+        if not first then
+          selectedLabel.TextTransparency = 0.6
+          handle.motion.play(selectedLabel, "feedback", { TextTransparency = 0 })
+        end
+      end
       for _, refresh in ipairs(optionViews) do
         refresh()
       end
@@ -128,7 +135,15 @@ function Dropdown.install(context)
         choices = resolveChoices(definition)
         handle.setValue(value)
       end
-      if not handle.enabled or kit.isBlocked(handle) or #choices == 0 or not kit.parent or not kit.isVisible(handle.Root) then
+      if
+        not handle.enabled
+        or handle.locked
+        or kit.isLocked(handle)
+        or kit.isBlocked(handle)
+        or #choices == 0
+        or not kit.parent
+        or not kit.isVisible(handle.Root)
+      then
         return
       end
       kit.dismiss()

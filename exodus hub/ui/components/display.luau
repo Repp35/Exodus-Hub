@@ -30,13 +30,16 @@ function Display.install(context)
   function components.label(parent, definition)
     definition = table.clone(definition or {})
     definition.kind = "label"
-    local handle = control(parent, definition, 24)
+    local joined = type(definition.with) == "table" and #definition.with > 0
+    local handle = control(parent, definition, joined and 44 or 24)
     handle.Root.BackgroundTransparency = 1
     local outline = handle.Root:FindFirstChildOfClass("UIStroke")
     if outline then
       outline:Destroy()
     end
-    local label = kit.typography(handle.Root, Locale.translate(definition.title or definition.text), "body", { Size = UDim2.fromScale(1, 1) })
+    local label = kit.typography(handle.Root, Locale.translate(definition.title or definition.text), "body", {
+      Size = UDim2.new(1, joined and -(kit.withWidth(definition) + 8) or 0, 1, 0),
+    })
     function handle.setText(value)
       label.Text = tostring(value)
     end
@@ -56,7 +59,7 @@ function Display.install(context)
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
     })
-    local lastWidth, lastText
+    local lastWidth, lastText, laidOut = nil, nil, false
     local function resize()
       local width = math.max(40, handle.Root.AbsoluteSize.X / scaleOf(handle.Root) - 24)
       if width == lastWidth and value.Text == lastText then
@@ -66,7 +69,12 @@ function Display.install(context)
       local bounds = TextService:GetTextSize(value.Text:gsub("<[^>]->", ""), value.TextSize, value.Font, Vector2.new(width, 100000))
       local height = math.max(20, math.ceil(bounds.Y))
       value.Size = UDim2.new(1, -24, 0, height)
-      handle.Root.Size = UDim2.new(1, -8, 0, height + 20)
+      if laidOut then
+        handle.motion.play(handle.Root, "feedback", { Size = UDim2.new(1, -8, 0, height + 20) })
+      else
+        laidOut = true
+        handle.Root.Size = UDim2.new(1, -8, 0, height + 20)
+      end
     end
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
@@ -108,12 +116,19 @@ function Display.install(context)
       TextYAlignment = Enum.TextYAlignment.Top,
       TextColor3 = C.subtext,
     })
+    local laidOut = false
     local function resize()
       local width = math.max(40, handle.Root.AbsoluteSize.X / scaleOf(handle.Root) - 28)
       local bounds = TextService:GetTextSize(body.Text, body.TextSize, body.Font, Vector2.new(width, 100000))
       local height = math.max(16, math.ceil(bounds.Y))
       body.Size = UDim2.new(1, -28, 0, height)
-      handle.Root.Size = UDim2.new(1, -8, 0, (definition.title and 28 or 10) + height + 10)
+      local target = UDim2.new(1, -8, 0, (definition.title and 28 or 10) + height + 10)
+      if laidOut then
+        handle.motion.play(handle.Root, "feedback", { Size = target })
+      else
+        laidOut = true
+        handle.Root.Size = target
+      end
     end
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
@@ -185,14 +200,22 @@ function Display.install(context)
       TextYAlignment = Enum.TextYAlignment.Top,
       TextColor3 = C.subtext,
     })
+    local laidOut = false
     local function resize()
       local width = math.max(40, handle.Root.AbsoluteSize.X / scaleOf(handle.Root) - 28)
       local top = heading.Text ~= "" and 34 or 12
       heading.Visible = heading.Text ~= ""
       local bounds = TextService:GetTextSize(body.Text, body.TextSize, body.Font, Vector2.new(width, 100000))
       local height = math.max(18, math.ceil(bounds.Y))
-      body.Position, body.Size = UDim2.fromOffset(14, top), UDim2.new(1, -28, 0, height)
-      handle.Root.Size = UDim2.new(1, -8, 0, top + height + 12)
+      body.Size = UDim2.new(1, -28, 0, height)
+      if laidOut then
+        handle.motion.play(body, "feedback", { Position = UDim2.fromOffset(14, top) })
+        handle.motion.play(handle.Root, "feedback", { Size = UDim2.new(1, -8, 0, top + height + 12) })
+      else
+        laidOut = true
+        body.Position = UDim2.fromOffset(14, top)
+        handle.Root.Size = UDim2.new(1, -8, 0, top + height + 12)
+      end
     end
     function handle.setText(value)
       body.Text = tostring(value)

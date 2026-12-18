@@ -35,6 +35,12 @@
 -- kit, pages, markers, native { ability, mouseLock }.
 -- closeAnimated animates panel/button/minis/notifications out, then calls
 -- done (session teardown + destroy happen after, never before).
+-- System config read here: PanelWidth/PanelHeight (540x380, edge-resizable,
+-- persisted on resize end), HubToggleKey (RightShift; opens/closes the
+-- panel, mouse/gamepad bindings allowed), HubHideCompletely (closing via
+-- the key also hides button+minis; only the key restores them and reopens
+-- the panel; event notifications stay), AllowOffscreenUI (panel/button
+-- may be dragged partly or fully offscreen instead of clamped).
 
 local Theme = import("ui/theme")
 local State = import("ui/state")
@@ -61,6 +67,13 @@ function Window.create(declarations, api)
   local abilityKeys = declarations.abilityKeys or {}
   local inputDefinition = declarations.input or {}
   local current, presented, closing, destroyed = nil, false, false, false
+  local hubHidden = false
+  local function hubBinding()
+    return Kit.keyBinding(state.get("HubToggleKey", Enum.KeyCode.RightShift))
+  end
+  local function allowOffscreen()
+    return state.get("AllowOffscreenUI", false) == true
+  end
   local iconOverride, configuredIcon = false, nil
   local rebuildQueued = false
 
@@ -153,6 +166,14 @@ function Window.create(declarations, api)
       refs = {},
     }
     local refs = instance.refs
+    local function panelDimension(key, fallback, minimum)
+      local value = tonumber(state.get(key, fallback)) or fallback
+      return math.clamp(math.floor(value), minimum, 4000)
+    end
+    local panelW = panelDimension("PanelWidth", Theme.PANEL_W, Theme.PANEL_MIN_W)
+    local panelH = panelDimension("PanelHeight", Theme.PANEL_H, Theme.PANEL_MIN_H)
+    local resizeActive = false
+    local hubToggle, endResize
     local inst
     refs.screenGui = Instance.new("ScreenGui")
     refs.screenGui.Name = "ExodusUISystem"
@@ -165,7 +186,29 @@ function Window.create(declarations, api)
     buildScope.add(refs.screenGui)
     buildScope.add(State.mountLayer(buildScope, refs.screenGui, playerGui, Theme.SCREEN_LAYERS.window))
 
+    local kitRef, validatingHub = nil, false
     local kit = Kit.create({
+      validateShortcut = function(key, binding)
+        if binding == nil or binding == Enum.KeyCode.Unknown then
+          return true
+        end
+        if key == "HubToggleKey" then
+          -- kit.validateShortcut already rejects bindings used by a
+          -- registered shortcut before delegating here; re-check through
+          -- the closure (guarded against recursion) when available.
+          if kitRef and not validatingHub then
+            validatingHub = true
+            local ok, reason = kitRef.validateShortcut(key, binding)
+            validatingHub = false
+            return ok, reason
+          end
+          return true
+        end
+        if binding == hubBinding() then
+          return false, "Atalho já usado: tecla do hub"
+        end
+        return true
+      end,
       scope = buildScope,
       parent = refs.screenGui,
       api = api,
@@ -187,6 +230,7 @@ function Window.create(declarations, api)
       miniAllowed = api.miniAllowed or configSource("MiniUIsAllowed", true),
     })
     instance.kit = kit
+    kitRef = kit
     kit.setStates(api.states)
     inst = kit.instance
     local motion = kit.motion
@@ -194,12 +238,15 @@ function Window.create(declarations, api)
     refs.responsiveScale = inst("UIScale", { Scale = 1 }, refs.screenGui)
     local compactColumns = viewport().X < 600
     local function updateResponsiveScale()
+      if resizeActive then
+        return
+      end
       local size = viewport()
       if current == instance and presented and not closing and (size.X < 600) ~= compactColumns then
         rebuild()
         return
       end
-      refs.responsiveScale.Scale = math.min(1, math.max(0.1, math.min((size.X - 20) / Theme.PANEL_W, (size.Y - 20) / Theme.PANEL_H)))
+      refs.responsiveScale.Scale = math.min(1, math.max(0.1, math.min((size.X - 20) / panelW, (size.Y - 20) / panelH)))
       local scale = refs.responsiveScale.Scale
       local objects = { refs.configPanel, refs.floatingButton }
       if instance.floating then
@@ -208,7 +255,7 @@ function Window.create(declarations, api)
         end
       end
       for _, object in ipairs(objects) do
-        if object and object.Parent and object.Visible then
+        if object and object.Parent and object.Visible and not allowOffscreen() then
           local pos, dimensions = object.AbsolutePosition, object.AbsoluteSize
           if object == refs.configPanel or object == refs.floatingButton or pos.X + dimensions.X > 0 then
             local x = math.clamp(pos.X, 0, math.max(0, size.X - dimensions.X))
@@ -233,6 +280,82 @@ function Window.create(declarations, api)
     buildScope.connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
     bindCamera()
 
+    -- Pointer drag for panel/button. kit.makeDraggable always clamps to the
+    -- viewport; this one honors AllowOffscreenUI (partial/total offscreen).
+    local function makeDrag(handles, target, opts)
+      handles = typeof(handles) == "Instance" and { handles } or handles
+      local dragState, wasDragged, dragInput = "Idle", false, nil
+      local startInput, startAbs = Vector2.zero, Vector2.zero
+      for _, handle in ipairs(handles) do
+        buildScope.connect(handle.InputBegan, function(input)
+          if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+          end
+          if dragState ~= "Idle" or not kit.isVisible(handle) or (opts.canDrag and not opts.canDrag(input)) then
+            return
+          end
+          dragState, wasDragged, dragInput = "Pressed", false, input
+          startInput, startAbs = input.Position, target.AbsolutePosition
+        end)
+      end
+      buildScope.connect(UIS.InputChanged, function(input)
+        if dragState == "Idle" or not dragInput then
+          return
+        end
+        local isMouse = dragInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement
+        local isTouch = dragInput.UserInputType == Enum.UserInputType.Touch and input == dragInput
+        if not isMouse and not isTouch then
+          return
+        end
+        if opts.canDrag and not opts.canDrag(input) then
+          dragState, dragInput = "Idle", nil
+          return
+        end
+        local dx, dy = input.Position.X - startInput.X, input.Position.Y - startInput.Y
+        if dragState == "Pressed" and dx * dx + dy * dy >= Theme.DRAG_THRESHOLD_SQ then
+          dragState, wasDragged = "Dragging", true
+        end
+        if dragState == "Dragging" then
+          local scale = math.max(refs.responsiveScale.Scale, 0.01)
+          local pos = Vector2.new(startAbs.X + dx, startAbs.Y + dy)
+          if not allowOffscreen() then
+            local vp, sz = viewport(), target.AbsoluteSize
+            pos = Vector2.new(math.clamp(pos.X, 0, math.max(0, vp.X - sz.X)), math.clamp(pos.Y, 0, math.max(0, vp.Y - sz.Y)))
+          end
+          target.Position = UDim2.fromOffset(pos.X / scale, pos.Y / scale)
+          if opts.onDragMove then
+            opts.onDragMove()
+          end
+        end
+      end)
+      local function release()
+        if dragState == "Idle" then
+          return
+        end
+        dragState, dragInput = "Idle", nil
+        if wasDragged and opts.onDragEnd then
+          opts.onDragEnd()
+        end
+        buildScope.defer(function()
+          if dragState == "Idle" then
+            wasDragged = false
+          end
+        end)
+      end
+      buildScope.connect(UIS.InputEnded, function(input)
+        if input == dragInput then
+          release()
+        end
+      end)
+      buildScope.connect(UIS.WindowFocusReleased, release)
+      buildScope.add(function()
+        dragState, dragInput, wasDragged = "Idle", nil, false
+      end)
+      return function()
+        return dragState == "Dragging" or wasDragged
+      end
+    end
+
     -- Floating button + panel ---------------------------------------------
     local function btnPos()
       local x, y = state.get("BtnX"), state.get("BtnY")
@@ -246,7 +369,7 @@ function Window.create(declarations, api)
       if type(x) == "number" and type(y) == "number" then
         return UDim2.new(0, x, 0, y)
       end
-      return UDim2.new(0.5, -Theme.PANEL_W / 2, 0.5, -Theme.PANEL_H / 2)
+      return UDim2.new(0.5, -panelW / 2, 0.5, -panelH / 2)
     end
 
     local particles = {}
@@ -278,45 +401,63 @@ function Window.create(declarations, api)
       particles[travel] = true
     end
 
-    local panelTween, btnTween
-    local function togglePanel()
-      if closing or instance.initializing or not refs.configPanel.Parent or not refs.floatingButton.Parent then
-        return
+    local panelTween, btnTween, hubCascade, buttonRestPos
+    local function cancelHubCascade()
+      if hubCascade then
+        hubCascade.cancel()
+        hubCascade = nil
       end
-      instance.panelOpen = not instance.panelOpen
+    end
+    -- Panel open/close are exact mirrors: same size/transparency path in
+    -- reverse, no offset in only one direction. Interrupting mid-flight
+    -- reverses from the current state along the same path.
+    local function setPanel(open)
+      if closing or instance.initializing or not refs.configPanel.Parent or not refs.floatingButton.Parent then
+        return false
+      end
+      if endResize then
+        endResize(true)
+      end
+      cancelHubCascade()
+      instance.panelOpen = open
       motion.cancel(panelTween)
       motion.cancel(btnTween)
       kit.dismiss()
       if instance.pages then
         instance.pages.suspend()
       end
-      local PW, PH = Theme.PANEL_W, Theme.PANEL_H
-      if instance.panelOpen then
+      if open then
         if not refs.configPanel.Visible then
           refs.configPanel.GroupTransparency = 1
-          refs.configPanel.Size = UDim2.new(0, PW * 0.97, 0, PH * 0.97)
+          refs.configPanel.Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97)
         end
         refs.configPanel.Visible = true
         updateResponsiveScale()
-        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.new(0, PW, 0, PH), GroupTransparency = 0 })
-        btnTween = motion.play(refs.floatingButton, "control", { BackgroundTransparency = 0.6, TextTransparency = 0, Size = UDim2.new(0, 44, 0, 44) })
+        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW, panelH), GroupTransparency = 0 })
+        btnTween = motion.play(refs.floatingButton, "control", { BackgroundTransparency = 0.6, TextTransparency = 0, Size = UDim2.fromOffset(44, 44) })
         motion.play(refs.floatingButtonStroke, "control", { Transparency = 0.6 })
       else
         local done = false
-        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.new(0, PW * 0.97, 0, PH * 0.97), GroupTransparency = 1 }, function()
+        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97), GroupTransparency = 1 }, function()
           if not done and not instance.panelOpen then
             done = true
             refs.configPanel.Visible = false
-            refs.configPanel.Size = UDim2.new(0, PW, 0, PH)
+            refs.configPanel.Size = UDim2.fromOffset(panelW, panelH)
             refs.configPanel.GroupTransparency = 0
           end
         end)
         btnTween = motion.play(refs.floatingButton, "control", {
           BackgroundTransparency = 0.1,
           TextTransparency = 0,
-          Size = UDim2.new(0, Theme.BTN_SIZE, 0, Theme.BTN_SIZE),
+          Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
         })
         motion.play(refs.floatingButtonStroke, "control", { Transparency = 0.1 })
+      end
+      return true
+    end
+    local function togglePanel()
+      if not closing and not instance.initializing and not hubHidden then
+        setPanel(not instance.panelOpen)
       end
     end
     instance.toggle = togglePanel
@@ -339,17 +480,14 @@ function Window.create(declarations, api)
     kit.corner(refs.floatingButton, 999)
     refs.floatingButtonStroke = kit.stroke(refs.floatingButton, nil, 2, true)
     refs.floatingButtonStroke.Transparency = 1
-    local btnDragging = kit.makeDraggable(buildScope, refs.floatingButton, refs.floatingButton, {
+    local btnDragging = makeDrag(refs.floatingButton, refs.floatingButton, {
       onDragEnd = function()
+        buttonRestPos = refs.floatingButton.Position
         write("BtnX", refs.floatingButton.Position.X.Offset)
         write("BtnY", refs.floatingButton.Position.Y.Offset)
       end,
-      coordinateScale = function()
-        return refs.responsiveScale.Scale
-      end,
-      viewport = viewport,
       canDrag = function()
-        return not closing
+        return not closing and not hubHidden
       end,
     })
     buildScope.connect(refs.floatingButton.Activated, function()
@@ -361,7 +499,7 @@ function Window.create(declarations, api)
     refs.configPanel = inst("CanvasGroup", {
       Name = "ExodusPanel",
       Active = true,
-      Size = UDim2.new(0, Theme.PANEL_W, 0, Theme.PANEL_H),
+      Size = UDim2.fromOffset(panelW, panelH),
       Position = panelPos(),
       BackgroundColor3 = C.bg,
       BackgroundTransparency = 0.03,
@@ -418,6 +556,7 @@ function Window.create(declarations, api)
     refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundColor3 = C.header, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, 16)
     local header = Header.create(kit, refs.titleBar, brand, buildScope)
+    header.setWidth(panelW)
     instance.header = header
     local dragHandles = { header.title }
     local edge = Theme.DRAG_EDGE
@@ -437,18 +576,175 @@ function Window.create(declarations, api)
         ZIndex = 20,
       }, refs.configPanel)
     end
-    kit.makeDraggable(buildScope, dragHandles, refs.configPanel, {
+    makeDrag(dragHandles, refs.configPanel, {
       onDragEnd = function()
         state.setPatch({ PanelX = refs.configPanel.Position.X.Offset, PanelY = refs.configPanel.Position.Y.Offset })
       end,
-      coordinateScale = function()
-        return refs.responsiveScale.Scale
-      end,
-      viewport = viewport,
       canDrag = function()
-        return instance.panelOpen and not closing and not kit.suspended
+        return instance.panelOpen and not closing and not hubHidden and not kit.suspended and not resizeActive
       end,
     })
+
+    -- Windows-style edge/corner resize. The pointer must move past a small
+    -- threshold or hold briefly before the resize captures it, so plain
+    -- clicks and title drags are untouched. Size persists only at the end.
+    local resize = nil
+    local function canResize()
+      return instance.panelOpen
+        and not closing
+        and not instance.initializing
+        and not hubHidden
+        and not kit.suspended
+        and not kit.modal
+        and refs.screenGui.Enabled
+    end
+    endResize = function(persist)
+      if not resize then
+        return
+      end
+      local captured = resize.captured and resize.changed
+      if resize.holdThread then
+        buildScope.remove(resize.holdThread)
+      end
+      resize, resizeActive = nil, false
+      if captured and persist then
+        state.setPatch({
+          PanelWidth = panelW,
+          PanelHeight = panelH,
+          PanelX = refs.configPanel.Position.X.Offset,
+          PanelY = refs.configPanel.Position.Y.Offset,
+        })
+        updateResponsiveScale()
+      end
+    end
+    local function applyResize(input)
+      local scale = math.max(refs.responsiveScale.Scale, 0.01)
+      local vp = viewport()
+      local dx = (input.Position.X - resize.startInput.X) / scale
+      local dy = (input.Position.Y - resize.startInput.Y) / scale
+      local maxW = math.max(Theme.PANEL_MIN_W, math.floor((vp.X - 20) / scale))
+      local maxH = math.max(Theme.PANEL_MIN_H, math.floor((vp.Y - 20) / scale))
+      local newW = math.clamp(resize.startW + resize.dirX * dx, Theme.PANEL_MIN_W, maxW)
+      local newH = math.clamp(resize.startH + resize.dirY * dy, Theme.PANEL_MIN_H, maxH)
+      local posX, posY = resize.startPos.X, resize.startPos.Y
+      if resize.dirX == -1 then
+        posX = resize.startPos.X + (resize.startW - newW)
+      end
+      if resize.dirY == -1 then
+        posY = resize.startPos.Y + (resize.startH - newH)
+      end
+      if not allowOffscreen() then
+        local limitX, limitY = vp.X / scale, vp.Y / scale
+        posX = math.clamp(posX, 0, math.max(0, limitX - newW))
+        posY = math.clamp(posY, 0, math.max(0, limitY - newH))
+        if resize.dirX == -1 then
+          newW = math.max(Theme.PANEL_MIN_W, resize.startPos.X + resize.startW - posX)
+        end
+        if resize.dirY == -1 then
+          newH = math.max(Theme.PANEL_MIN_H, resize.startPos.Y + resize.startH - posY)
+        end
+      end
+      newW, newH = math.floor(newW + 0.5), math.floor(newH + 0.5)
+      posX, posY = math.floor(posX + 0.5), math.floor(posY + 0.5)
+      if newW == panelW and newH == panelH and posX == refs.configPanel.Position.X.Offset and posY == refs.configPanel.Position.Y.Offset then
+        return
+      end
+      panelW, panelH = newW, newH
+      resize.changed = true
+      refs.configPanel.Size = UDim2.fromOffset(panelW, panelH)
+      refs.configPanel.Position = UDim2.fromOffset(posX, posY)
+      header.setWidth(panelW)
+      if instance.pages then
+        instance.pages.resize(panelW, panelH)
+      end
+    end
+    local function captureResize()
+      if not resize or resize.captured then
+        return
+      end
+      resize.captured, resizeActive = true, true
+      motion.cancel(panelTween)
+      refs.configPanel.GroupTransparency = 0
+      kit.dismiss()
+    end
+    local corner = Theme.RESIZE_CORNER
+    local resizeEdge = Theme.RESIZE_EDGE
+    for _, spec in ipairs({
+      { "Top", 0, -1, UDim2.fromOffset(corner, 0), UDim2.new(1, -corner * 2, 0, resizeEdge) },
+      { "Bottom", 0, 1, UDim2.new(0, corner, 1, -resizeEdge), UDim2.new(1, -corner * 2, 0, resizeEdge) },
+      { "Left", -1, 0, UDim2.fromOffset(0, corner), UDim2.new(0, resizeEdge, 1, -corner * 2) },
+      { "Right", 1, 0, UDim2.new(1, -resizeEdge, 0, corner), UDim2.new(0, resizeEdge, 1, -corner * 2) },
+      { "TopLeft", -1, -1, UDim2.new(), UDim2.fromOffset(corner, corner) },
+      { "TopRight", 1, -1, UDim2.new(1, -corner, 0, 0), UDim2.fromOffset(corner, corner) },
+      { "BottomLeft", -1, 1, UDim2.new(0, 0, 1, -corner), UDim2.fromOffset(corner, corner) },
+      { "BottomRight", 1, 1, UDim2.new(1, -corner, 1, -corner), UDim2.fromOffset(corner, corner) },
+    }) do
+      local handle = inst("Frame", {
+        Name = "PanelResize" .. spec[1],
+        Position = spec[4],
+        Size = spec[5],
+        BackgroundTransparency = 1,
+        Active = true,
+        Selectable = false,
+        ZIndex = 21,
+      }, refs.configPanel)
+      local dirX, dirY = spec[2], spec[3]
+      buildScope.connect(handle.InputBegan, function(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+          return
+        end
+        if resize or not canResize() then
+          return
+        end
+        local scale = math.max(refs.responsiveScale.Scale, 0.01)
+        local abs = refs.configPanel.AbsolutePosition
+        resize = {
+          input = input,
+          dirX = dirX,
+          dirY = dirY,
+          startInput = input.Position,
+          startW = panelW,
+          startH = panelH,
+          startPos = Vector2.new(abs.X / scale, abs.Y / scale),
+          captured = false,
+        }
+        resize.holdThread = buildScope.delay(Theme.RESIZE_HOLD, function()
+          if resize and resize.input == input and canResize() then
+            captureResize()
+          end
+        end)
+      end)
+    end
+    buildScope.connect(UIS.InputChanged, function(input)
+      if not resize then
+        return
+      end
+      local isMouse = resize.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement
+      local isTouch = resize.input.UserInputType == Enum.UserInputType.Touch and input == resize.input
+      if not isMouse and not isTouch then
+        return
+      end
+      if not canResize() then
+        endResize(true)
+        return
+      end
+      if not resize.captured then
+        local dx, dy = input.Position.X - resize.startInput.X, input.Position.Y - resize.startInput.Y
+        if dx * dx + dy * dy < Theme.RESIZE_THRESHOLD * Theme.RESIZE_THRESHOLD then
+          return
+        end
+        captureResize()
+      end
+      applyResize(input)
+    end)
+    buildScope.connect(UIS.InputEnded, function(input)
+      if resize and input == resize.input then
+        endResize(true)
+      end
+    end)
+    buildScope.connect(UIS.WindowFocusReleased, function()
+      endResize(true)
+    end)
 
     local function headerButton(name, layoutOrder, icon)
       local item = inst("TextButton", {
@@ -574,16 +870,36 @@ function Window.create(declarations, api)
     kit.corner(nextPage, 6)
     local previousIcon = kit.icon(previous, "chevron", { Rotation = 90 })
     local nextIcon = kit.icon(nextPage, "chevron", { Rotation = -90 })
+    local navRevision = 0
     local function updateNavigation(navState)
-      pageLabel.Text = navState.utility and navState.title or tostring(navState.index) .. "/" .. tostring(navState.count) .. " " .. navState.title
-      previous.Visible = not navState.utility
-      nextPage.Visible = not navState.utility
+      navRevision += 1
+      local revision = navRevision
+      local label = navState.utility and navState.title or tostring(navState.index) .. "/" .. tostring(navState.count) .. " " .. navState.title
+      if pageLabel.Text ~= label then
+        local first = pageLabel.Text == ""
+        pageLabel.Text = label
+        if not first then
+          pageLabel.TextTransparency = 0.6
+          motion.play(pageLabel, "feedback", { TextTransparency = 0 })
+        end
+      end
+      local navVisible = not navState.utility
+      for _, navButton in ipairs({ previous, nextPage }) do
+        if navVisible then
+          navButton.Visible = true
+        end
+        motion.play(navButton, "feedback", { BackgroundTransparency = navVisible and 0 or 1 }, function()
+          if navRevision == revision and not navVisible then
+            navButton.Visible = false
+          end
+        end)
+      end
       previous.Active = navState.index ~= nil and navState.index > 1
       previous.Selectable = previous.Active
       nextPage.Active = navState.index ~= nil and navState.index < navState.count
       nextPage.Selectable = nextPage.Active
-      motion.play(previousIcon, "feedback", { ImageTransparency = previous.Active and 0 or 0.7 })
-      motion.play(nextIcon, "feedback", { ImageTransparency = nextPage.Active and 0 or 0.7 })
+      motion.play(previousIcon, "feedback", { ImageTransparency = navVisible and (previous.Active and 0 or 0.7) or 1 })
+      motion.play(nextIcon, "feedback", { ImageTransparency = navVisible and (nextPage.Active and 0 or 0.7) or 1 })
       for _, entry in ipairs(pageButtons) do
         motion.play(entry.button, "feedback", { BackgroundColor3 = navState.id == entry.page and C.accent or C.btnDark })
       end
@@ -606,6 +922,8 @@ function Window.create(declarations, api)
       touchEnabled = UIS.TouchEnabled == true,
       capabilities = api.capabilities or {},
       compactColumns = compactColumns,
+      panelWidth = panelW,
+      panelHeight = panelH,
       yieldWork = api.yieldWork,
       abilitiesEnabled = conditionsEnabled,
       onNavigate = updateNavigation,
@@ -614,6 +932,7 @@ function Window.create(declarations, api)
         notifySystem.toast("Falha ao carregar " .. tostring(title) .. ".", true)
       end,
     })
+    instance.pages.resize(panelW, panelH)
     instance.floating = Floating.create({
       kit = kit,
       api = api,
@@ -697,7 +1016,7 @@ function Window.create(declarations, api)
             local bounds = TextService:GetTextSize(text, label.TextSize, label.Font, Vector2.new(1000, 1000))
             label.Size = UDim2.fromOffset(math.ceil(bounds.X) + 16, math.ceil(bounds.Y) + 10)
           end
-          local shown = text ~= "" and not closing
+          local shown = text ~= "" and not closing and not hubHidden
           if entry.shown ~= shown then
             entry.shown = shown
             entry.revision += 1
@@ -804,14 +1123,23 @@ function Window.create(declarations, api)
     end
     buildScope.connect(UIS.InputBegan, function(input, gameProcessed)
       local gamepad = input.UserInputType.Name:match("^Gamepad") ~= nil
+      local binding = inputBinding(input)
+      local hubKey = binding ~= nil and binding ~= Enum.KeyCode.Unknown and binding == hubBinding()
+      local mouseBinding = binding == Enum.UserInputType.MouseButton1
+        or binding == Enum.UserInputType.MouseButton2
+        or binding == Enum.UserInputType.MouseButton3
       if
-        (input.KeyCode == Enum.KeyCode.ButtonSelect or input.KeyCode == Enum.KeyCode.Menu)
+        (hubKey or input.KeyCode == Enum.KeyCode.ButtonSelect or input.KeyCode == Enum.KeyCode.Menu)
+        and not closing
         and not instance.keyCapture
+        and not kit.isCapturing(input)
         and not kit.suspended
+        and not kit.modal
         and not UIS:GetFocusedTextBox()
         and not GuiService.MenuIsOpen
+        and not (hubKey and mouseBinding and gameProcessed)
       then
-        togglePanel()
+        hubToggle()
         return
       end
       if instance.panelOpen and gamepad and not instance.keyCapture then
@@ -947,12 +1275,32 @@ function Window.create(declarations, api)
     end)
 
     -- Sync on config / external state ---------------------------------------
-    buildScope.add(state.observe(function()
-      instance.floating.sync()
+    buildScope.add(state.observe(function(changes)
+      if not hubHidden then
+        instance.floating.sync()
+      end
       kit.refreshStates()
       local manual = readPrimary()
       if instance.primaryActive ~= manual then
         instance.primaryActive = manual
+      end
+      if changes and (changes.PanelWidth ~= nil or changes.PanelHeight ~= nil) and not resizeActive then
+        local nextW = panelDimension("PanelWidth", Theme.PANEL_W, Theme.PANEL_MIN_W)
+        local nextH = panelDimension("PanelHeight", Theme.PANEL_H, Theme.PANEL_MIN_H)
+        if nextW ~= panelW or nextH ~= panelH then
+          panelW, panelH = nextW, nextH
+          motion.cancel(panelTween)
+          refs.configPanel.Size = UDim2.fromOffset(panelW, panelH)
+          if instance.panelOpen then
+            refs.configPanel.GroupTransparency = 0
+          end
+          header.setWidth(panelW)
+          instance.pages.resize(panelW, panelH)
+          updateResponsiveScale()
+        end
+      end
+      if changes and changes.AllowOffscreenUI == false then
+        updateResponsiveScale()
       end
     end))
     if api.onStateChanged then
@@ -1102,7 +1450,219 @@ function Window.create(declarations, api)
     instance.setIcon = setIcon
     setIcon(iconOverride and configuredIcon or declarations.icon or Theme.ICON)
 
-    -- Present / close ---------------------------------------------------------
+    -- Hub hide/restore + present/close --------------------------------------
+    -- Entrance order is button -> minis (panel opens on top of that); exit
+    -- is the exact reverse: minis -> panel -> button, same paths reversed.
+    local function buttonExitGoals()
+      local rest = buttonRestPos or refs.floatingButton.Position
+      return {
+        Position = rest + UDim2.fromOffset(0, 12),
+        Size = UDim2.fromOffset(Theme.BTN_SIZE * 0.7, Theme.BTN_SIZE * 0.7),
+        BackgroundTransparency = 1,
+        TextTransparency = 1,
+      }
+    end
+    local function buttonNode(delay, goals, exitGoals)
+      return {
+        root = refs.floatingButton,
+        delay = delay,
+        fade = false,
+        hide = false,
+        goals = goals,
+        from = exitGoals,
+        children = {
+          {
+            root = refs.floatingButtonStroke,
+            delay = delay,
+            fade = false,
+            hide = false,
+            goals = { Transparency = goals.BackgroundTransparency },
+            from = { Transparency = exitGoals.BackgroundTransparency },
+          },
+          {
+            root = floatingIcon,
+            delay = delay,
+            fade = false,
+            hide = false,
+            goals = { ImageTransparency = goals.TextTransparency },
+            from = { ImageTransparency = exitGoals.TextTransparency },
+          },
+        },
+      }
+    end
+    local function panelNode(delay)
+      return {
+        root = refs.configPanel,
+        delay = delay,
+        preset = "panel",
+        from = { Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97), GroupTransparency = 1 },
+        goals = { Size = UDim2.fromOffset(panelW, panelH), GroupTransparency = 0 },
+      }
+    end
+    local function miniNode(delay, show)
+      return {
+        delay = delay,
+        duration = Theme.MOTION.panel.duration,
+        action = function()
+          if show then
+            instance.floating.sync()
+            if instance.hiddenMiniRoots then
+              for root in pairs(instance.hiddenMiniRoots) do
+                if root.Parent then
+                  root.Visible = true
+                end
+              end
+              instance.hiddenMiniRoots = nil
+            end
+          else
+            instance.floating.hideAll()
+          end
+        end,
+      }
+    end
+    local function infoNodes(delay)
+      local nodes = {}
+      if refs.informationGui then
+        for _, label in ipairs(refs.informationGui:GetChildren()) do
+          if label:IsA("TextLabel") and label.Visible then
+            nodes[#nodes + 1] = {
+              root = label,
+              delay = delay,
+              fade = false,
+              hide = false,
+              goals = {},
+              from = { TextTransparency = 1, BackgroundTransparency = 1 },
+            }
+          end
+        end
+      end
+      return nodes
+    end
+    local function exitCascade(done)
+      local nodes = { miniNode(0, false) }
+      local delay = 0.08
+      if refs.configPanel.Visible then
+        nodes[#nodes + 1] = panelNode(delay)
+        delay += 0.08
+      end
+      for _, node in ipairs(infoNodes(delay)) do
+        nodes[#nodes + 1] = node
+      end
+      nodes[#nodes + 1] = buttonNode(delay, {}, buttonExitGoals())
+      local finished, cascade = false, nil
+      local function finish()
+        if not finished then
+          finished = true
+          if hubCascade == cascade then
+            hubCascade = nil
+          end
+          if done then
+            done()
+          end
+        end
+      end
+      cascade = motion.cascade(nodes, { direction = "out", preset = "panel", onComplete = finish })
+      hubCascade = cascade
+      buildScope.delay(delay + Theme.MOTION.panel.duration + 0.25, finish)
+    end
+
+    local function hideHub()
+      if hubHidden or closing or instance.initializing then
+        return
+      end
+      hubHidden = true
+      instance.panelOpen = false
+      if endResize then
+        endResize(true)
+      end
+      cancelHubCascade()
+      motion.cancel(panelTween)
+      motion.cancel(btnTween)
+      kit.dismiss()
+      instance.releaseHeld()
+      if instance.pages then
+        instance.pages.suspend()
+      end
+      buttonRestPos = buttonRestPos or refs.floatingButton.Position
+      instance.hiddenMiniRoots = {}
+      for _, root in pairs(instance.floating.refs) do
+        if root.Visible then
+          instance.hiddenMiniRoots[root] = true
+        end
+      end
+      if instance.refreshReadouts then
+        instance.refreshReadouts()
+      end
+      exitCascade(function()
+        if hubHidden and not closing then
+          -- Notifications live on their own layer and stay; everything
+          -- else (panel, button, minis) is gone until the hub key.
+          refs.screenGui.Enabled = false
+        end
+      end)
+    end
+
+    local function restoreHub()
+      if not hubHidden or closing or instance.initializing then
+        return
+      end
+      hubHidden = false
+      instance.panelOpen = true
+      cancelHubCascade()
+      motion.cancel(panelTween)
+      motion.cancel(btnTween)
+      kit.dismiss()
+      if instance.pages then
+        instance.pages.suspend()
+      end
+      if not refs.screenGui.Enabled and instance.hiddenMiniRoots then
+        for root in pairs(instance.hiddenMiniRoots) do
+          root.Visible = false
+        end
+      end
+      refs.screenGui.Enabled = true
+      refs.floatingButton.Visible = true
+      refs.configPanel.Visible = true
+      refs.configPanel.GroupTransparency = 1
+      refs.configPanel.Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97)
+      updateResponsiveScale()
+      local rest = buttonRestPos or refs.floatingButton.Position
+      hubCascade = motion.cascade({
+        buttonNode(0, {
+          Position = rest,
+          Size = UDim2.fromOffset(44, 44),
+          BackgroundTransparency = 0.6,
+          TextTransparency = 0,
+        }, buttonExitGoals()),
+        panelNode(0.08),
+        miniNode(0.16, true),
+      }, {
+        direction = "in",
+        preset = "panel",
+        onComplete = function()
+          hubCascade = nil
+        end,
+      })
+      if instance.refreshReadouts then
+        instance.refreshReadouts()
+      end
+      refreshParticles()
+    end
+
+    hubToggle = function()
+      if closing or destroyed or instance.initializing then
+        return
+      end
+      if hubHidden then
+        restoreHub()
+      elseif instance.panelOpen and state.get("HubHideCompletely", false) == true then
+        hideHub()
+      else
+        togglePanel()
+      end
+    end
+    instance.hubToggle = hubToggle
+
     function instance.present(beforePresent)
       while iconPending and buildScope.alive do
         RunService.Heartbeat:Wait()
@@ -1114,6 +1674,24 @@ function Window.create(declarations, api)
         beforePresent()
       end
       local button = refs.floatingButton
+      if hubHidden then
+        -- Rebuilt while completely hidden: stay hidden, the key restores.
+        button.Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE)
+        button.Visible = true
+        button.BackgroundTransparency, button.TextTransparency = 0.1, 0
+        refs.floatingButtonStroke.Transparency = 0.1
+        floatingIcon.ImageTransparency = 0
+        buttonRestPos = button.Position
+        instance.initializing = false
+        instance.floating.sync()
+        instance.hiddenMiniRoots = {}
+        for _, root in pairs(instance.floating.refs) do
+          if root.Visible then
+            instance.hiddenMiniRoots[root] = true
+          end
+        end
+        return true
+      end
       button.Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE)
       button.Visible = true
       RunService.Heartbeat:Wait()
@@ -1121,29 +1699,41 @@ function Window.create(declarations, api)
         return false
       end
       updateResponsiveScale()
-      local position = button.Position
-      button.Position = position + UDim2.fromOffset(0, 12)
-      button.Size = UDim2.fromOffset(Theme.BTN_SIZE * 0.7, Theme.BTN_SIZE * 0.7)
+      buttonRestPos = button.Position
+      local exitGoals = buttonExitGoals()
+      button.Position, button.Size = exitGoals.Position, exitGoals.Size
       button.BackgroundTransparency, button.TextTransparency = 1, 1
       refs.floatingButtonStroke.Transparency = 1
       floatingIcon.ImageTransparency = 1
       refs.screenGui.Enabled = true
-      local tween = motion.play(button, "panel", {
-        Position = position,
-        Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
-        BackgroundTransparency = 0.1,
-        TextTransparency = 0,
+      instance.initializing = false
+      local finished = false
+      hubCascade = motion.cascade({
+        buttonNode(0, {
+          Position = buttonRestPos,
+          Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
+          BackgroundTransparency = 0.1,
+          TextTransparency = 0,
+        }, exitGoals),
+        miniNode(0.14, true),
+      }, {
+        direction = "in",
+        preset = "panel",
+        onComplete = function()
+          hubCascade = nil
+          finished = true
+        end,
       })
-      motion.play(refs.floatingButtonStroke, "panel", { Transparency = 0.1 })
-      motion.play(floatingIcon, "panel", { ImageTransparency = 0 })
-      if tween then
-        tween.Completed:Wait()
+      refreshParticles()
+      while not finished and hubCascade and buildScope.alive and not closing do
+        RunService.Heartbeat:Wait()
       end
       if not buildScope.alive then
         return false
       end
-      instance.initializing = false
-      instance.floating.sync()
+      if not hubHidden then
+        instance.floating.sync()
+      end
       refreshParticles()
       return true
     end
@@ -1154,31 +1744,16 @@ function Window.create(declarations, api)
         return
       end
       kit.dismiss()
-      releaseHeld()
-      instance.floating.hideAll()
-      if refs.configPanel.Visible then
-        motion.group(refs.configPanel, "panel", {
-          Size = UDim2.new(0, Theme.PANEL_W * 0.97, 0, Theme.PANEL_H * 0.97),
-          GroupTransparency = 1,
-          Position = refs.configPanel.Position + UDim2.fromOffset(0, 22),
-        })
+      instance.releaseHeld()
+      if endResize then
+        endResize(true)
       end
-      motion.play(refs.floatingButton, "panel", {
-        Position = refs.floatingButton.Position + UDim2.fromOffset(0, 12),
-        Size = UDim2.fromOffset(Theme.BTN_SIZE * 0.7, Theme.BTN_SIZE * 0.7),
-        BackgroundTransparency = 1,
-        TextTransparency = 1,
-      })
-      motion.play(refs.floatingButtonStroke, "panel", { Transparency = 1 })
-      motion.play(floatingIcon, "panel", { ImageTransparency = 1 })
-      if refs.informationGui then
-        for _, label in ipairs(refs.informationGui:GetChildren()) do
-          if label:IsA("TextLabel") and label.Visible then
-            motion.play(label, "panel", { TextTransparency = 1, BackgroundTransparency = 1 })
-          end
-        end
-      end
-      buildScope.delay(Theme.MOTION.panel.duration, done)
+      cancelHubCascade()
+      motion.cancel(panelTween)
+      motion.cancel(btnTween)
+      instance.panelOpen = false
+      buttonRestPos = buttonRestPos or refs.floatingButton.Position
+      exitCascade(done)
     end
 
     if preview and preview.snapshot then

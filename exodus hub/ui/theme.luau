@@ -36,9 +36,19 @@ Theme.BTN_SIZE = 56
 Theme.CLASH_SIZE = 64
 Theme.MINI_W = 112
 Theme.MINI_H = 96
-Theme.SINGLE_COLUMN_W = 360
+-- Centered single-column content cap; pages also scale it with panel width
+-- (see ui/pages) so components stay narrower than the panel on resize.
+Theme.SINGLE_COLUMN_W = 330
 Theme.PANEL_W = 540
 Theme.PANEL_H = 380
+Theme.PANEL_MIN_W = 420
+Theme.PANEL_MIN_H = 300
+-- Windows-style panel resize: narrow edge zone, bigger corner grab,
+-- movement/hold threshold before the resize captures the pointer.
+Theme.RESIZE_EDGE = 6
+Theme.RESIZE_CORNER = 14
+Theme.RESIZE_THRESHOLD = 6
+Theme.RESIZE_HOLD = 0.18
 Theme.TITLE_H = 50
 Theme.PAD = 14
 Theme.GAP = 12
@@ -76,7 +86,11 @@ Theme.MOTION = {
   control = { duration = 0.32, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
   page = { duration = 0.42, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
   panel = { duration = 0.52, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  cascade = { duration = 0.32, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
 }
+-- Hierarchical cascade (motion.cascade): short per-node stagger, capped so
+-- long lists never trail far behind their parent. Reduced motion skips it.
+Theme.CASCADE = { step = 0.035, max = 0.28 }
 Theme.SELECTOR_COLORS = {
   CPS = Theme.COLORS.accent,
   CPF = Theme.COLORS.accentPink,
@@ -87,6 +101,7 @@ Theme.SELECTOR_COLORS = {
 }
 Theme.DROPDOWN = { gap = 5, margin = 6, rowHeight = 32, rowGap = 3, padding = 4, selectionDelay = 0.18 }
 Theme.PAGE_OFFSET = 70
+Theme.PAGE_TOP_OFFSET = 56
 Theme.SCROLLBAR = 3
 Theme.LAYERS = { panel = 30, outline = 1000 }
 Theme.CHILD_VERTICAL_PADDING = 6

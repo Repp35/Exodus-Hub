@@ -74,6 +74,10 @@ function Input.install(context)
       return input.Text
     end
     handle.scope.connect(input.FocusLost, function(enterPressed)
+      if not handle.enabled or handle.locked or kit.isLocked(handle) then
+        handle.setValue(read(definition.key, value))
+        return
+      end
       local nextValue = input.Text
       if definition.parse then
         nextValue = definition.parse(input.Text)

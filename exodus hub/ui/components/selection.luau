@@ -79,8 +79,17 @@ function Selection.install(context)
     for _, choice in ipairs(choices) do
       assert(type(choice) == "table" and (type(choice.valueKey) == "string" or choice.readOnly == true), "Each mode needs a value key or readOnly")
     end
-    local handle =
-      components.segmented(parent, { title = definition.title, key = modeKey, options = choices, value = definition.value, default = definition.default })
+    local handle = components.segmented(parent, {
+      title = definition.title,
+      key = modeKey,
+      options = choices,
+      value = definition.value,
+      default = definition.default,
+      locked = definition.locked,
+      lockedChildren = definition.lockedChildren,
+      enabled = definition.enabled,
+      with = definition.with,
+    })
     local updateMode = handle.setValue
     handle.Root:FindFirstChild("Track").Size = UDim2.new(1, -88, 0, 30)
     local input = inst("TextBox", {
@@ -111,7 +120,11 @@ function Selection.install(context)
         return
       end
       updateMode(choice.value)
-      input.TextEditable = choice.readOnly ~= true
+      input.TextEditable = choice.readOnly ~= true and handle.enabled and not handle.locked and not kit.isLocked(handle)
+      handle.motion.play(input, "feedback", {
+        BackgroundColor3 = choice.readOnly and C.btnDark or C.inputBg,
+        TextColor3 = choice.readOnly and C.subtext or C.text,
+      })
       if UIS:GetFocusedTextBox() ~= input then
         input.Text = choice.readOnly and tostring(choice.label or choice.value) or tostring(read(choice.valueKey, 0))
       end
@@ -126,7 +139,16 @@ function Selection.install(context)
     end
     handle.scope.connect(input.FocusLost, function()
       local choice, value = selected(), finite(input.Text)
-      if choice and not choice.readOnly and value and value >= (definition.min or 0) and (not definition.max or value <= definition.max) then
+      if
+        choice
+        and not choice.readOnly
+        and handle.enabled
+        and not handle.locked
+        and not kit.isLocked(handle)
+        and value
+        and value >= (definition.min or 0)
+        and (not definition.max or value <= definition.max)
+      then
         context.write(choice.valueKey, value)
       end
       paint()

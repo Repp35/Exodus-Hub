@@ -28,6 +28,8 @@ Pages.system = {
     BtnY = "number",
     PanelX = "number",
     PanelY = "number",
+    PanelWidth = "number",
+    PanelHeight = "number",
     ExpandedControls = "booleanMap",
   },
   defaults = {
@@ -44,6 +46,11 @@ Pages.system = {
     DesktopShortcutNotifications = true,
     CornerNotifications = true,
     ForcePCUI = false,
+    HubToggleKey = Enum.KeyCode.RightShift,
+    HubHideCompletely = false,
+    AllowOffscreenUI = false,
+    PanelWidth = 540,
+    PanelHeight = 380,
     MiniUIScale = 1,
     MiniUIsAllowed = true,
     ExpandedControls = {},
@@ -62,6 +69,7 @@ Pages.system = {
       description = "Personalize a interface e as preferências do Exodus.",
       columns = 1,
       utility = true,
+      transition = "top",
       sections = {
         {
           title = "Salvamento",
@@ -107,6 +115,28 @@ Pages.system = {
               key = "ForcePCUI",
               description = "Oculta botões de toque e usa atalhos.",
               touchOnly = true,
+            },
+            {
+              -- No shortcutKey on purpose: the window owns this key, it is
+              -- not a common component shortcut.
+              kind = "keybind",
+              title = "Tecla para abrir/fechar o hub",
+              key = "HubToggleKey",
+              default = Enum.KeyCode.RightShift,
+              desktopOnly = true,
+              description = "Abre e fecha o painel do Exodus.",
+            },
+            {
+              kind = "toggle",
+              title = "Ocultar tudo ao fechar",
+              key = "HubHideCompletely",
+              description = "Ao fechar pela tecla, some painel, botão e Mini UIs. Desligado: ficam botão e Mini UIs.",
+            },
+            {
+              kind = "toggle",
+              title = "Permitir UI fora da tela",
+              key = "AllowOffscreenUI",
+              description = "Permite arrastar o menu e as Mini UIs para fora da tela. Desligado: ficam presos dentro da tela.",
             },
             {
               kind = "toggle",
@@ -328,6 +358,23 @@ Pages.translations = {
   ["en-US"] = {
     ["Mini UIs permitidas"] = "Allow Mini UIs",
     ["Oculta todas as Mini UIs sem alterar suas configurações."] = "Hide all Mini UIs without changing their settings.",
+    ["Tecla para abrir/fechar o hub"] = "Key to open/close the hub",
+    ["Abre e fecha o painel do Exodus."] = "Open and close the Exodus panel.",
+    ["Permitir UI fora da tela"] = "Allow offscreen UI",
+    ["Permite arrastar o menu e as Mini UIs para fora da tela. Desligado: ficam presos dentro da tela."] = "Drag the menu and Mini UIs offscreen. Off: they stay inside the screen.",
+    ["Ocultar tudo ao fechar"] = "Hide everything on close",
+    ["Ao fechar pela tecla, some painel, botão e Mini UIs. Desligado: ficam botão e Mini UIs."] = "Closing with the key hides the panel, button and Mini UIs. Off: the button and Mini UIs stay.",
+    ["Botão flutuante desta função."] = "Floating button for this feature.",
+    ["Mostrar Mini UI"] = "Show Mini UI",
+    ["Mostra o botão flutuante."] = "Show the floating button.",
+    ["Mini UI invisível"] = "Invisible Mini UI",
+    ["O botão some, mas continua clicável no mesmo lugar."] = "The button disappears but stays clickable in the same place.",
+    ["Permitir mover"] = "Allow moving",
+    ["Permite arrastar a Mini UI para outra posição."] = "Drag the Mini UI to another position.",
+    ["Tamanho da Mini UI"] = "Mini UI size",
+    ["Ajusta o tamanho desta Mini UI."] = "Adjust the size of this Mini UI.",
+    ["Formato quadrado"] = "Square shape",
+    ["Alterna entre formato redondo e quadrado."] = "Switch between round and square shape.",
     ["Movimento"] = "Movement",
     ["Ferramentas"] = "Tools",
     ["Iniciar dump"] = "Start dump",
@@ -459,6 +506,9 @@ Pages.translations = {
   },
 }
 
+-- Joined components: a host component may declare
+-- with = { { kind = "color", key = ..., default = ... }, ... } compact
+-- parts inside its card (contract and compatible kinds in ui/kit).
 -- Composition ---------------------------------------------------------------
 local function copy(value)
   if type(value) ~= "table" then
@@ -482,97 +532,391 @@ local function sectionsOf(page)
   return sections
 end
 
--- Mini balls declare scaleKey/visibleKey; each scale key gets a generated
--- "<scaleKey>Locked" toggle (default false, registered by bootstrap) placed
--- next to its visibility/scale control, or in the settings mini group when
--- the mini has no row of its own. Same behavior as the old composition.
-local function addMiniLocks(pages, minis)
-  local locks, captions = {}, {}
-  for _, mini in ipairs(minis) do
-    if mini.scaleKey then
-      locks[mini.scaleKey] = mini.scaleKey .. "Locked"
-      captions[mini.scaleKey] = mini.title or mini.label or mini.id
+-- Every mini gets invisible/movable config keys: declared ones are kept
+-- (e.g. MM2 ManualShootMurderInvisible), absent ones are derived from the
+-- sanitized id/prefix. Bootstrap registers the generated defaults
+-- (invisible=false, movable=true) before the schema is built; composition
+-- and floating derive the same names, so the keys always agree.
+local function miniKeyBase(mini)
+  local base = tostring(mini.id or mini.prefix or ""):gsub("[^%w_]", "")
+  return base ~= "" and base or "Mini"
+end
+Pages.miniKeyBase = miniKeyBase
+
+function Pages.deriveMiniKeys(mini)
+  if type(mini) ~= "table" then
+    return mini
+  end
+  local base = miniKeyBase(mini)
+  if type(mini.invisibleKey) ~= "string" or mini.invisibleKey == "" then
+    mini.invisibleKey = base .. "MiniInvisible"
+  end
+  if type(mini.movableKey) ~= "string" or mini.movableKey == "" then
+    mini.movableKey = base .. "MiniMovable"
+  end
+  return mini
+end
+
+local function miniLockKey(mini)
+  return mini.lockKey or mini.scaleKey and mini.scaleKey .. "Locked" or nil
+end
+Pages.miniLockKey = miniLockKey
+
+-- Flattened view of one page's components (inline children included),
+-- mirroring ui/pages identity/parent rules, for composition decisions.
+local function identityOf(component)
+  local identity = component.key
+    or component.kind == "group" and component.id and "group:" .. component.id
+    or type(component.action) == "string" and "action:" .. component.action
+    or component.id and "group:" .. component.id
+  return identity or nil
+end
+local function parentIdentityOf(component)
+  local parent = component.parentKey or component.parentId and "group:" .. component.parentId or component.parentAction and "action:" .. component.parentAction
+  return parent or nil
+end
+local function pageEntries(page)
+  local entries = {}
+  for _, section in ipairs(sectionsOf(page)) do
+    local function walk(components, inlineParent, topIndex)
+      for index, component in ipairs(components or {}) do
+        local explicitParent = parentIdentityOf(component)
+        local entry = {
+          component = component,
+          section = section,
+          topIndex = topIndex or index,
+          inlineParent = inlineParent,
+          identity = identityOf(component),
+          parentIdentity = explicitParent or inlineParent and inlineParent.identity or nil,
+          order = #entries + 1,
+        }
+        entries[#entries + 1] = entry
+        if component.children then
+          walk(component.children, entry, entry.topIndex)
+        end
+      end
+    end
+    walk(section.components, nil, nil)
+  end
+  local byIdentity = {}
+  for _, entry in ipairs(entries) do
+    if entry.identity and not byIdentity[entry.identity] then
+      byIdentity[entry.identity] = entry
     end
   end
-  if next(locks) == nil then
-    return
+  for _, entry in ipairs(entries) do
+    if entry.parentIdentity then
+      entry.parent = byIdentity[entry.parentIdentity]
+    end
   end
-  local emitted = {}
-  local function lockControl(scaleKey, parentKey, source, title)
-    emitted[scaleKey] = true
-    return {
+  return entries
+end
+local function isDescendant(entry, owner)
+  local current = entry.parent
+  while current do
+    if current == owner then
+      return true
+    end
+    current = current.parent
+  end
+  return false
+end
+-- Top-level entry (in its section list) containing the owner's last
+-- descendant, so inserting after it lands past the whole subtree.
+local function lastDescendantSlot(entries, owner)
+  local last = owner
+  for _, entry in ipairs(entries) do
+    if entry.order > last.order and isDescendant(entry, owner) then
+      last = entry
+    end
+  end
+  while last.inlineParent do
+    last = last.inlineParent
+  end
+  return last
+end
+local function combineVisibleWhen(first, second)
+  if first == nil or first == second then
+    return second or first
+  end
+  if second == nil then
+    return first
+  end
+  return function(api)
+    local function check(value)
+      if type(value) == "function" then
+        return value(api) == true
+      end
+      return type(value) == "string" and api ~= nil and api.config ~= nil and api.config.get(value) == true
+    end
+    return check(first) and check(second)
+  end
+end
+-- Restrictions a generated mini control inherits from the mini/its owner.
+local function inheritRestrictions(control, mini, owner)
+  control.mobileOnly = mini.mobileOnly or owner.mobileOnly or nil
+  control.desktopOnly = mini.desktopOnly or owner.desktopOnly or nil
+  control.abilityOnly = mini.abilityOnly or owner.abilityOnly or nil
+  control.requiresCapability = mini.requiresCapability or owner.requiresCapability
+  control.visibleWhen = combineVisibleWhen(mini.visibleWhen, owner.visibleWhen)
+  control.api = mini.api or owner.api
+  return control
+end
+
+-- Native mini controls that are not declared anywhere on the page yet, in
+-- display order. Panel minis have no square shape to configure.
+local function nativeMiniControls(mini, owner, declared)
+  local controls = {}
+  local function add(control)
+    if control.key and not declared[control.key] then
+      declared[control.key] = true
+      controls[#controls + 1] = inheritRestrictions(control, mini, owner)
+    end
+  end
+  if mini.visibleKey and owner.key ~= mini.visibleKey then
+    add({ kind = "toggle", title = "Mostrar Mini UI", description = "Mostra o botão flutuante.", key = mini.visibleKey, default = mini.visibleDefault == true })
+  end
+  add({
+    kind = "toggle",
+    title = "Mini UI invisível",
+    description = "O botão some, mas continua clicável no mesmo lugar.",
+    key = mini.invisibleKey,
+    default = false,
+  })
+  add({
+    kind = "toggle",
+    title = "Permitir mover",
+    description = "Permite arrastar a Mini UI para outra posição.",
+    key = mini.movableKey,
+    default = true,
+  })
+  add({ kind = "toggle", title = "Travar posição", description = "Fixa a posição sem desativar o botão.", key = miniLockKey(mini), default = false })
+  if mini.scaleKey then
+    add({
+      kind = "slider",
+      title = "Tamanho da Mini UI",
+      description = "Ajusta o tamanho desta Mini UI.",
+      key = mini.scaleKey,
+      default = mini.scaleDefault or 1,
+      min = 0.5,
+      max = 2,
+      step = 0.05,
+      increment = 0.05,
+      valueName = "x",
+    })
+  end
+  if mini.squareKey and not mini.panel then
+    add({
       kind = "toggle",
-      title = title or "Travar posição",
-      description = "Fixa a posição sem desativar o botão.",
-      key = locks[scaleKey],
-      parentKey = parentKey,
-      parentAction = not parentKey and source.parentAction or nil,
-      mobileOnly = source.mobileOnly,
-      desktopOnly = source.desktopOnly,
-      requiresCapability = source.requiresCapability,
-      abilityOnly = source.abilityOnly,
-      visibleWhen = source.visibleWhen,
-      api = source.api,
-    }
+      title = "Formato quadrado",
+      description = "Alterna entre formato redondo e quadrado.",
+      key = mini.squareKey,
+      default = mini.squareDefault ~= false,
+    })
   end
-  -- Anchor after the visibleKey/scaleKey control, past its disclosure group.
-  local parents = {}
-  for _, mini in ipairs(minis) do
-    if mini.scaleKey and mini.visibleKey then
-      parents[mini.scaleKey] = mini.visibleKey
+  return controls
+end
+
+-- The component that owns a mini: its visibleKey control, else the
+-- key/option control, else the action control, else the parent of an
+-- already-declared native control (panel minis whose scale row hangs off
+-- the action toggle). Returns page, entries, owner entry.
+local function findMiniOwner(pages, mini)
+  local nativeKeys = {}
+  for _, key in ipairs({ mini.scaleKey, mini.invisibleKey, mini.squareKey, miniLockKey(mini), mini.visibleKey }) do
+    if key then
+      nativeKeys[#nativeKeys + 1] = key
     end
   end
-  for _, page in ipairs(pages) do
-    for _, section in ipairs(sectionsOf(page)) do
-      local anchors, present = {}, {}
-      for index, component in ipairs(section.components or {}) do
-        present[component.key or component] = true
-        if locks[component.key] and not emitted[component.key] and (component.parentKey or component.parentAction) then
-          local last = index
-          for nextIndex = index + 1, #section.components do
-            local sibling = section.components[nextIndex]
-            if sibling.parentKey == component.parentKey and sibling.parentAction == component.parentAction then
-              last = nextIndex
+  local matchers = {
+    function(component)
+      return mini.visibleKey ~= nil and component.key == mini.visibleKey
+    end,
+    function(component)
+      return component.key ~= nil and (component.key == mini.key or component.key == mini.option)
+    end,
+    function(component)
+      return type(mini.action) == "string" and component.action == mini.action
+    end,
+  }
+  for _, matches in ipairs(matchers) do
+    for _, page in ipairs(pages) do
+      local entries = pageEntries(page)
+      for _, entry in ipairs(entries) do
+        if matches(entry.component) then
+          return page, entries, entry
+        end
+      end
+    end
+  end
+  for _, key in ipairs(nativeKeys) do
+    for _, page in ipairs(pages) do
+      local entries = pageEntries(page)
+      for _, entry in ipairs(entries) do
+        local parent = entry.parent
+        if entry.component.key == key and parent and not (parent.component.kind == "group" and tostring(parent.component.id):sub(1, 8) == "mini-ui-") then
+          return page, entries, parent
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- When the owner already has disclosure children, the native mini
+-- controls that nobody declared join as a "Mini UI" group that is the
+-- owner's LAST child. Owners without children keep the old behavior
+-- (addMiniLocks below, no group).
+local function addMiniGroups(pages, minis)
+  for _, mini in ipairs(minis) do
+    Pages.deriveMiniKeys(mini)
+    local page, entries, owner = findMiniOwner(pages, mini)
+    if owner then
+      local hasChildren, hasSectionChildren = false, false
+      for _, entry in ipairs(entries) do
+        if entry.parent == owner then
+          hasChildren = true
+          if not entry.inlineParent then
+            hasSectionChildren = true
+          end
+        end
+      end
+      if hasChildren then
+        local declared, ids = {}, {}
+        for _, entry in ipairs(entries) do
+          if entry.component.key then
+            declared[entry.component.key] = true
+          end
+          if entry.component.id then
+            ids[entry.component.id] = true
+          end
+        end
+        local controls = nativeMiniControls(mini, owner.component, declared)
+        if #controls > 0 then
+          local id, suffix = "mini-ui-" .. miniKeyBase(mini), 2
+          while ids[id] do
+            id = "mini-ui-" .. miniKeyBase(mini) .. "-" .. suffix
+            suffix += 1
+          end
+          local group = inheritRestrictions({
+            kind = "group",
+            id = id,
+            title = "Mini UI",
+            description = "Botão flutuante desta função.",
+            children = controls,
+          }, mini, owner.component)
+          if not hasSectionChildren and owner.component.children and #owner.component.children > 0 then
+            owner.component.children[#owner.component.children + 1] = group
+          else
+            local component = owner.component
+            if component.key then
+              group.parentKey = component.key
+            elseif component.kind == "group" and component.id then
+              group.parentId = component.id
+            elseif type(component.action) == "string" then
+              group.parentAction = component.action
+            elseif component.id then
+              group.parentId = component.id
             end
-          end
-          anchors[last] = anchors[last] or {}
-          anchors[last][#anchors[last] + 1] = component
-        end
-      end
-      local components = {}
-      for index, component in ipairs(section.components or {}) do
-        components[#components + 1] = component
-        for _, source in ipairs(anchors[index] or {}) do
-          if not emitted[source.key] then
-            components[#components + 1] = lockControl(source.key, source.parentKey, source)
-          end
-        end
-        for scaleKey, visibleKey in pairs(parents) do
-          if component.key == visibleKey and not emitted[scaleKey] and not present[scaleKey] then
-            components[#components + 1] = lockControl(scaleKey, visibleKey, component)
+            local slot = lastDescendantSlot(entries, owner)
+            table.insert(slot.section.components, slot.topIndex + 1, group)
           end
         end
       end
-      section.components = components
+    end
+  end
+end
+
+-- Mini balls declare scaleKey/visibleKey; each lock key gets a generated
+-- toggle (default false, registered by bootstrap) when no declaration and
+-- no Mini UI group already provides it: next to its scale/visibility
+-- control, or in the settings mini group when the mini has no row of its
+-- own. Declared lock toggles are never duplicated.
+local function addMiniLocks(pages, minis)
+  local declared = {}
+  for _, page in ipairs(pages) do
+    for _, entry in ipairs(pageEntries(page)) do
+      if entry.component.key then
+        declared[entry.component.key] = true
+      end
     end
   end
   local remaining = {}
-  for scaleKey in pairs(locks) do
-    if not emitted[scaleKey] then
-      remaining[#remaining + 1] = scaleKey
+  for _, mini in ipairs(minis) do
+    local lockKey = miniLockKey(mini)
+    if lockKey and not declared[lockKey] then
+      local inserted = false
+      for _, page in ipairs(pages) do
+        if inserted then
+          break
+        end
+        local entries = pageEntries(page)
+        local scaleEntry, visibleEntry
+        for _, entry in ipairs(entries) do
+          if mini.scaleKey and entry.component.key == mini.scaleKey and entry.parent then
+            scaleEntry = scaleEntry or entry
+          end
+          if mini.visibleKey and entry.component.key == mini.visibleKey then
+            visibleEntry = visibleEntry or entry
+          end
+        end
+        local anchor, parentFields
+        if scaleEntry then
+          anchor = scaleEntry.parent
+          parentFields = {
+            parentKey = scaleEntry.component.parentKey,
+            parentId = scaleEntry.component.parentId,
+            parentAction = scaleEntry.component.parentAction,
+          }
+        elseif visibleEntry then
+          anchor = visibleEntry
+          parentFields = { parentKey = mini.visibleKey }
+        end
+        if anchor then
+          local control = inheritRestrictions({
+            kind = "toggle",
+            title = "Travar posição",
+            description = "Fixa a posição sem desativar o botão.",
+            key = lockKey,
+            default = false,
+          }, mini, anchor.component)
+          for field, value in pairs(parentFields) do
+            control[field] = value
+          end
+          local slot = lastDescendantSlot(entries, anchor)
+          table.insert(slot.section.components, slot.topIndex + 1, control)
+          inserted = true
+        end
+      end
+      if inserted then
+        declared[lockKey] = true
+      else
+        remaining[#remaining + 1] = mini
+      end
     end
   end
-  table.sort(remaining)
+  table.sort(remaining, function(a, b)
+    return miniLockKey(a) < miniLockKey(b)
+  end)
   for _, page in ipairs(pages) do
     for _, section in ipairs(sectionsOf(page)) do
       for _, component in ipairs(table.clone(section.components or {})) do
         if component.key == "MiniUIsAllowed" then
-          for _, scaleKey in ipairs(remaining) do
-            local caption = captions[scaleKey] or scaleKey:gsub("Scale$", "")
-            local control = lockControl(scaleKey, component.key, component, "Travar " .. caption)
+          for _, mini in ipairs(remaining) do
+            local caption = mini.title or mini.label or mini.id or mini.prefix or miniLockKey(mini):gsub("Locked$", "")
+            local control = inheritRestrictions({
+              kind = "toggle",
+              title = "Travar " .. caption,
+              description = "Fixa a posição sem desativar o botão.",
+              key = miniLockKey(mini),
+              default = false,
+              parentKey = component.key,
+              mobileOnly = true,
+            }, mini, component)
             control.mobileOnly = true
             section.components[#section.components + 1] = control
           end
+          remaining = {}
         end
       end
     end
@@ -595,7 +939,7 @@ function Pages.compose(gameOwner, universalOwner, systemApi)
   end
   local function collectMinis(declaration, api)
     for _, mini in ipairs(declaration.minis or declaration.miniBalls or {}) do
-      minis[#minis + 1] = annotate(copy(mini), api)
+      minis[#minis + 1] = annotate(Pages.deriveMiniKeys(copy(mini)), api)
     end
   end
 
@@ -654,14 +998,20 @@ function Pages.compose(gameOwner, universalOwner, systemApi)
     pages[#pages + 1] = composed
   end
   -- Annotate nested sections/components with the page owner's api.
+  local function annotateComponents(components, api)
+    for _, component in ipairs(components or {}) do
+      component.api = component.api or api
+      annotateComponents(component.children, component.api)
+      annotateComponents(component.with, component.api)
+    end
+  end
   for _, page in ipairs(pages) do
     for _, section in ipairs(sectionsOf(page)) do
       section.api = section.api or page.api
-      for _, component in ipairs(section.components or {}) do
-        component.api = component.api or section.api
-      end
+      annotateComponents(section.components, section.api)
     end
   end
+  addMiniGroups(pages, minis)
   addMiniLocks(pages, minis)
   return pages, minis
 end

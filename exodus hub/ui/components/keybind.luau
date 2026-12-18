@@ -20,7 +20,7 @@ function Keybind.install(context)
     title(handle, definition, 64, height)
     shortcut(handle, definition.shortcutKey or definition.key, -64)
     function handle.activate()
-      if not handle.enabled or kit.isBlocked(handle) then
+      if not handle.enabled or handle.locked or kit.isLocked(handle) or kit.isBlocked(handle) then
         return false
       end
       local callback = kit.resolveCallback(definition, "onClick")

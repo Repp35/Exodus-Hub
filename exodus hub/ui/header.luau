@@ -1,12 +1,13 @@
 -- [[ ui/header: brand, author, hub icon and header buttons row ]]
 --!optimize 2
 -- header.create(kit, parent, brand { name, author, version }, scope)
--- -> { buttons, title, icon, setIcon(image), refresh() }
+-- -> { buttons, title, icon, setIcon(image), refresh(), setWidth(panelWidth) }
 
 local Theme = import("ui/theme")
 local Header = {}
 function Header.create(kit, parent, brand, scope)
   local T, inst = Theme, kit.instance
+  local motion = kit.createMotion(scope)
   local context = { brand = brand, scope = scope }
   local gap, buttonGap, buttonSize = 12, 6, 30
   local icon = inst("ImageLabel", {
@@ -66,6 +67,8 @@ function Header.create(kit, parent, brand, scope)
     Padding = UDim.new(0, buttonGap),
   }, buttons)
   inst("UIPadding", { PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2) }, buttons)
+  local refreshed, authorShown, iconRevision = false, nil, 0
+  local panelWidth = T.PANEL_W
   local function refresh()
     local count = 0
     for _, child in ipairs(buttons:GetChildren()) do
@@ -74,24 +77,47 @@ function Header.create(kit, parent, brand, scope)
       end
     end
     local contentWidth = math.max(0, count * buttonSize + math.max(0, count - 1) * buttonGap + 4)
-    local available = math.floor(T.PANEL_W * 0.35)
+    local available = math.floor(panelWidth * 0.35)
     local controlsWidth = math.min(contentWidth, available)
-    buttons.Size, buttons.CanvasSize = UDim2.fromOffset(controlsWidth, 38), UDim2.fromOffset(contentWidth, 0)
+    buttons.CanvasSize = UDim2.fromOffset(contentWidth, 0)
     buttons.ScrollingEnabled = contentWidth > controlsWidth
     buttons.ScrollBarThickness = buttons.ScrollingEnabled and 2 or 0
     if not buttons.ScrollingEnabled then
       buttons.CanvasPosition = Vector2.new(0, 0)
     end
     local left = T.PAD + (icon.Visible and 28 + gap or 0)
-    local width = math.max(0, T.PANEL_W - T.PAD - controlsWidth - gap - left)
-    title.Position, title.Size = UDim2.fromOffset(left, 0), UDim2.fromOffset(width, T.TITLE_H)
+    local width = math.max(0, panelWidth - T.PAD - controlsWidth - gap - left)
     local plain = context.brand.name .. (context.brand.version and (" | v" .. context.brand.version) or "")
     local bounds = game:GetService("TextService"):GetTextSize(plain, T.TITLE_TEXT_SIZE, Enum.Font.GothamBlack, Vector2.new(10000, T.TITLE_H))
     local brandWidth = math.min(width, math.ceil(bounds.X) + 2)
-    brand.Size = UDim2.fromOffset(brandWidth, T.TITLE_H)
-    author.Position = UDim2.fromOffset(brandWidth + T.TITLE_SPACING, 0)
-    author.Size = UDim2.fromOffset(math.max(0, width - brandWidth - T.TITLE_SPACING), T.TITLE_H)
-    author.Visible = author.Size.X.Offset > 24
+    local authorWidth = math.max(0, width - brandWidth - T.TITLE_SPACING)
+    local shown = authorWidth > 24
+    if refreshed then
+      motion.play(buttons, "feedback", { Size = UDim2.fromOffset(controlsWidth, 38) })
+      motion.play(title, "feedback", { Position = UDim2.fromOffset(left, 0), Size = UDim2.fromOffset(width, T.TITLE_H) })
+      motion.play(brand, "feedback", { Size = UDim2.fromOffset(brandWidth, T.TITLE_H) })
+      motion.play(author, "feedback", {
+        Position = UDim2.fromOffset(brandWidth + T.TITLE_SPACING, 0),
+        Size = UDim2.fromOffset(authorWidth, T.TITLE_H),
+        TextTransparency = shown and T.AUTHOR_TRANSPARENCY or 1,
+      }, function()
+        if authorShown == false then
+          author.Visible = false
+        end
+      end)
+      if shown then
+        author.Visible = true
+      end
+    else
+      refreshed = true
+      buttons.Size = UDim2.fromOffset(controlsWidth, 38)
+      title.Position, title.Size = UDim2.fromOffset(left, 0), UDim2.fromOffset(width, T.TITLE_H)
+      brand.Size = UDim2.fromOffset(brandWidth, T.TITLE_H)
+      author.Position = UDim2.fromOffset(brandWidth + T.TITLE_SPACING, 0)
+      author.Size = UDim2.fromOffset(authorWidth, T.TITLE_H)
+      author.Visible = shown
+    end
+    authorShown = shown
   end
   local function addButton(button)
     button.Size = UDim2.fromOffset(buttonSize, buttonSize)
@@ -110,10 +136,36 @@ function Header.create(kit, parent, brand, scope)
     title = title,
     icon = icon,
     setIcon = function(image)
-      icon.Image, icon.Visible = image or "", image ~= nil
-      refresh()
+      iconRevision += 1
+      local revision = iconRevision
+      if image then
+        icon.Image = image
+        if not icon.Visible then
+          icon.Visible = true
+          icon.ImageTransparency = 1
+        end
+        motion.play(icon, "control", { ImageTransparency = 0 })
+        refresh()
+      elseif icon.Visible then
+        motion.play(icon, "feedback", { ImageTransparency = 1 }, function()
+          if iconRevision == revision then
+            icon.Image, icon.Visible = "", false
+            refresh()
+          end
+        end)
+      else
+        icon.Image = ""
+        refresh()
+      end
     end,
     refresh = refresh,
+    setWidth = function(width)
+      width = tonumber(width)
+      if width and width ~= panelWidth then
+        panelWidth = width
+        refresh()
+      end
+    end,
   }
 end
 return Header

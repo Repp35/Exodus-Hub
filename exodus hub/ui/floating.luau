@@ -8,8 +8,14 @@
 --   panel, pulse, locked, action (function(api, active) | action name),
 --   onActivate/onPress/onRelease (function(api, ...) | action name),
 --   read (function(api) | control name), value, modeKey ("Hold" = press/
---   release), visibleKey, invisibleKey, squareKey, scaleKey, lockKey,
---   xKey, yKey, widthKey, heightKey, defaultX, offsetY, mobileOnly,
+--   release), visibleKey, invisibleKey, movableKey, squareKey, scaleKey,
+--   lockKey, xKey, yKey, widthKey, heightKey, defaultX, offsetY,
+--   mobileOnly. Absent invisibleKey/movableKey are derived from the
+--   sanitized id/prefix ("<base>MiniInvisible"/"<base>MiniMovable",
+--   defaults false/true registered by bootstrap for declared minis).
+--   Invisible minis stay clickable and drag when movable; movable=false
+--   clicks but never drags. AllowOffscreenUI (config) lets minis be
+--   dragged/kept partly or fully offscreen; off clamps inside.
 --   ability (availability gate), visible }
 -- floating.create(ctx) -> { add(definition) -> mini handle, sync(),
 -- layout(), applyVisibility(rules), refreshAbilities(),
@@ -154,6 +160,25 @@ function Floating.create(ctx)
   end
   controller.call = call
 
+  local function readKey(key, fallback, derived)
+    if not key then
+      return fallback
+    end
+    if derived then
+      -- Derived here for a runtime createMini: the key may not be in the
+      -- config schema, so fall back to the generated default.
+      local ok, value = pcall(state.get, key, fallback)
+      return ok and value ~= nil and value or fallback
+    end
+    local value = state.get(key, fallback)
+    return value == nil and fallback or value
+  end
+  local function allowOffscreen()
+    local ok, value = pcall(state.get, "AllowOffscreenUI", false)
+    return ok and value == true
+  end
+  controller.allowOffscreen = allowOffscreen
+
   local function refresh(entry)
     local d, handle = entry.definition, entry.handle
     if d.read then
@@ -177,13 +202,22 @@ function Floating.create(ctx)
     if not ctx.initializing() then
       handle.setVisible(visible)
     end
-    handle.setInvisible(d.invisibleKey and state.get(d.invisibleKey) == true)
+    handle.setInvisible(readKey(d.invisibleKey, false, d.invisibleDerived) == true)
+    handle.setMovable(readKey(d.movableKey, true, d.movableDerived) ~= false)
   end
 
   function controller.add(definition)
     assert(type(definition) == "table", "Mini UI definition required")
     local d = table.clone(definition)
     local id = assert(d.id or d.prefix, "Mini UI id required")
+    local base = tostring(id):gsub("[^%w_]", "")
+    base = base ~= "" and base or "Mini"
+    if type(d.invisibleKey) ~= "string" or d.invisibleKey == "" then
+      d.invisibleKey, d.invisibleDerived = base .. "MiniInvisible", true
+    end
+    if type(d.movableKey) ~= "string" or d.movableKey == "" then
+      d.movableKey, d.movableDerived = base .. "MiniMovable", true
+    end
     assert(not entries[id], "Duplicate Mini UI: " .. id)
     local function color(value)
       return type(value) == "string" and Theme.COLORS[value] or value
@@ -222,6 +256,10 @@ function Floating.create(ctx)
       draggable = false,
       lockKey = d.lockKey or d.scaleKey and d.scaleKey .. "Locked",
       locked = d.locked,
+      movableKey = not d.movableDerived and d.movableKey or nil,
+      movable = readKey(d.movableKey, true, d.movableDerived) ~= false,
+      invisibleKey = not d.invisibleDerived and d.invisibleKey or nil,
+      allowOffscreen = allowOffscreen,
       size = d.size,
       shape = d.shape,
       visible = false,
@@ -294,8 +332,11 @@ function Floating.create(ctx)
         return ctx.responsiveScale.Scale
       end,
       viewport = ctx.viewport,
+      allowOffscreen = allowOffscreen,
       canDrag = function(input)
-        return not handle.isLocked() and not occluded(input and input.Position or handle.Root.AbsolutePosition + handle.Root.AbsoluteSize / 2)
+        return handle.isMovable()
+          and not handle.isLocked()
+          and not occluded(input and input.Position or handle.Root.AbsolutePosition + handle.Root.AbsoluteSize / 2)
       end,
     })
     function entry.layout()
@@ -321,7 +362,12 @@ function Floating.create(ctx)
         defaultX = 14 + ((index - 1) % 2) * gap
         defaultY = (view.Y - rows * gap) / 2 + math.floor((index - 1) / 2) * gap
       end
-      local target = UDim2.fromOffset(math.clamp(x or defaultX, 0, math.max(0, view.X - width)), math.clamp(y or defaultY, 0, math.max(0, view.Y - height)))
+      local targetX, targetY = x or defaultX, y or defaultY
+      if not allowOffscreen() then
+        targetX = math.clamp(targetX, 0, math.max(0, view.X - width))
+        targetY = math.clamp(targetY, 0, math.max(0, view.Y - height))
+      end
+      local target = UDim2.fromOffset(targetX, targetY)
       handle.setPosition(target, offscreen)
     end
     entry.layout()

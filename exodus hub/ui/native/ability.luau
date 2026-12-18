@@ -180,9 +180,9 @@ local function create(scope, ability, options)
     state.TextColor3 = Color3.new(1, 1, 1)
     image.Image, image.Visible = "", false
     local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
-    button.ImageColor3 = button.ImageColor3:Lerp(color, 0.65)
+    motion.play(button, "feedback", { ImageColor3 = button.ImageColor3:Lerp(color, 0.65) })
     if button.BackgroundTransparency < 1 then
-      button.BackgroundColor3 = button.BackgroundColor3:Lerp(color, 0.65)
+      motion.play(button, "feedback", { BackgroundColor3 = button.BackgroundColor3:Lerp(color, 0.65) })
     end
   end
   function handle.destroy()
@@ -222,11 +222,12 @@ function Ability.createStateIndicator(scope, button)
   label.ZIndex = button.ZIndex + 5
   label.Parent = button
   scope.add(label)
+  local motion = Motion.create(scope)
   local handle = {}
   function handle.setState(active)
     if scope.alive then
       label.Text = active and "ON" or "OFF"
-      label.TextColor3 = active and Color3.fromRGB(60, 230, 115) or Color3.fromRGB(255, 100, 100)
+      motion.play(label, "feedback", { TextColor3 = active and Color3.fromRGB(60, 230, 115) or Color3.fromRGB(255, 100, 100) })
     end
   end
   function handle.destroy()
@@ -269,6 +270,7 @@ function Ability.editButton(scope, button)
     scope.add(caption)
   end
   local oldText, oldTextColor, oldVisible = caption.Text, caption.TextColor3, caption.Visible
+  local motion = Motion.create(scope)
   local destroyed = false
   local handle = {}
   function handle.setState(active)
@@ -276,10 +278,9 @@ function Ability.editButton(scope, button)
       return
     end
     local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
-    button.BackgroundColor3 = color
-    button.BackgroundTransparency = math.min(wasTransparency, 0.3)
+    motion.play(button, "feedback", { BackgroundColor3 = color, BackgroundTransparency = math.min(wasTransparency, 0.3) })
     if imageButton then
-      imageButton.ImageColor3 = color
+      motion.play(imageButton, "feedback", { ImageColor3 = color })
     end
     caption.Text = active and "DYNAMIC\nON" or "DYNAMIC\nOFF"
     caption.TextColor3 = Color3.new(1, 1, 1)
