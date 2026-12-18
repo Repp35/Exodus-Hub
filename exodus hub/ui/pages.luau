@@ -10,7 +10,10 @@
 -- collapses to a centered single column until the other column fills.
 -- Component declaration: { kind, title, description?, key?, default?,
 -- value?, shortcutKey?, parentKey?/parentId?/parentAction? or children =
--- { ... } (disclosure, nested inline), childrenExpanded?, visibleWhen?
+-- { ... } (disclosure, nested inline), under? = "<key>" (independent
+-- child: always visible/editable, structurally below its parent in the
+-- hub tree; mutually exclusive with parent*), childrenExpanded?,
+-- visibleWhen?
 -- (config key | function(api) -> boolean), abilityOnly?, mobileOnly?,
 -- desktopOnly?, touchOnly?, requiresCapability?, info? (readout key),
 -- enabled?, locked?/lockedChildren? (locked disclosure children stay
@@ -21,7 +24,9 @@
 -- resize(panelWidth, panelHeight), suspend(), snapshot(), restore(s),
 -- getControl(key), getReadout(info), setReadout(info, text), destroy() }.
 -- ctx: api, desktop, touchEnabled, capabilities, compactColumns,
--- panelWidth/panelHeight (initial panel size), yieldWork,
+-- panelWidth/panelHeight (initial panel size), tree (core/pages
+-- organization tree; declarations carry its `hierarchy` annotation),
+-- yieldWork,
 -- onError(name, reason, title), onNavigate(state), abilitiesEnabled(),
 -- initialPage.
 -- Row/section/column visibility animates as a cascade (headings before
@@ -100,6 +105,7 @@ local WITH_PART_FORBIDDEN = {
   parentKey = true,
   parentId = true,
   parentAction = true,
+  under = true,
   mobileOnly = true,
   desktopOnly = true,
   visibleWhen = true,
@@ -154,7 +160,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
-    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
+    assert(page.transition == nil or page.transition == "top", 'UI page transition must be "top": ' .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
@@ -189,6 +195,12 @@ function Pages.validate(definitions, kit)
           end
           validateLocked(definition, page.id)
           validateWith(definition, page.id, pageKeys)
+          assert(definition.under == nil or type(definition.under) == "string" and definition.under ~= "", "`under` must be a non-empty key in " .. page.id)
+          assert(definition.under == nil or not parentKeyOf(definition), "`under` and parentKey/parentId/parentAction are mutually exclusive in " .. page.id)
+          if definition.under then
+            parents[identity(definition) or definition] = definition.under
+            childCounts[definition.under] = (childCounts[definition.under] or 0) + 1
+          end
           local parent = parentKeyOf(definition)
           if parent then
             local count = (definition.parentKey and 1 or 0) + (definition.parentAction and 1 or 0) + (definition.parentId and 1 or 0)
@@ -205,9 +217,10 @@ function Pages.validate(definitions, kit)
         assert(childCounts[key], "UI group requires children: " .. key)
       end
       for key, parent in pairs(parents) do
-        local visited = { [key] = true }
+        local visited, depth = { [key] = true }, 0
         while parent do
-          assert(keys[parent] and not visited[parent], "Missing, cyclic or cross-block parent in " .. page.id)
+          depth += 1
+          assert(keys[parent] and not visited[parent] and depth <= 5, "Missing, cyclic, cross-block or too-deep parent in " .. page.id)
           visited[parent], parent = true, parents[parent]
         end
       end
@@ -489,7 +502,63 @@ function Pages.create(kit, parent, definitions, context)
                   end
                 end
                 handle.Root.LayoutOrder = 0
-                local entry = { Root = row, handle = handle, definition = source, parentKey = parentKeyOf(source) }
+                -- Hierarchy comes from the core tree annotation; the
+                -- fallback only covers declarations that never went
+                -- through composition.
+                local hierarchy = source.hierarchy
+                  or { level = source.under and 1 or 0, indent = source.under and 1 or 0, relation = source.under and "under" or "component", order = index }
+                local entry = { Root = row, handle = handle, definition = source, parentKey = parentKeyOf(source), hierarchy = hierarchy }
+                if hierarchy.indent and hierarchy.indent > 0 then
+                  local indent = hierarchy.indent * T.HIERARCHY_INDENT
+                  local rowPadding = row:FindFirstChildOfClass("UIPadding")
+                  if rowPadding then
+                    rowPadding.PaddingLeft = UDim.new(0, indent)
+                  end
+                  -- Independent children read smaller than their parent.
+                  local cardSize = handle.Root.Size
+                  if cardSize.Y.Offset >= T.CARD_H then
+                    handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset, cardSize.Y.Scale, cardSize.Y.Offset - 6)
+                  end
+                  for _, labelName in ipairs({ "Title", "Description" }) do
+                    local label = handle.Root:FindFirstChild(labelName)
+                    if label and label:IsA("TextLabel") then
+                      label.TextSize = math.max(9, label.TextSize - 1)
+                    end
+                  end
+                  if hierarchy.relation == "under" then
+                    -- Tree guides (folder lines), drawn only when
+                    -- ShowHierarchyLines is on; the tree itself always
+                    -- exists. One vertical per indent level plus the
+                    -- branch into this card; a last child's vertical
+                    -- stops at its branch.
+                    entry.guides = {}
+                    local function guide(size, position)
+                      local line = inst("Frame", {
+                        Name = "HierarchyGuide",
+                        Size = size,
+                        Position = position,
+                        BackgroundColor3 = T.COLORS.border,
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        Active = false,
+                        Selectable = false,
+                        Visible = false,
+                        ZIndex = 5,
+                      }, row)
+                      entry.guides[#entry.guides + 1] = line
+                      return line
+                    end
+                    for level = 1, hierarchy.indent do
+                      local x = (level - 1) * T.HIERARCHY_INDENT + 8
+                      local last = hierarchy.guides and hierarchy.guides[level]
+                      guide(UDim2.fromOffset(1, 0), UDim2.fromOffset(x, 0)).Size = last and UDim2.new(0, 1, 0.5, 0) or UDim2.new(0, 1, 1, 0)
+                    end
+                    guide(
+                      UDim2.fromOffset(indent - ((hierarchy.indent - 1) * T.HIERARCHY_INDENT + 8), 1),
+                      UDim2.new(0, (hierarchy.indent - 1) * T.HIERARCHY_INDENT + 8, 0.5, 0)
+                    )
+                  end
+                end
                 if source.action and handle.getValue and handle.setValue then
                   local setValue = handle.setValue
                   handle.setValue = function(value)
@@ -873,8 +942,35 @@ function Pages.create(kit, parent, definitions, context)
     pendingHides = {}
   end
 
+  local guidesShown = nil
+  local function refreshGuides(immediate)
+    local shown = read("ShowHierarchyLines") == true
+    if guidesShown == shown and not immediate then
+      return
+    end
+    guidesShown = shown
+    for _, entry in ipairs(rows) do
+      for _, line in ipairs(entry.guides or {}) do
+        if shown then
+          line.Visible = true
+        end
+        if immediate then
+          line.BackgroundTransparency = shown and 0.45 or 1
+          line.Visible = shown
+        else
+          motion.play(line, "feedback", { BackgroundTransparency = shown and 0.45 or 1 }, function()
+            if guidesShown == shown then
+              line.Visible = shown
+            end
+          end)
+        end
+      end
+    end
+  end
+
   function controller.refresh()
     local immediate = not refreshedOnce
+    refreshGuides(immediate)
     refreshedOnce = true
     local showing, hiding = {}, {}
     for _, entry in ipairs(rows) do
@@ -971,6 +1067,12 @@ function Pages.create(kit, parent, definitions, context)
             flushHides()
           end
         end
+        table.sort(showing, function(a, b)
+          return (a.hierarchy.order or 0) < (b.hierarchy.order or 0)
+        end)
+        table.sort(hiding, function(a, b)
+          return (a.hierarchy.order or 0) < (b.hierarchy.order or 0)
+        end)
         if #showing + #headingsShowing > 0 then
           local nodes = {}
           for _, heading in ipairs(headingsShowing) do

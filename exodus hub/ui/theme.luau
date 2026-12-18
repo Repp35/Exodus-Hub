@@ -54,6 +54,7 @@ Theme.PAD = 14
 Theme.GAP = 12
 Theme.CARD_GAP = 6
 Theme.CARD_H = 44
+Theme.HIERARCHY_INDENT = 18
 Theme.SLIDER_H = 60
 Theme.BLOCK_GAP = 14
 Theme.HEADING_GAP = 4

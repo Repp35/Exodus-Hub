@@ -108,7 +108,7 @@ WITH_HOST_KINDS = {"row", "label", "group", "button", "click", "toggle",
                    "dropdown", "multiSelect", "segmented", "selection",
                    "tabs", "rate_selector", "color", "colorPicker"}
 WITH_PART_FORBIDDEN = ("children", "with", "parentKey", "parentId",
-                       "parentAction", "mobileOnly", "desktopOnly",
+                       "parentAction", "under", "mobileOnly", "desktopOnly",
                        "visibleWhen", "description")
 WITH_SHORTCUT_PART_KINDS = {"toggle", "checkbox", "button", "click",
                             "keybind"}
@@ -641,6 +641,7 @@ def check_config(report, facts, prefixes):
     pages = []       # (page_id, scope, where)
     references = []  # (key, scope, where, what)
     component_ids = []  # (id, scope, where)
+    hierarchy = []  # (key, under, scope, where) independent children
     components = []  # (key, scope, where) keyed components without default
     dynamic_default_scopes = set()
     with_part_nodes = set()  # part tables: not hosts, skip their `with`
@@ -746,6 +747,23 @@ def check_config(report, facts, prefixes):
                 parent = const(fields.get("parentKey"), "AstExprConstantString")
                 if parent is not None:
                     references.append((parent, scope, where, "parentKey"))
+                # Independent child: `under` is hierarchy only (always
+                # visible/editable), mutually exclusive with parent*.
+                if "under" in fields:
+                    under = const(fields.get("under"), "AstExprConstantString")
+                    if under is None or not under:
+                        report.error("CONFIG/UI",
+                                     f"{where}: under must be a non-empty key")
+                    elif any(field in fields for field in
+                             ("parentKey", "parentId", "parentAction")):
+                        report.error("CONFIG/UI",
+                                     f"{where}: under and parentKey/parentId/"
+                                     "parentAction are mutually exclusive")
+                    else:
+                        references.append((under, scope, where, "under"))
+                        own = const(fields.get("key"), "AstExprConstantString")
+                        if own is not None:
+                            hierarchy.append((own, under, scope, where))
                 if kind is not None:
                     component_id = const(fields.get("id"), "AstExprConstantString")
                     if component_id is not None:
@@ -828,6 +846,22 @@ def check_config(report, facts, prefixes):
         elif not visible(key, scope):
             report.error("CONFIG/UI",
                          f"{where}: {what} references unknown config key '{key}'")
+    # under chains: no cycles, sensible depth (mirrors ui/pages).
+    under_of = {}
+    for own, under, scope, where in hierarchy:
+        under_of.setdefault((own, scope), (under, where))
+    for own, under, scope, where in hierarchy:
+        seen, depth, current = {own}, 0, under
+        while current is not None:
+            depth += 1
+            if current in seen or depth > 5:
+                report.error("CONFIG/UI",
+                             f"{where}: under chain is cyclic or too deep "
+                             f"at '{current}'")
+                break
+            seen.add(current)
+            nxt = under_of.get((current, scope))
+            current = nxt[0] if nxt else None
     defaulted = {(name, scope) for name, scope, _where, has, _origin in keys if has}
     for key, scope, where in components:
         if key.endswith("ScaleLocked"):

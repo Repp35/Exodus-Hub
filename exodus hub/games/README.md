@@ -54,3 +54,21 @@ lock, isInputCaptured) e `api.log`. Jogo não cria GUI — só declara. Componen
 
 O universal segue exatamente as mesmas regras: é o jogo que roda em todo lugar
 (`universal/init.luau` + módulos).
+
+## Hierarquia
+
+O hub tem uma árvore de organização que existe sempre, desenhada ou não:
+hub → páginas → blocos → seções → componentes, derivada das declarações
+(`core/pages` monta, a UI consome). Dois tipos de filho:
+
+- `parentKey = "Chave"` (ou `children = { ... }` inline): filho dependente,
+  abre/esconde com o `^` do pai.
+- `under = "Chave"`: filho **independente** — ligado ao pai na árvore
+  (indentado e menor), mas sempre visível e editável, sem depender do pai
+  ligado. Ex.: o Legit do MM2 é `under = "AutoShootMurder"`.
+
+`under` e `parentKey`/`parentId`/`parentAction` são mutuamente exclusivos.
+O pai precisa existir na mesma página/bloco, sem ciclo e com profundidade
+sensata (validação aponta). As linhas de árvore (guias tipo pasta) são só
+desenho: a opção **Linhas de hierarquia** na Interface liga/desliga;
+desligada, a hierarquia continua organizando indentação e animação.

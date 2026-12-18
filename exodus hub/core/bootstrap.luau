@@ -370,7 +370,8 @@ function Bootstrap.start(bundle, profile, transport)
     end
 
     -- Pages + window (built hidden, presented last) ------------------------
-    local pages, minis = Pages.compose(gameOwner, universalOwner, systemApi)
+    local pages, minis, tree = Pages.compose(gameOwner, universalOwner, systemApi)
+    session.tree = tree
     -- kind="custom" valve: only those components receive api.ui.
     local uiKit
     local function customApi(api)
@@ -428,6 +429,7 @@ function Bootstrap.start(bundle, profile, transport)
       profile = profile,
       pages = pages,
       minis = minis,
+      tree = tree,
       headerButtons = Pages.headerButtons,
       api = systemApi,
       config = config,

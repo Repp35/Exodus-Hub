@@ -924,6 +924,7 @@ function Window.create(declarations, api)
       compactColumns = compactColumns,
       panelWidth = panelW,
       panelHeight = panelH,
+      tree = declarations.tree,
       yieldWork = api.yieldWork,
       abilitiesEnabled = conditionsEnabled,
       onNavigate = updateNavigation,

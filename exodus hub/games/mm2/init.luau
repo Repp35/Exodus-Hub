@@ -120,7 +120,7 @@ local definition = {
               increment = 5,
               valueName = "%",
             },
-            { kind = "toggle", title = "Legit", key = "LegitSheriff", description = "Aguarda o assassino sacar a faca." },
+            { kind = "toggle", title = "Legit", key = "LegitSheriff", under = "AutoShootMurder", description = "Aguarda o assassino sacar a faca." },
           },
         },
         {
