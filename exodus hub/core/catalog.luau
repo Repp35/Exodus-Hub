@@ -51,7 +51,7 @@ return {
   { name = "uiworldmarkers", path = "ui/components/world_markers.luau", hash = "77b2b4e67b910bc9ee519e7880e10761c53efba6102acfa9df07a7bf449e5b48" },
   { name = "uiassists", path = "ui/controllers/assists.luau", hash = "ce14fb09067e7c1a6bb4956429fb81f748f360539b75c58eb2cb5ea42fdcb675" },
   { name = "uicontext", path = "ui/controllers/context.luau", hash = "01e17c9c066c2cf77d7959f755cedd256cd68300f31bce4dbaa1a3348ea45595" },
-  { name = "uidetails", path = "ui/controllers/details.luau", hash = "a04fd93eba39f3b0977cd0bef76b4c071368a5207f5bd51a71c50bcee9cbe2e5" },
+  { name = "uidetails", path = "ui/controllers/details.luau", hash = "bef62f17a82e8ed1729de13dba9779baa873ba4261a1470038c0bcd44e7defb7" },
   { name = "uifloating", path = "ui/controllers/floating.luau", hash = "12bdfd18e45fd2ae4a5f849e477509820512e4d24a4965998b4c12e24816b610" },
   { name = "uitelemetry", path = "ui/controllers/information.luau", hash = "628c9ba95bc50514ff4b325413e53cb687ba0d44fab8d4bde6ca1f1ae97bd62a" },
   { name = "uiinput", path = "ui/controllers/input.luau", hash = "f38fcc1784d13c490a6c119ae150d6324155bb4b593d3fb51583a186f14a5925" },

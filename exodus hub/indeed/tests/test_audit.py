@@ -49,6 +49,51 @@ class StructuralAudit(unittest.TestCase):
                 with self.subTest(build=build, profile=ident):
                     smoke(binary, hub_id=ident, package=package)
 
+    def test_runtime_audit_reports_independent_faults(self):
+        binary = self.binary('LUAU_BIN', 'luau')
+        sources = json.loads((ROOT / 'dist/runtime.json').read_text())['sources']
+        first, second = 'ui/state.luau', 'ui/primitives.luau'
+        broken = {**sources, first: 'error("audit fixture A")', second: 'error("audit fixture B")'}
+        with self.assertRaises(AssertionError) as result:
+            smoke(binary, package=broken)
+        self.assertIn(f'{first} / load:', str(result.exception))
+        self.assertIn(f'{second} / load:', str(result.exception))
+        self.assertIn('audit fixture A', str(result.exception))
+        self.assertIn('audit fixture B', str(result.exception))
+
+    def test_runtime_audit_reports_recovered_information_error(self):
+        binary = self.binary('LUAU_BIN', 'luau')
+        sources = json.loads((ROOT / 'dist/runtime.json').read_text())['sources']
+        path = 'core/services/information.luau'
+        broken = dict(sources)
+        broken[path] = (
+            'local service = (function()\n' + sources[path] + '\nend)()\n'
+            'function service.snapshot() error("audit fixture readout failure") end\n'
+            'return service'
+        )
+        with self.assertRaisesRegex(AssertionError, r'UI\.Information.*audit fixture readout failure'):
+            smoke(binary, package=broken)
+
+    def test_runtime_audit_reports_independent_deferred_faults(self):
+        binary = self.binary('LUAU_BIN', 'luau')
+        sources = json.loads((ROOT / 'dist/runtime.json').read_text())['sources']
+        path = 'ui/interface.luau'
+        broken = dict(sources)
+        broken[path] = (
+            'local ui = (function()\n' + sources[path] + '\nend)()\n'
+            'local create = ui.create\n'
+            'function ui.create(options)\n'
+            '  task.defer(function() error("audit deferred A") end)\n'
+            '  task.defer(function() error("audit deferred B") end)\n'
+            '  return create(options)\n'
+            'end\n'
+            'return ui'
+        )
+        with self.assertRaises(AssertionError) as result:
+            smoke(binary, package=broken)
+        self.assertRegex(str(result.exception), r'Deferred callback: .*audit deferred A')
+        self.assertRegex(str(result.exception), r'Deferred callback: .*audit deferred B')
+
     def test_catalog_and_access_metadata(self):
         binary=self.binary('LUAU_BIN','luau')
         script=''
@@ -101,12 +146,15 @@ assert(not registry.resolve(catalog,0,0,allowedUser,{exodus={mode="public",block
         allowed=BUILTINS|set(json.loads((CHECKS/'roblox-globals.json').read_text()))
         failures=[]
         for path in sorted(ROOT.rglob('*.luau')):
-            tree=ast(path.read_text())
+            try:
+                tree = ast(path.read_text())
+            except ValueError as error:
+                failures.append(f'{path.relative_to(ROOT)}: AST unavailable: {error}')
+                continue
             for node in walk(tree):
                 if node.get('type')=='AstExprGlobal' and node['global'] not in allowed:
                     line,column,*_=map(int,re.findall(r'\d+',node['location']))
                     failures.append(f'{path.relative_to(ROOT)}:{line+1}:{column+1}: undeclared global {node["global"]}')
-        self.assertEqual(failures,[],'\n'.join(failures))
         binary=self.binary('LUAU_ANALYZE_BIN','luau-analyze')
         # Fixtures are compiled above; their declarations are consumed by the
         # generated audit chunk, so standalone unused-variable lint is noise.
@@ -119,7 +167,7 @@ assert(not registry.resolve(catalog,0,0,allowedUser,{exodus={mode="public",block
             elif line:
                 print('ANALYSIS:',line,flush=True)
         self.assertIn(result.returncode,(0,1),'Analyzer failed: '+result.stderr)
-        self.assertEqual(fatal,[],'\n'.join(fatal))
+        self.assertEqual(failures + fatal, [], '\n'.join(failures + fatal))
 
     def test_minification_preserves_syntax_and_bindings(self):
         cases = [

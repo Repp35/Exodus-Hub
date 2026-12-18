@@ -78,9 +78,13 @@ return function(harness)
     { name = "controller", preferred = "Gamepad", gamepad = true },
   }
   local failures = table.clone(setupFailures)
-  for _, message in ipairs(capturedWarnings) do
-    failures[#failures + 1] = "setup / " .. message
+  local function collectWarnings(phase)
+    for _, message in ipairs(capturedWarnings) do
+      failures[#failures + 1] = phase .. " / " .. message
+    end
+    table.clear(capturedWarnings)
   end
+  collectWarnings("setup")
   local function checked(mode, phase, f)
     local ok, reason = xpcall(f, function(message) return debug.traceback(tostring(message), 2) end)
     if not ok then
@@ -90,8 +94,8 @@ return function(harness)
   if not unavailable.character then
     checked("profile", "character lifecycle setup", function() assert(loaded.character.start() == true) end)
   end
+  collectWarnings("character lifecycle setup")
   for _, mode in ipairs(modes) do
-    table.clear(capturedWarnings)
     input.PreferredInput = Enum.PreferredInput[mode.preferred]
     input.KeyboardEnabled, input.MouseEnabled = mode.keyboard == true, mode.keyboard == true
     input.TouchEnabled, input.GamepadEnabled = mode.touch == true, mode.gamepad == true
@@ -113,6 +117,7 @@ return function(harness)
         },
         capabilities = { clashPrediction = loaded.hubapi.hasClashPrediction() },
         actionsFactory = loaded.uiactions.create,
+        information = loaded.information,
         desktop = loaded.options.bind("ForcePCUI"),
         miniAllowed = loaded.options.bind("MiniUIsAllowed"),
         miniScale = loaded.options.bind("MiniUIScale"),
@@ -121,6 +126,25 @@ return function(harness)
       fixture.heartbeat:Wait()
       assert(fixture.playerGui:FindFirstChild("ExodusUISystem"), "UI did not mount in PlayerGui")
     end)
+    if view then
+      checked(mode.name, "readout bindings", function()
+        local enabled = {}
+        for _, readout in ipairs(loaded.hubapi.getReadouts()) do
+          assert(type(readout.read) == "function", "Missing reader for " .. tostring(readout.key))
+          enabled[readout.key] = true
+        end
+        utils.setConfig(enabled)
+      end)
+      checked(mode.name, "open and rebuild", function()
+        view.toggle()
+        fixture.advance(0.5)
+        local original = assert(fixture.playerGui:FindFirstChild("ExodusUISystem"))
+        utils.setConfig({ ForcePCUI = mode.forcePC ~= true })
+        fixture.advance(0.5)
+        local rebuilt = assert(fixture.playerGui:FindFirstChild("ExodusUISystem"), "window disappeared on rebuild")
+        assert(rebuilt ~= original and original.Parent == nil, "configuration change did not replace the previous window")
+      end)
+    end
     checked(mode.name, "cleanup", function()
       if view then
         view.destroy()
@@ -129,15 +153,10 @@ return function(harness)
       fixture.advance(1)
       assert(not fixture.playerGui:FindFirstChild("ExodusUISystem"), "UI was left in PlayerGui after teardown")
     end)
-    for _, message in ipairs(capturedWarnings) do
-      failures[#failures + 1] = mode.name .. " / " .. message
-    end
+    collectWarnings(mode.name)
   end
-  table.clear(capturedWarnings)
   checked("profile", "cleanup", utils.stop)
-  for _, message in ipairs(capturedWarnings) do
-    failures[#failures + 1] = "cleanup / " .. message
-  end
+  collectWarnings("cleanup")
   for _, failure in ipairs(failures) do
     print(failure)
   end

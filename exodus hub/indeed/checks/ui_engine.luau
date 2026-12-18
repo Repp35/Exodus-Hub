@@ -28,7 +28,9 @@ return function(engine)
       local item = table.remove(scheduled, index)
       if coroutine.status(item.thread) ~= "dead" then
         local ok, reason = coroutine.resume(item.thread, table.unpack(item.args, 1, item.args.n))
-        assert(ok, reason)
+        if not ok then
+          fixture.warn("Deferred callback: " .. debug.traceback(item.thread, tostring(reason), 0))
+        end
       end
     end
     error("Fixture scheduler did not settle")

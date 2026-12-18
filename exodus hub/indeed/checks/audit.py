@@ -265,8 +265,10 @@ def audit():
         models = {}
         for name, path in entries:
             # Fresh data-flow state per integration, parsed source shared.
-            model = load_model(name, path)
-            models[name] = model
+            try:
+                models[name] = load_model(name, path)
+            except (OSError, ValueError) as error:
+                errors.add(f'{path}: cannot audit {name}: {error}')
         errors.update(audit_models(models))
     return sorted(errors)
 

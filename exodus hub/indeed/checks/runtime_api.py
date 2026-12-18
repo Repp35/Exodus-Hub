@@ -33,7 +33,20 @@ local fixture = setupFixture({
         if value is None: return 'nil'
         return json.dumps(value,ensure_ascii=False)
     code = fixture + '''
-local files = {}
+local files, findings = {}, {}
+local function check(context, run)
+  local ok, result = pcall(run)
+  if not ok then
+    findings[#findings + 1] = context .. ": " .. tostring(result)
+    return nil
+  end
+  return result
+end
+local function stopIfFailed(phase)
+  if #findings == 0 then return end
+  for _, finding in ipairs(findings) do print(finding) end
+  error(phase .. " blocked by " .. #findings .. " audit finding(s)", 0)
+end
 local moduleEnvironment = setmetatable({
     game = game, workspace = workspace, Enum = Enum, Instance = fixture.instance, Color3 = Color3, Vector3 = Vector3,
     Vector2 = Vector2, UDim = UDim, UDim2 = UDim2, CFrame = CFrame, NumberSequence = NumberSequence,
@@ -51,14 +64,43 @@ end
 '''
     for name, path in entries:
         key = json.dumps(path)
-        source = package[path] if package is not None else (ROOT / path).read_text()
-        code += f'if not files[{key}] then files[{key}]=loadSource({key},{source_literal(source)}) end\n'
-        code += f'loaded[{json.dumps(name)}]=files[{key}].__bundle and files[{key}].__bundle[{json.dumps(name)}] or files[{key}]\n'
+        source = package.get(path) if package is not None else (ROOT / path).read_text()
+        name_literal = json.dumps(name)
+        if source is None:
+            code += f'findings[#findings+1]={key}.." is missing from the published package"\n'
+            continue
+        code += f'''
+if files[{key}] == nil then
+  files[{key}] = check({key} .. " / load", function()
+    local module = loadSource({key}, {source_literal(source)})
+    assert(type(module) == "table", "module must export a table")
+    return module
+  end) or false
+end
+if files[{key}] then
+  loaded[{name_literal}] = check({key} .. " / " .. {name_literal}, function()
+    local file = files[{key}]
+    local module = file.__bundle and file.__bundle[{name_literal}] or (not file.__bundle and file)
+    assert(type(module) == "table", "manifest export is missing")
+    return module
+  end)
+end
+'''
+    code += '\nstopIfFailed("Module preparation")\n'
     code += '\nlocal definitions='+literal([{'name': name, 'path': path} for name, path in entries])+'\nlocal paths={}\n'
     for name,path in entries:
         code += f'paths[{json.dumps(name)}]={json.dumps(path)}\n'
     code += '''
-local order=loaded.bootstrap.prepare(loaded,definitions)
+local order=check("Module preparation", function() return loaded.bootstrap.prepare(loaded,definitions) end)
+if not order then
+ loaded.permissions.configure()
+ for _,entry in ipairs(definitions) do
+  check(entry.path .. " / contract", function()
+   loaded.permissions.validate(entry.name,loaded[entry.name],entry.path)
+  end)
+ end
+end
+stopIfFailed("Module setup")
 local positions={}
 for index,name in ipairs(order) do
  assert(loaded[name] and not positions[name],"Dependency graph contains an unknown or duplicate module: "..name)
@@ -75,27 +117,34 @@ end
 '''
     code += 'local profile='+literal(profile)+'\nlocal boundary=loaded.gamescope.create(loaded,profile)\n'
     code += '''
-boundary.validateDefaults('''+literal(profile.get('defaults', {}))+''')
+check("Profile defaults",function() boundary.validateDefaults(profile.defaults or {}) end)
 loaded.config.reset()
-for name,module in pairs(loaded) do
+for _,name in ipairs(order) do
+ local module=loaded[name]
  if module.__config then
-  local scope=boundary.configScope(name)
-  local category=scope~="hub" and "game" or paths[name]:sub(1,10)=="universal/" and "universal" or "config"
-  local ok,reason=loaded.config.register(name,module.__config,scope,category)
-  assert(ok,name..": invalid configuration schema: "..tostring(reason))
+  check(paths[name] .. " / configuration", function()
+   local scope=boundary.configScope(name)
+   local category=scope~="hub" and "game" or paths[name]:sub(1,10)=="universal/" and "universal" or "config"
+   local ok,reason=loaded.config.register(name,module.__config,scope,category)
+   assert(ok,name..": invalid configuration schema: "..tostring(reason))
+  end)
  end
 end
-for name,module in pairs(loaded) do
- local view=boundary.dependencies(name,loaded.permissions.resolve(name,loaded))
- for alias,methods in pairs(module.__contract.requiresMethods or {}) do
-  for _,method in ipairs(methods) do
-   assert(type(view[alias][method])=="function",name..": "..alias.."."..method)
+for _,entry in ipairs(definitions) do
+ local name,module=entry.name,loaded[entry.name]
+ check(entry.path .. " / permission view", function()
+  local view=boundary.dependencies(name,loaded.permissions.resolve(name,loaded))
+  for alias,methods in pairs(module.__contract.requiresMethods or {}) do
+   for _,method in ipairs(methods) do
+    assert(type(view[alias][method])=="function",name..": "..alias.."."..method)
+   end
   end
- end
- for alias,fields in pairs(module.__contract.requiresData or {}) do
-  for _,field in ipairs(fields) do assert(view[alias][field]~=nil,name..": "..alias.."."..field) end
- end
+  for alias,fields in pairs(module.__contract.requiresData or {}) do
+   for _,field in ipairs(fields) do assert(view[alias][field]~=nil,name..": "..alias.."."..field) end
+  end
+ end)
 end
+stopIfFailed("Profile initialization")
 '''
     code += '''
 loaded.hubapi.configure(loaded,boundary)
@@ -131,7 +180,9 @@ for _,mini in ipairs(definition.miniBalls) do
 end
 local composedPages=loaded.uiconfig.getPages(definition)
 local function checkSetting(key, location)
- if type(key)=="string" then assert(loaded.config.describe(key),"Unregistered UI setting: "..location.."="..key) end
+ if type(key)=="string" and not loaded.config.describe(key) then
+  findings[#findings + 1] = "Unregistered UI setting: "..location.."="..key
+ end
 end
 local function checkSections(page, sections)
  for _,section in ipairs(sections or {}) do
@@ -146,6 +197,7 @@ for _,page in ipairs(composedPages) do
  for _,block in ipairs(page.blocks or {}) do checkSections(page,block.sections) end
 end
 definition.pages = composedPages
+stopIfFailed("UI initialization")
 '''
     if exercise_runtime:
         code += '\nlocal startup = (function()\n' + (fixture_folder / 'ui_runtime.luau').read_text() + '\nend)()\n'

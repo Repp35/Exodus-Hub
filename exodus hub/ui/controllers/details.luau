@@ -5,11 +5,18 @@ local Details = {}
 function Details.setup() return true end
 function Details.create(context)
   local previous, reported = {}, {}
+  local snapshotFailure
   local function refresh()
     local ok, values = pcall(context.deps.Information.snapshot)
     if not ok or type(values) ~= "table" then
+      local reason = ok and ("Expected a table from Information.snapshot, got " .. type(values)) or tostring(values)
+      if snapshotFailure ~= reason then
+        snapshotFailure = reason
+        context.deps.State.recordError("UI.Information", reason)
+      end
       return
     end
+    snapshotFailure = nil
     local changed = false
     local function render(key, value)
       if (previous[key] ~= value or reported[key]) and context.pages.getReadout(key) then
