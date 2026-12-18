@@ -25,7 +25,23 @@ Groups:
   GERADOS        dist/runtime.json + dist/index.json match the sources
   STARTUP        every module returns a table, top-level import graph is
                  acyclic, game declarations are well-formed, place/
-                 universe ids are not claimed by two games
+                 universe ids are not claimed by two games, and the real
+                 loader actually boots: a generated harness runs
+                 loader.luau under the luau binary with a stubbed
+                 executor/Roblox environment, serving dist/index.json
+                 and dist/runtime.json from disk (no network), through
+                 fetch, profile selection, bootstrap, onLoad, window
+                 creation and present -- the whole hub coming up as in
+                 game, loader included, with only the Roblox/executor
+                 environment stubbed (indeed/startup_harness.luau).
+                 It also covers loader self-update: an old cached
+                 loader hands off to the bundle loader exactly once,
+                 and a missing/uncompilable bundle loader falls back
+                 with a warning. Any code error on that path is a
+                 STARTUP error. This exists because a loader bug
+                 (table.concat on a nil import stack, evaluated eagerly
+                 by assert) passed every static check and only failed
+                 in game.
 
 Allowlists are data in indeed/checks/ (roblox-globals.txt,
 executor-globals.txt, roblox-services.txt), kept separate so origin is
@@ -58,6 +74,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -914,6 +931,114 @@ def check_generated_and_startup(report, root, modules, facts, top_imports,
                                     "indeed/tools/build_hub_catalog.py")
 
 
+# --- Startup execution -------------------------------------------------------
+# The harness template lives in indeed/startup_harness.luau; per run it is
+# filled with the real loader source and the real dist bodies. The bundle
+# loader is instrumented with an execution counter so the self-update
+# handoff (old cached loader -> bundle loader, exactly once) is asserted.
+def _long_string(text):
+    level = 0
+    while "]" + "=" * level + "]" in text:
+        level += 1
+    equals = "=" * level
+    return f"[{equals}[{text}]{equals}]"
+
+
+def find_luau(compile_bin, ast_bin):
+    candidate = find_tool("LUAU_BIN", "luau")
+    if candidate:
+        return candidate
+    for sibling_of in (compile_bin, ast_bin):
+        if sibling_of:
+            sibling = Path(sibling_of).parent / "luau"
+            if sibling.exists():
+                return str(sibling)
+    return shutil.which("luau")
+
+
+def check_startup_execution(report, root, luau_bin, require_tools):
+    """Boot the real loader headlessly; see the STARTUP group docstring."""
+    if not luau_bin:
+        message = ("luau binary not found (LUAU_BIN or PATH); loader startup "
+                   "execution cannot run")
+        if require_tools:
+            report.error("STARTUP", message + "; --require-tools makes this fatal")
+        else:
+            report.warn("STARTUP", message)
+        return
+    loader_path = root / "loader.luau"
+    index_path = root / "dist" / "index.json"
+    runtime_path = root / "dist" / "runtime.json"
+    for path in (loader_path, index_path, runtime_path):
+        if not path.exists():
+            report.error("STARTUP",
+                         f"{path.relative_to(root).as_posix()} is missing; "
+                         "cannot execute loader startup")
+            return
+    try:
+        bundle = json.loads(runtime_path.read_text())
+    except (ValueError, OSError) as failure:
+        report.error("STARTUP", f"dist/runtime.json is unreadable: {failure}")
+        return
+    modules = bundle.get("modules") or {}
+    if "loader" not in modules:
+        report.error("STARTUP", "dist/runtime.json has no loader module; "
+                                "loader self-update cannot work")
+        return
+    bundle["modules"]["loader"] = (
+        "_G.__exodusLoaderExecutions="
+        "(_G.__exodusLoaderExecutions or 0)+1;"
+        + modules["loader"]
+    )
+    template_path = root / "indeed" / "startup_harness.luau"
+    if not template_path.exists():
+        template_path = Path(__file__).resolve().parent / "startup_harness.luau"
+    if not template_path.exists():
+        report.error("STARTUP", "indeed/startup_harness.luau not found")
+        return
+    template = template_path.read_text()
+    # Select a real game by place id when the manifest has one, so
+    # registry.resolve takes the game path, not only universal.
+    place_id, game_id, expected = 0, 0, "universal"
+    for game in bundle.get("games") or []:
+        if not game.get("always") and game.get("places"):
+            place_id = int(game["places"][0])
+            game_id = int(game["universes"][0]) if game.get("universes") else 0
+            expected = game["id"]
+            break
+    harness = (template
+               .replace("__INDEX_BODY__", _long_string(index_path.read_text()))
+               .replace("__RUNTIME_BODY__", _long_string(json.dumps(bundle)))
+               .replace("__LOADER_SOURCE__", _long_string(loader_path.read_text()))
+               .replace("__EXPECTED_PROFILE__", json.dumps(expected))
+               .replace("__BUNDLE_REVISION__",
+                        json.dumps(bundle.get("revision") or ""))
+               .replace("__PLACE_ID__", str(place_id))
+               .replace("__GAME_ID__", str(game_id)))
+    with tempfile.TemporaryDirectory(prefix="exodus-validate-") as tmp:
+        harness_path = Path(tmp) / "startup-harness.luau"
+        harness_path.write_text(harness)
+        try:
+            result = subprocess.run([luau_bin, str(harness_path)],
+                                    capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            report.error("STARTUP", "loader startup execution timed out (30s)")
+            return
+    output = (result.stdout or "") + (result.stderr or "")
+    if result.returncode == 0 and "EXODUS_STARTUP_OK" in output:
+        return
+    failures = [line.split("EXODUS_STARTUP_FAIL ", 1)[1]
+                for line in output.splitlines()
+                if "EXODUS_STARTUP_FAIL " in line]
+    if failures:
+        for failure in failures[:20]:
+            report.error("STARTUP", f"loader startup: {failure}")
+    else:
+        tail = [line.strip() for line in output.splitlines() if line.strip()]
+        detail = tail[-1] if tail else f"luau exited {result.returncode}"
+        report.error("STARTUP", f"loader startup execution failed: {detail}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--require-tools", action="store_true",
@@ -951,6 +1076,10 @@ def main():
         check_config(report, facts, game_scopes(modules))
         check_generated_and_startup(report, root, modules, facts, top_imports,
                                     args.skip_generated)
+    if modules:
+        check_startup_execution(report, root,
+                                find_luau(compile_bin, ast_bin),
+                                args.require_tools)
     elapsed = time.monotonic() - started
     for group in GROUPS:
         errors = sorted(set(report.errors[group]))

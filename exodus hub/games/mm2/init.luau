@@ -851,7 +851,9 @@ local function onUnload()
   if owner then
     owner.ShuttingDown = true
   end
-  apiRef, owner, features = nil, nil, nil
+  -- Keep `owner` (ShuttingDown = true): scope cleanups still read it
+  -- after onUnload; the next onLoad replaces it.
+  apiRef, features = nil, nil
 end
 
 return {

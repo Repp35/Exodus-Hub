@@ -329,8 +329,51 @@ local function stopPrevious(reason)
 end
 
 local startWithBundle, pollLoop, reloadLatest
+local handedOff = false
+
+-- Self-update: the entry loader may be a stale cached copy, while the
+-- bundle always carries modules["loader"] at the bundle revision. If the
+-- running loader is not marked with this bundle's revision, hand off to
+-- the bundle loader once and stop here. The marker is set BEFORE executing
+-- it, so the new loader sees its own revision and never loops; the bundle
+-- is cached first, so it does not download again. A missing/uncompilable
+-- bundle loader keeps the current one running (with a warning) and marks
+-- the revision so it does not warn on every poll. This runs on every
+-- startWithBundle path, including the offline cached bundle.
+local function maybeSelfUpdate(bundle)
+  if _G.ExodusLoaderRevision == bundle.revision then
+    return false
+  end
+  local source = bundle.modules and bundle.modules.loader
+  if type(source) ~= "string" or not loadstringFn then
+    warnLine("Bundle sem loader executável; seguindo com o loader atual.")
+    _G.ExodusLoaderRevision = bundle.revision
+    return false
+  end
+  local chunk, compileError = loadstringFn(source, "loader")
+  if not chunk then
+    warnLine("Loader do bundle não compilou (" .. tostring(compileError) .. "); seguindo com o loader atual.")
+    _G.ExodusLoaderRevision = bundle.revision
+    return false
+  end
+  if setfenvFn then
+    setfenvFn(chunk, setmetatable({}, { __index = chunkEnv }))
+  end
+  _G.ExodusLoaderRevision = bundle.revision
+  _G.ExodusBundleCache = bundle
+  local ok, result = pcall(chunk)
+  if not ok then
+    warnLine("Falha ao executar o loader atualizado: " .. tostring(result):match("[^\n]+"))
+    return false
+  end
+  return true
+end
 
 startWithBundle = function(bundle, reason)
+  if maybeSelfUpdate(bundle) then
+    handedOff = true
+    return _G.ExodusSession or { active = true }
+  end
   local importModule = makeImport(bundle)
   local registry = importModule("core/registry")
   local access = importModule("access")
@@ -493,7 +536,9 @@ function Loader.start()
   starting = false
   if ok and newSession then
     retryCount = 0
-    print("Exodus: Initialized.")
+    if not handedOff then
+      print("Exodus: Initialized.")
+    end
     return true
   end
   local reason = ok and err or newSession

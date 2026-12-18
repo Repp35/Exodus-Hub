@@ -83,7 +83,7 @@ function Bootstrap.start(bundle, profile, transport)
     end
     -- Mini-ball scale/lock/visibility keys, generated like the old schema.
     for _, owner in ipairs(owners) do
-      local generated = {}
+      local generated, generatedKeys = {}, {}
       for _, mini in ipairs(owner.declaration.minis or owner.declaration.miniBalls or {}) do
         Pages.deriveMiniKeys(mini)
         if mini.scaleKey then
@@ -103,9 +103,18 @@ function Bootstrap.start(bundle, profile, transport)
         -- the generated ones; derivation only fills the gaps.
         generated[mini.invisibleKey] = false
         generated[mini.movableKey] = true
+        -- Position keys have no default (nil until the user moves the
+        -- mini); register their kind so config.get/set accept them.
+        if mini.xKey then
+          generatedKeys[mini.xKey] = "position"
+        end
+        if mini.yKey then
+          generatedKeys[mini.yKey] = "position"
+        end
       end
-      if next(generated) ~= nil then
-        owners[#owners + 1] = { declaration = { defaults = generated }, scope = owner.scope, category = owner.category, owner = owner.owner }
+      if next(generated) ~= nil or next(generatedKeys) ~= nil then
+        owners[#owners + 1] =
+          { declaration = { defaults = generated, keys = generatedKeys }, scope = owner.scope, category = owner.category, owner = owner.owner }
       end
     end
     local schema = Config.schema(owners)
@@ -444,7 +453,7 @@ function Bootstrap.start(bundle, profile, transport)
         end,
       },
       yieldWork = yieldWork,
-    })
+    }, systemApi)
     assert(type(view) == "table", "ui/window.create must return a view table")
     session.view = view
     session.options = table.freeze({

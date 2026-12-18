@@ -33,6 +33,10 @@ local validators = {
     return type(value) == "boolean"
   end,
   number = finite,
+  -- Schema-only kinds declarations use for mini/window coordinates and
+  -- rates: plain finite numbers, no default until the user moves things.
+  position = finite,
+  rate = finite,
   text = function(value)
     return type(value) == "string" and #value <= 256
   end,
