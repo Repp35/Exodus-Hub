@@ -57,6 +57,10 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
       press(t, gap, "Auto Spam")
       return
     end
+    -- Skip the Auto Parry fallback when Auto Spam is off during a clash.
+    if clash and not settings.AutoSpam then
+      return
+    end
     ap.step(t, s, me, clash, press, settings.AP)
   end
   local controller = {}
