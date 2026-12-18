@@ -20,6 +20,9 @@ jobs:
         id: checkout
         with:
           persist-credentials: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Cache Luau 0.748
         id: luau-cache
         uses: actions/cache@v4
