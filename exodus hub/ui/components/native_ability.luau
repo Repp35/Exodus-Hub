@@ -268,9 +268,7 @@ function Ability.editButton(button)
     end
   end)
   function handle.destroy() scope.destroy() end
-  scope.connect(button.Destroying, function()
-    scope.destroy()
-  end)
+  scope.connect(button.Destroying, function() scope.destroy() end)
   handle.setState(false)
   return handle
 end

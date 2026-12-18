@@ -7,12 +7,8 @@ function Match.create(player, settings, stats, status)
   local Collection = game:GetService("CollectionService")
   local uid = player.UserId
   local snapshot
-  local function finite(x)
-    return type(x) == "number" and x == x and math.abs(x) < math.huge
-  end
-  local function valid(s)
-    return type(s) == "table" and finite(s.r) and finite(s.l) and finite(s.t)
-  end
+  local function finite(x) return type(x) == "number" and x == x and math.abs(x) < math.huge end
+  local function valid(s) return type(s) == "table" and finite(s.r) and finite(s.l) and finite(s.t) end
   local function root(id)
     local character
     if id == 0 then
@@ -23,12 +19,8 @@ function Match.create(player, settings, stats, status)
     end
     return character and character:FindFirstChild("HumanoidRootPart")
   end
-  local function inRoster(s)
-    return s and type(s.players) == "table" and table.find(s.players, uid) ~= nil or false
-  end
-  local function inClash(s)
-    return s and finite(s.clash) and s.clash > 0 and (s.target == uid or s.other == uid) or false
-  end
+  local function inRoster(s) return s and type(s.players) == "table" and table.find(s.players, uid) ~= nil or false end
+  local function inClash(s) return s and finite(s.clash) and s.clash > 0 and (s.target == uid or s.other == uid) or false end
   local instance = {}
   function instance.valid(s) return valid(s) end
   function instance.root(id) return root(id) end
@@ -40,10 +32,7 @@ function Match.create(player, settings, stats, status)
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
     return humanoid and humanoid.Health > 0 and root(uid)
   end
-  function instance.validRound(s, now)
-    return s and s.active and inRoster(s) and now - s.t <= 0.45
-      and not (s.serveAt and now < s.serveAt) or false
-  end
+  function instance.validRound(s, now) return s and s.active and inRoster(s) and now - s.t <= 0.45 and not (s.serveAt and now < s.serveAt) or false end
   function instance.reset()
     snapshot = nil
     status.observedAt, status.ballSpeed = nil, nil
@@ -97,9 +86,7 @@ function Match.create(player, settings, stats, status)
     local current = snapshot
     return current and (s.r < current.r or (s.r == current.r and s.l < current.l)) or false
   end
-  function instance.matchesResult(s)
-    return snapshot and s.r == snapshot.r and s.l == snapshot.l or false
-  end
+  function instance.matchesResult(s) return snapshot and s.r == snapshot.r and s.l == snapshot.l or false end
   return instance
 end
 Match.__contract = { provides = { "setup", "create" }, requires = {} }

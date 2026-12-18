@@ -60,12 +60,8 @@ local function watch(lifetime, player, deps)
   lifetime.connect(Run.RenderStepped, loop.step)
   sync()
 end
-function Combat.setManualSpam(value)
-  return utils and utils.setConfig({ BlitzSpam = value == true }) or false
-end
-function Combat.isManualSpamActive()
-  return utils and utils.getConfigValue("BlitzSpam") == true or false
-end
+function Combat.setManualSpam(value) return utils and utils.setConfig({ BlitzSpam = value == true }) or false end
+function Combat.isManualSpamActive() return utils and utils.getConfigValue("BlitzSpam") == true or false end
 function Combat.getStatus()
   local result = stats and stats.read() or { apCps = 0, apMaxCps = 0, spamCps = 0 }
   local fresh = status.observedAt and workspace:GetServerTimeNow() - status.observedAt <= 0.45
