@@ -12,7 +12,7 @@ local function watch(lifetime, player, deps)
   local match = deps.BlitzMatch.create(player, settings, stats, status)
   local predict = deps.BlitzPrediction.create(T, Flight, Rules, AbilityFlight, match.root, player.UserId)
   local ap = deps.BlitzAP.create(player, player.UserId, T, input, predict)
-  local spam = deps.BlitzAutoSpam.create(status)
+  local spam = deps.BlitzAutoSpam.create(status, T, Rules, player.UserId)
   local dynamic = deps.BlitzDynamic.create(lifetime, utils, player, input, deps.InputMode, deps.NativeUI)
   local loop = deps.BlitzLoop.create(lifetime, utils, player, T, settings, match, input, deps.BlitzRate, ap, spam, dynamic, stats, status)
   local remotes = deps.BlitzRemotes.create(lifetime, function(s)
@@ -76,6 +76,7 @@ function Combat.getStatus()
   result.autoActive = status.autoActive == true
   result.dynamicActive = status.dynamicActive == true
   result.autoGate, result.autoInputGate = status.autoGate, status.autoInputGate
+  result.autoDistance, result.autoRangeMin, result.autoRangeMax = status.autoDistance, status.autoRangeMin, status.autoRangeMax
   result.dynamicGate, result.dynamicLastDeactivation = status.dynamicGate, status.dynamicLastDeactivation
   result.lastActivation, result.lastDeactivation = status.lastActivation, status.lastDeactivation
   return result

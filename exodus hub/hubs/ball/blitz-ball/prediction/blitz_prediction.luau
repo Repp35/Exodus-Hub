@@ -17,7 +17,6 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
     end -- Native predictDeflect waits for scripted flight release.
     local pos, direction, speed, sim = s.p, s.d, s.s, s.t
     local center = me.Position
-    local velocity = me.AssemblyLinearVelocity
     local isClash = (s.clash or 0) > 0
     local other = root(s.other)
     local otherAim = other and other.Position or s.otherAim
@@ -42,7 +41,7 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
     local duration = math.max(0, finish - s.t)
     local maxTravel = (math.max(speed, 0) + (finite(s.backBoost) and math.abs(s.backBoost) or T.CurveBackBoost) + T.Acceleration * duration) * duration
     local maxReach = math.max(T.BodyRadius + T.BallRadius + (reach or T.DeflectReach), contactRadius or 0)
-    if (pos - center).Magnitude > maxReach + maxTravel + velocity.Magnitude * (duration + 0.1) then
+    if (pos - center).Magnitude > maxReach + maxTravel + (me.AssemblyLinearVelocity.Magnitude * duration) then
       return false
     end
     local previousAim = s.aim
@@ -57,7 +56,8 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
         break
       end
       local when = sim + dt
-      local aim = center + velocity * math.clamp(when - t, -0.1, horizon)
+      -- RallyClient advances every received snapshot toward the current root, not extrapolated player motion.
+      local aim = center
       local age = when - launched
       local steer = Rules.steerPoint(aim, bend, age, (aim - pos).Magnitude)
       local turn, boost = Rules.launchMotion(age, s.cameraLaunch, s.backBoost)
@@ -88,7 +88,7 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
         end
       end
       pos, direction, speed, sim, previousAim = newPos, newDir, newSpeed, when, aim
-      if when >= t and when <= finish and Flight.canDeflect(pos, direction, speed, aim, when, nil, reach) then
+      if when >= t and when >= release and when <= finish and Flight.canDeflect(pos, direction, speed, aim, when, nil, reach) then
         return true, when
       end
     end

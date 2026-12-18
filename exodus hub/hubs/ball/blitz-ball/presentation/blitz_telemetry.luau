@@ -68,6 +68,7 @@ function Telemetry.create(combat)
           .. (state.autoActive and "ON" or "OFF")
           .. "\nGate: "
           .. (state.autoGate or "waiting for state")
+          .. (state.autoDistance and string.format("\nDistance: %.1f | pre-clash: %.1f-%.1f", state.autoDistance, state.autoRangeMin, state.autoRangeMax) or "")
           .. "\nLast activation gate: "
           .. (state.lastActivation or "not triggered")
           .. "\nLast deactivation gate: "

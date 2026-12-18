@@ -26,9 +26,9 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     local validRound = match.validRound(s, t)
     local clash = s and match.inClash(s) or false
     local opponentAvailable = true
+    local opponentId = s and (s.target == player.UserId and s.other or s.target)
+    local opponentRoot = opponentId and match.root(opponentId)
     if clash then
-      local opponentId = s.target == player.UserId and s.other or s.target
-      local opponentRoot = opponentId and match.root(opponentId)
       local opponentHumanoid = opponentRoot and opponentRoot.Parent and opponentRoot.Parent:FindFirstChildOfClass("Humanoid")
       opponentAvailable = opponentHumanoid and opponentHumanoid.Health > 0 or (not opponentRoot and typeof(s.otherAim) == "Vector3")
     end
@@ -45,6 +45,9 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
       opponentAvailable = opponentAvailable,
       abilityBlocked = abilityBlocked,
       missCooldown = t < missReady,
+      missRemaining = math.max(0, missReady - t),
+      missReady = missReady,
+      localReady = s and s.targetReady,
       rateAvailable = gap ~= math.huge,
     }
     local dynamicActive = dynamic.step(s, gates)
@@ -52,7 +55,7 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     status.dynamicActive = dynamicActive
     status.dynamicGate = dynamicState.gate
     status.dynamicLastDeactivation = dynamicState.lastStopReason
-    spam.update(settings, gates, dynamicActive)
+    spam.update(settings, gates, dynamicActive, s, t, me, opponentRoot)
     if not me then
       return
     end
@@ -68,7 +71,12 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
       return
     end
     if spam.isActive() then
-      press(t, gap, "Auto Spam")
+      if spam.isAnticipated() then
+        -- Before the native clash flag, the client accepts a normal defense only.
+        ap.step(t, s, me, false, press, true)
+      else
+        press(t, gap, "Auto Spam")
+      end
       return
     end
     ap.step(t, s, me, clash, press, settings.AP)
