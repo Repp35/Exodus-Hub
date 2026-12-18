@@ -30,7 +30,6 @@ jobs:
           path: ~/luau
           key: luau-0.748-ubuntu
       - name: Install Luau 0.748
-        id: luau
         if: steps.luau-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -42,22 +41,39 @@ jobs:
           mkdir -p "$HOME/luau"
           unzip -q "$RUNNER_TEMP/luau.zip" -d "$HOME/luau"
           chmod +x "$HOME/luau/"*
-      - name: Add Luau to PATH
+      - name: Cache StyLua 2.1.0
+        id: stylua-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/stylua
+          key: stylua-2.1.0-ubuntu
+      - name: Install StyLua 2.1.0
+        if: steps.stylua-cache.outputs.cache-hit != 'true'
         shell: bash
-        run: echo "$HOME/luau" >> "$GITHUB_PATH"
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/JohnnyMorganz/StyLua/releases/download/v2.1.0/stylua-linux-x86_64.zip \
+            --output "$RUNNER_TEMP/stylua.zip"
+          echo "66a8e8d68003848d23bd7dfca95e3d0e7b96bd19658879b1f8b39d992f3be331  $RUNNER_TEMP/stylua.zip" | sha256sum --check
+          mkdir -p "$HOME/stylua"
+          unzip -q "$RUNNER_TEMP/stylua.zip" -d "$HOME/stylua"
+          chmod +x "$HOME/stylua/stylua"
+      - name: Add tools to PATH
+        shell: bash
+        run: |
+          echo "$HOME/luau" >> "$GITHUB_PATH"
+          echo "STYLUA_BIN=$HOME/stylua/stylua" >> "$GITHUB_ENV"
       - name: Normalize Luau sources
         run: python3 'exodus hub/indeed/formatter.py' --in-place 'exodus hub'
-      - name: Generate runtime and catalogs
+      - name: Generate bundle
         run: |
           python3 'exodus hub/indeed/tools/build_notification_surface.py'
+          python3 'exodus hub/indeed/tools/build_ui_icons.py'
           python3 'exodus hub/indeed/tools/build_hub_catalog.py'
-          python3 'exodus hub/indeed/formatter.py' --in-place 'exodus hub/core/catalog.luau' 'exodus hub/hubs/catalog.luau'
-      - name: Test runtime, APIs and permissions
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && (steps.luau.outcome == 'success' || steps.luau-cache.outputs.cache-hit == 'true') }}
-        run: python3 'exodus hub/indeed/tools/run_tests.py' --hub all --require-tools
-      - name: Check Python syntax
+      - name: Validate everything
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: python3 -m compileall -q 'exodus hub/indeed' 'exodus hub/hubs'
+        run: python3 'exodus hub/indeed/tools/run_tests.py' --hub all --require-tools
       - name: Save validated generated files on main
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
@@ -74,5 +90,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -- 'exodus hub'
-          git commit -m 'Regenerate validated runtime and catalogs'
+          git commit -m 'Regenerate validated runtime bundle'
           git push origin HEAD:main
