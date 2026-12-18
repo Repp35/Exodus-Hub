@@ -279,7 +279,7 @@ return {
     notification = "Exodus Hub · Murder Mystery 2 / MMV carregado.",
     modules = {
       { name = "gameruntime", path = "hubs/mm2/game_runtime.luau", hash = "4b8901c3280d8ccd56bbf9e8c2c899d6f40b3cf1a13994b3f200607e5b1bb27d" },
-      { name = "gameui", path = "hubs/mm2/game_ui.luau", hash = "268f4da218f784d422b1f1134cf6f8a4a115665b40ecf81177b49befa60e137a" },
+      { name = "gameui", path = "hubs/mm2/game_ui.luau", hash = "6965a83581bfd9a1f128f91a07ffd69377a6b13dd804e35ee1b97e81b071907c" },
       { name = "mm2alerts", path = "hubs/mm2/mm2alerts.luau", hash = "3579172d5c2f370bff6728d8641454dc8d4670d0c89ab19cbf8832930c0e5481" },
       { name = "mm2coin", path = "hubs/mm2/mm2coin.luau", hash = "4aedb4dbcca2e0872f9b7aa7d376b84310c004cbb453adc12c7619cfb5957ea0" },
       { name = "mm2combat", path = "hubs/mm2/mm2combat.luau", hash = "4b8b2f14af74cf443e11cf4ed2e0f9c55646751244d4413a8928f191a1e2f054" },
