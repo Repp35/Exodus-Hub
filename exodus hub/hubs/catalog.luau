@@ -24,7 +24,7 @@ return {
     author = "deltapolinha_2915",
     notification = "Exodus Hub · Blitz Ball carregado.",
     modules = {
-      { name = "blitzcombat", path = "hubs/ball/blitz-ball/blitz_combat.luau", hash = "29f35de5b2ebcd88bade1440e240fa0c3e15632fa97a7262dff223c18dadeb24" },
+      { name = "blitzcombat", path = "hubs/ball/blitz-ball/blitz_combat.luau", hash = "0167e5c380fa9ff3f791c479cd22cc448fbdc28db492d73d240f6ef91c83b626" },
       { name = "gameruntime", path = "hubs/ball/blitz-ball/game_runtime.luau", hash = "2d2764bca4360e2b0e81a197dc57beef9d02dda23f1eabf94047c7b937d195a2" },
       { name = "gameui", path = "hubs/ball/blitz-ball/game_ui.luau", hash = "f5a9765220827e31341cf05cafa48997e7599b5e4a527c1e011d60ef0d359099" },
     },
