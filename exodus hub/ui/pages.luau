@@ -160,7 +160,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
-    assert(page.transition == nil or page.transition == "top", 'UI page transition must be "top": ' .. page.id)
+    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1

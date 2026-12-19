@@ -44,7 +44,7 @@ local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")
   text = text:gsub(">", "&gt;")
-  text = text:gsub('"', "&quot;")
+  text = text:gsub("\"", "&quot;")
   return text
 end
 
@@ -63,17 +63,17 @@ local function render(message)
       local attrs = {}
       if typeof(part.color) == "Color3" then
         local color = part.color
-        attrs[#attrs + 1] = string.format('color="rgb(%d,%d,%d)"', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
+        attrs[#attrs + 1] = string.format("color=\"rgb(%d,%d,%d)\"", math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
       end
       local size = tonumber(part.size)
       if size and size == size then
         size = math.clamp(math.round(size), 8, 24)
         largest = math.max(largest or 0, size)
-        attrs[#attrs + 1] = string.format('size="%d"', size)
+        attrs[#attrs + 1] = string.format("size=\"%d\"", size)
       end
       local transparency = tonumber(part.transparency)
       if transparency and transparency == transparency then
-        attrs[#attrs + 1] = string.format('transparency="%.2f"', math.clamp(transparency, 0, 1))
+        attrs[#attrs + 1] = string.format("transparency=\"%.2f\"", math.clamp(transparency, 0, 1))
       end
       if #attrs > 0 then
         text = "<font " .. table.concat(attrs, " ") .. ">" .. text .. "</font>"
