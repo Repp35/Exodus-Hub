@@ -40,29 +40,5 @@ function NativeAccess.fingerprint()
   return ok and found == true
 end
 
--- remotes
-local function loadRemotes()
-  local lab = assert(game:GetService("ReplicatedStorage"):WaitForChild("RallyLab", 12), "RallyLab unavailable")
-  local motion = assert(lab:WaitForChild("Motion", 5), "RallyLab.Motion unavailable")
-  local control = assert(lab:WaitForChild("Control", 5), "RallyLab.Control unavailable")
-  assert(motion:IsA("RemoteEvent") or motion:IsA("UnreliableRemoteEvent"), "Motion is not a remote")
-  assert(control:IsA("RemoteEvent") or control:IsA("UnreliableRemoteEvent"), "Control is not a remote")
-  return motion, control
-end
-
--- create
-function NativeAccess.createRemotes(scope, onMotion, onControl)
-  local motion, control = loadRemotes()
-  scope.connect(motion.OnClientEvent, onMotion)
-  scope.connect(control.OnClientEvent, onControl)
-  return {
-    sync = function()
-      return pcall(function()
-        control:FireServer("sync")
-      end)
-    end,
-  }
-end
-
 -- module
 return NativeAccess

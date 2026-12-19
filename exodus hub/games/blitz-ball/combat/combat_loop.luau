@@ -4,31 +4,8 @@
 -- state
 local CombatLoop = {}
 
--- helpers
-local function spamGap(mode, cps, cpf, ms, tuning, clash, frameDuration)
-  local nativeGap = clash and (tonumber(tuning.ClashTapGap) or 0.035) or (tonumber(tuning.InputMinGap) or 1 / 15)
-  if mode == "Auto" then
-    return nativeGap + 0.0001
-  end
-  local value, gap
-  if mode == "CPS" then
-    value = tonumber(cps)
-    gap = value and value > 0 and 1 / value
-  elseif mode == "CPF" then
-    value = tonumber(cpf)
-    gap = value and value > 0 and (frameDuration or 1 / 60) / value
-  elseif mode == "MS" then
-    value = tonumber(ms)
-    gap = value and value > 0 and value / 1000
-  end
-  if not gap or gap ~= gap or gap == math.huge then
-    return math.huge
-  end
-  return math.max(nativeGap + 0.0001, tonumber(tuning.WireInputMinGap) or 0.02, gap)
-end
-
 -- create
-function CombatLoop.create(scope, utils, player, tuning, settings, match, input, ap, spam, dynamic, stats, status)
+function CombatLoop.create(scope, utils, player, tuning, settings, gameInfo, matchState, players, input, ap, autoSpam, spam, dynamic, stats, status, cooldown)
   local frameDuration = 1 / 60
   local stepBusy = false
   local lastErrorAt = -math.huge
@@ -52,21 +29,21 @@ function CombatLoop.create(scope, utils, player, tuning, settings, match, input,
   -- ticking
   local function tick()
     local t = workspace:GetServerTimeNow()
-    local me, s = match.living(), match.read()
-    local validRound = match.validRound(s, t)
+    local me, s = players.living(), gameInfo.read()
+    local validRound = matchState.validRound(s, t)
     status.inMatch = (validRound and me) and true or false
-    local clash = s and match.inClash(s) or false
+    local clash = s and matchState.inClash(s) or false
     local opponentAvailable = true
     local opponentId = s and (s.target == player.UserId and s.other or s.target)
-    local opponentRoot = opponentId and match.root(opponentId)
+    local opponentRoot = opponentId and players.root(opponentId)
     if clash then
       local opponentHumanoid = opponentRoot and opponentRoot.Parent and opponentRoot.Parent:FindFirstChildOfClass("Humanoid")
       opponentAvailable = opponentHumanoid and opponentHumanoid.Health > 0 or (not opponentRoot and typeof(s.otherAim) == "Vector3")
     end
     local ability = s and s.ability
     local abilityBlocked = ability and ability.Kind == "drumroll" and ability.Owner == player.UserId
-    local missReady = player:GetAttribute("BlockMissCooldownEndsAt") or 0
-    local gap = spamGap(settings.rateMode, settings.cps, settings.cpf, settings.ms, tuning, clash, frameDuration)
+    local missReady = cooldown.getState().missEndsAt
+    local gap = spam.gap(settings.rateMode, settings.cps, settings.cpf, settings.ms, tuning, clash, frameDuration)
     local gates = {
       playerAvailable = me ~= nil,
       validRound = validRound,
@@ -86,7 +63,7 @@ function CombatLoop.create(scope, utils, player, tuning, settings, match, input,
     status.dynamicActive = dynamicActive
     status.dynamicGate = dynamicState.gate
     status.dynamicLastDeactivation = dynamicState.lastStopReason
-    spam.update(settings, gates, dynamicActive, s, t, me, opponentRoot)
+    autoSpam.update(settings, gates, dynamicActive, s, t, me, opponentRoot)
     if not me then
       return
     end
@@ -101,8 +78,8 @@ function CombatLoop.create(scope, utils, player, tuning, settings, match, input,
       press(t, gap, "Dynamic")
       return
     end
-    if spam.isActive() then
-      if spam.isObserved() then
+    if autoSpam.isActive() then
+      if autoSpam.isObserved() then
         ap.step(t, s, me, false, press, true)
       else
         press(t, gap, "Auto Spam")

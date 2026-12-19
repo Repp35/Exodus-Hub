@@ -5,7 +5,7 @@
 local AutoSpam = {}
 
 -- create
-function AutoSpam.create(status, T, Rules, uid)
+function AutoSpam.create(status, T, Rules, uid, geometry)
   local pair, lastSample, outsideSamples = nil, nil, 0
 
   -- validation
@@ -32,8 +32,7 @@ function AutoSpam.create(status, T, Rules, uid)
     local theirs = opponent and opponent.Position or s and (s.target == uid and s.otherAim or s.aim)
     local distance = vec(mine) and vec(theirs) and (mine - theirs).Magnitude or nil
     local speed = s and finite(s.s) and math.max(s.s, 0) or 0
-    local minimum = math.clamp(speed * (T.ClashMinLegTime or 0.035) * 0.1, 0.45, 3)
-    local maximum = math.min(T.ClashDistance, speed * T.ClashTimeout * 0.5 + T.BodyRadius + T.BallRadius)
+    local minimum, maximum = geometry.observedRange(speed)
     local inObservedRange = distance and distance >= minimum and distance <= math.max(minimum, maximum)
     status.autoDistance, status.autoRangeMin, status.autoRangeMax = distance, minimum, maximum
     local nativePairRange = s and vec(s.aim) and vec(s.otherAim) and Rules.inClashRange(s.aim, s.otherAim)

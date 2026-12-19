@@ -7,14 +7,20 @@ local utils, scope, stats, status = nil, nil, nil, {}
 local respawnRoot
 local Runtime = import("universal/shared/feature_runtime")
 local swordAudio = import("games/blitz-ball/native/sword_audio")
-local telemetry = import("games/blitz-ball/match/telemetry")
+local clashStats = import("games/blitz-ball/ball/clash_stats")
+local deflectGeometry = import("games/blitz-ball/ball/deflect_geometry")
+local ballInfo = import("games/blitz-ball/ball/ball_info")
+local gameInfoModule = import("games/blitz-ball/match/game_info")
+local playersModule = import("games/blitz-ball/match/players")
+local spamModule = import("games/blitz-ball/combat/spam")
+local deflectCooldown = import("games/blitz-ball/combat/deflect_cooldown")
 local nativeAccess = import("games/blitz-ball/native/native_access")
 local autoParry = import("games/blitz-ball/combat/auto_parry")
 local autoSpam = import("games/blitz-ball/combat/auto_spam")
 local dynamicParry = import("games/blitz-ball/combat/dynamic_parry")
 local combatLoop = import("games/blitz-ball/combat/combat_loop")
 local matchState = import("games/blitz-ball/match/match_state")
-local blockInput = import("games/blitz-ball/native/block_input")
+local sendMethod = import("games/blitz-ball/native/send_method")
 local Lifecycle = {}
 
 -- context
@@ -73,34 +79,39 @@ local function watch(lifetime, player)
     return
   end
   local settings = createSettings(lifetime, utils)
-  local input = blockInput.create(player, Preferences, T, apiRef.env.get)
-  local match = matchState.create(player, settings, stats, status)
-  local ap = autoParry.create(player, player.UserId, T, Flight, Rules, AbilityFlight, match.root, input)
-  local spam = autoSpam.create(status, T, Rules, player.UserId)
+  local cooldown = deflectCooldown.create(player)
+  local input = sendMethod.create(player, Preferences, T, apiRef.env.get, cooldown)
+  local players = playersModule.create(player)
+  local match = matchState.create(player)
+  local gameInfo = gameInfoModule.create(player, settings, stats, status, players, match)
+  local geometry = deflectGeometry.create(T, Rules)
+  local ball = ballInfo.create(T, Flight, Rules, AbilityFlight, players.root, player.UserId, geometry)
+  local ap = autoParry.create(player, player.UserId, T, ball, input, cooldown)
+  local spam = autoSpam.create(status, T, Rules, player.UserId, geometry)
   local dynamic = dynamicParry.create(lifetime, utils, player, input, createInputMode(apiRef), nativeUI)
-  local loop = combatLoop.create(lifetime, utils, player, T, settings, match, input, ap, spam, dynamic, stats, status)
-  local remotes = nativeAccess.createRemotes(lifetime, function(s)
-    local old = match.read()
-    if match.accept(s) then
+  local loop = combatLoop.create(lifetime, utils, player, T, settings, gameInfo, match, players, input, ap, spam, spamModule, dynamic, stats, status, cooldown)
+  local remotes = gameInfo.connect(lifetime, function(s)
+    local old = gameInfo.read()
+    if gameInfo.accept(s) then
       ap.onSnapshot(old, s)
       loop.step()
     end
   end, function(kind, a, reason, result, ready)
     if kind == "state" then
-      local old = match.read()
-      if match.accept(a) then
+      local old = gameInfo.read()
+      if gameInfo.accept(a) then
         ap.onSnapshot(old, a)
       end
-    elseif kind == "result" and match.valid(result) then
-      if match.isStaleResult(result) then
+    elseif kind == "result" and gameInfo.valid(result) then
+      if gameInfo.isStaleResult(result) then
         return
       end
-      local old = match.read()
-      if match.accept(result) then
+      local old = gameInfo.read()
+      if gameInfo.accept(result) then
         ap.onSnapshot(old, result)
       end
-      if match.matchesResult(result) then
-        ap.onResult(reason, result, ready, match.read())
+      if gameInfo.matchesResult(result) then
+        ap.onResult(reason, result, ready, gameInfo.read())
       end
     end
     loop.step()
@@ -112,7 +123,7 @@ local function watch(lifetime, player)
     end
   end
   lifetime.connect(player.CharacterAdded, function()
-    match.reset()
+    gameInfo.reset()
     ap.reset()
     spam.reset("player unavailable")
     dynamic.reset()
@@ -132,10 +143,10 @@ end
 
 -- controls
 local function setManualSpam(value)
-  return utils and utils.setConfig({ BlitzSpam = value == true }) or false
+  return spamModule.create(utils).setManualSpamActive(value)
 end
 local function isManualSpamActive()
-  return utils and utils.getConfigValue("BlitzSpam") == true or false
+  return spamModule.create(utils).isManualSpamActive()
 end
 local function getStatus()
   local result = stats and stats.read() or { apCps = 0, apMaxCps = 0, spamCps = 0 }
@@ -239,7 +250,7 @@ local function setupCombat(api)
       return api.player
     end,
   }
-  stats, status = telemetry.createStats(), {}
+  stats, status = clashStats.create(), {}
   local player = api.player
   local lifetime = Runtime.childScope(api.scope)
   scope = lifetime
@@ -256,10 +267,116 @@ local function setupCombat(api)
   return true
 end
 
+-- readouts
+local function lines(text)
+  return string.split(text, "\n")
+end
+local function createReadouts(combat)
+  local readouts = {
+    {
+      id = "blitz-ap",
+      key = "BlitzAPInfoVisible",
+      anchor = Vector2.new(1, 0.5),
+      position = UDim2.new(1, 0, 0.5, 0),
+      lines = function()
+        local state = combat.getStatus()
+        return lines(string.format("AP sent: %d CPS\nAP max: %d CPS", state.apCps, state.apMaxCps))
+      end,
+    },
+    {
+      id = "blitz-spam",
+      key = "BlitzSpamInfoVisible",
+      anchor = Vector2.new(0, 0.5),
+      position = UDim2.new(0, 0, 0.5, 0),
+      lines = function()
+        return lines(string.format("Spam sent: %d CPS", combat.getStatus().spamCps))
+      end,
+    },
+    {
+      id = "blitz-distance",
+      key = "BlitzClashDistanceVisible",
+      anchor = Vector2.new(0.5, 0),
+      position = UDim2.new(0.5, 0, 0, 35),
+      lines = function()
+        local state = combat.getStatus()
+        if not state.distance then
+          return lines("Clash distance unavailable")
+        end
+        local label = state.clash and "Distance" or "Last distance"
+        local start = state.startDistance and string.format("\nFirst sample: %.1f studs", state.startDistance) or ""
+        return lines(string.format("%s: %.1f studs%s", label, state.distance, start))
+      end,
+    },
+    {
+      id = "blitz-travel",
+      key = "BlitzTravelVisible",
+      anchor = Vector2.new(0.5, 1),
+      position = UDim2.new(0.5, 0, 1, -20),
+      lines = function()
+        local state = combat.getStatus()
+        local function ms(value)
+          return value and string.format("%.0f ms", value * 1000) or "unavailable"
+        end
+        local current = state.legElapsed and string.format("Current leg (%s): %s\n", state.legToPlayer and "to you" or "away", ms(state.legElapsed)) or ""
+        return lines(
+          current
+            .. "Last incoming leg: "
+            .. ms(state.incomingTime)
+            .. "\nPrevious incoming: "
+            .. ms(state.previousIncomingTime)
+            .. "\nLast outgoing leg: "
+            .. ms(state.outgoingTime)
+            .. "\nPrevious outgoing: "
+            .. ms(state.previousOutgoingTime)
+            .. "\nObserved estimates"
+        )
+      end,
+    },
+    {
+      id = "blitz-gates",
+      key = "BlitzGateVisible",
+      anchor = Vector2.new(0, 0.5),
+      position = UDim2.new(0, 0, 0.5, 35),
+      lines = function()
+        local state = combat.getStatus()
+        return lines(
+          "Auto Spam: "
+            .. (state.autoActive and "ON" or "OFF")
+            .. "\nGate: "
+            .. (state.autoGate or "waiting for state")
+            .. (state.autoDistance and string.format("\nDistance: %.1f | pre-clash: %.1f-%.1f", state.autoDistance, state.autoRangeMin, state.autoRangeMax) or "")
+            .. "\nLast activation gate: "
+            .. (state.lastActivation or "not triggered")
+            .. "\nLast deactivation gate: "
+            .. (state.lastDeactivation or "not triggered")
+            .. "\nDynamic Parry: "
+            .. (state.dynamicActive and "ON" or "OFF")
+            .. "\nDynamic deactivation gate: "
+            .. (state.dynamicGate or "inactive")
+            .. (state.autoInputGate and "\nInput: " .. state.autoInputGate or "")
+        )
+      end,
+    },
+    {
+      id = "blitz-ball",
+      key = "BlitzBallInfoVisible",
+      anchor = Vector2.new(0.5, 0),
+      position = UDim2.new(0.5, 0, 0, 0),
+      lines = function()
+        local state = combat.getStatus()
+        return lines(
+          state.ballSpeed and string.format("Ball speed: %.0f\nClash: %s", state.ballSpeed, state.clash and "active" or "inactive") or "Ball data unavailable"
+        )
+      end,
+    },
+  }
+  return readouts
+end
+
 -- attach
 function Lifecycle.attach(declaration)
   declaration.fingerprint = nativeAccess.fingerprint
-  declaration.readouts = telemetry.create({ getStatus = getStatus })
+  declaration.readouts = createReadouts({ getStatus = getStatus })
   declaration.controls = {
     setManualSpam = setManualSpam,
     isManualSpamActive = isManualSpamActive,
