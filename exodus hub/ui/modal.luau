@@ -83,15 +83,47 @@ function Modal.open(kit, definition, renderBody)
 
   local previous = kit.modal
   kit.suspend()
-  local owner = (previous and previous.scope or kit.scope).child()
+  -- Everything after suspend is guarded: any throw before the modal
+  -- is presented restores the previous state instead of leaving
+  -- kit.suspended stuck behind an invisible modal.
+  local owner
+  local setupOk, setupError = pcall(function()
+    owner = (previous and previous.scope or kit.scope).child()
+  end)
+  if not setupOk then
+    if previous and previous.scope.alive then
+      kit.suspended = true
+    else
+      kit.resume()
+    end
+    error(setupError, 0)
+  end
   local playerGui = kit.parent and kit.parent.Parent
   if not playerGui then
-    owner.destroy()
-    kit.resume()
+    pcall(owner.destroy)
+    if previous and previous.scope.alive then
+      kit.suspended = true
+      kit.resumeMotions()
+    else
+      kit.resume()
+    end
     return nil
   end
   local depth = previous and (previous.depth or 0) + 1 or 0
-  local motion = kit.createMotion(owner)
+  local motion
+  local motionOk, motionError = pcall(function()
+    motion = kit.createMotion(owner)
+  end)
+  if not motionOk then
+    pcall(owner.destroy)
+    if previous and previous.scope.alive then
+      kit.suspended = true
+      kit.resumeMotions()
+    else
+      kit.resume()
+    end
+    error(motionError, 0)
+  end
   local closed, presented, busy = false, false, false
   local backdrop, panel, panelScale, blurEffect, blurModifier
   local overlay = definition.overlayTransparency or 0.35
@@ -103,17 +135,23 @@ function Modal.open(kit, definition, renderBody)
       if previous and previous.scope.alive then
         kit.resumeMotions()
         kit.suspended = true -- previous modal still owns the suspension
-      elseif kit.scope.alive then
+      else
         kit.resume()
       end
+    elseif not kit.modal then
+      -- Nobody owns the suspension anymore: never leave it stuck.
+      kit.resume()
     end
   end
 
   local function finishClose(confirmed)
-    owner.destroy()
-    restorePrevious()
+    pcall(owner.destroy)
+    pcall(restorePrevious)
     if definition.onClose then
-      definition.onClose(confirmed == true)
+      local okClose, closeError = pcall(definition.onClose, confirmed == true)
+      if not okClose and kit.state and kit.state.recordError then
+        pcall(kit.state.recordError, "UI.modal", closeError)
+      end
     end
   end
 
@@ -126,21 +164,9 @@ function Modal.open(kit, definition, renderBody)
       finishClose(confirmed)
       return
     end
-    -- Exit mirrors enter: same preset for backdrop, panel fade and scale.
-    if backdrop then
-      motion.play(backdrop, "control", { BackgroundTransparency = 1 })
-    end
-    if blurEffect then
-      motion.play(blurEffect, "control", { Size = 0 })
-    end
-    if blurModifier then
-      pcall(function()
-        motion.play(blurModifier, "control", { Transparency = 1 })
-      end)
-    end
-    if panelScale then
-      motion.play(panelScale, "control", { Scale = panelScale.Scale * 0.96 })
-    end
+    -- Safety completion first: if any exit tween throws or never
+    -- completes (paused motion, destroyed panel), the modal still
+    -- finishes and resumes instead of blocking every toggle.
     local done = false
     local function complete()
       if not done then
@@ -148,18 +174,39 @@ function Modal.open(kit, definition, renderBody)
         finishClose(confirmed)
       end
     end
-    motion.group(panel, "control", { GroupTransparency = 1, Position = panel.Position + UDim2.fromOffset(0, 10) }, complete)
-    owner.delay(0.6, complete)
+    pcall(owner.delay, 0.6, complete)
+    -- Exit mirrors enter: same preset for backdrop, panel fade and
+    -- scale, all together.
+    local animated = pcall(function()
+      if backdrop then
+        motion.play(backdrop, "control", { BackgroundTransparency = 1 })
+      end
+      if blurEffect then
+        motion.play(blurEffect, "control", { Size = 0 })
+      end
+      if blurModifier then
+        pcall(function()
+          motion.play(blurModifier, "control", { Transparency = 1 })
+        end)
+      end
+      if panelScale then
+        motion.play(panelScale, "control", { Scale = panelScale.Scale * 0.96 })
+      end
+      motion.group(panel, "control", { GroupTransparency = 1, Position = panel.Position + UDim2.fromOffset(0, 10) }, complete)
+    end)
+    if not animated then
+      complete()
+    end
   end
   handle.close = closeModal
-  kit.modal = { scope = owner, close = closeModal, root = nil, depth = depth }
+  kit.modal = { scope = owner, close = closeModal, root = nil, depth = depth, presented = false }
   owner.add(function()
     if not closed then
       closed = true
       local notify = presented
-      restorePrevious()
+      pcall(restorePrevious)
       if notify and definition.onClose then
-        definition.onClose(false)
+        pcall(definition.onClose, false)
       end
     end
   end)
@@ -353,7 +400,7 @@ function Modal.open(kit, definition, renderBody)
         end
         item.Active = true
         if not acceptedOk then
-          kit.notify(tostring(accepted), true)
+          pcall(kit.notify, tostring(accepted), true)
           return
         end
         if accepted ~= false then
@@ -392,6 +439,9 @@ function Modal.open(kit, definition, renderBody)
     resize()
     owner.defer(resize)
     presented = true
+    if kit.modal and kit.modal.scope == owner then
+      kit.modal.presented = true
+    end
     -- Enter animation (one preset for backdrop, panel and scale).
     motion.play(backdrop, "control", { BackgroundTransparency = overlay })
     if blurEffect then
@@ -410,8 +460,8 @@ function Modal.open(kit, definition, renderBody)
   end)
   if not ok then
     closed = true
-    owner.destroy()
-    restorePrevious()
+    pcall(owner.destroy)
+    pcall(restorePrevious)
     error(result, 0)
   end
   return result

@@ -57,6 +57,12 @@ local function fieldsFor(object)
   if object:IsA("ScrollingFrame") then
     fields[#fields + 1] = "ScrollBarImageTransparency"
   end
+  -- The outline fades with everything else, same preset, same time:
+  -- a stroke left at full strength while its surface fades is the
+  -- one part that would still read as present.
+  if object:IsA("UIStroke") then
+    fields[#fields + 1] = "Transparency"
+  end
   fadeFields[object] = fields
   return fields
 end
@@ -145,7 +151,7 @@ function Motion.create(scope, options)
     paused = false
   end
 
-  function motion.play(object, preset, goals, onComplete)
+  local function playImpl(object, preset, goals, onComplete)
     if not object then
       if onComplete then
         onComplete()
@@ -209,6 +215,28 @@ function Motion.create(scope, options)
     return tween
   end
 
+  -- A tween that cannot even start (destroyed object, bad goal) must
+  -- never take the caller's completion down with it: close/reload
+  -- sequencing hangs on onComplete, so it fires exactly once either
+  -- way. Paused/dead-scope plays keep their no-complete semantics.
+  function motion.play(object, preset, goals, onComplete)
+    local fired = false
+    local function complete()
+      if not fired then
+        fired = true
+        if onComplete then
+          onComplete()
+        end
+      end
+    end
+    local ok, tween = pcall(playImpl, object, preset, goals, onComplete and complete or nil)
+    if not ok then
+      pcall(complete)
+      return nil
+    end
+    return tween
+  end
+
   -- CanvasGroup fade: GroupTransparency carries every descendant.
   function motion.group(object, preset, goals, onComplete)
     return motion.play(object, preset, goals, onComplete)
@@ -231,9 +259,14 @@ function Motion.create(scope, options)
       return opacityCache[object]
     end
     local rootTween, descendants = nil, {}
+    -- Completion rides the root when it fades itself, else the first
+    -- fading descendant: firing it before the descendants finish (or
+    -- never) breaks close sequencing built on the fade.
+    local completionObject = #fieldsFor(root) > 0 and root or nil
     for _, object in ipairs(objects) do
       local fields = fieldsFor(object)
       if #fields > 0 then
+        completionObject = completionObject or object
         local saved = faded[object] or {}
         faded[object] = saved
         local goals = {}
@@ -255,9 +288,9 @@ function Motion.create(scope, options)
           goals[field] = saved[field] + (1 - saved[field]) * (1 - opacity)
         end
         applyingFade = true
-        local tween = motion.play(object, preset, goals, object == root and onComplete or nil)
+        local tween = motion.play(object, preset, goals, object == completionObject and onComplete or nil)
         applyingFade = false
-        if object == root then
+        if object == completionObject then
           rootTween = tween
         elseif tween then
           descendants[#descendants + 1] = tween
@@ -267,7 +300,7 @@ function Motion.create(scope, options)
     if rootTween and #descendants > 0 then
       linked[rootTween] = descendants
     end
-    if not rootTween and onComplete and #fieldsFor(root) == 0 then
+    if not completionObject and onComplete then
       onComplete()
     end
     return rootTween
@@ -373,7 +406,7 @@ function Motion.create(scope, options)
       end
       if options.settleOnCancel then
         for _, node in ipairs(order) do
-          settleNode(node)
+          pcall(settleNode, node)
         end
       end
     end
@@ -386,7 +419,7 @@ function Motion.create(scope, options)
         finished = true
         cascades[handle] = nil
         if options.onComplete then
-          options.onComplete()
+          pcall(options.onComplete)
         end
       end
     end
@@ -402,7 +435,7 @@ function Motion.create(scope, options)
         end
       end
       if node.action then
-        node.action(entering and "in" or "out")
+        pcall(node.action, entering and "in" or "out")
       end
       local root = node.root
       if not root then
@@ -437,8 +470,12 @@ function Motion.create(scope, options)
       end
       local nodePreset = node.preset or preset
       local function finishVisible()
-        if not entering and node.hide ~= false and root:IsA("GuiObject") and root.Parent then
-          root.Visible = false
+        if not entering and node.hide ~= false and root.Parent then
+          pcall(function()
+            if root:IsA("GuiObject") then
+              root.Visible = false
+            end
+          end)
         end
         complete()
       end

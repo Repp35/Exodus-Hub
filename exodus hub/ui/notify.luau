@@ -100,20 +100,24 @@ end
 Notify.duration = durationOf
 
 function Notify.shouldShow(config, desktop, event)
+  config = config or {}
   event = event or {}
   if event.category == "critical" or event.category == "lifecycle" then
     return true
   end
+  -- Notification keys default on: a snapshot that simply lacks the
+  -- key (adapter without defaults) must not silence everything.
+  -- Only an explicit false turns a channel off.
   if event.channel == "corner" then
-    return config.CornerNotifications == true
+    return config.CornerNotifications ~= false
   end
-  if config[desktop and "DesktopNotifications" or "MobileNotifications"] ~= true then
+  if config[desktop and "DesktopNotifications" or "MobileNotifications"] == false then
     return false
   end
-  if event.category == "system" then
-    return true
+  if event.category == "shortcut" then
+    return desktop and config.DesktopShortcutNotifications ~= false
   end
-  return desktop and event.category == "shortcut" and config.DesktopShortcutNotifications == true
+  return true
 end
 
 local function inst(class, properties, parent)
@@ -447,7 +451,10 @@ function Notify.create(options)
     end
     opts = opts or {}
     local channel = opts.channel == "toast" and "toast" or "corner"
-    local config = state and state.snapshot() or {}
+    local snapshotOk, snapshot = pcall(function()
+      return state and state.snapshot()
+    end)
+    local config = snapshotOk and type(snapshot) == "table" and snapshot or {}
     local event = { category = opts.category or (opts.important and "critical" or "system"), topic = opts.topic or opts.id, channel = channel }
     if not opts.force and not Notify.shouldShow(config, options.desktop and options.desktop() or true, event) then
       if opts.id then
@@ -613,13 +620,14 @@ function Notify.create(options)
     exitAll = function(onComplete)
       local any = false
       for id in pairs(cards) do
-        any = dismiss(id) or any
+        local ok, dismissed = pcall(dismiss, id)
+        any = ok and dismissed or any
       end
       if onComplete then
-        if any then
+        if any and scope.alive then
           scope.delay(Theme.MOTION.panel.duration, onComplete)
         else
-          onComplete()
+          pcall(onComplete)
         end
       end
     end,

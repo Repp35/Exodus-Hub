@@ -198,7 +198,16 @@ function Bootstrap.start(bundle, profile, transport)
         api = { player = Players.LocalPlayer },
         state = {
           snapshot = function()
-            return config.snapshot()
+            -- Same contract ui/state.snapshot gives the window's
+            -- notify: notification keys present, defaulting on.
+            -- A bare config.snapshot only carries schema values.
+            local snapshot = config.snapshot()
+            for _, key in ipairs({ "MobileNotifications", "DesktopNotifications", "DesktopShortcutNotifications", "CornerNotifications" }) do
+              if snapshot[key] == nil then
+                snapshot[key] = true
+              end
+            end
+            return snapshot
           end,
         },
         desktop = function()
@@ -237,8 +246,16 @@ function Bootstrap.start(bundle, profile, transport)
         set = function(key, value)
           return config.set(key, value)
         end,
+        has = function(key)
+          return config.has(key)
+        end,
         observe = function(key, fn)
           return config.observe(key, fn)
+        end,
+        -- ui/state prefers one observeAll(changes) subscription over
+        -- per-key observe(key, fn(changes)) adapters.
+        observeAll = function(fn)
+          return config.observe(fn)
         end,
       }
       api.notify = notify
@@ -566,6 +583,9 @@ function Bootstrap.start(bundle, profile, transport)
     end)
     if _G.ExodusSession == session then
       _G.ExodusSession = nil
+    end
+    if _G.ExodusStop == session.stopHandle then
+      _G.ExodusStop = nil
     end
     error(result, 0)
   end

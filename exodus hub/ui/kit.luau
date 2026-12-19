@@ -500,8 +500,21 @@ function Kit.create(options)
     return inputMode
   end
   function kit.isBlocked(handle)
+    if not kit.suspended then
+      return false
+    end
+    -- Suspension only exists while a modal owns it. A suspended kit
+    -- with no live modal (open/close threw halfway, modal root was
+    -- destroyed) is an invisible blocker on every toggle: heal it
+    -- here instead of staying stuck until restart.
+    local modal = kit.modal
+    if not modal or not modal.scope.alive or modal.presented and (not modal.root or not modal.root.Parent) then
+      kit.modal = nil
+      kit.resume()
+      return false
+    end
     local root = type(handle) == "table" and handle.Root or handle
-    return kit.suspended and not (kit.modal and root and (root == kit.modal.root or root:IsDescendantOf(kit.modal.root)))
+    return not (root and modal.root and (root == modal.root or root:IsDescendantOf(modal.root)))
   end
   -- Locked state of a handle/instance, including a locked ancestor card.
   -- Disclosure children of a locked owner are not locked by the owner
@@ -869,11 +882,11 @@ function Kit.create(options)
       return true
     end
     if popup.close then
-      popup.close()
+      pcall(popup.close)
       return true
     end
     if kit.modal then
-      kit.modal.close(false)
+      pcall(kit.modal.close, false)
       return true
     end
     return false
@@ -890,30 +903,31 @@ function Kit.create(options)
     end
     kit.cancelCapture()
   end
+  -- Suspend/resume never throw: a dismiss/pause/refresh failure must
+  -- not leave kit.suspended stuck with no modal to close it.
   function kit.suspend()
     kit.suspended = true
-    kit.dismiss()
+    pcall(kit.dismiss)
     for owned in pairs(motions) do
-      owned.pause()
+      pcall(owned.pause)
     end
   end
   function kit.resumeMotions()
     for owned in pairs(motions) do
-      owned.resume()
+      pcall(owned.resume)
     end
   end
   function kit.resume()
     kit.suspended = false
-    for owned in pairs(motions) do
-      owned.resume()
-    end
-    kit.refresh()
+    kit.resumeMotions()
+    pcall(kit.refresh)
   end
   function kit.destroy()
     if kit.modal then
-      kit.modal.close(false)
+      pcall(kit.modal.close, false)
     end
-    kit.dismiss()
+    kit.suspended = false
+    pcall(kit.dismiss)
     scope.destroy()
   end
   scope.add(kit.dismiss)

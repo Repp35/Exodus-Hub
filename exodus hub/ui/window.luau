@@ -872,7 +872,7 @@ function Window.create(declarations, api)
         local ok, reason = api.onReload(function(message)
           warn("[Exodus Reload] " .. tostring(message))
         end)
-        if ok == false then
+        if ok == false and reason then
           notifySystem.toast(tostring(reason), true)
         end
       end
@@ -1586,16 +1586,16 @@ function Window.create(declarations, api)
       return nodes
     end
     local function exitCascade(done)
+      -- Closing is everything together, one preset, no stagger:
+      -- minis, panel, info and button leave at the same time.
       local nodes = { miniNode(0, false) }
-      local delay = 0.08
       if refs.configPanel.Visible then
-        nodes[#nodes + 1] = panelNode(delay)
-        delay += 0.08
+        nodes[#nodes + 1] = panelNode(0)
       end
-      for _, node in ipairs(infoNodes(delay)) do
+      for _, node in ipairs(infoNodes(0)) do
         nodes[#nodes + 1] = node
       end
-      nodes[#nodes + 1] = buttonNode(delay, {}, buttonExitGoals())
+      nodes[#nodes + 1] = buttonNode(0, {}, buttonExitGoals())
       local finished, cascade = false, nil
       local function finish()
         if not finished then
@@ -1604,13 +1604,18 @@ function Window.create(declarations, api)
             hubCascade = nil
           end
           if done then
-            done()
+            pcall(done)
           end
         end
       end
-      cascade = motion.cascade(nodes, { direction = "out", preset = "panel", onComplete = finish })
-      hubCascade = cascade
-      buildScope.delay(delay + Theme.MOTION.panel.duration + 0.25, finish)
+      local okCascade, result = pcall(motion.cascade, nodes, { direction = "out", preset = "panel", onComplete = finish })
+      if okCascade then
+        cascade = result
+        hubCascade = cascade
+        buildScope.delay(Theme.MOTION.panel.duration + 0.25, finish)
+      else
+        finish()
+      end
     end
 
     local function hideHub()
@@ -1784,18 +1789,27 @@ function Window.create(declarations, api)
     end
 
     function instance.closeAnimated(done)
+      done = done or function() end
+      -- Animation first, over everything: an open modal closes and
+      -- suspended motions resume so the exit actually plays instead
+      -- of snapping or hanging; every step is guarded and done
+      -- always fires.
+      if kit.modal then
+        pcall(kit.modal.close, false)
+      end
+      pcall(kit.resumeMotions)
       if instance.initializing or not refs.screenGui.Enabled then
-        done()
+        pcall(done)
         return
       end
-      kit.dismiss()
-      instance.releaseHeld()
+      pcall(kit.dismiss)
+      pcall(instance.releaseHeld)
       if endResize then
-        endResize(true)
+        pcall(endResize, true)
       end
-      cancelHubCascade()
-      motion.cancel(panelTween)
-      motion.cancel(btnTween)
+      pcall(cancelHubCascade)
+      pcall(motion.cancel, panelTween)
+      pcall(motion.cancel, btnTween)
       instance.panelOpen = false
       buttonRestPos = buttonRestPos or refs.floatingButton.Position
       exitCascade(done)
@@ -1856,19 +1870,33 @@ function Window.create(declarations, api)
   function handle.closeAnimated(done)
     done = done or function() end
     if closing then
-      done()
+      pcall(done)
       return
     end
     closing = true
-    local pending = 2
-    local function step()
-      pending -= 1
-      if pending == 0 then
-        done()
+    -- Notifications and window animate out together; done fires
+    -- once, guaranteed by the safety delay even if a part throws
+    -- or its tween never completes.
+    local pending, finished = 2, false
+    local function finish()
+      if not finished then
+        finished = true
+        pcall(done)
       end
     end
-    notifySystem.exitAll(step)
-    current.closeAnimated(step)
+    local function step()
+      pending -= 1
+      if pending <= 0 then
+        finish()
+      end
+    end
+    scope.delay(Theme.MOTION.panel.duration + 0.8, finish)
+    if not pcall(notifySystem.exitAll, step) then
+      step()
+    end
+    if not pcall(current.closeAnimated, step) then
+      step()
+    end
   end
 
   function handle.destroy()

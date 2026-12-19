@@ -18,7 +18,8 @@ local Theme = {}
 -- saturated color is decoration only (page title, brand, particles),
 -- an explicit definition color, or the tinted Reiniciar/Fechar
 -- action identity. One universal outline (Theme.outline): the
--- component color one small fixed step lighter, nothing else.
+-- component color one small fixed step away from its own lightness
+-- (dark lightens, light darkens), nothing else.
 -- Restored verbatim from the pre-reform theme (owner-approved):
 -- bg/header/card/border/btn tokens below are the original values,
 -- the header since moved to the component base color (owner).
@@ -149,11 +150,13 @@ function Theme.opaqueSurface(color)
   return Theme.effectiveSurface(color)
 end
 -- The universal outline color: the component color one small fixed
--- step lighter, same hue, less saturated than the component.
--- That is the whole rule.
+-- step away from its own lightness -- a dark surface lightens one
+-- step, a light surface darkens one step -- same hue, less
+-- saturated than the component. That is the whole rule.
 function Theme.outline(color)
   local hue, saturation, value = color:ToHSV()
-  return Color3.fromHSV(hue, saturation * 0.55, math.min(1, value + 0.16))
+  local stepped = value < 0.5 and math.min(1, value + 0.16) or math.max(0, value - 0.16)
+  return Color3.fromHSV(hue, saturation * 0.55, stepped)
 end
 -- Ghost-ecosystem accent: violet -> blue. Decoration
 -- only: page titles (and particles/brand); never function state.

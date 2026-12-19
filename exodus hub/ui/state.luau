@@ -265,19 +265,42 @@ function State.create(api, defaults)
     end
   end
 
+  -- UI-internal keys (declared defaults the config schema may not
+  -- know) live in `values`; schema keys live in config. The adapter
+  -- never throws for either: core config asserts on unknown/invalid
+  -- keys, and a throw through a toggle click reads as "nothing
+  -- works". get falls back, set reports false.
+  local localKeys = {}
+  for key in pairs(values) do
+    localKeys[key] = true
+  end
+  local function inConfig(key)
+    if config.has then
+      local ok, knownKey = pcall(config.has, key)
+      return ok and knownKey == true
+    end
+    return not localKeys[key]
+  end
+
   local function subscribe(key)
-    if subscribed[key] or config.observeAll then
+    if subscribed[key] or config.observeAll or not inConfig(key) then
       return
     end
     subscribed[key] = true
     if config.observe then
-      local disconnect = config.observe(key, function(value)
+      -- core config.observe(key, fn) calls fn(changes) with a
+      -- { [key] = value } table, not the bare value. Treating the
+      -- table as the value poisoned every changes[key] reader
+      -- (MenuTransparency, AllowOffscreenUI, ...) downstream.
+      local ok, disconnect = pcall(config.observe, key, function(changes)
+        local value = type(changes) == "table" and changes[key] or changes
         if value == nil then
-          value = config.get(key)
+          local readOk, current = pcall(config.get, key)
+          value = readOk and current or nil
         end
-        emit({ [key] = value })
+        emit(value == nil and nil or { [key] = value })
       end)
-      if disconnect then
+      if ok and disconnect then
         api.scope.add(disconnect)
       end
     end
@@ -289,7 +312,11 @@ function State.create(api, defaults)
     end
     known[key] = true
     subscribe(key)
-    local value = config.get(key)
+    local value
+    if inConfig(key) then
+      local ok, current = pcall(config.get, key)
+      value = ok and current or nil
+    end
     if value == nil then
       value = values[key]
     end
@@ -302,7 +329,18 @@ function State.create(api, defaults)
   function state.set(key, value)
     known[key] = true
     subscribe(key)
-    if config.set(key, value) == false then
+    if inConfig(key) then
+      local ok, accepted = pcall(config.set, key, value)
+      if not ok or accepted == false then
+        if not ok then
+          state.recordError("UI.state", accepted)
+        end
+        return false
+      end
+    elseif localKeys[key] then
+      values[key] = value
+    else
+      state.recordError("UI.state", "Unknown option: " .. tostring(key))
       return false
     end
     -- api.config.observe may not echo our own write; notify locally either
@@ -314,15 +352,13 @@ function State.create(api, defaults)
   function state.setPatch(patch)
     local applied = {}
     for key, value in pairs(patch) do
-      known[key] = true
-      subscribe(key)
-      if config.set(key, value) == false then
+      if not state.set(key, value) then
+        if next(applied) then
+          emit(applied)
+        end
         return false
       end
       applied[key] = value
-    end
-    if next(applied) then
-      emit(applied)
     end
     return true
   end
@@ -342,7 +378,10 @@ function State.create(api, defaults)
   function state.snapshot()
     local result = table.clone(values)
     for key in pairs(known) do
-      result[key] = state.get(key)
+      local value = state.get(key)
+      if value ~= nil then
+        result[key] = value
+      end
     end
     return result
   end
