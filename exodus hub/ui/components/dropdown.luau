@@ -78,8 +78,7 @@ function Dropdown.install(context)
           return
         end
         closing = true
-        menuMotion.play(menuScale, "exit", { Scale = 0.96 })
-        menuMotion.play(menu, "exit", { Position = menu.Position + UDim2.fromOffset(0, menuUpward and 8 or -8) })
+        menuMotion.play(menu, "exit", { Position = menu.Position + UDim2.fromOffset(0, menuUpward and 6 or -6) })
         menuMotion.group(menu, "exit", { GroupTransparency = 1 }, function()
           finishClose(owner)
         end)
@@ -169,8 +168,8 @@ function Dropdown.install(context)
       kit.corner(menu)
       kit.blur(menu)
       kit.stroke(menu)
-      menuScale = inst("UIScale", { Scale = 0.96 }, menu)
-      menuEnter = inst("NumberValue", { Name = "MenuEnter", Value = -8 }, menu)
+      menuScale = inst("UIScale", { Scale = 1 }, menu)
+      menuEnter = inst("NumberValue", { Name = "MenuEnter", Value = -6 }, menu)
       menuOpenedAt = os.clock()
       local list = inst("ScrollingFrame", {
         Size = UDim2.fromScale(1, 1),
@@ -253,12 +252,12 @@ function Dropdown.install(context)
         local row, gap, pad = layout.rowHeight * scale, layout.rowGap * scale, layout.padding * scale
         local visibleRows = math.clamp(tonumber(definition.maxVisible) or 4, 1, #choices)
         local desired = visibleRows * (row + gap) + pad * 2 + searchHeight
-        local bottom = math.max(pos.Y + size.Y, handle.Root.AbsolutePosition.Y + handle.Root.AbsoluteSize.Y)
+        local bottom = pos.Y + size.Y
         local margin, spacing = layout.margin, layout.gap * scale
         local below = math.max(0, view.Y - bottom - spacing - margin)
         local moved = false
         if ensureRoom and scroll and below < desired then
-          local room = math.max(0, handle.Root.AbsolutePosition.Y - scroll.AbsolutePosition.Y - pad)
+          local room = math.max(0, pos.Y - scroll.AbsolutePosition.Y - pad)
           local shift = math.min(desired - below, room)
           if shift > 0 then
             scroll.CanvasPosition = Vector2.new(scroll.CanvasPosition.X, scroll.CanvasPosition.Y + shift / scale)
@@ -323,8 +322,10 @@ function Dropdown.install(context)
           BackgroundTransparency = 1,
           TextColor3 = T.DropdownOptionText,
           TextTransparency = selected and 0 or T.Transparency.SecondaryText,
+          TextXAlignment = Enum.TextXAlignment.Left,
           ZIndex = 3,
         })
+        inst("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, item)
         items[#items + 1] = item
         kit.blur(item)
         local border = kit.stroke(item)
@@ -389,12 +390,12 @@ function Dropdown.install(context)
         return
       end
       if menuEnter then
-        menuEnter.Value = menuUpward and 8 or -8
+        menuEnter.Value = menuUpward and 6 or -6
         position()
         menuMotion.play(menuEnter, "control", { Value = 0 })
       end
       menuMotion.group(menu, "control", { GroupTransparency = 0 })
-      menuMotion.play(menuScale, "pop", { Scale = 1 })
+
       handle.motion.play(arrow, "feedback", { Rotation = 180 })
       openScope.connect(RunService.Heartbeat, position)
       openScope.connect(UIS.InputBegan, function(input)

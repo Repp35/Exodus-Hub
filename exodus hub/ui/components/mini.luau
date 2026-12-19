@@ -75,10 +75,6 @@ local function surface(context, parent, definition)
     BackgroundTransparency = T.Transparency.MiniHeader,
     ZIndex = 16,
   }, header))
-  kit.corner(
-    inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = T.MiniAccentLine, ZIndex = 17 }, header),
-    T.Radius.MiniAccentLine
-  )
   inst("TextLabel", {
     Size = UDim2.new(1, -16, 1, 0),
     Position = UDim2.fromOffset(8, 0),
@@ -243,10 +239,8 @@ function Mini.install(context)
         return
       end
       local factor = clickScale == groupScale and groupFactor or 1
-      motion.play(clickScale, "press", { Scale = 0.9 * factor }, function()
-        motion.play(clickScale, "feedback", { Scale = 1.04 * factor }, function()
-          motion.play(clickScale, "control", { Scale = factor })
-        end)
+      motion.play(clickScale, "press", { Scale = 0.96 * factor }, function()
+        motion.play(clickScale, "feedback", { Scale = factor })
       end)
     end
     function handle.setValue(value)

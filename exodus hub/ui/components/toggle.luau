@@ -50,15 +50,15 @@ function Toggle.install(context)
       thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = T.ToggleThumb, ZIndex = 9 }, track)
       kit.corner(thumb, T.Radius.Pill)
     end
-    local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
     local value
     -- Thumb travel from the track's current size, so a child-scaled row
     -- (ui/pages shrinks track and thumb together) keeps equal margins
     -- instead of the thumb hugging the right edge at a fixed offset.
+    -- Fixed geometry: the thumb is 20px in a 48px track with a 4px
+    -- margin, so on = 24 and off = 4 exactly, identical whether the
+    -- value arrived at build time or by a click. No stretch.
     local function thumbPosition(on)
-      local margin = 4 * (track.Size.Y.Offset / 30)
-      local x = on and (track.Size.X.Offset - thumb.Size.X.Offset - margin) or margin
-      return UDim2.new(0, x, 0.5, -thumb.Size.Y.Offset / 2)
+      return UDim2.new(0, on and 24 or 4, 0.5, -10)
     end
     function handle.setValue(nextValue)
       nextValue = nextValue == true
@@ -71,7 +71,6 @@ function Toggle.install(context)
         track.BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider)
         if checkbox then
           thumb.GroupTransparency = value and 0 or 1
-          checkScale.Scale = value and 1 or 0.9
         else
           thumb.Position = thumbPosition(value)
         end
@@ -80,12 +79,10 @@ function Toggle.install(context)
       handle.motion.play(track, "control", { BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider) })
       if checkbox then
         handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
-        handle.motion.play(checkScale, value and "pop" or "feedback", { Scale = value and 1 or 0.9 })
       else
-        -- Thumb stretches toward its destination, then settles round.
-        handle.motion.play(thumb, "control", { Position = thumbPosition(value), Size = UDim2.fromOffset(26, 20) }, function()
-          handle.motion.play(thumb, "pop", { Size = UDim2.fromOffset(20, 20), Position = thumbPosition(value) })
-        end)
+        -- Simple slide, same size the whole way, exact final spot.
+        thumb.Size = UDim2.fromOffset(20, 20)
+        handle.motion.play(thumb, "control", { Position = thumbPosition(value) })
       end
     end
     function handle.setColor(color)

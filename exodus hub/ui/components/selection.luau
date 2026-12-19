@@ -32,6 +32,7 @@ function Selection.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track)
+    kit.stroke(track)
     local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = T.SelectionThumb, ZIndex = 9 }, track)
     kit.corner(thumb)
     local buttons, value = {}, nil
@@ -48,7 +49,7 @@ function Selection.install(context)
             or (value ~= nil and definition.colors and definition.colors[value])
             or (value ~= nil and Theme.SELECTOR_COLORS[value])
             or T.SelectionThumb
-          handle.motion.play(thumb, "pop", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
+          handle.motion.play(thumb, "control", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
         end
         handle.motion.play(buttons[index], "control", { TextColor3 = T.Text, TextTransparency = selected and 0 or T.Transparency.SecondaryText })
       end

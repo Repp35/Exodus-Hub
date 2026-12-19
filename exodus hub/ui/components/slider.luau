@@ -77,7 +77,7 @@ function Slider.install(context)
     local knobScale = inst("UIScale", { Scale = 1 }, knob)
     kit.feedback(handle.scope, hit, function(active, pressed)
       handle.motion.play(knobScale, pressed and "press" or "feedback", {
-        Scale = pressed and 1.35 or active and 1.2 or 1,
+        Scale = pressed and 1.18 or active and 1.1 or 1,
       })
       handle.motion.play(track, "hover", { Size = UDim2.new(1, -28, 0, active and 8 or 6) })
     end, function()

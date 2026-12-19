@@ -669,7 +669,6 @@ function Kit.create(options)
       and object.Name ~= "SpamButton"
       and object.Name ~= "ExodusFloatingButton"
       and object.Name ~= "SliderHitbox"
-      and object.Name ~= "Disclosure"
       and object.Name ~= "PageInputShield"
       and object.Name ~= "ModalBlocker"
     then
@@ -677,7 +676,7 @@ function Kit.create(options)
       pressScale.Name, pressScale.Scale, pressScale.Parent = "PressScale", 1, object
       local held, focused = false, false
       local function paintScale()
-        local target = held and Theme.EFFECTS.ButtonPressScale or focused and Theme.EFFECTS.HoverScale or 1
+        local target = object:GetAttribute("ExodusNoPressScale") and 1 or held and Theme.EFFECTS.ButtonPressScale or focused and Theme.EFFECTS.HoverScale or 1
         kit.motion.play(pressScale, held and "press" or "feedback", { Scale = target })
       end
       scope.connect(object.InputBegan, function(input)
@@ -794,33 +793,6 @@ function Kit.create(options)
       line.Color = Color3.new(1, 1, 1)
       local gradient = inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation }, line)
       local lifetime = scope.child()
-      local animationMotion = kit.createMotion(lifetime)
-      local animation
-      local shown, playing = false, false
-      local function refreshAnimation()
-        local nextPlaying = shown and line.Transparency < 1
-        if nextPlaying == playing then
-          return
-        end
-        playing = nextPlaying
-        if playing then
-          animation = animationMotion.play(gradient, {
-            duration = Theme.OUTLINE.GradientDuration,
-            style = Enum.EasingStyle.Sine,
-            direction = Enum.EasingDirection.InOut,
-            repeatCount = -1,
-            reverses = true,
-          }, { Rotation = Theme.OUTLINE.GradientRotationAnimated })
-        elseif animation then
-          animationMotion.cancel(animation)
-          animation = nil
-        end
-      end
-      lifetime.add(observeVisibility(root, function(visible)
-        shown = visible
-        refreshAnimation()
-      end))
-      lifetime.connect(line:GetPropertyChangedSignal("Transparency"), refreshAnimation)
       local function updateOutline()
         gradient.Color = Theme.borderGradient(root.BackgroundColor3, root:GetAttribute("ExodusBorderHover") or 0)
       end
@@ -898,28 +870,15 @@ function Kit.create(options)
           -- Accent bar riding the section title, Fluent-style.
           local bar = inst("Frame", {
             Name = "SectionAccent",
-            Size = UDim2.fromOffset(3, 12),
+            Size = UDim2.fromOffset(2, 11),
             Position = UDim2.fromOffset(-9, 1),
             BackgroundColor3 = T.SectionAccent,
+            BackgroundTransparency = 0.3,
             ZIndex = 7,
           }, label)
           kit.corner(bar, Theme.RADIUS.Pill)
         end
       end
-    end
-    if role == "page" and definition.title then
-      local layout = root:FindFirstChildOfClass("UIListLayout")
-      if layout then
-        layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-      end
-      local underline = inst("Frame", {
-        Name = "PageAccent",
-        Size = UDim2.fromOffset(36, 3),
-        BackgroundColor3 = T.SectionAccent,
-        LayoutOrder = 3,
-        ZIndex = 7,
-      }, root)
-      kit.corner(underline, Theme.RADIUS.Pill)
     end
     return root
   end
@@ -1237,7 +1196,6 @@ function Kit.create(options)
     kit.corner(root, Theme.RADIUS.Card)
     kit.blur(root)
     local border = kit.stroke(root)
-    local cardScale = inst("UIScale", { Name = "CardScale", Scale = 1 }, root)
     local childScope = kit.childScope()
     local locked = definition.locked == true
     local handle = {
@@ -1260,17 +1218,25 @@ function Kit.create(options)
       for _, value in pairs(activeTargets) do
         strength = math.max(strength, value)
       end
-      root:SetAttribute("ExodusBorderHover", strength)
-      -- The whole card answers: fill lifts on hover, deepens and
-      -- sinks a touch on press, settles back on release.
+      root:SetAttribute("ExodusBorderHover", math.min(strength, 1))
+      -- The card only lifts its fill a touch on hover. Press
+      -- feedback belongs to the component actually clicked (the
+      -- toggle, the ^, the button), never to the whole card; the
+      -- one exception is a button/click row, where the card IS
+      -- the button, and even there it is color only, no scale.
+      local isButtonRow = definition.kind == "button" or definition.kind == "click"
       handle.motion.play(root, "hover", {
-        BackgroundColor3 = strength == 2 and T.Pressed or strength == 1 and T.ElementHover or T.Element,
-      })
-      handle.motion.play(cardScale, strength == 2 and "press" or "feedback", {
-        Scale = strength == 2 and Theme.EFFECTS.PressScale or 1,
+        BackgroundColor3 = isButtonRow and strength == 2 and T.Pressed or strength >= 1 and T.ElementHover or T.Element,
       })
     end
     function handle.attachFeedback(target)
+      -- Children answer for themselves: only the card surface and
+      -- a button row's hitbox may paint the card. Clicking the
+      -- toggle/^/selector must not shrink or lighten the card.
+      local isButtonRow = definition.kind == "button" or definition.kind == "click"
+      if target ~= root and not (isButtonRow and target.Name == "CardHitbox") then
+        return
+      end
       kit.feedback(childScope, target, function(active, pressed)
         if definition.kind == "label" or definition.kind == "divider" then
           return
@@ -1381,14 +1347,10 @@ function Kit.create(options)
       BackgroundTransparency = 1,
       ZIndex = 10,
     })
-    local scale = handle.Root:FindFirstChild("CardScale") or inst("UIScale", { Scale = 1 }, handle.Root)
     handle.scope.connect(root.Activated, function()
       if not handle.enabled or handle.locked or kit.isLocked(handle) or kit.isBlocked(handle) then
         return
       end
-      handle.motion.play(scale, "press", { Scale = Theme.EFFECTS.PressScale }, function()
-        handle.motion.play(scale, "pop", { Scale = 1 })
-      end)
       callback()
     end)
     return root
@@ -1576,6 +1538,9 @@ function Kit.create(options)
       AutoButtonColor = false,
       ZIndex = 14,
     })
+    if wholeRow then
+      target:SetAttribute("ExodusNoPressScale", true)
+    end
     local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 20, 0.5, 0) })
     for _, name in ipairs({ "Title", "Description" }) do
       local label = handle.Root:FindFirstChild(name)
@@ -1799,6 +1764,7 @@ function Kit.create(options)
           ZIndex = 21,
         }, slot)
         kit.corner(track, checkbox and Theme.RADIUS.Checkbox or Theme.RADIUS.Pill)
+        kit.stroke(track, checkbox and (part.color or T.CheckboxBorder) or nil)
         local thumb
         if checkbox then
           thumb =

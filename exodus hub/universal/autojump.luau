@@ -61,7 +61,7 @@ AutoJump.components = {
     description = "Mostra o botão flutuante de Auto Jump.",
     key = "UniversalAutoJumpMiniVisible",
     default = false,
-    parentKey = "AutoJump",
+    sectionChild = true,
   },
   {
     kind = "slider",

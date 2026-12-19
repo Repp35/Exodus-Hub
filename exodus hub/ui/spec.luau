@@ -98,26 +98,27 @@ Spec.TYPOGRAPHY = {
   body = { size = Spec.TEXT.body, font = Spec.FONT.body },
   description = { size = 11, font = Spec.FONT.body },
 }
--- Motion system (Fluent/Rayfield-style finishing): entrances land
--- with a long Quint/Exponential tail, exits accelerate away, micro
--- feedback is near-instant. Nothing here may delay use: the longest
--- everyday transition is the panel, under half a second.
+-- Motion system: simple, smooth, visible fades. Curves are Cubic
+-- InOut/Out on purpose -- Quint/Exponential Out spend almost the
+-- whole change in the first frames and Cubic In keeps exits opaque
+-- until they vanish, both of which read as dry/no fade. InOut
+-- spreads the fade evenly from start to finish.
 Spec.MOTION = {
-  press = { duration = 0.07, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.Out },
-  hover = { duration = 0.12, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.Out },
-  feedback = { duration = 0.16, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.Out },
-  pop = { duration = 0.3, style = Enum.EasingStyle.Back, direction = Enum.EasingDirection.Out },
-  control = { duration = 0.26, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.Out },
-  exit = { duration = 0.2, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.In },
-  page = { duration = 0.38, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.Out },
-  pageExit = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.In },
-  panel = { duration = 0.44, style = Enum.EasingStyle.Exponential, direction = Enum.EasingDirection.Out },
-  panelExit = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.In },
+  press = { duration = 0.08, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  hover = { duration = 0.15, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  feedback = { duration = 0.18, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  pop = { duration = 0.22, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  control = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  exit = { duration = 0.26, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  page = { duration = 0.42, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  pageExit = { duration = 0.36, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  panel = { duration = 0.46, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  panelExit = { duration = 0.36, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
 }
--- Cascade between sibling rows/cards on page and panel entrances.
-Spec.MOTION_STAGGER = 0.018
-Spec.MOTION_STAGGER_MAX = 0.14
-Spec.DROPDOWN = { gap = 5, margin = 6, rowHeight = 32, rowGap = 3, padding = 4, selectionDelay = 0.18 }
+-- Small cascade cap for the few places that still stagger.
+Spec.MOTION_STAGGER = 0.012
+Spec.MOTION_STAGGER_MAX = 0.08
+Spec.DROPDOWN = { gap = 4, margin = 6, rowHeight = 32, rowGap = 2, padding = 4, selectionDelay = 0.18 }
 -- Directional navigation travel: horizontal page order, vertical
 -- utility (header) layer. See ui/pages for the spatial model.
 Spec.PAGE_OFFSET = 56

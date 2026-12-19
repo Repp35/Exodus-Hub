@@ -114,7 +114,8 @@ WITH_HOST_KINDS = {"row", "label", "group", "button", "click", "toggle",
                    "dropdown", "multiSelect", "segmented", "selection",
                    "tabs", "rate_selector", "color", "colorPicker"}
 WITH_PART_FORBIDDEN = ("children", "with", "parentKey", "parentId",
-                       "parentAction", "under", "mobileOnly", "desktopOnly",
+                       "parentAction", "under", "sectionChild", "mobileOnly",
+                       "desktopOnly",
                        "visibleWhen", "description")
 WITH_SHORTCUT_PART_KINDS = {"toggle", "checkbox", "button", "click",
                             "keybind"}
@@ -753,6 +754,20 @@ def check_config(report, facts, prefixes):
                 parent = const(fields.get("parentKey"), "AstExprConstantString")
                 if parent is not None:
                     references.append((parent, scope, where, "parentKey"))
+                # Section child: visual child of the section, always
+                # active; mutually exclusive with parent*/under.
+                if "sectionChild" in fields:
+                    value = fields["sectionChild"]
+                    if not (value.get("type") == "AstExprConstantBool"
+                            and value.get("value") is True):
+                        report.error("CONFIG/UI",
+                                     f"{where}: sectionChild must be true")
+                    elif any(field in fields for field in
+                             ("parentKey", "parentId", "parentAction",
+                              "under")):
+                        report.error("CONFIG/UI",
+                                     f"{where}: sectionChild and parent*/"
+                                     "under are mutually exclusive")
                 # Independent child: `under` is hierarchy only (always
                 # visible/editable), mutually exclusive with parent*.
                 if "under" in fields:

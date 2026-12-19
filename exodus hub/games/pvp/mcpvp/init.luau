@@ -182,6 +182,7 @@ local definition = {
               title = "Mini UI Picareta",
               key = "MCBreakBlockBallVisible",
               mobileOnly = true,
+              sectionChild = true,
               description = "Quebra um bloco com a picareta e volta ao item anterior.",
             },
             {
@@ -406,7 +407,7 @@ for _, page in ipairs(definition.pages) do
               kind = "toggle",
               title = "Mini UI " .. ball.title,
               key = ball.visibleKey,
-              parentKey = ball.key,
+              sectionChild = true,
               mobileOnly = true,
               description = ball.description,
             }

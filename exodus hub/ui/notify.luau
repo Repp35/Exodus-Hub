@@ -251,9 +251,6 @@ function Notify.create(options)
         local width, height = measure(card)
         card.width, card.height = width, height
         motion.group(card.Root, "panel", { Size = UDim2.fromOffset(width, height), Position = targetPosition(card, offset), GroupTransparency = 0 })
-        if card.scale then
-          motion.play(card.scale, "pop", { Scale = 1 })
-        end
         offset += height + 8
       end
     end
@@ -268,9 +265,6 @@ function Notify.create(options)
         if card.targetPosition ~= target or card.Root.GroupTransparency > 0 then
           card.targetPosition = target
           motion.group(card.Root, "control", { Position = target, GroupTransparency = 0 })
-          if card.scale then
-            motion.play(card.scale, "pop", { Scale = 1 })
-          end
         end
         offset += height + 8
       end
@@ -334,8 +328,8 @@ function Notify.create(options)
     -- fadeOnly is the global hub close: one fade, same preset/time
     -- as everything else, no slide of its own.
     local exitPosition = fadeOnly and card.Root.Position
-      or card.channel == "toast" and card.Root.Position + UDim2.fromOffset(0, 12)
-      or UDim2.new(1, card.width + 16, 1, card.Root.Position.Y.Offset)
+      or card.channel == "toast" and card.Root.Position + UDim2.fromOffset(0, 10)
+      or UDim2.new(1, 10, 1, card.Root.Position.Y.Offset)
     local preset = fadeOnly and "panel" or card.channel == "toast" and "control" or "panel"
     local done = false
     local function complete()
@@ -346,9 +340,6 @@ function Notify.create(options)
         end
         card.scope.destroy()
       end
-    end
-    if card.scale and not fadeOnly then
-      motion.play(card.scale, "exit", { Scale = 0.94 })
     end
     motion.group(card.Root, preset, { Position = exitPosition, GroupTransparency = 1 }, complete)
     card.scope.delay((preset == "control" and Spec.MOTION.control.duration or Spec.MOTION.panel.duration) + 0.1, complete)
@@ -370,7 +361,7 @@ function Notify.create(options)
       Position = UDim2.fromOffset(Theme.OUTLINE.NotificationInset, Theme.OUTLINE.NotificationInset),
       BackgroundTransparency = 1,
       Active = false,
-      ZIndex = 102,
+      ZIndex = 114,
     }, root)
     corner(frame, math.max(0, radius - Theme.OUTLINE.NotificationInset))
     local line = inst("UIStroke", {
@@ -406,7 +397,7 @@ function Notify.create(options)
     if channel == "toast" then
       Blur.apply(root, owner)
     end
-    local cardScale = inst("UIScale", { Name = "NoticeScale", Scale = 0.94 }, root)
+    local cardScale = inst("UIScale", { Name = "NoticeScale", Scale = 1 }, root)
     corner(root, radius)
     local card = {
       Root = root,
@@ -612,7 +603,7 @@ function Notify.create(options)
     card.Root.Size = UDim2.fromOffset(width, height)
     -- Born below the edge at full measured size, transparent, then
     -- rise + fade in (original toast entrance); never born oversized.
-    card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, 18) or UDim2.new(1, width + 16, 1, -14)
+    card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, 10) or UDim2.new(1, 10, 1, -14)
     card.Root.Visible = true
     cards[id] = card
     table.insert(order, 1, id)
@@ -645,11 +636,6 @@ function Notify.create(options)
               card.track.BackgroundColor3 = tint
             end
           end
-        end
-        if card.scale then
-          motion.play(card.scale, "press", { Scale = 0.97 }, function()
-            motion.play(card.scale, "pop", { Scale = 1 })
-          end)
         end
         reflow()
         return true

@@ -930,8 +930,10 @@ end
 -- whether or not anything draws it: indent, cascade order and the
 -- optional tree guides all read this one structure. Two kinds of child:
 -- disclosure (parentKey/parentId/parentAction or inline children: opens
--- and hides with the parent) and independent (`under = "<key>"`: always
--- visible and editable, only structurally below its parent). Each
+-- and hides with the parent), independent (`under = "<key>"`: always
+-- visible and editable, only structurally below its parent) and
+-- section child (`sectionChild = true`: visual child of the section,
+-- always active, for options subordinate to 2+ options above). Each
 -- definition is annotated with `hierarchy` (level, indent, relation,
 -- parent identity, order, sibling position, guide state) so the UI
 -- never recomputes parentage. `under` and parent* are mutually
@@ -1005,6 +1007,8 @@ function Pages.tree(pages)
             entry.relation, entry.parentEntry = "disclosure", byIdentity[disclosureParent]
           elseif type(component.under) == "string" then
             entry.relation, entry.parentEntry = "under", byIdentity[component.under]
+          elseif component.sectionChild == true then
+            entry.relation, entry.parentEntry = "sectionChild", nil
           else
             entry.relation = "component"
           end
@@ -1023,6 +1027,10 @@ function Pages.tree(pages)
         end
         local function indentOf(entry, seen)
           if entry.indent then
+            return entry.indent
+          end
+          if entry.relation == "sectionChild" then
+            entry.indent = 1
             return entry.indent
           end
           if entry.relation ~= "under" or seen[entry] then

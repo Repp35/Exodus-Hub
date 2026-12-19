@@ -120,7 +120,7 @@ local definition = {
               increment = 5,
               valueName = "%",
             },
-            { kind = "toggle", title = "Legit", key = "LegitSheriff", under = "AutoShootMurder", description = "Aguarda o assassino sacar a faca." },
+            { kind = "toggle", title = "Legit", key = "LegitSheriff", sectionChild = true, description = "Aguarda o assassino sacar a faca." },
           },
         },
         {
@@ -172,6 +172,7 @@ local definition = {
               kind = "dropdown",
               title = "Alvo do lançamento",
               key = "AutoKnifeThrowTargets",
+              sectionChild = true,
               options = {
                 "Auto",
                 { value = "Sheriff/Hero", label = "Sheriff / Herói" },

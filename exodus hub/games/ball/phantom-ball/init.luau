@@ -128,7 +128,7 @@ local definition = {
               description = "Mostra o botão de parry.",
               key = "ParryBallVisible",
               mobileOnly = true,
-              parentKey = "AutoParry",
+              sectionChild = true,
             },
             { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry" },
             {
@@ -174,7 +174,7 @@ local definition = {
               description = "Mostra o botão de spam.",
               key = "ClashBallVisible",
               mobileOnly = true,
-              parentKey = "AutoSpam",
+              sectionChild = true,
             },
             { kind = "toggle", title = "Manual Spam", action = "manualSpam", shortcutKey = "SpamKeybind" },
             {
@@ -257,7 +257,7 @@ local definition = {
               description = "Mostra o botão de Auto Dark.",
               key = "DarkBallVisible",
               mobileOnly = true,
-              parentKey = "AutoDark",
+              sectionChild = true,
             },
           },
         },
@@ -272,6 +272,7 @@ local definition = {
               description = "Mostra o botão de Up Dash.",
               key = "UpDashBallVisible",
               mobileOnly = true,
+              sectionChild = true,
             },
             {
               kind = "keybind",

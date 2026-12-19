@@ -13,6 +13,10 @@
 -- child: always visible/editable, structurally below its parent in the
 -- hub tree but visually a normal child row, same size as its parent,
 -- no indent/scale/guides; mutually exclusive with parent*),
+-- sectionChild = true (visual child of the SECTION: always active,
+-- indented like a child, for an option subordinate to 2+ options
+-- above that cannot hang off a single parent; real children may
+-- still parentKey onto it; mutually exclusive with parent*/under),
 -- childrenExpanded?,
 -- visibleWhen?
 -- (config key | function(api) -> boolean), abilityOnly?, mobileOnly?,
@@ -41,7 +45,7 @@
 --   utility -> utility: slide horizontally with header order.
 --   utility -> normal: the utility sheet dismisses downward and
 --     the normal page rises back from below.
--- Rows cascade in behind the incoming page. Row visibility fades
+-- Page crossfade carries the entrance. Row visibility fades
 -- on "control"; disclosure children slide -14y while the container
 -- height tweens.
 
@@ -118,6 +122,7 @@ local WITH_PART_FORBIDDEN = {
   parentId = true,
   parentAction = true,
   under = true,
+  sectionChild = true,
   mobileOnly = true,
   desktopOnly = true,
   visibleWhen = true,
@@ -209,6 +214,11 @@ function Pages.validate(definitions, kit)
           validateWith(definition, page.id, pageKeys)
           assert(definition.under == nil or type(definition.under) == "string" and definition.under ~= "", "`under` must be a non-empty key in " .. page.id)
           assert(definition.under == nil or not parentKeyOf(definition), "`under` and parentKey/parentId/parentAction are mutually exclusive in " .. page.id)
+          assert(definition.sectionChild == nil or type(definition.sectionChild) == "boolean", "`sectionChild` must be a boolean in " .. page.id)
+          assert(
+            definition.sectionChild ~= true or (definition.under == nil and not parentKeyOf(definition)),
+            "`sectionChild` and parent*/under are mutually exclusive in " .. page.id
+          )
           if definition.under then
             parents[identity(definition) or definition] = definition.under
             childCounts[definition.under] = (childCounts[definition.under] or 0) + 1
@@ -250,7 +260,10 @@ function Pages.create(kit, parent, definitions, context)
   -- ignored so saved sizes can never stretch the layout.
   local panelWidth, panelHeight = Spec.PANEL_W, Spec.PANEL_H
   local width = panelWidth - Spec.PAD * 2
-  local height = panelHeight - Spec.TITLE_H - 60
+  -- Content ends well above the footer separator (footer line at
+  -- panelHeight - PAD - 34): origin Y + height leaves an 8px gap,
+  -- so no component ever covers the separation line.
+  local height = panelHeight - Spec.TITLE_H - 70
   local edge = math.min(10, math.max(0, Spec.PAD - Spec.DRAG_EDGE - 2))
   local frameWidth = width + edge * 2
   local origin = UDim2.fromOffset(Spec.PAD - edge, Spec.TITLE_H + Spec.PAD)
@@ -466,6 +479,14 @@ function Pages.create(kit, parent, definitions, context)
                   options.shortcutKey = nil
                 end
                 local row = stack(sectionRoot, "Row_" .. tostring(source.key or source.action or index), true)
+                if source.sectionChild == true then
+                  -- Visual child of the section: same indent a
+                  -- disclosure child gets, always active/visible.
+                  local rowPadding = row:FindFirstChildOfClass("UIPadding")
+                  if rowPadding then
+                    rowPadding.PaddingLeft = UDim.new(0, 12)
+                  end
+                end
                 row.LayoutOrder = index
                 local ok, handle = pcall(function()
                   if options.kind ~= "readout" and options.kind ~= "divider" and options.kind ~= "progressBar" and options.kind ~= "display" then
@@ -494,7 +515,14 @@ function Pages.create(kit, parent, definitions, context)
                 -- child (disclosure or `under`) renders exactly like
                 -- its parent -- same width, height, text and control,
                 -- no indent, scale or guide lines.
-                local entry = { Root = row, handle = handle, definition = source, parentKey = parentKeyOf(source), hierarchy = source.hierarchy }
+                local entry = {
+                  Root = row,
+                  handle = handle,
+                  definition = source,
+                  parentKey = parentKeyOf(source),
+                  sectionChild = source.sectionChild == true,
+                  hierarchy = source.hierarchy,
+                }
                 if source.action and handle.getValue and handle.setValue then
                   local setValue = handle.setValue
                   handle.setValue = function(value)
@@ -648,33 +676,9 @@ function Pages.create(kit, parent, definitions, context)
     end
   end
 
-  -- Rows of the incoming page cascade in behind it: each top-level
-  -- row fades up in declaration order, capped so a long page never
-  -- feels like it is loading. Disclosure children ride their owner.
-  local cascadeGeneration = 0
-  function controller.cascade(pageId)
-    cascadeGeneration += 1
-    local revision = cascadeGeneration
-    local page = registry[pageId or active]
-    if not page or kit.suspended then
-      return
-    end
-    local index = 0
-    for _, entry in ipairs(page.rows) do
-      if not entry.parentKey and entry.shown ~= false and entry.Root.Visible and entry.handle.enabled and not entry.handle.locked then
-        index += 1
-        if index > 10 then
-          break
-        end
-        motion.fade(entry.Root, 0, 1)
-        motion.fade(entry.Root, motion.delayed("control", (index - 1) * Spec.MOTION_STAGGER), 0, function()
-          if revision ~= cascadeGeneration then
-            motion.fade(entry.Root, 0, 0)
-          end
-        end)
-      end
-    end
-  end
+  -- No row cascade: the page crossfade + directional slide is the
+  -- entrance. Rows fading in behind it made pages read as dry.
+  function controller.cascade() end
 
   function controller.select(id, animated, directionOverride)
     assert(registry[id], "Unknown UI page: " .. tostring(id))
@@ -683,7 +687,6 @@ function Pages.create(kit, parent, definitions, context)
     end
     kit.dismiss()
     cancel()
-    cascadeGeneration += 1
     local old = active
     local oldNormal, nextNormal = table.find(normal, old), table.find(normal, id)
     local oldUtility, nextUtility = table.find(utilityOrder, old), table.find(utilityOrder, id)
@@ -746,7 +749,6 @@ function Pages.create(kit, parent, definitions, context)
     if enter then
       tweens[#tweens + 1] = enter
     end
-    controller.cascade(id)
     lifetime.delay(0.8, function()
       if alive and revision == generation and transitioning then
         cancel()
@@ -852,22 +854,11 @@ function Pages.create(kit, parent, definitions, context)
     end
     if expanded then
       if not owner.children.Visible then
-        owner.childContent.Position = UDim2.fromOffset(0, -14)
-        -- Children cascade in under their owner, top to bottom.
-        local index = 0
-        for _, entry in ipairs(owner.childRows) do
-          if entry.Root.Visible and entry.handle.enabled and not entry.handle.locked then
-            index += 1
-            if index <= 8 then
-              motion.fade(entry.Root, 0, 1)
-              motion.fade(entry.Root, motion.delayed("control", (index - 1) * Spec.MOTION_STAGGER), 0)
-            end
-          end
-        end
+        owner.childContent.Position = UDim2.fromOffset(0, -10)
       end
       owner.children.Visible = true
     end
-    owner.disclosureSlide = motion.play(owner.childContent, "control", { Position = UDim2.fromOffset(0, expanded and 0 or -14) })
+    owner.disclosureSlide = motion.play(owner.childContent, "control", { Position = UDim2.fromOffset(0, expanded and 0 or -10) })
     local function finish()
       if not alive or revision ~= owner.revision then
         return
@@ -1017,7 +1008,6 @@ function Pages.create(kit, parent, definitions, context)
   end
   function controller.suspend()
     cancel()
-    cascadeGeneration += 1
     for _, entry in ipairs(rows) do
       if entry.shown ~= false and entry.handle.enabled and not entry.handle.locked then
         motion.fade(entry.Root, 0, 0)

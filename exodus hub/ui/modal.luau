@@ -166,7 +166,7 @@ function Modal.open(kit, definition, renderBody)
       end
     end
     if entrance then
-      modalMotion.play(entrance, "exit", { Value = 0.94 })
+      modalMotion.play(entrance, "exit", { Value = 0.97 })
     end
     if sceneBlur then
       modalMotion.play(sceneBlur, "exit", { Size = 0 })
@@ -225,7 +225,7 @@ function Modal.open(kit, definition, renderBody)
     kit.modal.root = panel
     panelScale = inst("UIScale", { Scale = math.min(1, math.max(0.1, (viewport.X - 24) / width), math.max(0.1, (viewport.Y - 24) / height)) }, panel)
     modalMotion = kit.createMotion(owner)
-    entrance = inst("NumberValue", { Name = "ModalEntrance", Value = 0.94 }, panel)
+    entrance = inst("NumberValue", { Name = "ModalEntrance", Value = 0.97 }, panel)
     if definition.blur ~= false and Theme.BLUR.Enabled ~= false then
       -- The dark backdrop itself carries backdrop blur, synced to
       -- its fade by ui/blur (modifier transparency mirrors the
@@ -346,7 +346,7 @@ function Modal.open(kit, definition, renderBody)
       })
       local restY = item.Position.Y.Offset
       item.Position = UDim2.new(0, x, 1, restY + 8)
-      modalMotion.play(item, modalMotion.delayed("pop", index * Spec.MOTION_STAGGER), { Position = UDim2.new(0, x, 1, restY) })
+      modalMotion.play(item, "control", { Position = UDim2.new(0, x, 1, restY) })
       owner.connect(item.Activated, function()
         if not kit.modal or kit.modal.scope ~= owner or busy or closed then
           return
@@ -409,8 +409,8 @@ function Modal.open(kit, definition, renderBody)
     if sceneBlur then
       modalMotion.play(sceneBlur, "control", { Size = definition.blurSize or Theme.BLUR.ModalSceneSize })
     end
-    modalMotion.group(panel, "pop", { GroupTransparency = 0 })
-    modalMotion.play(entrance, "pop", { Value = 1 })
+    modalMotion.group(panel, "control", { GroupTransparency = 0 })
+    modalMotion.play(entrance, "control", { Value = 1 })
     presented = true
     if kit.modal and kit.modal.scope == owner then
       kit.modal.presented = true
