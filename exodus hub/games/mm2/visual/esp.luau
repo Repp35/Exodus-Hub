@@ -33,8 +33,8 @@ local function create(API)
       Gun = Color3.fromRGB(70, 225, 255),
     },
   }
-  local ROLE_CATEGORY = { Murderer = "Murderer", Sheriff = "Sheriff", Hero = "Sheriff", Innocent = "Innocent" }
-  local ROLE_LABEL = { Murderer = "Assassino", Sheriff = "Xerife", Hero = "Herói", Innocent = "Inocente" }
+  local ROLE_CATEGORY = { Murderer = "Murderer", Sheriff = "Sheriff", Hero = "Sheriff", Innocent = "Innocent", Survivor = "Innocent", Zombie = "Murderer" }
+  local ROLE_LABEL = { Murderer = "Assassino", Sheriff = "Xerife", Hero = "Herói", Innocent = "Inocente", Survivor = "Sobrevivente", Zombie = "Zumbi" }
 
   -- markers
   local function labelColor(color)
@@ -307,29 +307,12 @@ local function create(API)
 
   -- revive
   local function reviveHighlights()
-    local disabled = {}
     for _, map in ipairs({ ESP.PlayerMarkers, ESP.CoinMarkers, ESP.GunMarkers }) do
       for _, marker in pairs(map) do
         local highlight = marker.Highlight
-        if highlight.Parent and highlight.Enabled then
-          local ok = pcall(function()
-            highlight.Enabled = false
-          end)
-          if ok then
-            disabled[#disabled + 1] = highlight
-          end
-        end
-      end
-    end
-    if #disabled == 0 then
-      return
-    end
-    task.wait()
-    for _, highlight in ipairs(disabled) do
-      if highlight.Parent then
-        pcall(function()
+        if highlight.Parent and not highlight.Enabled then
           highlight.Enabled = true
-        end)
+        end
       end
     end
   end
@@ -373,7 +356,12 @@ local function create(API)
 
   -- lifecycle
   function ESP:Start()
-    if self.Enabled or Runtime.ShuttingDown then
+    if Runtime.ShuttingDown then
+      return
+    end
+    if self.Enabled then
+      requestRefresh()
+      reviveHighlights()
       return
     end
     self.Enabled = true

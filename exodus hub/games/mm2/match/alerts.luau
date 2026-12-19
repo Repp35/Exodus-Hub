@@ -6,6 +6,14 @@ local function create(API)
   local Player, Services, Runtime = API.Player, API.Roblox, API.Runtime
   local Match, Drops = API.Services.Match, API.Services.Drops
   local Alerts = { RoleAndMurdererEnabled = true, GunDroppedEnabled = true, Running = false, Generation = 0, SeenGuns = setmetatable({}, { __mode = "k" }) }
+  local roleColors = {
+    Murderer = Color3.fromRGB(255, 65, 65),
+    Zombie = Color3.fromRGB(255, 65, 65),
+    Sheriff = Color3.fromRGB(70, 155, 255),
+    Hero = Color3.fromRGB(70, 155, 255),
+    Innocent = Color3.fromRGB(70, 220, 120),
+    Survivor = Color3.fromRGB(70, 220, 120),
+  }
   local function refreshRoles()
     if not Alerts.RoleAndMurdererEnabled then
       return
@@ -43,7 +51,7 @@ local function create(API)
     Alerts.LastSignature = signature
     API.Notify("Papéis da rodada", {
       { text = "Seu cargo: " },
-      { text = mine.Role, color = mine.Role == "Murderer" and Color3.fromRGB(255, 65, 65) or Color3.fromRGB(70, 155, 255) },
+      { text = mine.Role, color = roleColors[mine.Role] or Color3.fromRGB(235, 235, 235) },
       { text = " · Assassino: " },
       { text = murdererName, color = Color3.fromRGB(255, 65, 65) },
     }, { duration = 5, color = Color3.fromRGB(255, 65, 65), id = "mm2.roles" })
