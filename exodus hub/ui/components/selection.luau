@@ -26,13 +26,13 @@ function Selection.install(context)
     title(handle, definition, 0, 24)
     local track = inst("Frame", {
       Name = "Track",
-      Size = UDim2.new(1, -20, 0, 32),
-      Position = UDim2.fromOffset(10, 26),
+      Size = UDim2.new(1, -20, 0, 30),
+      Position = UDim2.fromOffset(10, 28),
       BackgroundColor3 = C.inputBg,
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track)
-    local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.toggleOn, ZIndex = 9 }, track)
+    local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.accent, ZIndex = 9 }, track)
     kit.corner(thumb)
     local buttons, value = {}, nil
     function handle.setValue(nextValue)
@@ -40,30 +40,14 @@ function Selection.install(context)
         return
       end
       value = nextValue
-      -- Selected reads by position + neutral contrast, never a mode
-      -- hue by default (owner); only an explicit choice/definition
-      -- color paints the thumb, keeping light text on it.
-      local explicit = nil
-      for _, choice in ipairs(choices) do
-        if choiceValue(choice) == value then
-          explicit = type(choice) == "table" and choice.color or nil
-        end
-      end
-      explicit = explicit or (definition.colors and definition.colors[value])
       for index, choice in ipairs(choices) do
         local selected = choiceValue(choice) == value
         if selected then
-          local color = explicit or C.toggleOn
-          handle.motion.play(thumb, "control", {
-            Position = UDim2.new((index - 1) / #choices, 2, 0, 2),
-            BackgroundColor3 = color,
-            BackgroundTransparency = explicit and (Theme.glassTransparency(color) or Theme.GLASS.action) or Theme.GLASS.on,
-          })
+          local color = type(choice) == "table" and choice.color or nil
+          color = color or (value ~= nil and definition.colors and definition.colors[value]) or (value ~= nil and Theme.SELECTOR_COLORS[value]) or C.accent
+          handle.motion.play(thumb, "control", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
         end
-        handle.motion.play(buttons[index], "control", {
-          TextColor3 = C.text,
-          TextTransparency = selected and 0 or Theme.SUBTEXT_TRANSPARENCY,
-        })
+        handle.motion.play(buttons[index], "control", { TextColor3 = selected and C.text or C.subtext })
       end
     end
     function handle.getValue()
@@ -107,11 +91,11 @@ function Selection.install(context)
       with = definition.with,
     })
     local updateMode = handle.setValue
-    handle.Root:FindFirstChild("Track").Size = UDim2.new(1, -88, 0, 32)
+    handle.Root:FindFirstChild("Track").Size = UDim2.new(1, -88, 0, 30)
     local input = inst("TextBox", {
       Name = "ValueInput",
-      Size = UDim2.fromOffset(58, 32),
-      Position = UDim2.new(1, -68, 0, 26),
+      Size = UDim2.fromOffset(58, 30),
+      Position = UDim2.new(1, -68, 0, 28),
       BackgroundColor3 = C.inputBg,
       TextColor3 = C.text,
       TextSize = TEXT.control,
@@ -120,6 +104,7 @@ function Selection.install(context)
       ZIndex = 11,
     }, handle.Root)
     kit.corner(input)
+    kit.stroke(input)
     kit.focusable(handle.scope, input, handle.motion)
     local function selected()
       local mode = read(modeKey, definition.value or definition.default or choices[1].value)
@@ -136,12 +121,6 @@ function Selection.install(context)
       end
       updateMode(choice.value)
       input.TextEditable = choice.readOnly ~= true and handle.enabled and not handle.locked and not kit.isLocked(handle)
-      handle.motion.play(input, "feedback", {
-        BackgroundColor3 = choice.readOnly and C.btnDark or C.inputBg,
-        BackgroundTransparency = choice.readOnly and Theme.GLASS.raised or Theme.GLASS.input,
-        TextColor3 = C.text,
-        TextTransparency = choice.readOnly and Theme.SUBTEXT_TRANSPARENCY or 0,
-      })
       if UIS:GetFocusedTextBox() ~= input then
         input.Text = choice.readOnly and tostring(choice.label or choice.value) or tostring(read(choice.valueKey, 0))
       end

@@ -2,17 +2,18 @@
 --!optimize 2
 --
 -- Page declaration: { id, title, description?, icon?, columns = 1|2,
--- utility?, transition? = "top" (enters from above, leaves back up; the
--- page it returns to enters from below), blocks? = { { title,
+-- utility?, blocks? = { { title,
 -- description?, columns, sections } },
 -- sections = { { title?, description?, column?, components = { ... } } } }
--- A declared 2-column block with visible content in only one column
--- collapses to a centered single column until the other column fills.
+-- Fixed panel geometry: single column 360 wide centered, two
+-- columns 250 each; blocks never collapse or resize.
 -- Component declaration: { kind, title, description?, key?, default?,
 -- value?, shortcutKey?, parentKey?/parentId?/parentAction? or children =
 -- { ... } (disclosure, nested inline), under? = "<key>" (independent
 -- child: always visible/editable, structurally below its parent in the
--- hub tree; mutually exclusive with parent*), childrenExpanded?,
+-- hub tree but visually a normal child row, same size as its parent,
+-- no indent/scale/guides; mutually exclusive with parent*),
+-- childrenExpanded?,
 -- visibleWhen?
 -- (config key | function(api) -> boolean), abilityOnly?, mobileOnly?,
 -- desktopOnly?, touchOnly?, requiresCapability?, info? (readout key),
@@ -29,10 +30,9 @@
 -- yieldWork,
 -- onError(name, reason, title), onNavigate(state), abilitiesEnabled(),
 -- initialPage.
--- Row/section/column visibility animates as a cascade (headings before
--- rows showing, rows in reverse before headings hiding); disclosure
--- children are born from their parent row and collapse back into it.
--- Visible flips only at fade ends.
+-- Original motion: page transition slides +-70x with +8y in / -8y
+-- out; row visibility fades on "control"; disclosure children slide
+-- -14y while the container height tweens. No cascades.
 
 local Theme = import("ui/theme")
 local Locale = import("ui/localization")
@@ -234,8 +234,9 @@ function Pages.create(kit, parent, definitions, context)
   context = context or {}
   Pages.validate(definitions, kit)
   local T, inst, read = Theme, kit.instance, kit.read
-  local panelWidth = tonumber(context.panelWidth) or T.PANEL_W
-  local panelHeight = tonumber(context.panelHeight) or T.PANEL_H
+  -- Fixed 540x380 panel; any panelWidth/panelHeight passed in is
+  -- ignored so saved sizes can never stretch the layout.
+  local panelWidth, panelHeight = T.PANEL_W, T.PANEL_H
   local width = panelWidth - T.PAD * 2
   local height = panelHeight - T.TITLE_H - 60
   local edge = math.min(10, math.max(0, T.PAD - T.DRAG_EDGE - 2))
@@ -243,10 +244,6 @@ function Pages.create(kit, parent, definitions, context)
   local origin = UDim2.fromOffset(T.PAD - edge, T.TITLE_H + T.PAD)
   local registry, normal, rows, bindings, readouts = {}, {}, {}, {}, {}
   local readoutRows, sections, blocks = {}, {}, {}
-  -- Centered content: proportional to the panel, capped, never full width.
-  local function singleColumnWidth()
-    return math.min(width, math.max(260, math.min(T.SINGLE_COLUMN_W, math.floor(width * 0.8))))
-  end
   local active, returnId, generation = nil, nil, 0
   local tweens, transitioning, alive = {}, false, true
   local controller = {}
@@ -352,7 +349,7 @@ function Pages.create(kit, parent, definitions, context)
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
       ScrollBarThickness = T.SCROLLBAR,
-      ScrollBarImageColor3 = T.COLORS.placeholder,
+      ScrollBarImageColor3 = T.COLORS.accent,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       ClipsDescendants = true,
       Active = true,
@@ -365,6 +362,8 @@ function Pages.create(kit, parent, definitions, context)
     for blockIndex, block in ipairs(pageBlocks(definition)) do
       if included(block) then
         local columnCount = context.compactColumns and 1 or (block.columns or 1)
+        local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
+        local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
         local blockRoot = inst(
           "Frame",
           { Name = "Block" .. blockIndex, Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, LayoutOrder = blockIndex, ZIndex = 6 },
@@ -375,84 +374,25 @@ function Pages.create(kit, parent, definitions, context)
         heading.Size = UDim2.fromOffset(width, 0)
         heading.Position = UDim2.fromOffset(edge, 0)
         local columns = {}
-        -- occupied[column] is maintained by refresh(); a 2-column block with
-        -- content on one side only becomes a centered single column.
-        local record = { root = blockRoot, heading = heading, columns = columns, columnCount = columnCount, occupied = {}, single = columnCount == 1 }
+        local record = { root = blockRoot, heading = heading, columns = columns, columnCount = columnCount }
         blocks[#blocks + 1] = record
-        local function layoutBlock(animate)
-          -- Setting column/block sizes fires AbsoluteSizeChanged, which
-          -- calls back here; without a guard a size feedback loop (e.g.
-          -- hierarchy guides) recurses until the engine errors.
-          if record.layouting then
-            record.layoutAgain = animate or record.layoutAgain
-            return
-          end
-          record.layouting = true
-          local occupiedCount, occupiedColumn = 0, nil
-          for column = 1, columnCount do
-            if record.occupied[column] then
-              occupiedCount += 1
-              occupiedColumn = column
-            end
-          end
-          local single = columnCount == 1 or occupiedCount == 1
-          local pageWidth = single and singleColumnWidth() or width
-          local columnWidth = single and pageWidth or (pageWidth - T.GAP * (columnCount - 1)) / columnCount
+        local function layoutBlock()
           local scale = math.max(0.01, root.AbsoluteSize.X / frameWidth)
           local top = math.ceil(heading.AbsoluteSize.Y / scale) + 4
           local contentHeight = 0
-          local modeChanged = record.single ~= single
-          record.single = single
-          if animate and modeChanged then
-            record.layoutGeneration = (record.layoutGeneration or 0) + 1
-            record.animating = 0
-          end
-          local layoutGeneration = record.layoutGeneration
           for column, frame in ipairs(columns) do
-            local x
-            if single then
-              x = edge + (width - pageWidth) / 2
-              if columnCount == 2 and column ~= occupiedColumn then
-                -- Park the empty column on its own side, out of the way.
-                x = edge + (column - 1) * (width - columnWidth)
-              end
-            else
-              x = edge + (column - 1) * (columnWidth + T.GAP)
-            end
-            local position = UDim2.fromOffset(x, top)
-            local size = UDim2.fromOffset(columnWidth, 0)
-            if animate and modeChanged and frame.Visible then
-              record.animating = (record.animating or 0) + 1
-              record.layoutTween = motion.play(frame, "control", { Position = position, Size = size }, function()
-                if record.layoutGeneration ~= layoutGeneration then
-                  return
-                end
-                record.animating -= 1
-                if record.animating <= 0 then
-                  record.animating = nil
-                  layoutBlock()
-                end
-              end)
-            elseif not record.animating or record.animating <= 0 then
-              frame.Position, frame.Size = position, size
-            end
+            frame.Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
             if frame.Visible then
               contentHeight = math.max(contentHeight, frame.AbsoluteSize.Y / scale)
             end
           end
           blockRoot.Size = UDim2.new(1, 0, 0, top + math.ceil(contentHeight))
-          record.layouting = false
-          if record.layoutAgain ~= nil then
-            local again = record.layoutAgain
-            record.layoutAgain = nil
-            layoutBlock(again)
-          end
         end
         record.layout = layoutBlock
         for column = 1, columnCount do
           local frame = inst("Frame", {
             Name = "Column" .. column,
-            Size = UDim2.fromOffset(singleColumnWidth(), 0),
+            Size = UDim2.fromOffset(columnWidth, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundTransparency = 1,
             ZIndex = 6,
@@ -516,96 +456,11 @@ function Pages.create(kit, parent, definitions, context)
                   end
                 end
                 handle.Root.LayoutOrder = 0
-                -- Hierarchy comes from the core tree annotation; the
-                -- fallback only covers declarations that never went
-                -- through composition.
-                local hierarchy = source.hierarchy
-                  or { level = source.under and 1 or 0, indent = source.under and 1 or 0, relation = source.under and "under" or "component", order = index }
-                local entry = { Root = row, handle = handle, definition = source, parentKey = parentKeyOf(source), hierarchy = hierarchy }
-                -- Visual indent: independent children indent by their tree
-                -- level; disclosure children indent one step inside their
-                -- parent's container (nesting accumulates). The indent is
-                -- SYMMETRIC: the width shrinks by TWICE the indent and the
-                -- row's centered UIListLayout centers the narrower card on
-                -- the parent's center -- smaller and centered, never
-                -- shifted right. No left padding: padding + centered list
-                -- double-shifts the card (the crooked child, +indent/2).
-                local visualIndent = hierarchy.relation == "disclosure" and T.HIERARCHY_INDENT or (hierarchy.indent or 0) * T.HIERARCHY_INDENT
-                if visualIndent > 0 then
-                  local indent = visualIndent
-                  local cardSize = handle.Root.Size
-                  -- Children read a little smaller as a WHOLE: card
-                  -- height, text and the inner control (toggle track,
-                  -- thumb, joined parts, shortcut cap) all scale by the
-                  -- same factor. Shrinking only the card left the toggle
-                  -- at parent size, giant inside the narrower row.
-                  -- Offsets scale, scale-components stay, so right-edge
-                  -- anchoring (Position 1,-x) keeps the control inside
-                  -- the centered child card.
-                  local childScale = T.CHILD_SCALE[hierarchy.relation] or 1
-                  handle.childScale = childScale
-                  local function scaled(udim)
-                    return UDim2.new(udim.X.Scale, udim.X.Offset * childScale, udim.Y.Scale, udim.Y.Offset * childScale)
-                  end
-                  for _, descendant in ipairs(handle.Root:GetDescendants()) do
-                    if descendant:IsA("GuiObject") then
-                      descendant.Size = scaled(descendant.Size)
-                      descendant.Position = scaled(descendant.Position)
-                      if descendant:IsA("TextLabel") or descendant:IsA("TextButton") or descendant:IsA("TextBox") then
-                        descendant.TextSize = math.max(9, descendant.TextSize * childScale)
-                      end
-                    elseif descendant:IsA("UIPadding") then
-                      for _, side in ipairs({ "PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom" }) do
-                        descendant[side] = UDim.new(descendant[side].Scale, descendant[side].Offset * childScale)
-                      end
-                    elseif descendant:IsA("UICorner") then
-                      local radius = descendant.CornerRadius
-                      if radius.Offset < T.RADIUS.pill then
-                        descendant.CornerRadius = UDim.new(radius.Scale, radius.Offset * childScale)
-                      end
-                    elseif descendant:IsA("UIListLayout") then
-                      descendant.Padding = UDim.new(descendant.Padding.Scale, descendant.Padding.Offset * childScale)
-                    end
-                  end
-                  handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset - indent * 2, cardSize.Y.Scale, cardSize.Y.Offset * childScale)
-                  if hierarchy.relation == "under" then
-                    -- Tree guides (folder lines), drawn only when
-                    -- ShowHierarchyLines is on; the tree itself always
-                    -- exists. One vertical per indent level plus the
-                    -- branch into this card; a last child's vertical
-                    -- stops at its branch.
-                    entry.guides = {}
-                    -- Guides hang off the card with negative offsets:
-                    -- the row is a UIListLayout, so a guide parented to
-                    -- it becomes a list item and stretches the row.
-                    local function guide(size, position)
-                      local line = inst("Frame", {
-                        Name = "HierarchyGuide",
-                        Size = size,
-                        Position = position,
-                        BackgroundColor3 = T.COLORS.border,
-                        BackgroundTransparency = 1,
-                        BorderSizePixel = 0,
-                        Active = false,
-                        Selectable = false,
-                        Visible = false,
-                        ZIndex = 5,
-                      }, handle.Root)
-                      entry.guides[#entry.guides + 1] = line
-                      return line
-                    end
-                    local rowHeight = handle.Root.Size.Y.Offset + bleed * 2
-                    for level = 1, hierarchy.indent do
-                      local x = (level - 1) * T.HIERARCHY_INDENT + 8 - indent
-                      local last = hierarchy.guides and hierarchy.guides[level]
-                      guide(UDim2.fromOffset(1, last and rowHeight / 2 or rowHeight), UDim2.fromOffset(x, -bleed))
-                    end
-                    guide(
-                      UDim2.fromOffset(indent - ((hierarchy.indent - 1) * T.HIERARCHY_INDENT + 8), 1),
-                      UDim2.fromOffset((hierarchy.indent - 1) * T.HIERARCHY_INDENT + 8 - indent, rowHeight / 2 - bleed)
-                    )
-                  end
-                end
+                -- Hierarchy annotation is structural data only: a
+                -- child (disclosure or `under`) renders exactly like
+                -- its parent -- same width, height, text and control,
+                -- no indent, scale or guide lines.
+                local entry = { Root = row, handle = handle, definition = source, parentKey = parentKeyOf(source), hierarchy = source.hierarchy }
                 if source.action and handle.getValue and handle.setValue then
                   local setValue = handle.setValue
                   handle.setValue = function(value)
@@ -676,7 +531,7 @@ function Pages.create(kit, parent, definitions, context)
         page.disclosures[#page.disclosures + 1] = owner
         owner.children = inst("Frame", {
           Name = "Children",
-          Size = UDim2.new(1, -8, 0, 0),
+          Size = UDim2.new(1, -12, 0, 0),
           BackgroundTransparency = 1,
           Visible = false,
           ClipsDescendants = true,
@@ -693,35 +548,6 @@ function Pages.create(kit, parent, definitions, context)
       end
       owner.childRows[#owner.childRows + 1] = entry
       entry.Root.Parent = owner.childContent
-    end
-    -- Child text column: a parent row's text sits at 14 + 30 (chevron
-    -- reserve, kit.attachDisclosure); a child has no chevron, so its
-    -- text landed at 14 * scale, glued to the card edge and out of the
-    -- parent's text column -- the row read crooked. Shift child
-    -- Title/Description so the text column lines up with the parent's
-    -- (scaled), card indent showing the hierarchy instead. Children
-    -- that own disclosure children already got the chevron shift.
-    for _, entry in ipairs(page.rows) do
-      local relation = entry.hierarchy and entry.hierarchy.relation
-      if (relation == "under" or relation == "disclosure") and not entry.children then
-        local childScale = entry.handle.childScale or 1
-        local visualIndent = relation == "disclosure" and T.HIERARCHY_INDENT or (entry.hierarchy.indent or 0) * T.HIERARCHY_INDENT
-        -- Card inset from the parent card's left edge (disclosure
-        -- children sit in a container offset by the card margin).
-        local inset = visualIndent + (relation == "disclosure" and 4 or 0)
-        local shift = math.max(0, 44 - inset - 14 * childScale)
-        -- A described child's text block hugs the top while the
-        -- control centers on the card; nudge the block down so the
-        -- two read centered together.
-        local drop = entry.handle.Root:FindFirstChild("Description") and 5 * childScale or 0
-        for _, name in ipairs({ "Title", "Description" }) do
-          local label = entry.handle.Root:FindFirstChild(name)
-          if label then
-            label.Position += UDim2.fromOffset(shift, drop)
-            label.Size -= UDim2.fromOffset(shift, 0)
-          end
-        end
-      end
     end
     page.keyed = keyed
   end
@@ -782,17 +608,6 @@ function Pages.create(kit, parent, definitions, context)
     if oldIndex and not nextIndex then
       returnId = old
     end
-    -- transition="top" pages drop in from above and leave back up; the page
-    -- underneath moves the opposite way on the same vertical axis.
-    local incomingTop = registry[id].definition.transition == "top"
-    local outgoingTop = old and registry[old].definition.transition == "top"
-    local vertical = incomingTop or outgoingTop
-    local enterOffset, exitOffset
-    if incomingTop then
-      enterOffset, exitOffset = -T.PAGE_TOP_OFFSET, T.PAGE_TOP_OFFSET
-    elseif outgoingTop then
-      enterOffset, exitOffset = T.PAGE_TOP_OFFSET, -T.PAGE_TOP_OFFSET
-    end
     local outgoing = old and registry[old].Root
     for _, page in pairs(registry) do
       if page.Root ~= outgoing and page.Root ~= registry[id].Root then
@@ -811,15 +626,13 @@ function Pages.create(kit, parent, definitions, context)
     local revision = generation
     local incoming = registry[active].Root
     if not incoming.Visible then
-      incoming.Position = vertical and UDim2.fromOffset(origin.X.Offset, origin.Y.Offset + enterOffset)
-        or UDim2.fromOffset(origin.X.Offset + T.PAGE_OFFSET * direction, origin.Y.Offset)
+      incoming.Position = UDim2.fromOffset(origin.X.Offset + T.PAGE_OFFSET * direction, origin.Y.Offset + 8)
       incoming.GroupTransparency = 1
     end
     incoming.Visible = true
     local exit = motion.group(outgoing, "page", {
       GroupTransparency = 1,
-      Position = vertical and UDim2.fromOffset(origin.X.Offset, origin.Y.Offset + exitOffset)
-        or UDim2.fromOffset(origin.X.Offset - T.PAGE_OFFSET * direction, origin.Y.Offset),
+      Position = UDim2.fromOffset(origin.X.Offset - T.PAGE_OFFSET * direction, origin.Y.Offset - 8),
     })
     if exit then
       tweens[#tweens + 1] = exit
@@ -861,15 +674,12 @@ function Pages.create(kit, parent, definitions, context)
     end
   end
 
-  function controller.resize(nextPanelWidth, nextPanelHeight)
+  function controller.resize()
+    -- Panel is fixed 540x380; resize is kept as an API no-op that
+    -- reasserts the original geometry.
     if not alive then
       return
     end
-    panelWidth = tonumber(nextPanelWidth) or panelWidth
-    panelHeight = tonumber(nextPanelHeight) or panelHeight
-    width = math.max(0, panelWidth - T.PAD * 2)
-    height = math.max(0, panelHeight - T.TITLE_H - 60)
-    frameWidth = width + edge * 2
     for _, page in pairs(registry) do
       page.Root.Size = UDim2.fromOffset(frameWidth, height)
       if not transitioning then
@@ -880,8 +690,6 @@ function Pages.create(kit, parent, definitions, context)
     shield.Position = origin
     for _, record in ipairs(blocks) do
       record.heading.Size = UDim2.fromOffset(width, 0)
-      motion.cancel(record.layoutTween)
-      record.animating = nil
       record.layout()
     end
   end
@@ -936,119 +744,42 @@ function Pages.create(kit, parent, definitions, context)
       motion.cancel(owner.disclosureSlide)
       owner.disclosureSlide = nil
     end
-    if owner.disclosureCascade then
-      owner.disclosureCascade.cancel()
-      owner.disclosureCascade = nil
-    end
-    -- Rows cascade out of / back into the parent: the child content slides
-    -- (its Position is not layout-managed) while each visible row fades in
-    -- order, or out in reverse order. Row Positions are UIListLayout-owned
-    -- and are never tweened.
-    local rowNodes = {}
-    for _, entry in ipairs(owner.childRows) do
-      if entry.shown ~= false then
-        rowNodes[#rowNodes + 1] = { root = entry.Root, hide = false }
-      end
-    end
     if immediate then
-      owner.children.Size = UDim2.new(1, -8, 0, targetHeight)
+      owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
       owner.children.Visible = expanded
       owner.childContent.Position = UDim2.fromOffset(0, 0)
-      for _, node in ipairs(rowNodes) do
-        motion.fade(node.root, 0, expanded and 0 or 1)
-      end
       return
     end
     if expanded then
       if not owner.children.Visible then
         owner.childContent.Position = UDim2.fromOffset(0, -14)
-        for _, node in ipairs(rowNodes) do
-          motion.fade(node.root, 0, 1)
-        end
       end
       owner.children.Visible = true
     end
     owner.disclosureSlide = motion.play(owner.childContent, "control", { Position = UDim2.fromOffset(0, expanded and 0 or -14) })
-    local pending = 2
     local function finish()
       if not alive or revision ~= owner.revision then
         return
       end
-      pending -= 1
-      if pending > 0 then
-        return
-      end
-      owner.children.Size = UDim2.new(1, -8, 0, targetHeight)
+      owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
       owner.children.Visible = expanded
-      owner.disclosureTween, owner.disclosureSlide, owner.disclosureCascade = nil, nil, nil
+      owner.disclosureTween, owner.disclosureSlide = nil, nil
     end
-    owner.disclosureCascade = motion.cascade(rowNodes, {
-      direction = expanded and "in" or "out",
-      preset = "cascade",
-      settleOnCancel = true,
-      onComplete = finish,
-    })
-    owner.disclosureTween = motion.play(owner.children, "control", { Size = UDim2.new(1, -8, 0, targetHeight) }, finish)
+    owner.disclosureTween = motion.play(owner.children, "control", { Size = UDim2.new(1, -12, 0, targetHeight) }, finish)
     if not owner.disclosureTween then
       finish()
-    end
-    lifetime.delay(1, function()
-      if alive and revision == owner.revision and pending > 0 then
-        motion.cancel(owner.disclosureTween)
-        if owner.disclosureCascade then
-          owner.disclosureCascade.cancel()
+    else
+      lifetime.delay(0.8, function()
+        if alive and revision == owner.revision and owner.disclosureTween then
+          motion.cancel(owner.disclosureTween)
+          finish()
         end
-        pending = 1
-        finish()
-      end
-    end)
-  end
-
-  -- Section/column visibility cascades with row fades: headings before
-  -- rows when showing, rows in reverse before headings when hiding, and
-  -- containers only hide after the cascade so nothing vanishes dry.
-  local desiredVisible, containerShown, pendingHides = {}, {}, {}
-  local refreshCascades, refreshedOnce = {}, false
-  local function flushHides()
-    for root in pairs(pendingHides) do
-      if desiredVisible[root] == false then
-        root.Visible = false
-      end
-    end
-    pendingHides = {}
-  end
-
-  local guidesShown = nil
-  local function refreshGuides(immediate)
-    local shown = read("ShowHierarchyLines") == true
-    if guidesShown == shown and not immediate then
-      return
-    end
-    guidesShown = shown
-    for _, entry in ipairs(rows) do
-      for _, line in ipairs(entry.guides or {}) do
-        if shown then
-          line.Visible = true
-        end
-        if immediate then
-          line.BackgroundTransparency = shown and 0.45 or 1
-          line.Visible = shown
-        else
-          motion.play(line, "feedback", { BackgroundTransparency = shown and 0.45 or 1 }, function()
-            if guidesShown == shown then
-              line.Visible = shown
-            end
-          end)
-        end
-      end
+      end)
     end
   end
 
   function controller.refresh()
-    local immediate = not refreshedOnce
-    refreshGuides(immediate)
-    refreshedOnce = true
-    local showing, hiding = {}, {}
+    local layoutChanged = false
     for _, entry in ipairs(rows) do
       local definition = entry.definition
       local visible = entry.available ~= false and (not definition.abilityOnly or not context.abilitiesEnabled or context.abilitiesEnabled())
@@ -1061,118 +792,44 @@ function Pages.create(kit, parent, definitions, context)
         end
       end
       if entry.shown ~= visible then
+        layoutChanged = true
         entry.shown = visible
-        if immediate then
-          entry.Root.Visible = visible
-          motion.fade(entry.Root, 0, visible and 0 or 1)
-        elseif visible then
-          showing[#showing + 1] = entry
-        else
-          hiding[#hiding + 1] = entry
+        entry.visibilityRevision = (entry.visibilityRevision or 0) + 1
+        local revision = entry.visibilityRevision
+        if visible then
+          entry.Root.Visible = true
         end
+        motion.fade(entry.Root, "control", visible and 0 or 1, function()
+          if alive and revision == entry.visibilityRevision then
+            entry.Root.Visible = visible
+          end
+        end)
       end
     end
-    if immediate or #showing > 0 or #hiding > 0 then
-      local sectionVisible, occupiedColumns = {}, {}
+    if layoutChanged then
       for root, entries in pairs(sections) do
         local visible = entries.contentOnly == true
         for _, entry in ipairs(entries) do
           visible = visible or entry.shown == true
         end
-        sectionVisible[root] = visible
-        if visible then
-          occupiedColumns[root.Parent] = true
-        end
-      end
-      local headingsShowing, headingsHiding = {}, {}
-      local function container(root, visible, heading)
-        desiredVisible[root] = visible
-        if visible then
-          root.Visible = true
-          pendingHides[root] = nil
-        end
-        if containerShown[root] ~= visible then
-          containerShown[root] = visible
-          if heading then
-            if immediate then
-              motion.fade(heading, 0, visible and 0 or 1)
-            elseif visible then
-              headingsShowing[#headingsShowing + 1] = heading
-            else
-              headingsHiding[#headingsHiding + 1] = heading
-            end
-          end
-          if not visible then
-            pendingHides[root] = true
-          end
-        end
-      end
-      for root, visible in pairs(sectionVisible) do
-        container(root, visible, sections[root].heading)
+        root.Visible = visible
       end
       for _, page in pairs(registry) do
+        local occupied = {}
+        for _, entry in ipairs(page.rows) do
+          if entry.shown and not entry.parentKey then
+            local column = entry.Root.Parent and entry.Root.Parent.Parent
+            occupied[column] = true
+          end
+        end
+        for root, entries in pairs(sections) do
+          if entries.contentOnly then
+            occupied[root.Parent] = true
+          end
+        end
         for _, column in ipairs(page.columns) do
-          container(column, occupiedColumns[column] == true)
+          column.Visible = occupied[column] == true
         end
-      end
-      for _, record in ipairs(blocks) do
-        local changed = false
-        for column, frame in ipairs(record.columns) do
-          local occupied = occupiedColumns[frame] == true
-          if record.occupied[column] ~= occupied then
-            record.occupied[column] = occupied
-            changed = true
-          end
-        end
-        if changed then
-          record.layout(not immediate)
-        end
-      end
-      if immediate then
-        flushHides()
-      elseif #showing + #hiding + #headingsShowing + #headingsHiding > 0 then
-        for _, cascade in ipairs(refreshCascades) do
-          cascade.cancel()
-        end
-        refreshCascades = {}
-        flushHides()
-        local pending = (#showing + #headingsShowing > 0 and 1 or 0) + (#hiding + #headingsHiding > 0 and 1 or 0)
-        local function cascadeDone()
-          pending -= 1
-          if pending <= 0 then
-            flushHides()
-          end
-        end
-        table.sort(showing, function(a, b)
-          return (a.hierarchy.order or 0) < (b.hierarchy.order or 0)
-        end)
-        table.sort(hiding, function(a, b)
-          return (a.hierarchy.order or 0) < (b.hierarchy.order or 0)
-        end)
-        if #showing + #headingsShowing > 0 then
-          local nodes = {}
-          for _, heading in ipairs(headingsShowing) do
-            nodes[#nodes + 1] = { root = heading, hide = false }
-          end
-          for _, entry in ipairs(showing) do
-            nodes[#nodes + 1] = { root = entry.Root }
-          end
-          refreshCascades[#refreshCascades + 1] = motion.cascade(nodes, { direction = "in", settleOnCancel = true, onComplete = cascadeDone })
-        end
-        if #hiding + #headingsHiding > 0 then
-          -- Exit order is the reverse of this list: rows last-to-first,
-          -- then their headings.
-          local nodes = {}
-          for _, heading in ipairs(headingsHiding) do
-            nodes[#nodes + 1] = { root = heading, hide = false }
-          end
-          for _, entry in ipairs(hiding) do
-            nodes[#nodes + 1] = { root = entry.Root }
-          end
-          refreshCascades[#refreshCascades + 1] = motion.cascade(nodes, { direction = "out", settleOnCancel = true, onComplete = cascadeDone })
-        end
-      else
-        flushHides()
       end
     end
     for _, page in pairs(registry) do
@@ -1231,17 +888,6 @@ function Pages.create(kit, parent, definitions, context)
   function controller.suspend()
     cancel()
     settle()
-    if #refreshCascades > 0 then
-      for _, cascade in ipairs(refreshCascades) do
-        cascade.cancel()
-      end
-      refreshCascades = {}
-      flushHides()
-      for _, entry in ipairs(rows) do
-        entry.Root.Visible = entry.shown == true
-        motion.fade(entry.Root, 0, entry.shown and 0 or 1)
-      end
-    end
     for _, page in pairs(registry) do
       for _, owner in ipairs(page.disclosures) do
         refreshDisclosure(owner, true)

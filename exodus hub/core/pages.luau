@@ -28,8 +28,6 @@ Pages.system = {
     BtnY = "number",
     PanelX = "number",
     PanelY = "number",
-    PanelWidth = "number",
-    PanelHeight = "number",
     ExpandedControls = "booleanMap",
   },
   defaults = {
@@ -46,14 +44,7 @@ Pages.system = {
     DesktopShortcutNotifications = true,
     CornerNotifications = true,
     ForcePCUI = false,
-    HubToggleKey = Enum.KeyCode.RightShift,
-    HubHideCompletely = false,
-    AllowOffscreenUI = false,
-    ShowHierarchyLines = false,
-    PanelWidth = 640,
-    PanelHeight = 460,
     MiniUIScale = 1,
-    MenuTransparency = 0,
     MiniUIsAllowed = true,
     ExpandedControls = {},
     MiniUILocked = false,
@@ -71,7 +62,6 @@ Pages.system = {
       description = "Personalize a interface e as preferências do Exodus.",
       columns = 1,
       utility = true,
-      transition = "top",
       sections = {
         {
           title = "Salvamento",
@@ -117,45 +107,6 @@ Pages.system = {
               key = "ForcePCUI",
               description = "Oculta botões de toque e usa atalhos.",
               touchOnly = true,
-            },
-            {
-              -- No shortcutKey on purpose: the window owns this key, it is
-              -- not a common component shortcut.
-              kind = "keybind",
-              title = "Tecla para abrir/fechar o hub",
-              key = "HubToggleKey",
-              default = Enum.KeyCode.RightShift,
-              desktopOnly = true,
-              description = "Abre e fecha o painel do Exodus.",
-            },
-            {
-              kind = "toggle",
-              title = "Ocultar tudo ao fechar",
-              key = "HubHideCompletely",
-              under = "HubToggleKey",
-              description = "Ao fechar pela tecla, some painel, botão e Mini UIs. Desligado: ficam botão e Mini UIs.",
-            },
-            {
-              kind = "toggle",
-              title = "Permitir UI fora da tela",
-              key = "AllowOffscreenUI",
-              description = "Permite arrastar o menu e as Mini UIs para fora da tela. Desligado: ficam presos dentro da tela.",
-            },
-            {
-              kind = "slider",
-              title = "Transparência do menu",
-              key = "MenuTransparency",
-              min = 0,
-              max = 0.6,
-              step = 0.02,
-              increment = 0.02,
-              description = "Quanto o fundo do painel deixa o jogo aparecer. Componentes continuam sólidos.",
-            },
-            {
-              kind = "toggle",
-              title = "Linhas de hierarquia",
-              key = "ShowHierarchyLines",
-              description = "Desenha as guias de árvore entre opções ligadas. A hierarquia existe mesmo com as linhas desligadas.",
             },
             {
               kind = "toggle",
@@ -287,12 +238,10 @@ Pages.headerButtons = {
 -- Saved-config migration for renamed system keys (runs on every load).
 function Pages.migrate(data)
   local changed = false
-  -- 0.16 was a shipped default, never an owner choice: the panel was
-  -- always solid. Reset that exact legacy value so saved configs do
-  -- not keep a translucent panel; the slider stays as an option.
-  if data.MenuTransparency == 0.16 then
-    data.MenuTransparency = 0
-    changed = true
+  for _, key in ipairs({ "PanelWidth", "PanelHeight", "MenuTransparency", "HubToggleKey", "HubHideCompletely", "AllowOffscreenUI", "ShowHierarchyLines" }) do
+    if data[key] ~= nil then
+      data[key], changed = nil, true
+    end
   end
   local expanded = type(data.ExpandedControls) == "table" and table.clone(data.ExpandedControls) or {}
   local oldDumper = expanded["indeed/DumperSettingsExpanded"]

@@ -3,7 +3,7 @@
 -- Fields: title, description, key, default/value, placeholder, fullWidth,
 -- numeric, min, max, displayScale, format(value), parse(text),
 -- validate(value) -> ok, reason, onSubmit(text, enterPressed).
--- Focus animates the background (kit.focusable).
+-- Focus strengthens the border (kit.focusable).
 
 local Input = {}
 local UIS = game:GetService("UserInputService")
@@ -30,7 +30,7 @@ function Input.install(context)
       Font = FONT.strong,
       ClearTextOnFocus = false,
       PlaceholderText = definition.placeholder or "",
-      PlaceholderColor3 = C.placeholder,
+      PlaceholderColor3 = C.subtext,
       ZIndex = 11,
     }, handle.Root)
     if definition.fullWidth and description then
@@ -54,6 +54,7 @@ function Input.install(context)
       layout()
     end
     kit.corner(input)
+    kit.stroke(input)
     kit.focusable(handle.scope, input, handle.motion)
     local value
     function handle.setValue(nextValue)

@@ -36,34 +36,25 @@ function Slider.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track, Theme.RADIUS.pill)
-    -- Neutral fill: mid lavender-gray glass like the on toggle --
-    -- themed tint, never a feature/mode hue (owner); only an
-    -- explicit definition.color paints it.
-    local fill = inst("Frame", {
-      Name = "Fill",
-      BackgroundColor3 = definition.color or C.toggleOn,
-      BackgroundTransparency = definition.color and 0 or Theme.GLASS.on,
-      Size = UDim2.new(),
-      ZIndex = 9,
-    }, track)
+    local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.accent, Size = UDim2.new(), ZIndex = 9 }, track)
     kit.corner(fill, Theme.RADIUS.pill)
     local knob = inst("Frame", {
       Name = "Thumb",
       AnchorPoint = Vector2.new(0.5, 0.5),
       Size = UDim2.fromOffset(14, 14),
-      BackgroundColor3 = C.thumb,
+      BackgroundColor3 = C.text,
       ZIndex = 10,
     }, track)
     kit.corner(knob, Theme.RADIUS.pill)
     local hit = button(handle.Root, "", {
       Name = "SliderHitbox",
-      Size = UDim2.new(1, 0, 0, 36),
-      Position = UDim2.new(0, 0, 1, -36),
+      Size = UDim2.new(1, 0, 0, 28),
+      Position = UDim2.new(0, 0, 1, -28),
       BackgroundTransparency = 1,
       ZIndex = 11,
     })
     hit.NextSelectionLeft, hit.NextSelectionRight = hit, hit
-    local gradient, gradientOn = nil, false
+    local gradient
     function handle.setGradient(sequence, transparency)
       assert(sequence == nil or typeof(sequence) == "ColorSequence", "Slider gradient must be a ColorSequence")
       assert(transparency == nil or typeof(transparency) == "NumberSequence", "Slider gradient transparency must be a NumberSequence")
@@ -73,27 +64,12 @@ function Slider.install(context)
         end
         gradient.Color, gradient.Enabled = sequence, true
         gradient.Transparency = transparency or NumberSequence.new(0)
-        track.BackgroundColor3 = Color3.new(1, 1, 1)
-        track.BackgroundTransparency = 0
-        if not gradientOn then
-          gradientOn = true
-          handle.motion.play(fill, "feedback", { BackgroundTransparency = 1 }, function()
-            if gradientOn then
-              fill.Visible = false
-            end
-          end)
-        end
+        track.BackgroundColor3, fill.Visible = Color3.new(1, 1, 1), false
       else
         if gradient then
           gradient.Enabled = false
         end
-        track.BackgroundColor3 = C.inputBg
-        track.BackgroundTransparency = Theme.GLASS.input
-        if gradientOn then
-          gradientOn = false
-          fill.Visible = true
-          handle.motion.play(fill, "feedback", { BackgroundTransparency = definition.color and 0 or Theme.GLASS.on })
-        end
+        track.BackgroundColor3, fill.Visible = C.inputBg, true
       end
     end
     handle.setGradient(definition.gradient, definition.gradientTransparency)
@@ -101,36 +77,23 @@ function Slider.install(context)
     local function normalize(nextValue)
       return math.clamp(minimum + math.floor(((finite(nextValue) or minimum) - minimum) / step + 0.5) * step, minimum, maximum)
     end
-    -- Dragging sets the value dry (direct manipulation); external writes
-    -- and keyboard steps pass animated=true and glide with "feedback".
-    function handle.setValue(nextValue, animated)
+    function handle.setValue(nextValue)
       value = normalize(nextValue)
       local alpha = (value - minimum) / (maximum - minimum)
-      if animated then
-        handle.motion.play(fill, "feedback", { Size = UDim2.fromScale(alpha, 1) })
-        handle.motion.play(knob, "feedback", { Position = UDim2.new(alpha, 0, 0.5, 0) })
-      else
-        fill.Size = UDim2.fromScale(alpha, 1)
-        knob.Position = UDim2.new(alpha, 0, 0.5, 0)
-      end
+      fill.Size = UDim2.fromScale(alpha, 1)
+      knob.Position = UDim2.new(alpha, 0, 0.5, 0)
       label.Text = definition.format and tostring(definition.format(value))
         or tostring(math.floor(value * 1000 + 0.5) / 1000) .. (definition.valueName and " " .. definition.valueName or "")
     end
     function handle.getValue()
       return value
     end
-    local function change(nextValue, animated)
+    local function change(nextValue)
       local normalized = normalize(nextValue)
       if normalized ~= value and commit(handle, definition, normalized) then
-        handle.setValue(normalized, animated)
+        handle.setValue(normalized)
       end
     end
-    kit.feedback(handle.scope, hit, function(active, pressed)
-      local size = pressed and 18 or (active and 16 or 14)
-      handle.motion.play(knob, "feedback", { Size = UDim2.fromOffset(size, size) })
-    end, function()
-      return handle.enabled and not handle.locked and not kit.isLocked(handle)
-    end)
     local cancelDrag = kit.drag(handle.scope, hit, function(input)
       if handle.enabled and not handle.locked and not kit.isLocked(handle) and track.AbsoluteSize.X > 0 then
         change(minimum + math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1) * (maximum - minimum))
@@ -154,17 +117,15 @@ function Slider.install(context)
         return
       end
       if input.KeyCode == Enum.KeyCode.Left or input.KeyCode == Enum.KeyCode.DPadLeft then
-        change(value - step, true)
+        change(value - step)
       end
       if input.KeyCode == Enum.KeyCode.Right or input.KeyCode == Enum.KeyCode.DPadRight then
-        change(value + step, true)
+        change(value + step)
       end
     end)
     context.shortcut(handle, definition.shortcutKey, -64, true)
     handle.setValue(read(definition.key, definition.value ~= nil and definition.value or definition.default))
-    bind(handle, definition.key, function(nextValue)
-      handle.setValue(nextValue, true)
-    end)
+    bind(handle, definition.key, handle.setValue)
     return handle
   end
 end

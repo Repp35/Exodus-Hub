@@ -353,9 +353,7 @@ end
 
 -- Drag a target by handle(s) with threshold + viewport clamp.
 -- opts: onDragEnd(), onDragMove(), canDrag(input) -> boolean,
--- coordinateScale() -> number, viewport() -> Vector2,
--- allowOffscreen (boolean | () -> boolean): skip the viewport clamp so
--- the target may be dragged partly/fully offscreen (AllowOffscreenUI).
+-- coordinateScale() -> number, viewport() -> Vector2.
 -- Returns isDragging() (true while dragging and until release settles).
 function Kit.makeDraggable(scope, handles, target, opts)
   opts = opts or {}
@@ -405,12 +403,9 @@ function Kit.makeDraggable(scope, handles, target, opts)
       local parent = target.Parent
       local origin = parent and parent:IsA("GuiObject") and parent.AbsolutePosition or Vector2.zero
       local anchor = target.AnchorPoint
-      local allowOffscreen = opts.allowOffscreen == true or type(opts.allowOffscreen) == "function" and opts.allowOffscreen() == true
       local x, y = input.Position.X - dragOffX - sz.X * anchor.X, input.Position.Y - dragOffY - sz.Y * anchor.Y
-      if not allowOffscreen then
-        x = math.clamp(x, 0, math.max(0, vp.X - sz.X))
-        y = math.clamp(y, 0, math.max(0, vp.Y - sz.Y))
-      end
+      x = math.clamp(x, 0, math.max(0, vp.X - sz.X))
+      y = math.clamp(y, 0, math.max(0, vp.Y - sz.Y))
       target.Position = UDim2.fromOffset((x + sz.X * anchor.X - origin.X) / scale, (y + sz.Y * anchor.Y - origin.Y) / scale)
       if opts.onDragMove then
         opts.onDragMove()
@@ -485,7 +480,6 @@ function Kit.create(options)
   end
   kit.motion = kit.createMotion(scope)
   kit.icon = Icons.create
-  kit.logo = Icons.logo
   kit.markers = Kit.markers
   kit.drag = Kit.drag
   kit.makeDraggable = Kit.makeDraggable
@@ -638,16 +632,6 @@ function Kit.create(options)
       if object:IsA("GuiButton") then
         object.AutoButtonColor = false
       end
-      -- Glass (menu components only): a standard surface color
-      -- created without an explicit transparency gets its
-      -- Theme.GLASS value. Outside-menu surfaces pass an explicit
-      -- opaque color + transparency 0 and never reach this.
-      if properties and properties.BackgroundTransparency == nil and object:IsA("GuiObject") then
-        local glass = Theme.glassTransparency(properties.BackgroundColor3)
-        if glass then
-          object.BackgroundTransparency = glass
-        end
-      end
       for key, value in pairs(properties or {}) do
         if key == "Font" and (typeof(value) == "FontFace" or typeof(value) == "Font") then
           object.FontFace = value
@@ -672,45 +656,128 @@ function Kit.create(options)
         ancestor = ancestor.Parent
       end
     end
+    if class == "TextButton" and object.Name ~= "CardHitbox" and object.Name ~= "SpamButton" and object.Name ~= "ExodusFloatingButton" then
+      local pressScale = Instance.new("UIScale")
+      pressScale.Name, pressScale.Scale, pressScale.Parent = "PressScale", 1, object
+      local activeTween
+      scope.connect(object.Activated, function()
+        kit.motion.cancel(activeTween)
+        pressScale.Scale = 1
+        activeTween = kit.motion.play(pressScale, "press", { Scale = 0.94 }, function()
+          if object.Parent then
+            activeTween = kit.motion.play(pressScale, "feedback", { Scale = 1 })
+          end
+        end)
+      end)
+    end
     return object
   end
   local inst = kit.instance
   kit.inst = inst
 
-  -- The universal outline: thin, fixed subtle transparency, color
-  -- from Theme.outline. Applied by kit.corner to every visible
-  -- surface; decorative shapes pass noOutline.
-  function kit.outline(root, transparency)
-    for _, child in ipairs(root:GetChildren()) do
-      if child:IsA("UIStroke") then
-        child.Color = Theme.outline(root.BackgroundColor3)
-        if transparency ~= nil then
-          child.Transparency = transparency
+  -- Original outline: only where kit.stroke is called. Automatic
+  -- strokes carry the animated hue gradient from the original
+  -- appearance module; explicit colors stay plain.
+  local function observeVisibility(object, callback)
+    local function visible()
+      local current = object
+      while current and current:IsA("GuiObject") do
+        if not current.Visible then
+          return false
         end
-        return child
+        current = current.Parent
       end
+      return true
     end
-    return inst("UIStroke", {
-      Color = Theme.outline(root.BackgroundColor3),
-      Thickness = 1,
-      Transparency = transparency or 0.25,
+    local connections = {}
+    local current = object
+    while current and current:IsA("GuiObject") do
+      connections[#connections + 1] = current:GetPropertyChangedSignal("Visible"):Connect(function()
+        callback(visible())
+      end)
+      current = current.Parent
+    end
+    callback(visible())
+    return {
+      Disconnect = function()
+        for _, connection in ipairs(connections) do
+          connection:Disconnect()
+        end
+      end,
+    }
+  end
+  function kit.borderColor(background)
+    return Theme.borderColor(background)
+  end
+  function kit.interactionColor(background, pressed)
+    return Theme.interactionColor(background, pressed)
+  end
+  function kit.corner(root, radius)
+    return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.control) }, root)
+  end
+  function kit.stroke(root, color, thickness, light)
+    local surface = root
+    if root:IsA("CanvasGroup") then
+      local inset = thickness or 1
+      surface = inst("Frame", {
+        Name = "Outline",
+        BackgroundTransparency = 1,
+        Active = false,
+        Position = UDim2.fromOffset(inset, inset),
+        Size = UDim2.new(1, -inset * 2, 1, -inset * 2),
+        ZIndex = Theme.LAYERS.outline,
+      }, root)
+      local radius = root:FindFirstChildOfClass("UICorner")
+      kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Theme.RADIUS.control)
+    end
+    local automatic = color == nil or color == C.border
+    local line = inst("UIStroke", {
+      Color = automatic and Theme.borderColor(root.BackgroundColor3) or color,
+      Thickness = thickness or 1,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-    }, root)
-  end
-
-  function kit.corner(root, radius, noOutline)
-    local corner = inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.control) }, root)
-    if not noOutline and root:IsA("GuiObject") and root.BackgroundTransparency < 1 then
-      kit.outline(root)
+    }, surface)
+    line.Transparency = 0
+    if automatic then
+      line.Color = Color3.new(1, 1, 1)
+      local gradient = inst("UIGradient", { Rotation = 20 }, line)
+      local lifetime = scope.child()
+      local animationMotion = kit.createMotion(lifetime)
+      local animation
+      local shown, playing = false, false
+      local function refreshAnimation()
+        local nextPlaying = shown and line.Transparency < 1
+        if nextPlaying == playing then
+          return
+        end
+        playing = nextPlaying
+        if playing then
+          animation = animationMotion.play(gradient, {
+            duration = 8,
+            style = Enum.EasingStyle.Sine,
+            direction = Enum.EasingDirection.InOut,
+            repeatCount = -1,
+            reverses = true,
+          }, { Rotation = 40 })
+        elseif animation then
+          animationMotion.cancel(animation)
+          animation = nil
+        end
+      end
+      lifetime.add(observeVisibility(root, function(visible)
+        shown = visible
+        refreshAnimation()
+      end))
+      lifetime.connect(line:GetPropertyChangedSignal("Transparency"), refreshAnimation)
+      local function updateOutline()
+        gradient.Color = Theme.borderGradient(root.BackgroundColor3, root:GetAttribute("ExodusBorderHover") or 0)
+      end
+      updateOutline()
+      lifetime.connect(root:GetPropertyChangedSignal("BackgroundColor3"), updateOutline)
+      lifetime.connect(root:GetAttributeChangedSignal("ExodusBorderHover"), updateOutline)
+      lifetime.connect(line.Destroying, lifetime.destroy)
+      lifetime.connect(root.Destroying, lifetime.destroy)
     end
-    return corner
-  end
-
-  -- The ghost-ecosystem accent (Theme.GRADIENT): violet -> blue, decoration only (page titles use the "text" stops); never
-  -- function state. The host's own color is multiplied by the
-  -- gradient, so hosts paint white underneath.
-  function kit.gradient(root, kind, rotation)
-    return inst("UIGradient", { Color = Theme.GRADIENT[kind or "surface"], Rotation = rotation or 0 }, root)
+    return line
   end
 
   local function text(parent, value, properties)
@@ -784,6 +851,7 @@ function Kit.create(options)
     local root = inst("TextButton", props, parent)
     kit.corner(root)
     if props.BackgroundTransparency ~= 1 then
+      kit.stroke(root)
     end
     return root
   end
@@ -855,19 +923,15 @@ function Kit.create(options)
     end
   end)
 
-  -- Focus transition for text inputs: background animates.
+  -- Focus transition for text inputs: original border hover strength.
   function kit.focusable(lifetime, input, motion)
-    motion = motion or kit.motion
-    local resting = input.BackgroundColor3
-    local restingTransparency = input.BackgroundTransparency
     lifetime.connect(input.Focused, function()
-      if kit.isLocked(input) then
-        return
+      if not kit.isLocked(input) then
+        input:SetAttribute("ExodusBorderHover", 2)
       end
-      motion.play(input, "feedback", { BackgroundColor3 = C.cardHover, BackgroundTransparency = Theme.GLASS.hover })
     end)
     lifetime.connect(input.FocusLost, function()
-      motion.play(input, "feedback", { BackgroundColor3 = resting, BackgroundTransparency = restingTransparency })
+      input:SetAttribute("ExodusBorderHover", 0)
     end)
   end
 
@@ -982,7 +1046,7 @@ function Kit.create(options)
   -- Joined-component (`with`) layout: compact parts cluster right-aligned
   -- inside the host card, left of the host's own right-side control.
   local function partWidth(part)
-    local width = ({ color = 28, colorPicker = 28, toggle = 44, checkbox = 28, keybind = 44, input = 60, textInput = 60, number = 60 })[part.kind] or 44
+    local width = ({ color = 24, colorPicker = 24, toggle = 44, checkbox = 28, keybind = 44, input = 60, textInput = 60, number = 60 })[part.kind] or 44
     if part.kind == "button" or part.kind == "click" then
       width = math.clamp(#tostring(part.title or part.text or "") * 7 + 18, 44, 112)
     end
@@ -1023,52 +1087,9 @@ function Kit.create(options)
     return 14, nil
   end
 
-  -- Padlock badge (drawn, no emoji): shackle + body + keyhole.
-  local function lockBadge(parent)
-    local badge = inst("Frame", {
-      Name = "LockedBadge",
-      AnchorPoint = Vector2.new(0.5, 0.5),
-      Position = UDim2.new(0, 0, 0.5, 0),
-      Size = UDim2.fromOffset(18, 18),
-      BackgroundColor3 = C.btnDark,
-      Active = false,
-      Selectable = false,
-      ZIndex = 40,
-    }, parent)
-    kit.corner(badge, 6)
-    local shackle = inst("Frame", {
-      AnchorPoint = Vector2.new(0.5, 0),
-      Position = UDim2.new(0.5, 0, 0, 3),
-      Size = UDim2.fromOffset(8, 7),
-      BackgroundColor3 = C.btnDark,
-      BackgroundTransparency = 1,
-      Active = false,
-      ZIndex = 41,
-    }, badge)
-    kit.corner(shackle, 4)
-    local body = inst("Frame", {
-      AnchorPoint = Vector2.new(0.5, 0),
-      Position = UDim2.new(0.5, 0, 0, 8),
-      Size = UDim2.fromOffset(10, 8),
-      BackgroundColor3 = C.icon,
-      Active = false,
-      ZIndex = 42,
-    }, badge)
-    kit.corner(body, 2)
-    local keyhole = inst("Frame", {
-      AnchorPoint = Vector2.new(0.5, 0.5),
-      Position = UDim2.fromScale(0.5, 0.5),
-      Size = UDim2.fromOffset(2, 3),
-      BackgroundColor3 = C.btnDark,
-      Active = false,
-      ZIndex = 43,
-    }, body)
-    kit.corner(keyhole, 1)
-    return badge
-  end
-  kit.lockBadge = lockBadge
-
-  -- Control shell -----------------------------------------------------------
+  -- Control shell: original card (transparency 0.1, gradient stroke,
+  -- hover/press brightens the stroke). Locked remains only as a basic
+  -- API guard; it has no new visual of its own.
   local function control(parent, definition, height, class)
     definition = definition or {}
     assert(not definition.desktopOnly or desktop, "Desktop-only UI is unavailable in mobile mode")
@@ -1077,13 +1098,16 @@ function Kit.create(options)
       Name = definition.name or definition.key or definition.id or definition.kind or "Control",
       Size = definition.size or UDim2.new(1, -8, 0, height),
       BackgroundColor3 = C.card,
+      BackgroundTransparency = 0.1,
       ZIndex = 6,
     }, parent)
     kit.corner(root, Theme.RADIUS.card)
+    local border = kit.stroke(root)
     local childScope = kit.childScope()
     local locked = definition.locked == true
     local handle = {
       Root = root,
+      Border = border,
       scope = childScope,
       motion = kit.createMotion(childScope),
       enabled = true,
@@ -1092,78 +1116,27 @@ function Kit.create(options)
     }
     childScope.add(root)
     childScope.connect(root.Destroying, childScope.destroy)
-    function handle.attachFeedback(_target) end
+    local activeTargets = {}
+    function handle.attachFeedback(target)
+      kit.feedback(childScope, target, function(active, pressed)
+        if definition.kind == "label" or definition.kind == "divider" then
+          return
+        end
+        activeTargets[target] = active and (pressed and 2 or 1) or nil
+        local strength = 0
+        for _, value in pairs(activeTargets) do
+          strength = math.max(strength, value)
+        end
+        root:SetAttribute("ExodusBorderHover", strength)
+      end, function()
+        return handle.enabled and not handle.locked
+      end)
+    end
     controlOwners[root] = handle
     handle.attachFeedback(root)
     childScope.add(function()
       controlOwners[root] = nil
     end)
-    -- Locked visual: dark wash over the card + padlock tab on the left
-    -- edge, distinct from the plain disabled fade. The wash covers only
-    -- the card itself, never disclosure children below it.
-    local overlay, badge
-    if locked then
-      overlay = inst("Frame", {
-        Name = "LockedOverlay",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = C.bg,
-        BackgroundTransparency = 0.2,
-        Active = false,
-        Selectable = false,
-        ZIndex = 30,
-      }, root)
-      kit.corner(overlay, Theme.RADIUS.card)
-      badge = lockBadge(root)
-      local function inDisclosureChildren(object)
-        local current = object.Parent
-        while current and current ~= root do
-          if current.Name == "Children" and current.Parent == root then
-            return true
-          end
-          current = current.Parent
-        end
-        return false
-      end
-      -- Anything interactive added later (custom parts, joined parts,
-      -- shortcut caps, hitboxes) starts deactivated under the lock.
-      childScope.connect(root.DescendantAdded, function(descendant)
-        if descendant == overlay or descendant == badge or descendant:IsDescendantOf(badge) or inDisclosureChildren(descendant) then
-          return
-        end
-        if descendant.Name == "Disclosure" and handle.lockedChildren then
-          return
-        end
-        if descendant:IsA("GuiButton") then
-          descendant.Active, descendant.Selectable = false, false
-        end
-        if descendant:IsA("TextBox") then
-          descendant.TextEditable, descendant.Selectable = false, false
-        end
-      end)
-    end
-    local shown, alphaPainted, visibleRevision = true, nil, 0
-    local function paintAlpha(preset, onComplete, force)
-      local alpha = not shown and 1 or handle.locked and 0.25 or not handle.enabled and 0.45 or 0
-      if alphaPainted == alpha then
-        if force then
-          -- Re-apply instantly so descendants created after the first
-          -- paint (factory children, joined parts) dim too.
-          handle.motion.fade(root, 0, alpha, onComplete)
-        elseif onComplete then
-          onComplete()
-        end
-        return
-      end
-      local first = alphaPainted == nil
-      alphaPainted = alpha
-      if first and alpha == 0 then
-        if onComplete then
-          onComplete()
-        end
-        return
-      end
-      handle.motion.fade(root, first and 0 or preset or "feedback", alpha, onComplete)
-    end
     local function nearestOwner(object)
       local current = object
       while current do
@@ -1178,51 +1151,36 @@ function Kit.create(options)
       return nil
     end
     function handle.setEnabled(enabled)
-      -- Locked is separate from enabled: setEnabled never unlocks.
       handle.enabled = enabled == true
       local effective = handle.enabled and not handle.locked
       root.Active = effective or handle.enabled and handle.lockedChildren
-      paintAlpha("feedback", nil, true)
       if not effective and capture and capture.owner == handle then
         kit.cancelCapture()
       end
       for _, descendant in ipairs(root:GetDescendants()) do
-        if descendant ~= overlay and descendant ~= badge and not (badge and descendant:IsDescendantOf(badge)) then
-          local value
-          if descendant.Name == "Disclosure" and handle.lockedChildren then
-            value = handle.enabled
-          elseif not handle.enabled then
-            value = false
+        local value
+        if descendant.Name == "Disclosure" and handle.lockedChildren then
+          value = handle.enabled
+        elseif not handle.enabled then
+          value = false
+        else
+          local owner = nearestOwner(descendant)
+          if owner and owner ~= handle then
+            value = owner.enabled and not owner.locked
           else
-            local owner = nearestOwner(descendant)
-            if owner and owner ~= handle then
-              value = owner.enabled and not owner.locked
-            else
-              value = effective
-            end
+            value = effective
           end
-          if descendant:IsA("GuiButton") then
-            descendant.Active, descendant.Selectable = value, value
-          end
-          if descendant:IsA("TextBox") then
-            descendant.TextEditable, descendant.Selectable = value, value
-          end
+        end
+        if descendant:IsA("GuiButton") then
+          descendant.Active, descendant.Selectable = value, value
+        end
+        if descendant:IsA("TextBox") then
+          descendant.TextEditable, descendant.Selectable = value, value
         end
       end
     end
     function handle.setVisible(visible)
-      visible = visible == true
-      shown = visible
-      visibleRevision += 1
-      local revision = visibleRevision
-      if visible then
-        root.Visible = true
-      end
-      paintAlpha("feedback", function()
-        if visibleRevision == revision and root.Parent then
-          root.Visible = visible
-        end
-      end)
+      root.Visible = visible == true
     end
     function handle.destroy()
       childScope.destroy()
@@ -1396,13 +1354,8 @@ function Kit.create(options)
       TextSize = 11,
       ZIndex = 12,
     })
-    local capScale = inst("UIScale", { Scale = 1 }, cap)
     local function paint(value)
       cap.Text = Kit.keyName(Kit.keyBinding(value))
-      handle.motion.play(cap, "feedback", { BackgroundColor3 = C.btnDark, BackgroundTransparency = Theme.GLASS.raised, TextColor3 = C.text })
-      handle.motion.play(capScale, "press", { Scale = 1.12 }, function()
-        handle.motion.play(capScale, "feedback", { Scale = 1 })
-      end)
     end
     bind(handle, key, paint)
     handle.scope.connect(cap.Activated, function()
@@ -1411,8 +1364,6 @@ function Kit.create(options)
       end
       kit.cancelCapture()
       cap.Text = "..."
-      handle.motion.play(cap, "feedback", { BackgroundColor3 = C.btnDark, BackgroundTransparency = Theme.GLASS.raised, TextColor3 = C.text })
-      handle.motion.play(capScale, "feedback", { Scale = 1.12 })
       if inputMode == "gamepad" then
         kit.notify("Pressione um botão do controle. B cancela a captura.", false, { category = "system" })
       end
@@ -1457,27 +1408,23 @@ function Kit.create(options)
       or definition.kind == "multiSelect"
       or definition.kind == "scroll"
       or definition.kind == "segmented"
-      or definition.kind == "selection"
       or definition.kind == "tabs"
       or definition.kind == "rate_selector"
       or definition.fullWidth
-    -- A child row that itself owns disclosure children keeps the same
-    -- proportion: chevron and title shift scale with the row.
-    local childScale = handle.childScale or 1
     local target = button(handle.Root, "", {
       Name = "Disclosure",
       Position = UDim2.fromOffset(0, 0),
-      Size = wholeRow and UDim2.fromScale(1, 1) or (headerOnly and UDim2.fromOffset(40 * childScale, 28 * childScale) or UDim2.new(0, 40 * childScale, 1, 0)),
+      Size = wholeRow and UDim2.fromScale(1, 1) or (headerOnly and UDim2.fromOffset(40, 28) or UDim2.new(0, 40, 1, 0)),
       BackgroundTransparency = 1,
       AutoButtonColor = false,
       ZIndex = 14,
     })
-    local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14 * childScale, 14 * childScale), Position = UDim2.new(0, 20 * childScale, 0.5, 0) })
+    local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 20, 0.5, 0) })
     for _, name in ipairs({ "Title", "Description" }) do
       local label = handle.Root:FindFirstChild(name)
       if label then
-        label.Position += UDim2.fromOffset(30 * childScale, 0)
-        label.Size -= UDim2.fromOffset(30 * childScale, 0)
+        label.Position += UDim2.fromOffset(30, 0)
+        label.Size -= UDim2.fromOffset(30, 0)
       end
     end
     handle.attachFeedback(target)
@@ -1486,18 +1433,6 @@ function Kit.create(options)
         toggle()
       end
     end)
-    if handle.locked and handle.lockedChildren then
-      -- Above the locked wash, so the chevron stays usable.
-      target.ZIndex = 32
-      target.Active, target.Selectable = handle.enabled, handle.enabled
-    elseif handle.locked then
-      target.Active, target.Selectable = false, false
-      if icon:IsA("ImageLabel") then
-        icon.ImageTransparency = 0.55
-      elseif icon:IsA("CanvasGroup") then
-        icon.GroupTransparency = 0.55
-      end
-    end
     return icon
   end
 
@@ -1561,7 +1496,7 @@ function Kit.create(options)
         if not definition.silentShortcut then
           local message = tostring(Locale.translate(definition.title or definition.key or "Option"))
           if definition.kind == "toggle" or definition.kind == "checkbox" then
-            message = { message .. " ", { text = handle.getValue() and "On" or "Off", bold = true } }
+            message = message .. " " .. (handle.getValue() and "On" or "Off")
           end
           kit.notify(message, false, { category = "shortcut", topic = definition.action or definition.key })
         end
@@ -1665,20 +1600,18 @@ function Kit.create(options)
       if part.kind == "color" or part.kind == "colorPicker" then
         local swatch = button(slot, "", {
           Name = "Color",
-          Size = UDim2.fromOffset(contentWidth, 28),
-          Position = UDim2.fromOffset(contentX, 0),
+          Size = UDim2.fromOffset(contentWidth, 24),
+          Position = UDim2.fromOffset(contentX, 2),
           ZIndex = 21,
         })
+        local swatchCorner = swatch:FindFirstChildOfClass("UICorner")
+        if swatchCorner then
+          swatchCorner.CornerRadius = UDim.new(0, 6)
+        end
         local value
         function partHandle.setValue(nextValue)
-          local first = value == nil
           value = Kit.colorValue(nextValue)
-          local color = Color3.new(value.r, value.g, value.b)
-          if first then
-            swatch.BackgroundColor3 = color
-          else
-            handle.motion.play(swatch, "feedback", { BackgroundColor3 = color })
-          end
+          swatch.BackgroundColor3 = Color3.new(value.r, value.g, value.b)
         end
         function partHandle.getValue()
           return table.clone(value)
@@ -1699,8 +1632,6 @@ function Kit.create(options)
         bind(partHandle, part.key, partHandle.setValue)
       elseif part.kind == "toggle" or part.kind == "checkbox" then
         local checkbox = part.kind == "checkbox"
-        -- Mid lavender-gray glass on fill by default; only an
-        -- explicit part.color hues it.
         local custom = part.color ~= nil
         local tint = part.color or C.toggleOn
         local track = inst("Frame", {
@@ -1719,7 +1650,7 @@ function Kit.create(options)
         else
           thumb = inst(
             "Frame",
-            { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.thumb, BackgroundTransparency = Theme.GLASS.thumb, Active = false, ZIndex = 22 },
+            { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.thumb, BackgroundTransparency = 0, Active = false, ZIndex = 22 },
             track
           )
           kit.corner(thumb, Theme.RADIUS.pill)
@@ -1737,8 +1668,8 @@ function Kit.create(options)
           end
           local first = value == nil
           value = nextValue
-          local thumbColor, thumbTransparency = C.thumb, Theme.GLASS.thumb
-          local trackTransparency = value and (custom and 0 or Theme.GLASS.on) or Theme.GLASS.off
+          local thumbColor, thumbTransparency = C.thumb, 0
+          local trackTransparency = 0
           if first then
             track.BackgroundColor3 = value and tint or C.toggleOff
             track.BackgroundTransparency = trackTransparency
@@ -1845,7 +1776,6 @@ function Kit.create(options)
           Font = FONT.strong,
           ClearTextOnFocus = false,
           PlaceholderText = part.placeholder or "",
-          PlaceholderColor3 = C.placeholder,
           ZIndex = 21,
         }, slot)
         kit.corner(input)
@@ -1922,13 +1852,6 @@ function Kit.create(options)
       end
       function partHandle.isAlive()
         return partScope.alive
-      end
-      if ownLocked and not handle.locked then
-        handle.motion.fade(slot, 0, 0.3)
-        local badge = lockBadge(slot)
-        badge.Position = UDim2.new(1, 0, 0, 0)
-        badge.ZIndex = 45
-        inst("UIScale", { Scale = 0.72 }, badge)
       end
       partHandle.setEnabled(part.enabled ~= false)
       if part.shortcutKey then

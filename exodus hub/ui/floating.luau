@@ -8,24 +8,19 @@
 --   panel, pulse, locked, action (function(api, active) | action name),
 --   onActivate/onPress/onRelease (function(api, ...) | action name),
 --   read (function(api) | control name), value, modeKey ("Hold" = press/
---   release), visibleKey, invisibleKey, movableKey, squareKey, scaleKey,
---   lockKey, xKey, yKey, widthKey, heightKey, defaultX, offsetY,
---   mobileOnly. Absent invisibleKey/movableKey are derived from the
---   sanitized id/prefix ("<base>MiniInvisible"/"<base>MiniMovable",
---   defaults false/true registered by bootstrap for declared minis).
---   Invisible minis stay clickable and drag when movable; movable=false
---   clicks but never drags. AllowOffscreenUI (config) lets minis be
---   dragged/kept partly or fully offscreen; off clamps inside.
+--   release), visibleKey, invisibleKey, movableKey, transparencyKey,
+--   squareKey, scaleKey, lockKey, xKey, yKey, widthKey, heightKey,
+--   defaultX, offsetY, mobileOnly. Invisible/movable/transparency
+--   apply only when the declaration names the key -- nothing is
+--   derived from the id. Minis always clamp inside the viewport.
 --   ability (availability gate), visible }
 -- floating.create(ctx) -> { add(definition) -> mini handle, sync(instant?),
 -- layout(), applyVisibility(rules), refreshAbilities(),
 -- setPrimaryActive(v), showPrimary(v), hideAll(), suspend(), resume(instant?),
 -- refs }
--- suspend() gates every automatic re-show (assists poll, state observe,
--- sync) while a global hub fade owns the minis' visibility: without it
--- the 0.1s assists poll re-showed minis mid-close and their entrance
--- animation re-ran over the closing fade (owner). resume() lifts the
--- gate and syncs once.
+-- suspend() gates every automatic re-show (assists poll, state
+-- observe, sync) while the window presents/closes; resume() lifts
+-- the gate and syncs once.
 -- ctx: kit, api, state, scope, screenGui, playerGui, responsiveScale,
 -- viewport(), desktop(), initializing(), minis, miniOccluder
 -- ({screen, panel} game GUI that must cover minis), inputDefinition,
@@ -171,24 +166,13 @@ function Floating.create(ctx)
   end
   controller.call = call
 
-  local function readKey(key, fallback, derived)
+  local function readKey(key, fallback)
     if not key then
       return fallback
-    end
-    if derived then
-      -- Derived here for a runtime createMini: the key may not be in the
-      -- config schema, so fall back to the generated default.
-      local ok, value = pcall(state.get, key, fallback)
-      return ok and value ~= nil and value or fallback
     end
     local value = state.get(key, fallback)
     return value == nil and fallback or value
   end
-  local function allowOffscreen()
-    local ok, value = pcall(state.get, "AllowOffscreenUI", false)
-    return ok and value == true
-  end
-  controller.allowOffscreen = allowOffscreen
 
   local function refresh(entry, instant)
     local d, handle = entry.definition, entry.handle
@@ -213,10 +197,10 @@ function Floating.create(ctx)
     if not ctx.initializing() and not suspended then
       handle.setVisible(visible, instant)
     end
-    handle.setInvisible(readKey(d.invisibleKey, false, d.invisibleDerived) == true)
-    handle.setMovable(readKey(d.movableKey, true, d.movableDerived) ~= false)
+    handle.setInvisible(d.invisibleKey ~= nil and readKey(d.invisibleKey, false) == true)
+    handle.setMovable(d.movableKey == nil or readKey(d.movableKey, true) ~= false)
     if handle.setTransparency then
-      handle.setTransparency(readKey(d.transparencyKey, 0, d.transparencyDerived))
+      handle.setTransparency(d.transparencyKey and readKey(d.transparencyKey, 0) or 0)
     end
   end
 
@@ -224,17 +208,6 @@ function Floating.create(ctx)
     assert(type(definition) == "table", "Mini UI definition required")
     local d = table.clone(definition)
     local id = assert(d.id or d.prefix, "Mini UI id required")
-    local base = tostring(id):gsub("[^%w_]", "")
-    base = base ~= "" and base or "Mini"
-    if type(d.invisibleKey) ~= "string" or d.invisibleKey == "" then
-      d.invisibleKey, d.invisibleDerived = base .. "MiniInvisible", true
-    end
-    if type(d.movableKey) ~= "string" or d.movableKey == "" then
-      d.movableKey, d.movableDerived = base .. "MiniMovable", true
-    end
-    if type(d.transparencyKey) ~= "string" or d.transparencyKey == "" then
-      d.transparencyKey, d.transparencyDerived = base .. "MiniTransparency", true
-    end
     assert(not entries[id], "Duplicate Mini UI: " .. id)
     local function color(value)
       return type(value) == "string" and Theme.COLORS[value] or value
@@ -273,10 +246,10 @@ function Floating.create(ctx)
       draggable = false,
       lockKey = d.lockKey or d.scaleKey and d.scaleKey .. "Locked",
       locked = d.locked,
-      movableKey = not d.movableDerived and d.movableKey or nil,
-      movable = readKey(d.movableKey, true, d.movableDerived) ~= false,
-      invisibleKey = not d.invisibleDerived and d.invisibleKey or nil,
-      allowOffscreen = allowOffscreen,
+      movableKey = d.movableKey,
+      movable = d.movableKey == nil or readKey(d.movableKey, true) ~= false,
+      invisibleKey = d.invisibleKey,
+      allowOffscreen = false,
       size = d.size,
       shape = d.shape,
       visible = false,
@@ -349,7 +322,6 @@ function Floating.create(ctx)
         return ctx.responsiveScale.Scale
       end,
       viewport = ctx.viewport,
-      allowOffscreen = allowOffscreen,
       canDrag = function(input)
         return handle.isMovable()
           and not handle.isLocked()
@@ -379,11 +351,8 @@ function Floating.create(ctx)
         defaultX = 14 + ((index - 1) % 2) * gap
         defaultY = (view.Y - rows * gap) / 2 + math.floor((index - 1) / 2) * gap
       end
-      local targetX, targetY = x or defaultX, y or defaultY
-      if not allowOffscreen() then
-        targetX = math.clamp(targetX, 0, math.max(0, view.X - width))
-        targetY = math.clamp(targetY, 0, math.max(0, view.Y - height))
-      end
+      local targetX = math.clamp(x or defaultX, 0, math.max(0, view.X - width))
+      local targetY = math.clamp(y or defaultY, 0, math.max(0, view.Y - height))
       local target = UDim2.fromOffset(targetX, targetY)
       handle.setPosition(target, offscreen)
     end
@@ -430,9 +399,8 @@ function Floating.create(ctx)
       entry.handle.setVisible(false)
     end
   end
-  -- Global hub fade owns the minis: gate every automatic re-show
-  -- without touching their shown state or position, so the one
-  -- global fade is the only animation that runs.
+  -- Gate every automatic re-show without touching shown state or
+  -- position while the window presents/closes.
   function controller.suspend()
     suspended = true
   end

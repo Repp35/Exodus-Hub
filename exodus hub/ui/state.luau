@@ -291,7 +291,7 @@ function State.create(api, defaults)
       -- core config.observe(key, fn) calls fn(changes) with a
       -- { [key] = value } table, not the bare value. Treating the
       -- table as the value poisoned every changes[key] reader
-      -- (MenuTransparency, AllowOffscreenUI, ...) downstream.
+      -- downstream.
       local ok, disconnect = pcall(config.observe, key, function(changes)
         local value = type(changes) == "table" and changes[key] or changes
         if value == nil then

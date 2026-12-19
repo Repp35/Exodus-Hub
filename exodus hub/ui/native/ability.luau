@@ -9,7 +9,6 @@
 -- ability.editButton(scope, button) -> { setState(active), destroy() }
 -- ability.reveal(ability)
 
-local Motion = import("ui/motion")
 local Theme = import("ui/theme")
 local Ability = {}
 local function create(scope, ability, options)
@@ -98,7 +97,7 @@ local function create(scope, ability, options)
   state.Position = UDim2.fromScale(0.5, 0.5)
   state.Size = UDim2.fromScale(0.8, 0.5)
   state.TextScaled = true
-  state.TextColor3 = Theme.COLORS.text
+  state.TextColor3 = Color3.new(1, 1, 1)
   state.Text = "OFF"
   state.ZIndex, state.Visible = button.ZIndex + 5, true
   local animations = options.animations
@@ -135,22 +134,8 @@ local function create(scope, ability, options)
   end
   local requestedMobile = false
   local allowed = options.miniAllowed
-  local motion = Motion.create(scope)
-  local visibilityRevision = 0
   local function refreshVisibility()
-    local shown = requestedMobile and (not allowed or not allowed.read or allowed.read() ~= false)
-    visibilityRevision += 1
-    local revision = visibilityRevision
-    if shown then
-      clone.Visible = true
-      motion.fade(clone, "feedback", 0)
-    elseif clone.Visible then
-      motion.fade(clone, "feedback", 1, function()
-        if visibilityRevision == revision and clone.Parent then
-          clone.Visible = false
-        end
-      end)
-    end
+    clone.Visible = requestedMobile and (not allowed or not allowed.read or allowed.read() ~= false)
   end
   if allowed and allowed.observe then
     scope.add(allowed.observe(refreshVisibility))
@@ -178,12 +163,12 @@ local function create(scope, ability, options)
     requestedMobile = mobile == true
     refreshVisibility()
     state.Text = active and "ON" or "OFF"
-    state.TextColor3 = Theme.COLORS.text
+    state.TextColor3 = Color3.new(1, 1, 1)
     image.Image, image.Visible = "", false
     local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
-    motion.play(button, "feedback", { ImageColor3 = button.ImageColor3:Lerp(color, 0.65) })
+    button.ImageColor3 = button.ImageColor3:Lerp(color, 0.65)
     if button.BackgroundTransparency < 1 then
-      motion.play(button, "feedback", { BackgroundColor3 = button.BackgroundColor3:Lerp(color, 0.65) })
+      button.BackgroundColor3 = button.BackgroundColor3:Lerp(color, 0.65)
     end
   end
   function handle.destroy()
@@ -218,16 +203,16 @@ function Ability.createStateIndicator(scope, button)
   label.AnchorPoint = Vector2.new(0.5, 0.5)
   Theme.applyFont(label, "strong")
   label.TextScaled = true
+  label.TextStrokeTransparency = 0.2
   label.Active = false
   label.ZIndex = button.ZIndex + 5
   label.Parent = button
   scope.add(label)
-  local motion = Motion.create(scope)
   local handle = {}
   function handle.setState(active)
     if scope.alive then
       label.Text = active and "ON" or "OFF"
-      motion.play(label, "feedback", { TextColor3 = active and Color3.fromRGB(60, 230, 115) or Color3.fromRGB(255, 100, 100) })
+      label.TextColor3 = active and Color3.fromRGB(60, 230, 115) or Color3.fromRGB(255, 100, 100)
     end
   end
   function handle.destroy()
@@ -263,13 +248,13 @@ function Ability.editButton(scope, button)
     Theme.applyFont(caption, "strong")
     caption.TextScaled = true
     caption.TextWrapped = true
+    caption.TextStrokeTransparency = 0.45
     caption.Active = false
     caption.ZIndex = button.ZIndex + 2
     caption.Parent = button
     scope.add(caption)
   end
   local oldText, oldTextColor, oldVisible = caption.Text, caption.TextColor3, caption.Visible
-  local motion = Motion.create(scope)
   local destroyed = false
   local handle = {}
   function handle.setState(active)
@@ -277,12 +262,12 @@ function Ability.editButton(scope, button)
       return
     end
     local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
-    motion.play(button, "feedback", { BackgroundColor3 = color, BackgroundTransparency = math.min(wasTransparency, 0.3) })
+    button.BackgroundColor3, button.BackgroundTransparency = color, math.min(wasTransparency, 0.3)
     if imageButton then
-      motion.play(imageButton, "feedback", { ImageColor3 = color })
+      imageButton.ImageColor3 = color
     end
     caption.Text = active and "DYNAMIC\nON" or "DYNAMIC\nOFF"
-    caption.TextColor3 = Theme.COLORS.text
+    caption.TextColor3 = Color3.new(1, 1, 1)
     caption.Visible = true
   end
   scope.add(function()

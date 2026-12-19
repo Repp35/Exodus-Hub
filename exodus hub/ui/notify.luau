@@ -1,6 +1,8 @@
--- [[ ui/notify: ONE notification system. Corner and toast are the same
--- card; only the anchor, stacking and tint differ. State lives in Lua
--- tables, never in instance attributes. ]]
+-- [[ ui/notify: original corner card + toast/persistent surface.
+-- Corner: solid card, progress tint line, newest first, same id
+-- recreates. Toast: severity-colored bubble (transparency 0.12,
+-- radius 10, no accent line), oldest first, same id updates in
+-- place. State lives in Lua tables, never in instance attributes. ]]
 --!optimize 2
 --
 -- notify.create({ scope, api, state, desktop = fn() -> boolean,
@@ -28,9 +30,10 @@
 --   persistent(message, id?, kind?, duration?)     -- toast channel, by id
 --   clear(id) dismiss(id) clearManual() exitAll(onComplete?) destroy()
 -- }
--- Policy: critical/lifecycle always show; corner needs CornerNotifications;
--- toast needs Desktop/MobileNotifications, shortcut toasts also need
--- DesktopShortcutNotifications.
+-- Policy (opt-in): critical/lifecycle always show; every other
+-- channel needs its config key == true (corner: CornerNotifications;
+-- toast: Desktop/MobileNotifications, system only, shortcut toasts
+-- also DesktopShortcutNotifications on desktop).
 
 local Theme = import("ui/theme")
 local Motion = import("ui/motion")
@@ -105,19 +108,17 @@ function Notify.shouldShow(config, desktop, event)
   if event.category == "critical" or event.category == "lifecycle" then
     return true
   end
-  -- Notification keys default on: a snapshot that simply lacks the
-  -- key (adapter without defaults) must not silence everything.
-  -- Only an explicit false turns a channel off.
   if event.channel == "corner" then
-    return config.CornerNotifications ~= false
+    return config.CornerNotifications == true
   end
-  if config[desktop and "DesktopNotifications" or "MobileNotifications"] == false then
+  local enabled = config[desktop and "DesktopNotifications" or "MobileNotifications"] == true
+  if not enabled then
     return false
   end
-  if event.category == "shortcut" then
-    return desktop and config.DesktopShortcutNotifications ~= false
+  if event.category == "system" then
+    return true
   end
-  return true
+  return desktop and event.category == "shortcut" and config.DesktopShortcutNotifications == true
 end
 
 local function inst(class, properties, parent)
@@ -144,12 +145,28 @@ local function corner(root, radius)
   return inst("UICorner", { CornerRadius = UDim.new(0, radius) }, root)
 end
 
--- Notifications are transparent glass, as they always were: the
--- theme surface at GLASS.outside, game showing through, text
--- legible. Severity NEVER paints the background (owner): status
--- color lives only in the accent line and the title/text.
-local STANDARD = Theme.opaqueSurface(C.surface)
-local STATUS_TINTS = { info = C.border, success = C.green, warning = C.warning, critical = C.redDark }
+-- Original toast severity palette (ui-audit/appearance): the bubble
+-- background IS the severity color at 0.12 transparency.
+local function toastPalette(kind)
+  if kind == "critical" then
+    return Color3.fromRGB(153, 27, 27)
+  end
+  if kind == "success" then
+    return Color3.fromRGB(20, 92, 58)
+  end
+  if kind == "warning" then
+    return Color3.fromRGB(100, 67, 18)
+  end
+  return Color3.fromRGB(45, 55, 130)
+end
+-- Original corner progress tint: explicit color wins, then
+-- warning/success, accent otherwise.
+local function cornerTint(opts)
+  if typeof(opts.color) == "Color3" then
+    return opts.color
+  end
+  return opts.kind == "warning" and C.red or opts.kind == "success" and C.green or C.accent
+end
 
 function Notify.create(options)
   local scope = assert(options.scope, "notify scope required")
@@ -174,11 +191,11 @@ function Notify.create(options)
       return nil
     end
     gui = inst("ScreenGui", {
-      Name = "ExodusNotifications",
+      Name = "ExodusPersistentNotifications",
       ResetOnSpawn = false,
       IgnoreGuiInset = true,
       DisplayOrder = Theme.DISPLAY_ORDER,
-      ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+      ZIndexBehavior = Enum.ZIndexBehavior.Global,
     }, parent)
     scope.add(gui)
     scope.add(State.mountLayer(scope, gui, parent, Theme.SCREEN_LAYERS.notifications))
@@ -220,22 +237,35 @@ function Notify.create(options)
     return UDim2.new(1, -14, 1, -offset)
   end
 
-  -- One preset for Size + Position + fade, always.
+  -- Original reflow. Corner stack: newest first from offset 14,
+  -- size on "control", position/fade on "panel". Toast stack:
+  -- oldest first from offset 24, size instant, position/fade on
+  -- "control" (0.32s) only when the target actually changes.
   local function reflow()
-    local offsets = { corner = 14, toast = 24 }
+    local offset = 14
     for _, id in ipairs(order) do
       local card = cards[id]
-      if card and not card.exiting then
+      if card and card.channel == "corner" and not card.exiting then
         local width, height = measure(card)
         card.width, card.height = width, height
-        -- Toast entrance is the original surface's: 0.32s cubic-out
-        -- rising from below the edge; corner keeps the panel preset.
-        motion.group(card.Root, card.channel == "toast" and "control" or "panel", {
-          Size = UDim2.fromOffset(width, height),
-          Position = targetPosition(card, offsets[card.channel]),
-          GroupTransparency = 0,
-        })
-        offsets[card.channel] += height + 8
+        motion.play(card.Root, "control", { Size = UDim2.fromOffset(width, height) })
+        motion.group(card.Root, "panel", { Position = targetPosition(card, offset), GroupTransparency = 0 })
+        offset += height + 8
+      end
+    end
+    offset = 24
+    for index = #order, 1, -1 do
+      local card = cards[order[index]]
+      if card and card.channel == "toast" and not card.exiting then
+        local width, height = measure(card)
+        card.width, card.height = width, height
+        card.Root.Size = UDim2.fromOffset(width, height)
+        local target = targetPosition(card, offset)
+        if card.targetPosition ~= target or card.Root.GroupTransparency > 0 then
+          card.targetPosition = target
+          motion.group(card.Root, "control", { Position = target, GroupTransparency = 0 })
+        end
+        offset += height + 8
       end
     end
   end
@@ -284,7 +314,10 @@ function Notify.create(options)
       return false
     end
     card.exiting = true
-    cards[id] = nil
+    card.targetPosition = nil
+    if card.channel ~= "toast" or fadeOnly then
+      cards[id] = nil
+    end
     local index = table.find(order, id)
     if index then
       table.remove(order, index)
@@ -299,8 +332,11 @@ function Notify.create(options)
     local preset = fadeOnly and "panel" or card.channel == "toast" and "control" or "panel"
     local done = false
     local function complete()
-      if not done then
+      if not done and card.exiting then
         done = true
+        if cards[id] == card then
+          cards[id] = nil
+        end
         card.scope.destroy()
       end
     end
@@ -312,39 +348,69 @@ function Notify.create(options)
     return true
   end
 
+  -- Original outline: inset frame, white stroke, hue gradient from
+  -- the card background. Corner animates the gradient rotation like
+  -- kit.stroke; the toast surface kept it static at 20 degrees.
+  local function outline(root, radius, background, animated)
+    local frame = inst("Frame", {
+      Name = "Outline",
+      Size = UDim2.new(1, -2, 1, -2),
+      Position = UDim2.fromOffset(1, 1),
+      BackgroundTransparency = 1,
+      Active = false,
+      ZIndex = 102,
+    }, root)
+    corner(frame, math.max(0, radius - 1))
+    local line = inst("UIStroke", {
+      Color = Color3.new(1, 1, 1),
+      Thickness = 1,
+      ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, frame)
+    local gradient = inst("UIGradient", { Color = Theme.borderGradient(background), Rotation = 20 }, line)
+    if animated then
+      motion.play(gradient, {
+        duration = 8,
+        style = Enum.EasingStyle.Sine,
+        direction = Enum.EasingDirection.InOut,
+        repeatCount = -1,
+        reverses = true,
+      }, { Rotation = 40 })
+    end
+    return gradient
+  end
+
   local function buildCard(channel, title, bodyText, plain, rich, opts)
     local parent = layer()
     if not parent then
       return nil
     end
     local owner = scope.child()
-    local tint = STATUS_TINTS[opts.kind] or STATUS_TINTS.info
-    -- Background is always the theme glass, any severity; an
-    -- explicit opts.color only recolors line/text, never the fill.
-    if typeof(opts.color) == "Color3" then
-      tint = opts.color
-    end
-    local background = STANDARD
+    local tint = cornerTint(opts)
+    local background = channel == "toast" and toastPalette(opts.kind) or C.card
+    local radius = channel == "toast" and 10 or 12
     local root = inst("CanvasGroup", {
       Name = "Notice",
       AnchorPoint = channel == "toast" and Vector2.new(0.5, 1) or Vector2.new(1, 1),
       BackgroundColor3 = background,
-      -- Owner transparency map: only the bubble (toast) is glass;
-      -- the corner card is solid.
-      BackgroundTransparency = channel == "toast" and Theme.GLASS.outside or 0,
+      BackgroundTransparency = channel == "toast" and 0.12 or 0,
       GroupTransparency = 1,
       ClipsDescendants = true,
       ZIndex = 110,
     }, parent)
     owner.add(root)
-    corner(root, 12)
-    inst("UIStroke", {
-      Color = Theme.outline(background),
-      Thickness = 1,
-      Transparency = 0.25,
-      ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-    }, root)
-    local card = { Root = root, scope = owner, channel = channel, plain = plain, manual = false, exiting = false, width = 0, height = 0 }
+    corner(root, radius)
+    local card = {
+      Root = root,
+      scope = owner,
+      channel = channel,
+      plain = plain,
+      manual = false,
+      exiting = false,
+      width = 0,
+      height = 0,
+      kind = opts.kind,
+      gradient = outline(root, radius, background, channel == "corner"),
+    }
     if channel == "corner" then
       inst("TextLabel", {
         Name = "Title",
@@ -352,7 +418,7 @@ function Notify.create(options)
         Size = UDim2.new(1, -48, 0, 20),
         BackgroundTransparency = 1,
         Text = tostring(title or ""),
-        TextColor3 = opts.kind and opts.kind ~= "info" and tint or C.text,
+        TextColor3 = Color3.new(1, 1, 1),
         Font = Theme.FONT.strong,
         TextSize = 13,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -390,6 +456,7 @@ function Notify.create(options)
         ZIndex = 111,
       }, root)
       card.line = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = tint, ZIndex = 112 }, track)
+      card.track = track
       corner(track, 2)
       corner(card.line, 2)
       card.close = inst("TextButton", {
@@ -397,8 +464,7 @@ function Notify.create(options)
         Size = UDim2.fromOffset(26, 26),
         BackgroundTransparency = 1,
         Text = "×",
-        TextColor3 = C.text,
-        TextTransparency = Theme.SUBTEXT_TRANSPARENCY,
+        TextColor3 = C.subtext,
         TextSize = 20,
         ZIndex = 113,
       }, root)
@@ -416,6 +482,7 @@ function Notify.create(options)
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollBarThickness = 0,
+        ScrollBarImageColor3 = Color3.new(1, 1, 1),
         ScrollingDirection = Enum.ScrollingDirection.Y,
         Active = true,
         ClipsDescendants = true,
@@ -427,7 +494,7 @@ function Notify.create(options)
         BackgroundTransparency = 1,
         Text = bodyText,
         RichText = rich,
-        TextColor3 = C.text,
+        TextColor3 = Color3.new(1, 1, 1),
         Font = Theme.FONT.medium,
         TextSize = 11,
         TextWrapped = true,
@@ -435,20 +502,31 @@ function Notify.create(options)
         TextYAlignment = Enum.TextYAlignment.Center,
         ZIndex = 112,
       }, body)
-      if opts.kind and opts.kind ~= "info" then
-        card.line = inst("Frame", {
-          Name = "AccentLine",
-          AnchorPoint = Vector2.new(0.5, 1),
-          Position = UDim2.new(0.5, 0, 1, -3),
-          Size = UDim2.new(1, -24, 0, 2),
-          BackgroundColor3 = tint,
-          Active = false,
-          ZIndex = 112,
-        }, root)
-        corner(card.line, 2)
-      end
     end
     return card
+  end
+
+  -- Same-id toast update / revival, original surface behavior:
+  -- message, kind, size and expiry refresh on the live card.
+  local function updateToast(card, text, plain, rich, textSize, opts)
+    card.exiting = false
+    card.plain = plain
+    card.textSize = textSize
+    card.kind = opts.kind or card.kind
+    card.bodyLabel.Text = text
+    card.bodyLabel.RichText = rich
+    local background = toastPalette(card.kind)
+    card.Root.BackgroundColor3 = background
+    card.Root.BackgroundTransparency = 0.12
+    card.gradient.Color = Theme.borderGradient(background)
+    card.duration = durationOf(opts.duration, 2.5)
+    card.manual = card.duration == false
+    if not table.find(order, card.id) then
+      table.insert(order, card.id)
+    end
+    armTimer(card)
+    reflow()
+    return card.handle
   end
 
   local function show(title, body, opts)
@@ -472,23 +550,8 @@ function Notify.create(options)
     local id = opts.id or (channel .. ":" .. sequence)
     local text, plain, rich, textSize = render(opts.segments or body)
     local existing = cards[id]
-    if existing and existing.channel == channel and not existing.exiting then
-      existing.plain = plain
-      existing.textSize = textSize
-      existing.bodyLabel.Text = text
-      existing.bodyLabel.RichText = rich
-      local titleLabel = existing.Root:FindFirstChild("Title")
-      if titleLabel and title ~= nil then
-        titleLabel.Text = tostring(title)
-      end
-      existing.duration = durationOf(opts.duration, channel == "corner" and 5 or 2.5)
-      existing.manual = existing.duration == false
-      if existing.close then
-        existing.close.Visible = existing.duration ~= false
-      end
-      armTimer(existing)
-      reflow()
-      return existing.handle
+    if existing and existing.channel == "toast" and channel == "toast" then
+      return updateToast(existing, text, plain, rich, textSize, opts)
     end
     dismiss(id)
     if channel == "corner" then
@@ -550,8 +613,19 @@ function Notify.create(options)
         card.textSize = nextSize
         card.bodyLabel.Text = nextText
         card.bodyLabel.RichText = nextRich
-        if nextKind and card.line then
-          card.line.BackgroundColor3 = STATUS_TINTS[nextKind] or STATUS_TINTS.info
+        if nextKind then
+          card.kind = nextKind
+          if card.channel == "toast" then
+            local background = toastPalette(nextKind)
+            card.Root.BackgroundColor3 = background
+            card.gradient.Color = Theme.borderGradient(background)
+          elseif card.line then
+            local tint = cornerTint({ kind = nextKind })
+            card.line.BackgroundColor3 = tint
+            if card.track then
+              card.track.BackgroundColor3 = tint
+            end
+          end
         end
         reflow()
         return true
@@ -638,6 +712,9 @@ function Notify.create(options)
       end
     end,
     layer = layer,
+    root = function()
+      return gui
+    end,
     destroy = function()
       scope.destroy()
     end,

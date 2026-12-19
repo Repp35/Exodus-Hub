@@ -33,6 +33,10 @@ function Display.install(context)
     local joined = type(definition.with) == "table" and #definition.with > 0
     local handle = control(parent, definition, joined and 44 or 24)
     handle.Root.BackgroundTransparency = 1
+    local outline = handle.Root:FindFirstChildOfClass("UIStroke")
+    if outline then
+      outline:Destroy()
+    end
     local label = kit.typography(handle.Root, Locale.translate(definition.title or definition.text), "body", {
       Size = UDim2.new(1, joined and -(kit.withWidth(definition) + 8) or 0, 1, 0),
     })
@@ -55,22 +59,17 @@ function Display.install(context)
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
     })
-    local lastWidth, lastText, laidOut = nil, nil, false
+    local lastWidth, lastText, lastFont, lastTextSize
     local function resize()
       local width = math.max(40, handle.Root.AbsoluteSize.X / scaleOf(handle.Root) - 24)
-      if width == lastWidth and value.Text == lastText then
+      if width == lastWidth and value.Text == lastText and value.Font == lastFont and value.TextSize == lastTextSize then
         return
       end
-      lastWidth, lastText = width, value.Text
+      lastWidth, lastText, lastFont, lastTextSize = width, value.Text, value.Font, value.TextSize
       local bounds = TextService:GetTextSize(value.Text:gsub("<[^>]->", ""), value.TextSize, value.Font, Vector2.new(width, 100000))
       local height = math.max(20, math.ceil(bounds.Y))
       value.Size = UDim2.new(1, -24, 0, height)
-      if laidOut then
-        handle.motion.play(handle.Root, "feedback", { Size = UDim2.new(1, -8, 0, height + 20) })
-      else
-        laidOut = true
-        handle.Root.Size = UDim2.new(1, -8, 0, height + 20)
-      end
+      handle.Root.Size = UDim2.new(1, -8, 0, height + 20)
     end
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
@@ -110,22 +109,13 @@ function Display.install(context)
       TextWrapped = true,
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
-      TextColor3 = C.text,
-      TextTransparency = Theme.SUBTEXT_TRANSPARENCY,
     })
-    local laidOut = false
     local function resize()
       local width = math.max(40, handle.Root.AbsoluteSize.X / scaleOf(handle.Root) - 28)
       local bounds = TextService:GetTextSize(body.Text, body.TextSize, body.Font, Vector2.new(width, 100000))
       local height = math.max(16, math.ceil(bounds.Y))
       body.Size = UDim2.new(1, -28, 0, height)
-      local target = UDim2.new(1, -8, 0, (definition.title and 28 or 10) + height + 10)
-      if laidOut then
-        handle.motion.play(handle.Root, "feedback", { Size = target })
-      else
-        laidOut = true
-        handle.Root.Size = target
-      end
+      handle.Root.Size = UDim2.new(1, -8, 0, (definition.title and 28 or 10) + height + 10)
     end
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
@@ -163,8 +153,7 @@ function Display.install(context)
     handle.Root.ClipsDescendants = true
     local fill = inst("Frame", {
       Name = "Fill",
-      BackgroundColor3 = definition.color or C.toggleOn,
-      BackgroundTransparency = definition.color and 0 or Theme.GLASS.on,
+      BackgroundColor3 = definition.color or C.accent,
       Size = UDim2.fromScale(0, 1),
       ZIndex = 8,
     }, handle.Root)
@@ -201,25 +190,16 @@ function Display.install(context)
       TextWrapped = true,
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
-      TextColor3 = C.text,
-      TextTransparency = Theme.SUBTEXT_TRANSPARENCY,
+      TextColor3 = C.subtext,
     })
-    local laidOut = false
     local function resize()
       local width = math.max(40, handle.Root.AbsoluteSize.X / scaleOf(handle.Root) - 28)
       local top = heading.Text ~= "" and 34 or 12
       heading.Visible = heading.Text ~= ""
       local bounds = TextService:GetTextSize(body.Text, body.TextSize, body.Font, Vector2.new(width, 100000))
       local height = math.max(18, math.ceil(bounds.Y))
-      body.Size = UDim2.new(1, -28, 0, height)
-      if laidOut then
-        handle.motion.play(body, "feedback", { Position = UDim2.fromOffset(14, top) })
-        handle.motion.play(handle.Root, "feedback", { Size = UDim2.new(1, -8, 0, top + height + 12) })
-      else
-        laidOut = true
-        body.Position = UDim2.fromOffset(14, top)
-        handle.Root.Size = UDim2.new(1, -8, 0, top + height + 12)
-      end
+      body.Position, body.Size = UDim2.fromOffset(14, top), UDim2.new(1, -28, 0, height)
+      handle.Root.Size = UDim2.new(1, -8, 0, top + height + 12)
     end
     function handle.setText(value)
       body.Text = tostring(value)
@@ -237,9 +217,9 @@ function Display.install(context)
   function components.alert(parent, definition)
     definition = definition or {}
     local handle = components.paragraph(parent, definition)
-    local tone = ({ info = C.border, success = C.green, warning = C.warning, error = C.red })[definition.severity or "info"] or C.border
+    local tone = ({ info = C.accent, success = C.green, warning = C.warning, error = C.red })[definition.severity or "info"] or C.accent
     local stripe = inst("Frame", { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(4, 10), BackgroundColor3 = tone, ZIndex = 8 }, handle.Root)
-    kit.corner(stripe, 2, true)
+    kit.corner(stripe, 2)
     handle.Root:FindFirstChild("Title").TextColor3 = tone
     return handle
   end

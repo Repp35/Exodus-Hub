@@ -1,4 +1,4 @@
--- [[ ui/modal: animated modal with stacking, blur and footer actions ]]
+-- [[ ui/modal: original instant modal with stacking, blur and footer actions ]]
 --!optimize 2
 --
 -- modal.open(kit, definition, renderBody?) -> handle { scope, close,
@@ -8,8 +8,9 @@
 -- drafted unless component.live), actions ({id, label, primary?, width?},
 -- 1-3), onAction(id, close, handle), onConfirm(values, handle),
 -- onClose(confirmed), blur, blurSize, overlayTransparency, dismissOnOutside.
--- Enter: backdrop fades in, panel rises + fades (one preset). Exit mirrors
--- it; the scope is destroyed and onClose fires only after the exit ends.
+-- Instant, as the original: black backdrop (0.35), card panel at
+-- 0.02 transparency, primary action accent, accent scrollbar.
+-- Close destroys the scope and fires onClose immediately.
 -- Returning false from onAction/onConfirm keeps the modal open.
 
 local Theme = import("ui/theme")
@@ -110,22 +111,8 @@ function Modal.open(kit, definition, renderBody)
     return nil
   end
   local depth = previous and (previous.depth or 0) + 1 or 0
-  local motion
-  local motionOk, motionError = pcall(function()
-    motion = kit.createMotion(owner)
-  end)
-  if not motionOk then
-    pcall(owner.destroy)
-    if previous and previous.scope.alive then
-      kit.suspended = true
-      kit.resumeMotions()
-    else
-      kit.resume()
-    end
-    error(motionError, 0)
-  end
   local closed, presented, busy = false, false, false
-  local backdrop, panel, panelScale, blurEffect, blurModifier
+  local backdrop, panel, panelScale
   local overlay = definition.overlayTransparency or 0.35
   local handle = { scope = owner, kit = kit, controls = {} }
 
@@ -160,43 +147,7 @@ function Modal.open(kit, definition, renderBody)
       return
     end
     closed = true
-    if not presented or not panel then
-      finishClose(confirmed)
-      return
-    end
-    -- Safety completion first: if any exit tween throws or never
-    -- completes (paused motion, destroyed panel), the modal still
-    -- finishes and resumes instead of blocking every toggle.
-    local done = false
-    local function complete()
-      if not done then
-        done = true
-        finishClose(confirmed)
-      end
-    end
-    pcall(owner.delay, 0.6, complete)
-    -- Exit mirrors enter: same preset for backdrop, panel fade and
-    -- scale, all together.
-    local animated = pcall(function()
-      if backdrop then
-        motion.play(backdrop, "control", { BackgroundTransparency = 1 })
-      end
-      if blurEffect then
-        motion.play(blurEffect, "control", { Size = 0 })
-      end
-      if blurModifier then
-        pcall(function()
-          motion.play(blurModifier, "control", { Transparency = 1 })
-        end)
-      end
-      if panelScale then
-        motion.play(panelScale, "control", { Scale = panelScale.Scale * 0.96 })
-      end
-      motion.group(panel, "control", { GroupTransparency = 1, Position = panel.Position + UDim2.fromOffset(0, 10) }, complete)
-    end)
-    if not animated then
-      complete()
-    end
+    finishClose(confirmed)
   end
   handle.close = closeModal
   kit.modal = { scope = owner, close = closeModal, root = nil, depth = depth, presented = false }
@@ -228,8 +179,8 @@ function Modal.open(kit, definition, renderBody)
     backdrop = inst("TextButton", {
       Name = "ModalBlocker",
       Size = UDim2.fromScale(1, 1),
-      BackgroundColor3 = C.bg,
-      BackgroundTransparency = 1,
+      BackgroundColor3 = Color3.new(0, 0, 0),
+      BackgroundTransparency = overlay,
       Text = "",
       Active = true,
       ZIndex = 1,
@@ -237,19 +188,15 @@ function Modal.open(kit, definition, renderBody)
     panel = inst("CanvasGroup", {
       Name = "Panel",
       AnchorPoint = Vector2.new(0.5, 0.5),
-      Position = UDim2.new(0.5, 0, 0.5, 10),
+      Position = UDim2.fromScale(0.5, 0.5),
       Size = UDim2.fromOffset(width, height),
-      -- Modal sits outside the menu: opaque card surface, no glass.
-      BackgroundColor3 = Theme.opaqueSurface(C.card),
-      BackgroundTransparency = 0,
-      GroupTransparency = 1,
+      BackgroundColor3 = C.card,
+      BackgroundTransparency = 0.02,
       ZIndex = 3,
     }, portal)
     handle.panel = panel
     kit.modal.root = panel
     panelScale = inst("UIScale", { Scale = math.min(1, math.max(0.1, (viewport.X - 24) / width), math.max(0.1, (viewport.Y - 24) / height)) }, panel)
-    local fitScale = panelScale.Scale
-    panelScale.Scale = fitScale * 0.96
     if definition.blur ~= false then
       -- Newer clients provide backdrop blur for 2D UI; keep a scene blur
       -- fallback for executors/clients that do not expose the modifier.
@@ -259,21 +206,20 @@ function Modal.open(kit, definition, renderBody)
         supported = pcall(function()
           modifier.Strength = Enum.UIBlurStrength.Heavy
           modifier.Color = Color3.new(1, 1, 1)
-          modifier.Transparency = 1
+          modifier.Transparency = 0
           modifier.Parent = backdrop
         end)
         if supported then
-          blurModifier = modifier
           owner.add(modifier)
         else
           modifier:Destroy()
         end
       end
       if not supported then
-        blurEffect = Instance.new("BlurEffect")
-        blurEffect.Name, blurEffect.Size = "ExodusModalBlur", 0
-        blurEffect.Parent = game:GetService("Lighting")
-        owner.add(blurEffect)
+        local blur = Instance.new("BlurEffect")
+        blur.Name, blur.Size = "ExodusModalBlur", definition.blurSize or 18
+        blur.Parent = game:GetService("Lighting")
+        owner.add(blur)
       end
     end
     owner.connect(backdrop.Activated, function()
@@ -282,6 +228,7 @@ function Modal.open(kit, definition, renderBody)
       end
     end)
     kit.corner(panel, Theme.RADIUS.panel)
+    kit.stroke(panel)
     kit.typography(panel, Locale.translate(definition.title or "Modal"), "page", {
       Name = "Title",
       Position = UDim2.fromOffset(18, 14),
@@ -296,8 +243,6 @@ function Modal.open(kit, definition, renderBody)
       Size = UDim2.fromOffset(32, 30),
       TextSize = 20,
       ZIndex = 6,
-      BackgroundColor3 = Theme.opaqueSurface(C.inputBg),
-      BackgroundTransparency = 0,
     })
     kit.icon(close, "close", { Size = UDim2.fromOffset(14, 14) })
     owner.connect(close.Activated, function()
@@ -307,7 +252,7 @@ function Modal.open(kit, definition, renderBody)
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
       ScrollBarThickness = Theme.SCROLLBAR,
-      ScrollBarImageColor3 = C.placeholder,
+      ScrollBarImageColor3 = C.accent,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       Name = "Content",
       Position = UDim2.fromOffset(18, 54),
@@ -375,8 +320,7 @@ function Modal.open(kit, definition, renderBody)
         Name = "Action_" .. tostring(action.id),
         Position = UDim2.new(0, x, 1, -52),
         Size = UDim2.fromOffset(size, 34),
-        BackgroundColor3 = Theme.opaqueSurface(action.primary and C.btnDark or C.inputBg),
-        BackgroundTransparency = 0,
+        BackgroundColor3 = action.primary and C.accent or C.inputBg,
         ZIndex = 6,
       })
       owner.connect(item.Activated, function()
@@ -425,10 +369,7 @@ function Modal.open(kit, definition, renderBody)
         )
         panel.Size = UDim2.fromOffset(width, height)
       end
-      fitScale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height))
-      if presented then
-        panelScale.Scale = fitScale
-      end
+      panelScale.Scale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height))
     end
     if contentLayout then
       owner.connect(contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"), resize)
@@ -442,18 +383,6 @@ function Modal.open(kit, definition, renderBody)
     if kit.modal and kit.modal.scope == owner then
       kit.modal.presented = true
     end
-    -- Enter animation (one preset for backdrop, panel and scale).
-    motion.play(backdrop, "control", { BackgroundTransparency = overlay })
-    if blurEffect then
-      motion.play(blurEffect, "control", { Size = definition.blurSize or 18 })
-    end
-    if blurModifier then
-      pcall(function()
-        motion.play(blurModifier, "control", { Transparency = 0 })
-      end)
-    end
-    motion.play(panelScale, "control", { Scale = fitScale })
-    motion.group(panel, "control", { GroupTransparency = 0, Position = UDim2.fromScale(0.5, 0.5) })
     return handle
   end, function(reason)
     return debug.traceback(tostring(reason), 2)
