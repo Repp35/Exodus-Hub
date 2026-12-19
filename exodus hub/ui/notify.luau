@@ -44,7 +44,7 @@ local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")
   text = text:gsub(">", "&gt;")
-  text = text:gsub("\"", "&quot;")
+  text = text:gsub('"', "&quot;")
   return text
 end
 
@@ -63,17 +63,17 @@ local function render(message)
       local attrs = {}
       if typeof(part.color) == "Color3" then
         local color = part.color
-        attrs[#attrs + 1] = string.format("color=\"rgb(%d,%d,%d)\"", math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
+        attrs[#attrs + 1] = string.format('color="rgb(%d,%d,%d)"', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
       end
       local size = tonumber(part.size)
       if size and size == size then
         size = math.clamp(math.round(size), 8, 24)
         largest = math.max(largest or 0, size)
-        attrs[#attrs + 1] = string.format("size=\"%d\"", size)
+        attrs[#attrs + 1] = string.format('size="%d"', size)
       end
       local transparency = tonumber(part.transparency)
       if transparency and transparency == transparency then
-        attrs[#attrs + 1] = string.format("transparency=\"%.2f\"", math.clamp(transparency, 0, 1))
+        attrs[#attrs + 1] = string.format('transparency="%.2f"', math.clamp(transparency, 0, 1))
       end
       if #attrs > 0 then
         text = "<font " .. table.concat(attrs, " ") .. ">" .. text .. "</font>"
@@ -199,8 +199,15 @@ function Notify.create(options)
       local bounds = TextService:GetTextSize(card.plain, textSize, Enum.Font.GothamMedium, Vector2.new(math.max(1, maxWidth - 20), 100000))
       local width = math.min(maxWidth, math.max(math.min(80, maxWidth), math.ceil(bounds.X) + 22))
       bounds = TextService:GetTextSize(card.plain, textSize, Enum.Font.GothamMedium, Vector2.new(math.max(1, width - 20), 100000))
-      local height = math.min(math.max(26, view.Y - 48), math.max(26, math.ceil(bounds.Y) + 14))
-      return width, height
+      local height = math.max(26, math.ceil(bounds.Y) + 14)
+      -- Rich segments wrap differently from the plain text at one size;
+      -- the laid-out label is the truth, never let the bubble cut it.
+      local label = card.bodyLabel
+      if label and label.TextBounds.Y > 0 then
+        height = math.max(height, math.ceil(label.TextBounds.Y) + 14)
+        width = math.min(maxWidth, math.max(width, math.ceil(label.TextBounds.X) + 22))
+      end
+      return width, math.min(math.max(26, view.Y - 48), height)
     end
     local width = math.max(1, math.min(286, view.X - 28))
     local bounds = TextService:GetTextSize(card.plain, math.max(12, card.textSize or 12), Theme.FONT.body, Vector2.new(math.max(1, width - 30), 10000))
@@ -520,6 +527,15 @@ function Notify.create(options)
     }
     armTimer(card)
     reflow()
+    if channel == "toast" and card.bodyLabel then
+      -- First layout may land after measure(); grow once if the real
+      -- text needs more room than the bubble got.
+      card.scope.connect(card.bodyLabel:GetPropertyChangedSignal("TextBounds"), function()
+        if cards[id] == card and not card.exiting and math.ceil(card.bodyLabel.TextBounds.Y) + 14 > (card.height or 0) + 1 then
+          reflow()
+        end
+      end)
+    end
     return card.handle
   end
 

@@ -160,7 +160,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
-    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
+    assert(page.transition == nil or page.transition == "top", 'UI page transition must be "top": ' .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
@@ -380,6 +380,14 @@ function Pages.create(kit, parent, definitions, context)
         local record = { root = blockRoot, heading = heading, columns = columns, columnCount = columnCount, occupied = {}, single = columnCount == 1 }
         blocks[#blocks + 1] = record
         local function layoutBlock(animate)
+          -- Setting column/block sizes fires AbsoluteSizeChanged, which
+          -- calls back here; without a guard a size feedback loop (e.g.
+          -- hierarchy guides) recurses until the engine errors.
+          if record.layouting then
+            record.layoutAgain = animate or record.layoutAgain
+            return
+          end
+          record.layouting = true
           local occupiedCount, occupiedColumn = 0, nil
           for column = 1, columnCount do
             if record.occupied[column] then
@@ -433,6 +441,12 @@ function Pages.create(kit, parent, definitions, context)
             end
           end
           blockRoot.Size = UDim2.new(1, 0, 0, top + math.ceil(contentHeight))
+          record.layouting = false
+          if record.layoutAgain ~= nil then
+            local again = record.layoutAgain
+            record.layoutAgain = nil
+            layoutBlock(again)
+          end
         end
         record.layout = layoutBlock
         for column = 1, columnCount do
@@ -563,6 +577,9 @@ function Pages.create(kit, parent, definitions, context)
                     -- branch into this card; a last child's vertical
                     -- stops at its branch.
                     entry.guides = {}
+                    -- Guides hang off the card with negative offsets:
+                    -- the row is a UIListLayout, so a guide parented to
+                    -- it becomes a list item and stretches the row.
                     local function guide(size, position)
                       local line = inst("Frame", {
                         Name = "HierarchyGuide",
@@ -575,18 +592,19 @@ function Pages.create(kit, parent, definitions, context)
                         Selectable = false,
                         Visible = false,
                         ZIndex = 5,
-                      }, row)
+                      }, handle.Root)
                       entry.guides[#entry.guides + 1] = line
                       return line
                     end
+                    local rowHeight = handle.Root.Size.Y.Offset + bleed * 2
                     for level = 1, hierarchy.indent do
-                      local x = (level - 1) * T.HIERARCHY_INDENT + 8
+                      local x = (level - 1) * T.HIERARCHY_INDENT + 8 - indent
                       local last = hierarchy.guides and hierarchy.guides[level]
-                      guide(UDim2.fromOffset(1, 0), UDim2.fromOffset(x, 0)).Size = last and UDim2.new(0, 1, 0.5, 0) or UDim2.new(0, 1, 1, 0)
+                      guide(UDim2.fromOffset(1, last and rowHeight / 2 or rowHeight), UDim2.fromOffset(x, -bleed))
                     end
                     guide(
                       UDim2.fromOffset(indent - ((hierarchy.indent - 1) * T.HIERARCHY_INDENT + 8), 1),
-                      UDim2.new(0, (hierarchy.indent - 1) * T.HIERARCHY_INDENT + 8, 0.5, 0)
+                      UDim2.fromOffset((hierarchy.indent - 1) * T.HIERARCHY_INDENT + 8 - indent, rowHeight / 2 - bleed)
                     )
                   end
                 end
