@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if git diff --quiet -- 'exodus hub'; then
+          if git diff --quiet -- 'exodus hub' loader.luau; then
             exit 0
           fi
           git fetch --no-tags origin main
@@ -89,6 +89,6 @@ jobs:
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- 'exodus hub'
+          git add -- 'exodus hub' loader.luau
           git commit -m 'Regenerate validated runtime bundle'
           git push origin HEAD:main
