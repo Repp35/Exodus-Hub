@@ -118,7 +118,7 @@ def blank_lines(lines):
         return lines
     before = set()
     for index, line in enumerate(lines):
-        if index and SECTION.match(line) and not lines[index - 1].rstrip().endswith("{"):
+        if index and SECTION.match(line) and not lines[index - 1].rstrip().endswith(("{", "(", "=", ",", "then", "else", "do")) and not re.search(r"\bfunction\b[^)]*\)$", lines[index - 1].rstrip()):
             before.add(index)
     returns = [i for i, line in enumerate(lines) if re.match(r"^return\b", line)]
     if returns and returns[-1] and not SECTION.match(lines[returns[-1] - 1]):
@@ -246,31 +246,13 @@ def _config_parts(block):
             if depth <= 0:
                 break
         fields.append(block[start:index])
-    types = []
-    for field in fields:
-        match = re.match(r"^\s*[\w\[\]\"']+\s*=\s*(.*)$", field[0])
-        types.append(_value_type(match.group(1)) if match else "value")
-    if len(set(types)) < 2:
-        return block
-    order = []
-    for kind in types:
-        if kind not in order:
-            order.append(kind)
     out = [block[0]]
-    for kind in order:
-        out.append("  -- " + kind)
-        for field, field_type in zip(fields, types):
-            if field_type == kind:
-                out.extend(field)
+    for field in fields:
+        out.extend(field)
     out.append(block[-1])
     return out
 def organize(lines):
     lines = [line for line in lines if line.strip()]
-    lines = [
-        line
-        for index, line in enumerate(lines)
-        if not (index and SECTION.match(line) and line[0].isspace() and lines[index - 1].rstrip().endswith(("=", ",", "(", "{")))
-    ]
     found = _config_block(lines)
     if found:
         start, end = found

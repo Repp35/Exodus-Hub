@@ -9,23 +9,20 @@ local roots = {}
 
 -- config
 local config = {
-  -- string
-  REPOSITORY = "Repp35/Exodus-Hub",
-  BRANCH = "main",
-  PROJECT_PATH = "exodus%20hub/",
-  INDEX_PATH = "dist/index.json",
-  BUNDLE_PATH = "dist/runtime.json",
-  ENTRY_POINT = "loader.luau",
-
-  -- number
-  PLAYER_TIMEOUT = 10,
-  REQUEST_TIMEOUT = 5,
-  MAX_START_RETRIES = 2,
-  POLL_SECONDS = 10,
-  BLOCKER_SECONDS = 1,
+  repository = "Repp35/Exodus-Hub",
+  branch = "main",
+  projectPath = "exodus%20hub/",
+  entryPoint = "loader.luau",
+  indexPath = "dist/index.json",
+  bundlePath = "dist/runtime.json",
+  playerTimeout = 10,
+  requestTimeout = 5,
+  maxStartRetries = 2,
+  pollSeconds = 10,
+  blockerSeconds = 1,
 }
 
--- code
+-- roots
 if type(chunkEnv) == "table" and type(chunkEnv.getgenv) == "function" then
   local ok, root = pcall(chunkEnv.getgenv)
   if ok and type(root) == "table" then
@@ -35,7 +32,7 @@ end
 roots[#roots + 1] = chunkEnv
 roots[#roots + 1] = _G
 
--- helpers
+-- environment
 local function envGet(name)
   for _, root in ipairs(roots) do
     if type(root) == "table" then
@@ -70,6 +67,8 @@ local function envFn(...)
 end
 local loadstringFn = envFn("loadstring")
 local setfenvFn = envFn("setfenv")
+
+-- toast
 local function warnLine(message)
   if type(warn) == "function" then
     warn("[Exodus] " .. tostring(message))
@@ -122,6 +121,8 @@ local function errorToast(message)
     end)
   end)
 end
+
+-- http
 local requestCandidates, seenCandidates = {}, {}
 local function addCandidate(fn)
   if type(fn) == "function" and not seenCandidates[fn] then
@@ -169,7 +170,7 @@ local function httpGet(url, extraHeaders)
     headers[key] = value
   end
   local first = preferred[host] or 1
-  local limit = os.clock() + config.REQUEST_TIMEOUT
+  local limit = os.clock() + config.requestTimeout
   local reason, lastCode
   for offset = 0, #requestCandidates - 1 do
     if os.clock() >= limit then
@@ -216,8 +217,10 @@ local function httpGet(url, extraHeaders)
   end
   return nil, reason or ("HTTP " .. tostring(lastCode or "sem status"))
 end
+
+-- download
 local function resolveLatestCommit()
-  local url = "https://api.github.com/repos/" .. config.REPOSITORY .. "/commits/" .. config.BRANCH .. "?exodus_version=" .. HttpService:GenerateGUID(false)
+  local url = "https://api.github.com/repos/" .. config.repository .. "/commits/" .. config.branch .. "?exodus_version=" .. HttpService:GenerateGUID(false)
   local body = httpGet(url, { ["User-Agent"] = "Exodus-Hub", Accept = "application/vnd.github+json" })
   if not body then
     return nil
@@ -232,13 +235,13 @@ local function distURLs(path, commit)
   local query = "?exodus_version=" .. HttpService:GenerateGUID(false)
   if commit then
     return {
-      "https://raw.githubusercontent.com/" .. config.REPOSITORY .. "/" .. commit .. "/" .. config.PROJECT_PATH .. path,
-      "https://cdn.jsdelivr.net/gh/" .. config.REPOSITORY .. "@" .. commit .. "/" .. config.PROJECT_PATH .. path,
+      "https://raw.githubusercontent.com/" .. config.repository .. "/" .. commit .. "/" .. config.projectPath .. path,
+      "https://cdn.jsdelivr.net/gh/" .. config.repository .. "@" .. commit .. "/" .. config.projectPath .. path,
     }
   end
   return {
-    "https://raw.githubusercontent.com/" .. config.REPOSITORY .. "/" .. config.BRANCH .. "/" .. config.PROJECT_PATH .. path .. query,
-    "https://cdn.jsdelivr.net/gh/" .. config.REPOSITORY .. "@" .. config.BRANCH .. "/" .. config.PROJECT_PATH .. path,
+    "https://raw.githubusercontent.com/" .. config.repository .. "/" .. config.branch .. "/" .. config.projectPath .. path .. query,
+    "https://cdn.jsdelivr.net/gh/" .. config.repository .. "@" .. config.branch .. "/" .. config.projectPath .. path,
   }
 end
 local function fetchJSON(path, expectedRevision, commit)
@@ -261,19 +264,21 @@ local function fetchJSON(path, expectedRevision, commit)
   return nil, reason, retryAfter
 end
 local function fetchIndex(commit)
-  local index, reason, retry = fetchJSON(config.INDEX_PATH, nil, commit)
+  local index, reason, retry = fetchJSON(config.indexPath, nil, commit)
   if index and type(index.revision) ~= "string" then
     return nil, "Índice do runtime inválido", retry
   end
   return index, reason, retry
 end
 local function fetchBundle(revision, commit)
-  local bundle, reason, retry = fetchJSON(config.BUNDLE_PATH, revision, commit)
+  local bundle, reason, retry = fetchJSON(config.bundlePath, revision, commit)
   if bundle and type(bundle.modules) ~= "table" then
     return nil, "Runtime inválido", retry
   end
   return bundle, reason, retry
 end
+
+-- scheduler
 local budget = 0.004
 local workDeadline = os.clock() + budget
 local function yieldWork()
@@ -291,6 +296,8 @@ local function yieldWork()
   end
   workDeadline = resumed + budget
 end
+
+-- import
 local function makeImport(bundle)
   local cache, loading = {}, { stack = {} }
   local importModule
@@ -322,6 +329,8 @@ local function makeImport(bundle)
   end
   return importModule
 end
+
+-- session
 local cachedBundle = type(_G.ExodusBundleCache) == "table" and _G.ExodusBundleCache or nil
 local session, generation = nil, 0
 local starting, reloading = false, false
@@ -329,7 +338,7 @@ local failedRevision = nil
 local checkImmediately = false
 local handedOff = false
 local function entryURL()
-  return "https://raw.githubusercontent.com/" .. config.REPOSITORY .. "/" .. config.BRANCH .. "/" .. config.PROJECT_PATH .. config.ENTRY_POINT
+  return "https://raw.githubusercontent.com/" .. config.repository .. "/" .. config.branch .. "/" .. config.projectPath .. config.entryPoint
 end
 local function liveSession()
   if session and session.active then
@@ -357,6 +366,8 @@ local function firstLine(value)
   return tostring(value):match("[^\n]+") or tostring(value)
 end
 local startWithBundle, pollLoop, reloadLatest
+
+-- handoff
 local function maybeSelfUpdate(bundle)
   if _G.ExodusLoaderRevision == bundle.revision then
     return false
@@ -396,6 +407,8 @@ local function maybeSelfUpdate(bundle)
   warnLine("Falha ao executar o loader atualizado: " .. firstLine(ok and "sessão não subiu" or result))
   return nil, ok and "loader atualizado não subiu" or result
 end
+
+-- start
 local function tryStart(bundle, reason, options)
   options = options or {}
   if not options.skipSelfUpdate then
@@ -412,7 +425,7 @@ local function tryStart(bundle, reason, options)
   local previousSession = liveSession()
   local ok, newSession = xpcall(function()
     local importModule = makeImport(bundle)
-    local registry = importModule("core/registry")
+    local registry = importModule("core/system/registry")
     local access = importModule("access")
     local player = Players.LocalPlayer
     local profile, selectError = registry.resolve(bundle.games, game.PlaceId, game.GameId, {
@@ -499,10 +512,12 @@ startWithBundle = function(bundle, reason, options)
   end
   return nil, err
 end
+
+-- update
 pollLoop = function(mine, immediate)
   local pending, notifiedPending = nil, false
   while mine == generation and session and session.active do
-    task.wait(immediate and 0 or config.POLL_SECONDS)
+    task.wait(immediate and 0 or config.pollSeconds)
     immediate = false
     if mine ~= generation or not session or not session.active then
       return
@@ -512,27 +527,27 @@ pollLoop = function(mine, immediate)
     end)
     if autoOk and autoExecute ~= true then
       pending = nil
-      session.updateState = { phase = "disabled", interval = config.POLL_SECONDS }
+      session.updateState = { phase = "disabled", interval = config.pollSeconds }
       continue
     end
     if not pending then
       local index = fetchIndex()
       if index and index.revision ~= session.transport.revision and index.revision ~= failedRevision then
-        session.updateState = { phase = "downloading", revision = index.revision, interval = config.POLL_SECONDS }
+        session.updateState = { phase = "downloading", revision = index.revision, interval = config.pollSeconds }
         local bundle = fetchBundle(index.revision)
         if bundle then
           pending = bundle
         else
-          session.updateState = { phase = "error", revision = index.revision, interval = config.POLL_SECONDS }
+          session.updateState = { phase = "error", revision = index.revision, interval = config.pollSeconds }
         end
       elseif index and index.revision == failedRevision then
-        session.updateState = { phase = "error", revision = index.revision, interval = config.POLL_SECONDS }
+        session.updateState = { phase = "error", revision = index.revision, interval = config.pollSeconds }
       elseif index then
-        session.updateState = { phase = "current", interval = config.POLL_SECONDS }
+        session.updateState = { phase = "current", interval = config.pollSeconds }
       end
     end
     if pending and mine == generation and session and session.active then
-      session.updateState = { phase = "pending", revision = pending.revision, interval = config.POLL_SECONDS }
+      session.updateState = { phase = "pending", revision = pending.revision, interval = config.pollSeconds }
       while mine == generation and session and session.active and session.updateBlocked do
         local blockedOk, blocked = pcall(session.updateBlocked)
         if not blockedOk or not blocked then
@@ -544,7 +559,7 @@ pollLoop = function(mine, immediate)
             pcall(session.notify, "Atualização agendada", "Baixada. Aplica quando sair da partida.", { duration = 4 })
           end
         end
-        task.wait(config.BLOCKER_SECONDS)
+        task.wait(config.blockerSeconds)
       end
       notifiedPending = false
       if mine ~= generation or not session or not session.active then
@@ -565,13 +580,15 @@ pollLoop = function(mine, immediate)
         return
       end
       if newSession == applyingSession and session.active then
-        session.updateState = { phase = "error", revision = bundle.revision, interval = config.POLL_SECONDS }
+        session.updateState = { phase = "error", revision = bundle.revision, interval = config.pollSeconds }
         continue
       end
       return
     end
   end
 end
+
+-- reload
 reloadLatest = function()
   if starting or reloading then
     return false
@@ -614,8 +631,8 @@ reloadLatest = function()
     end)
   end
   local current = liveSession()
-  if current and current.view and current.view.closeAnimated then
-    local ok = pcall(current.view.closeAnimated, proceed)
+  if current and current.view and current.view.close then
+    local ok = pcall(current.view.close, proceed)
     if ok then
       task.delay(2, proceed)
     else
@@ -626,11 +643,13 @@ reloadLatest = function()
   end
   return true
 end
+
+-- boot
 local function waitForLocalPlayer()
   if Players.LocalPlayer then
     return true
   end
-  local deadline = os.clock() + config.PLAYER_TIMEOUT
+  local deadline = os.clock() + config.playerTimeout
   repeat
     task.wait()
   until Players.LocalPlayer or os.clock() >= deadline
@@ -722,7 +741,7 @@ function Loader.start()
     return false
   end
   retryCount += 1
-  if retryCount > config.MAX_START_RETRIES then
+  if retryCount > config.maxStartRetries then
     errorToast("Falha ao carregar: " .. tostring(reason):match("[^\n]+"))
     return false
   end

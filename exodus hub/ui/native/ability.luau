@@ -2,12 +2,12 @@
 --!optimize 2
 
 -- state
-local Spec = import("ui/spec")
-local Theme = import("ui/theme")
+local Spec = import("ui/foundation/spec")
+local Theme = import("ui/theme/theme")
 local T = Theme.current
 local Ability = {}
 
--- helpers
+-- create
 local function create(scope, ability, options)
   options = options or {}
   local interface = ability and ability.Interface
@@ -25,6 +25,8 @@ local function create(scope, ability, options)
   then
     return nil
   end
+
+  -- clone
   local clone = original:Clone()
   scope.add(clone)
   clone.Name = options.name or original.Name
@@ -82,6 +84,8 @@ local function create(scope, ability, options)
       item.Text = ""
     end
   end
+
+  -- label
   local state = button:FindFirstChild("Label")
   if not state or not state:IsA("TextLabel") then
     state = Instance.new("TextLabel")
@@ -97,6 +101,8 @@ local function create(scope, ability, options)
   state.TextColor3 = T.AbilityText
   state.Text = "OFF"
   state.ZIndex, state.Visible = button.ZIndex + 5, true
+
+  -- animation
   local animations = options.animations
   local function animate(method)
     if animations then
@@ -129,6 +135,8 @@ local function create(scope, ability, options)
       end
     end)
   end
+
+  -- visibility
   local requestedMobile = false
   local allowed = options.miniAllowed
   local function refreshVisibility()
@@ -144,6 +152,8 @@ local function create(scope, ability, options)
       end
     end)
   end
+
+  -- handle
   local handle = { original = original, clone = clone, scope = scope }
   local destroyed = false
   scope.add(function()
@@ -188,6 +198,8 @@ function Ability.create(scope, ability, options)
   end
   return handle
 end
+
+-- indicator
 function Ability.createStateIndicator(scope, button)
   assert(button and button:IsA("GuiButton"), "GuiButton required")
   scope = scope.child()
@@ -221,6 +233,8 @@ function Ability.createStateIndicator(scope, button)
   handle.setState(false)
   return handle
 end
+
+-- editing
 function Ability.editButton(scope, button)
   assert(button and button:IsA("GuiButton"), "GuiButton required")
   scope = scope.child()

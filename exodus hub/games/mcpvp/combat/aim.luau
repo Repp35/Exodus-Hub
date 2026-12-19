@@ -1,0 +1,245 @@
+-- [[ aim ]]
+--!optimize 2
+
+-- state
+local Aim = {}
+local geometry, utils, units, tuning, input, gui, world, scope
+local held, lastLook, lastCamera
+local released = setmetatable({}, { __mode = "k" })
+local resumeAt, stick = 0, false
+local manualSerial, checkedSerial = 0, 0
+
+-- setup
+function Aim.reset()
+  held, lastLook, lastCamera, resumeAt = nil, nil, nil, 0
+  checkedSerial = manualSerial
+end
+function Aim.teardown()
+  if scope then
+    scope.destroy()
+    scope = nil
+  end
+  released, stick = setmetatable({}, { __mode = "k" }), false
+  Aim.reset()
+end
+function Aim.setup(api, context)
+  Aim.teardown()
+  geometry, utils, units, tuning = api.import("games/mcpvp/world/geometry"), context.utils, api.import("games/mcpvp/world/units"), context.options.tuning
+  input, gui, world = game:GetService("UserInputService"), game:GetService("GuiService"), utils.getWorkspace()
+  scope = context.lifetime.scope()
+  scope.connect(input.InputChanged, function(event, processed)
+    if event.KeyCode == Enum.KeyCode.Thumbstick2 then
+      stick = event.Position.Magnitude > 0.12
+    elseif
+      not processed
+      and event.UserInputType == Enum.UserInputType.MouseMovement
+      and event.Delta.Magnitude > 0.5
+      and (input.MouseBehavior ~= Enum.MouseBehavior.Default or input:IsMouseButtonPressed(Enum.UserInputType.MouseButton2))
+    then
+      manualSerial += 1
+    elseif not processed and event.UserInputType == Enum.UserInputType.Touch and event.Delta.Magnitude > 0.1 then
+      local camera = world.CurrentCamera
+      if camera and event.Position.X >= camera.ViewportSize.X * 0.5 then
+        manualSerial += 1
+      end
+    end
+  end)
+  scope.connect(input.InputEnded, function(event)
+    if event.KeyCode == Enum.KeyCode.Thumbstick2 then
+      stick = false
+    end
+  end)
+  return true
+end
+
+-- looking
+function Aim.looking(snap, value, margin)
+  if not value or not value.root.Parent then
+    return false
+  end
+  local point = snap.camera:WorldToViewportPoint(value.root.Position)
+  local size = snap.camera.ViewportSize
+  margin = margin or tuning.pursuitScreenMargin
+  return point.Z > 0 and point.X >= -size.X * margin and point.X <= size.X * (1 + margin) and point.Y >= -size.Y * margin and point.Y <= size.Y * (1 + margin)
+end
+function Aim.canTurn(snap, direction, margin)
+  if snap.now < resumeAt then
+    return false
+  end
+  local localDirection = snap.camera.CFrame:VectorToObjectSpace(direction)
+  if localDirection.Z >= -1e-5 then
+    return false
+  end
+  local size = snap.camera.ViewportSize
+  local vertical = math.tan(math.rad(snap.camera.FieldOfView) / 2) * (1 + 2 * (margin or 0))
+  return math.abs(localDirection.Y / -localDirection.Z) <= vertical * 0.98
+    and math.abs(localDirection.X / -localDirection.Z) <= vertical * size.X / math.max(1, size.Y) * 0.98
+end
+
+-- intent
+local function intent(snap, value)
+  local manual = manualSerial ~= checkedSerial or stick
+  if not manual or not value or lastCamera ~= snap.camera or not lastLook then
+    return 0
+  end
+  local delta = value.root.Position - snap.camera.CFrame.Position
+  if delta.Magnitude < 0.001 then
+    return 0
+  end
+  local desired, look = delta.Unit, snap.camera.CFrame.LookVector
+  if lastLook:Dot(look) > math.cos(math.rad(0.1)) then
+    return 0
+  end
+  checkedSerial = manualSerial
+  local before = math.acos(math.clamp(lastLook:Dot(desired), -1, 1))
+  local after = math.acos(math.clamp(look:Dot(desired), -1, 1))
+  if after > before + math.rad(0.35) then
+    return 1
+  end
+  if after < before - math.rad(0.35) then
+    return -1
+  end
+  return 0
+end
+function Aim.yielding(snap, value)
+  return intent(snap, value) == 1
+end
+function Aim.returning(snap, value)
+  return intent(snap, value) == -1
+end
+function Aim.paused(snap)
+  return snap.now < resumeAt
+end
+function Aim.pause(snap)
+  Aim.reset()
+  resumeAt = snap.now + 0.75
+  checkedSerial = manualSerial
+end
+
+-- turn
+function Aim.turn(snap, desired, dt, emergency, margin)
+  if snap.now < resumeAt or not emergency and not Aim.canTurn(snap, desired, margin) then
+    return false
+  end
+  local frame = snap.camera.CFrame
+  local angle = math.acos(math.clamp(frame.LookVector:Dot(desired), -1, 1))
+  local turn = math.min(angle, math.rad(360) * math.clamp(dt or 1 / 60, 0, 1 / 15))
+  local axis = frame.LookVector:Cross(desired)
+  if axis.Magnitude < 1e-6 and angle > 0.001 then
+    axis = frame.UpVector
+  end
+  if axis.Magnitude > 1e-6 then
+    snap.camera.CFrame = CFrame.new(frame.Position) * CFrame.fromAxisAngle(axis.Unit, turn) * frame.Rotation
+  end
+  lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
+  return lastLook:Dot(desired) >= math.cos(math.rad(0.75))
+end
+function Aim.observe(snap)
+  lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
+end
+
+-- lock
+local function lockPoint(focus)
+  return focus.root.Position + units.offset(0, focus.character:GetAttribute("Sneaking") and 3 / 64 or 5 / 32, 0)
+end
+local function direction(snap, model, range, point)
+  local human = model and model:FindFirstChildOfClass("Humanoid")
+  local root = model and model:FindFirstChild("HumanoidRootPart")
+  if
+    not model
+    or model == snap.character
+    or not model.Parent
+    or model:IsDescendantOf(snap.camera)
+    or model:GetAttribute("Invisible") == true
+    or not human
+    or human.Health <= 0
+    or not root
+    or model:FindFirstChildOfClass("ForceField")
+  then
+    return nil
+  end
+  local distance = units.distance(root.Position, snap.root.Position)
+  if distance > range then
+    return nil
+  end
+  point = point or geometry.point(model, root)
+  if not geometry.visible(snap, point, model, snap.camera.CFrame.Position) then
+    return nil
+  end
+  local delta = point - snap.camera.CFrame.Position
+  if delta.Magnitude < 0.001 then
+    return nil
+  end
+  local projected, visible = snap.camera:WorldToViewportPoint(point)
+  return delta.Unit, distance, visible and projected.Z > 0
+end
+function Aim.manual(snap, model)
+  model = model or held
+  held = nil
+  if model then
+    released[model] = true
+  end
+  for opponent in pairs(released) do
+    local desired = direction(snap, opponent, tuning.focusRangeBlocks)
+    if desired and snap.camera.CFrame.LookVector:Dot(desired) >= math.cos(math.rad(5)) then
+      released[opponent] = nil
+    end
+  end
+end
+local function assist(snap, opponent)
+  if not opponent or released[opponent] then
+    held = nil
+    return nil
+  end
+  local desired = direction(snap, opponent, tuning.focusRangeBlocks)
+  if not desired then
+    released[opponent], held = true, nil
+    return nil
+  end
+  held = opponent
+  return desired
+end
+
+-- step
+function Aim.step(snap, focus, dt, recovery)
+  local lock, enabled = utils.getConfigValue("MCAimLock"), utils.getConfigValue("MCAimAssist")
+  if lock and focus then
+    resumeAt = 0
+  end
+  if snap.now < resumeAt then
+    return
+  end
+  if not (lock or enabled) or input:GetFocusedTextBox() or gui.MenuIsOpen then
+    Aim.reset()
+    return
+  end
+  local aim, pull, speed, radius
+  if lock and focus then
+    local point = lockPoint(focus)
+    local delta = point - snap.camera.CFrame.Position
+    aim = delta.Magnitude > 0.001 and delta.Unit or nil
+    if aim then
+      held, pull = focus.character, 120
+      speed, radius = math.rad(3600), 0
+    end
+  end
+  if not aim and enabled then
+    aim = assist(snap, recovery)
+    pull, speed, radius = 16, math.rad(540), 0
+  end
+  local frame = snap.camera.CFrame
+  if aim then
+    local angle = math.acos(math.clamp(frame.LookVector:Dot(aim), -1, 1))
+    local elapsed = math.clamp(dt or 1 / 60, 0, 1 / 15)
+    local turn = math.min(math.max(0, angle - (radius or 0)) * (1 - math.exp(-pull * elapsed)), speed * elapsed)
+    local axis = frame.LookVector:Cross(aim)
+    if axis.Magnitude < 1e-6 then
+      axis = frame.UpVector
+    end
+    snap.camera.CFrame = CFrame.new(frame.Position) * CFrame.fromAxisAngle(axis.Unit, turn) * frame.Rotation
+  end
+  lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
+end
+
+-- module
+return Aim

@@ -2,13 +2,13 @@
 --!optimize 2
 
 -- state
-local State = import("ui/state")
-local Kit = import("ui/kit")
+local State = import("ui/foundation/state")
+local Kit = import("ui/kit/kit")
 local Native = {}
 local OFF = "rbxasset://textures/ui/mouseLock_off@2x.png"
 local ON = "rbxasset://textures/ui/mouseLock_on@2x.png"
 
--- helpers
+-- instance
 local function instance(kind, properties, parent)
   local object = Instance.new(kind)
   for key, value in pairs(properties) do
@@ -17,12 +17,16 @@ local function instance(kind, properties, parent)
   object.Parent = parent
   return object
 end
+
+-- create
 function Native.create(scope, parent, definition)
   scope = scope.child()
   local input = game:GetService("UserInputService")
   local options, jump, jumpScope, haptic = {}, nil, nil, nil
   local start, origin, held, dragged, retired
   local diameter, positionTarget, sizeTarget
+
+  -- button
   local gui = instance("ScreenGui", {
     Name = definition.name or "NativeMouseLock",
     ResetOnSpawn = false,
@@ -55,6 +59,8 @@ function Native.create(scope, parent, definition)
   onImage.Parent = art
   scope.add(State.mountLayer(scope, gui, parent, definition.layer or 0))
   gui.Parent = parent
+
+  -- layout
   local function geometry()
     local size = area.AbsoluteSize
     return size, math.max(0, size.X - (diameter or 0)), math.max(0, size.Y - (diameter or 0))
@@ -96,6 +102,8 @@ function Native.create(scope, parent, definition)
       position(view.X - diameter - 152 * responsive, view.Y - diameter - 50 * responsive)
     end
   end
+
+  -- jump
   local function findJump()
     local touchGui = parent:FindFirstChild("TouchGui")
     local candidate = touchGui and touchGui:FindFirstChild("JumpButton", true)
@@ -166,6 +174,8 @@ function Native.create(scope, parent, definition)
       scope.defer(findJump)
     end
   end)
+
+  -- handle
   local handle = {}
   function handle.setOptions(value)
     if not scope.alive then

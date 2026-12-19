@@ -1,8 +1,9 @@
 # Como criar uma integração
 
 Declarativo: você declara, o Exodus constrói a UI, liga o clique e salva a
-config. Todo jogo é pasta flat `games/<jogo>/`, sem agrupamento
-intermediário, igual core/ui/universal. O universal segue exatamente as
+config. Árvore é pasta por parte: dentro de `games/<jogo>/`, módulo de
+feature mora na subpasta da sua parte, nunca pilha de arquivo solto,
+igual core/ui/universal. O universal segue exatamente as
 mesmas regras: é o jogo que roda em todo lugar.
 
 Todo jogo tem o mesmo esqueleto, de responsabilidade e não de quantidade:

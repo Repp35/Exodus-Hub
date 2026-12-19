@@ -4,7 +4,7 @@
 -- state
 local Mini = {}
 
--- helpers
+-- surface
 local function surface(context, parent, definition)
   local inst, kit, T = context.inst, context.kit, context.T
   if not definition.panel then
@@ -92,6 +92,8 @@ local function surface(context, parent, definition)
   inst("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 12 }, button)
   return root, button, header, radius, outline
 end
+
+-- mini
 function Mini.install(context)
   function context.components.mini(parent, definition)
     definition = definition or {}
@@ -111,6 +113,8 @@ function Mini.install(context)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
     local groupFactor = 1
+
+    -- scale
     function handle.getScale()
       return groupFactor
     end
@@ -131,6 +135,8 @@ function Mini.install(context)
       scope.add(source.observe(refreshScale))
     end
     refreshScale()
+
+    -- transparency
     local current, shown, invisible, revision = nil, false, false, 0
     local baseButton, baseRoot, baseHeader = button.BackgroundTransparency, root.BackgroundTransparency, header.BackgroundTransparency
     local transparency = 0
@@ -157,6 +163,8 @@ function Mini.install(context)
     local onText = definition.onText or (actionButton and caption or (caption ~= "" and caption .. "\nON" or "ON"))
     local offText = definition.offText or (actionButton and caption or (caption ~= "" and caption .. "\nOFF" or "OFF"))
     local dragStart, initial, dragged, held
+
+    -- lock
     local locked, localLocked, globalLocked = false, definition.locked == true, false
     local lockKey = definition.lockKey or definition.scaleKey and definition.scaleKey .. "Locked"
     function handle.setLocked(value)
@@ -188,6 +196,8 @@ function Mini.install(context)
       refreshGlobalLock()
     end
     refreshLock()
+
+    -- movable
     local movable = definition.movable ~= false
     function handle.setMovable(value)
       movable = value ~= false
@@ -206,6 +216,8 @@ function Mini.install(context)
       refreshMovable()
     end
     local sizeScale = 1
+
+    -- value
     local function paint()
       button.Text = current and onText or offText
       if not definition.panel then
@@ -268,6 +280,8 @@ function Mini.install(context)
         handle.setSize((definition.size or context.Spec.CLASH_SIZE) * scale)
       end
     end
+
+    -- visibility
     local function applyTransparency()
       root.GroupTransparency = shown and not invisible and 0 or 1
     end
@@ -324,6 +338,8 @@ function Mini.install(context)
     function handle.isDragging()
       return dragged == true
     end
+
+    -- input
     local function available()
       return handle.enabled and not kit.isBlocked(handle) and shown
     end
@@ -408,6 +424,8 @@ function Mini.install(context)
         definition.onActivate()
       end
     end)
+
+    -- wiring
     function handle.destroy()
       release(nil)
       scope.destroy()

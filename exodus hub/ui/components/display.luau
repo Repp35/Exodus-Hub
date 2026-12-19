@@ -5,11 +5,11 @@
 local Display = {}
 local TextService = game:GetService("TextService")
 
--- helpers
+-- scale
 function Display.install(context)
   local kit, components, T, TEXT, inst, text = context.kit, context.components, context.T, context.TEXT, context.inst, context.text
   local control, bind, read, finite = context.control, context.bind, context.read, context.finite
-  local Locale = import("ui/localization")
+  local Locale = import("ui/foundation/localization")
   local function scaleOf(root)
     local scale, ancestor = 1, root
     while ancestor do
@@ -21,6 +21,8 @@ function Display.install(context)
     end
     return math.max(0.01, scale)
   end
+
+  -- label
   function components.label(parent, definition)
     definition = table.clone(definition or {})
     definition.kind = "label"
@@ -39,6 +41,8 @@ function Display.install(context)
     end
     return handle
   end
+
+  -- readout
   function components.readout(parent, definition)
     definition = definition or {}
     local handle = control(parent, definition, 40)
@@ -80,6 +84,8 @@ function Display.install(context)
     end
     return handle
   end
+
+  -- display
   function components.display(parent, definition)
     definition = definition or {}
     if definition.title == nil and type(definition.text) ~= "function" then
@@ -136,6 +142,8 @@ function Display.install(context)
     resize()
     return handle
   end
+
+  -- progress
   function components.progressBar(parent, definition)
     definition = definition or {}
     local handle = control(parent, definition, 8)
@@ -163,6 +171,8 @@ function Display.install(context)
     bind(handle, definition.key, handle.setValue)
     return handle
   end
+
+  -- paragraph
   function components.paragraph(parent, definition)
     definition = definition or {}
     local handle = control(parent, definition, 70)
@@ -200,6 +210,8 @@ function Display.install(context)
     resize()
     return handle
   end
+
+  -- alert
   function components.alert(parent, definition)
     definition = definition or {}
     local handle = components.paragraph(parent, definition)
@@ -209,6 +221,8 @@ function Display.install(context)
     handle.Root:FindFirstChild("Title").TextColor3 = tone
     return handle
   end
+
+  -- divider
   function components.divider(parent, definition)
     local handle = components.label(parent, definition or {})
     handle.Root.Size = UDim2.new(1, -8, 0, 1)

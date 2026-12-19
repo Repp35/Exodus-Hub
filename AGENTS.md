@@ -20,9 +20,14 @@ o ponto.
   módulo. Fora disso, nenhuma: quem mantém legível é minificação e
   indentação, não linha em branco.
 - Sem código sem seção: todo bloco vive sob uma seção, várias seções
-  por parte. Config de módulo é `local config`, minúsculo, organizado
-  em partes por tipo, seção pra cada parte. Código minúsculo, a não
-  ser que seja proposital (texto etc.).
+  por parte. Seção separa o código em blocos por parte/tipo e nomeia
+  aquela parte; seção genérica cobrindo centenas de linhas não
+  organiza nada e não vale. Seção organiza código, não só
+  declaração: corpo de função, lógica e handler também vivem em
+  blocos por seção. Sem exagero: seção separa parte real, nunca tipo
+  primitivo. Config de módulo é `local config`, minúsculo,
+  organizado em partes por papel, seção pra cada parte.
+  Código minúsculo, a não ser que seja proposital (texto etc.).
 - Formatter não se muda: ninguém além do Repp35 toca numa linha dele
   sem revisão ou permissão explícita dele. Ele nunca deve mudar, não
   tem motivo pra mudar, é universal e não se prende a estrutura
@@ -43,8 +48,8 @@ o ponto.
 
 - **Declarativo.** Jogo/universal declara páginas, seções e componentes com
   `key` + `default`; UI, schema e persistência nascem da declaração. Opção
-  nova é um lugar só. Jogo simples é um arquivo; jogo grande é pasta com
-  `init.luau` + módulos. Universal é um jogo como os outros, roda em todo
+  nova é um lugar só. Todo jogo tem o mesmo esqueleto: `pages` declara,
+  `lifecycle` liga; universal é um jogo como os outros, roda em todo
   lugar, sem caso especial.
 - **Permissão por construção.** Jogo/universal só recebem a `api` pública.
   Só código de UI cria GUI. Global de executor só pela porta única de env,
@@ -52,14 +57,25 @@ o ponto.
   regra é público.
 - **Um módulo = um arquivo**, retorna uma tabela, id = caminho sem extensão.
   Módulo novo entra criando o arquivo na estrutura; nenhuma lista pra editar.
-- **Jogo é pasta flat** `games/<jogo>/`, sem agrupamento intermediário,
-  igual core/ui/universal. Todo jogo tem o mesmo esqueleto: `init`
-  declara páginas/opções, `wiring` liga handlers, `deps` só build e
-  estado quando precisa. Mesmo papel, mesmo nome em todo jogo
-  (`remote`, `native`, `match`, `input`...). Módulo é uma
-  responsabilidade; tamanho coerente com o resto do hub. Jogo pequeno
-  tem o esqueleto enxuto, sem arquivo vazio por formalidade: o padrão
-  é de responsabilidade, não de quantidade.
+- **Poucos módulos, cada um completo.** Módulo é assunto inteiro e
+  independente, com sua parte importante; módulos se ajudam, nenhum
+  acumula função alheia nem é só repasse. Não existe modulação de
+  parte: um assunto, um arquivo — método de envio um só, sync um só.
+  Entrar no módulo é ter tudo que precisa ver e mexer. Excesso de
+  modulação inútil, arquivo jogado e monólito fingindo um assunto
+  são o mesmo erro. Nome completo e correto: nome diz o assunto
+  inteiro, nem mais nem menos.
+- **Árvore é pasta por tipo.** Nenhuma pasta é pilha de arquivo
+  solto: quem abre qualquer pasta vê partes, cada subpasta nomeia o
+  tipo e o módulo mora dentro dela; raiz de jogo só `pages` e
+  `lifecycle`. Vale pra core, ui, universal, cada jogo e tooling,
+  com o mesmo critério — pasta pra parte real, não pasta por
+  arquivo. Mesmo papel, mesmo nome em todo jogo.
+- **Cada mudança tem seu sentido.** Fusão, separação, pasta e nome
+  pagam o custo fazendo diferença real — achar, mexer, entender,
+  não duplicar. Seja criativo onde o padrão óbvio não resolve.
+  Organizar só pra ficar bonito é erro; não mudar também é, quando
+  o estado atual está ruim.
 - **Bundle único.** Um arquivo contra rate limit; atualização baixa uma vez,
   agenda se o jogo bloquear (`updateBlocked`) e aplica quando liberar.
   Loader da raiz é gerado do loader interno — uma fonte só.
@@ -119,9 +135,7 @@ core/*      -> NUNCA ui/games/universal (bootstrap é a única ponte)
 Import cruzado entre jogos é erro de validação, por regra genérica de
 namespace — nunca por lista de jogos. Compartilhado entre jogos nasce só do
 que for idêntico de verdade; lógica parecida com dono diferente fica
-separada. `deps.luau` de jogo grande: só imports re-exportados, estado
-compartilhado e constantes do jogo, sem lógica de feature; jogo pequeno não
-cria deps.
+separada. Dependência se lê no módulo dono, sem registro central.
 
 ## Padrões
 

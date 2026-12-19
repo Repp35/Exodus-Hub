@@ -2,26 +2,27 @@
 --!optimize 2
 
 -- state
-local Config = import("core/config")
-local Session = import("core/session")
-local SystemPages = import("core/system_pages")
-local Compose = import("core/compose")
-local Services = import("core/services")
-local Character = import("core/character")
-local Scheduler = import("core/scheduler")
-local Env = import("core/env")
+local Config = import("core/config/config")
+local Session = import("core/runtime/session")
+local SystemPages = import("core/pages/system_pages")
+local Compose = import("core/compose/compose")
+local Minis = import("core/compose/minis")
+local Persistence = import("core/config/persistence")
+local Services = import("core/services/services")
+local Character = import("core/runtime/character")
+local Scheduler = import("core/runtime/scheduler")
+local Env = import("core/system/env")
 local Players = game:GetService("Players")
 local Bootstrap = {}
 local CORE_PUBLIC = {
-  ["core/env"] = true,
-  ["core/lifetime"] = true,
-  ["core/scheduler"] = true,
-  ["core/character"] = true,
-  ["core/diagnostics"] = true,
-  ["core/registry"] = true,
+  ["core/system/env"] = true,
+  ["core/runtime/lifetime"] = true,
+  ["core/runtime/scheduler"] = true,
+  ["core/runtime/character"] = true,
+  ["core/system/registry"] = true,
 }
 
--- helpers
+-- declaration
 local function isDeclaration(value)
   return type(value) == "table"
     and (value.pages ~= nil or value.sections ~= nil or value.defaults ~= nil or value.onLoad ~= nil or value.minis ~= nil or value.miniBalls ~= nil)
@@ -29,6 +30,8 @@ end
 local function namespaceOf(moduleId)
   return moduleId:match("^(.*)/[^/]+$") or ""
 end
+
+-- start
 function Bootstrap.start(bundle, profile, transport)
   transport = transport or {}
   local importModule = assert(transport.import, "bootstrap requires transport.import")
@@ -41,9 +44,11 @@ function Bootstrap.start(bundle, profile, transport)
   _G.ExodusSession = session
   local ok, result = xpcall(function()
     local yieldWork = transport.yieldWork or function() end
-    local universalDeclaration = importModule("universal/init")
-    assert(isDeclaration(universalDeclaration), "universal/init did not return a declaration")
-    local universalOwner = { id = "universal/init", declaration = universalDeclaration, scope = "hub", category = "universal", owner = "universal/init" }
+
+    -- owners
+    local universalDeclaration = importModule("universal/pages")
+    assert(isDeclaration(universalDeclaration), "universal/pages did not return a declaration")
+    local universalOwner = { id = "universal/pages", declaration = universalDeclaration, scope = "hub", category = "universal", owner = "universal/pages" }
     yieldWork()
     local gameOwner
     if profile.id ~= "universal" and profile.module then
@@ -57,14 +62,14 @@ function Bootstrap.start(bundle, profile, transport)
       profile.notification = profile.notification or declaration.notification
       session.author = profile.author or session.author
     end
-    local owners = { { declaration = SystemPages.system, scope = "hub", category = "config", owner = "core/system_pages" }, universalOwner }
+    local owners = { { declaration = SystemPages.system, scope = "hub", category = "config", owner = "core/pages/system_pages" }, universalOwner }
     if gameOwner then
       owners[#owners + 1] = gameOwner
     end
     for _, owner in ipairs(owners) do
       local generated, generatedKeys = {}, {}
       for _, mini in ipairs(owner.declaration.minis or owner.declaration.miniBalls or {}) do
-        Compose.deriveMiniKeys(mini)
+        Minis.deriveKeys(mini)
         if mini.scaleKey then
           generated[mini.scaleKey] = mini.scaleDefault or 1
           generated[mini.scaleKey .. "Locked"] = false
@@ -93,6 +98,8 @@ function Bootstrap.start(bundle, profile, transport)
           { declaration = { defaults = generated, keys = generatedKeys }, scope = owner.scope, category = owner.category, owner = owner.owner }
       end
     end
+
+    -- config
     local schema = Config.schema(owners)
     yieldWork()
     local config = Config.create(schema, profile.id)
@@ -106,7 +113,7 @@ function Bootstrap.start(bundle, profile, transport)
         migrateFns[#migrateFns + 1] = owner.declaration.migrateConfig
       end
     end
-    local persistence = Config.persistence(config, session.scope, function(data)
+    local persistence = Persistence.create(config, session.scope, function(data)
       local changed = false
       for _, migrate in ipairs(migrateFns) do
         local okMigrate, resultMigrate = pcall(migrate, data)
@@ -153,6 +160,8 @@ function Bootstrap.start(bundle, profile, transport)
         config.set(patch)
       end
     end
+
+    -- services
     local services = Services.create(session)
     yieldWork()
     session.services = services
@@ -160,7 +169,9 @@ function Bootstrap.start(bundle, profile, transport)
     Character.start(session.scope)
     session.scope.add(Character.teardown)
     session.scope.add(Scheduler.teardown)
-    local notifyModule = importModule("ui/notify")
+
+    -- notify
+    local notifyModule = importModule("ui/overlay/notifications")
     local notifyHandle = nil
     if notifyModule.create then
       local userInput = game:GetService("UserInputService")
@@ -201,6 +212,8 @@ function Bootstrap.start(bundle, profile, transport)
       end
     end
     session.notify = notify
+
+    -- api
     local function buildApi(owner)
       local scope = session.scope.child()
       local namespace = owner and namespaceOf(owner.id) or "core"
@@ -258,9 +271,9 @@ function Bootstrap.start(bundle, profile, transport)
         return session.active and scope.alive
       end
       api.ui = {
-        kit = importModule("ui/kit"),
-        theme = importModule("ui/theme"),
-        spec = importModule("ui/spec"),
+        kit = importModule("ui/kit/kit"),
+        theme = importModule("ui/theme/theme"),
+        spec = importModule("ui/foundation/spec"),
         nativeAbility = importModule("ui/native/ability"),
         nativeMouseLock = importModule("ui/native/mouse_lock"),
         isInputCaptured = function()
@@ -287,13 +300,15 @@ function Bootstrap.start(bundle, profile, transport)
     if gameOwner then
       gameOwner.api, gameOwner.scope = buildApi(gameOwner)
     end
+
+    -- localization
     local catalogs = { SystemPages.translations }
     for _, owner in ipairs(owners) do
       if type(owner.declaration.translations) == "table" then
         catalogs[#catalogs + 1] = owner.declaration.translations
       end
     end
-    local localizationOk, localization = pcall(importModule, "ui/localization")
+    local localizationOk, localization = pcall(importModule, "ui/foundation/localization")
     if localizationOk and type(localization) == "table" and localization.configure then
       local function configureLanguage()
         localization.configure(config.get("InterfaceLanguage"), catalogs)
@@ -314,6 +329,8 @@ function Bootstrap.start(bundle, profile, transport)
         end)
       end
     end
+
+    -- lifecycle
     session.setPhase("initializing")
     local unloaders = {}
     local function runOnLoad(owner)
@@ -357,6 +374,8 @@ function Bootstrap.start(bundle, profile, transport)
       blockerErrors = 0
       return false
     end
+
+    -- compose
     local pages, minis, tree = Compose.compose(gameOwner, universalOwner, systemApi)
     yieldWork()
     session.tree = tree
@@ -364,9 +383,9 @@ function Bootstrap.start(bundle, profile, transport)
     local function customApi(api)
       if not uiKit then
         uiKit = {
-          kit = importModule("ui/kit"),
-          theme = importModule("ui/theme"),
-          spec = importModule("ui/spec"),
+          kit = importModule("ui/kit/kit"),
+          theme = importModule("ui/theme/theme"),
+          spec = importModule("ui/foundation/spec"),
         }
       end
       local clone = table.clone(api)
@@ -385,6 +404,8 @@ function Bootstrap.start(bundle, profile, transport)
         end
       end
     end
+
+    -- declarations
     local readouts, abilityKeys = {}, {}
     local actions, miniVisibility, declaredControls, declaredStates = {}, {}, {}, {}
     local getAbilityAvailability, areAbilitiesEnabled, observeState
@@ -448,6 +469,8 @@ function Bootstrap.start(bundle, profile, transport)
         closeText = declaration.closeText or closeText
       end
     end
+
+    -- controls
     local controls = {
       onClose = function()
         return session.close("close")
@@ -487,7 +510,9 @@ function Bootstrap.start(bundle, profile, transport)
       session.diagnostics.record(source, reason)
       warn(("[Exodus] Erro em %s: %s"):format(tostring(source), debug.traceback(tostring(reason), 2)))
     end
-    local window = importModule("ui/window")
+
+    -- window
+    local window = importModule("ui/shell/window")
     local createWindow = assert(window.create or window.start or window.open, "ui/window needs create(opts)")
     local view = createWindow({
       name = session.name,
@@ -532,6 +557,8 @@ function Bootstrap.start(bundle, profile, transport)
         })
       end,
     })
+
+    -- present
     services.start()
     local present = view.present or view.show or view.open
     if present then
@@ -557,6 +584,8 @@ function Bootstrap.start(bundle, profile, transport)
   end, function(err)
     return debug.traceback(tostring(err), 2)
   end)
+
+  -- failure
   if not ok then
     session.active = false
     session.diagnostics.record("Bootstrap", result)

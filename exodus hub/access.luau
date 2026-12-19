@@ -1,7 +1,7 @@
 -- [[ access ]]
 --!optimize 2
 
--- helpers
+-- public
 local function public()
   return { mode = "public", userIds = {}, usernames = {}, blockedUserIds = {}, blockedUsernames = {} }
 end
