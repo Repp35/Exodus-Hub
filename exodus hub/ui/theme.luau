@@ -110,31 +110,72 @@ Theme.CONTROL_BLEED = 2
 Theme.DISPLAY_ORDER = 2147483647
 Theme.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 4, modal = 5 }
 
--- Surface color math (formerly ui/appearance). Stroke gradients are static:
--- hover/focus only recolors them, nothing tweens forever.
-function Theme.borderColor(background, light)
-  local hue, saturation, value = background:ToHSV()
-  if saturation < 0.1 then
-    hue, saturation = 0.69, 0.5
-  end
-  saturation = math.clamp(saturation, 0.45, 0.8)
-  local brightness = value > 0.72 and value * 0.7 or math.clamp(value + 0.14, 0.25, 0.55)
-  return Color3.fromHSV(hue, saturation, brightness)
+-- The one outline of the hub: same algorithm, same weight everywhere
+-- (kit.stroke and notify both draw exactly this; no per-surface light
+-- flag or hand-tuned thickness). Dark surface -> light outline, light
+-- surface -> dark outline, hue preserved, and the WCAG contrast ratio
+-- against the surface is guaranteed by construction: the color walks
+-- toward white/black until it reaches the target, so it can never land
+-- on (or near) the surface color. Hover/focus only raises the target.
+Theme.STROKE = { thickness = 1, contrast = { [0] = 2, [1] = 2.6, [2] = 3.2 } }
+-- Independent/disclosure children read a little smaller as a whole:
+-- card, text and inner control scale by the same factor (ui/pages).
+Theme.CHILD_SCALE = { under = 0.88, disclosure = 0.92 }
+
+local function linearize(channel)
+  return channel <= 0.04045 and channel / 12.92 or ((channel + 0.055) / 1.055) ^ 2.4
 end
 
-function Theme.interactionColor(background, pressed)
-  local hue, saturation, value = Theme.borderColor(background):ToHSV()
-  return Color3.fromHSV(hue, saturation, math.min(0.72, value + (pressed and 0.09 or 0.05)))
+function Theme.luminance(color)
+  return 0.2126 * linearize(color.R) + 0.7152 * linearize(color.G) + 0.0722 * linearize(color.B)
+end
+
+function Theme.contrastRatio(a, b)
+  local la, lb = Theme.luminance(a), Theme.luminance(b)
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05)
+end
+
+function Theme.borderColor(background, strength)
+  local target = Theme.STROKE.contrast[math.clamp(strength or 0, 0, 2)]
+  local hue, saturation, value = background:ToHSV()
+  -- Neutral surfaces have no hue to preserve: stay neutral (soft
+  -- white/black), never invent a tint.
+  if saturation < 0.08 then
+    saturation = 0
+  end
+  -- Direction: whichever extreme (white/black) contrasts more with the
+  -- surface; the crossover luminance is ~0.183.
+  local lighten = Theme.luminance(background) <= 0.1833
+  local function at(k)
+    if lighten then
+      -- Saturation drains fully by k=1: a saturated blue at full value
+      -- still is not luminous enough for the hover target on its own.
+      return Color3.fromHSV(hue, saturation * (1 - 0.55 * k - 0.45 * k ^ 3), value + (1 - value) * k)
+    end
+    return Color3.fromHSV(hue, math.min(0.9, saturation * (1 + 0.15 * k)), value * (1 - k) + 0.04 * k)
+  end
+  -- Binary search the smallest step that reaches the target ratio.
+  -- The end of the walk is near-white/near-black, whose ratio against
+  -- any surface on its side of the luminance split exceeds every
+  -- target above, so the search always lands.
+  local low, high = 0, 1
+  for _ = 1, 24 do
+    local mid = (low + high) / 2
+    if Theme.contrastRatio(background, at(mid)) < target then
+      low = mid
+    else
+      high = mid
+    end
+  end
+  return at(high)
 end
 
 function Theme.borderGradient(background, strength)
-  local hue, saturation = background:ToHSV()
-  local color = strength and strength > 0 and Theme.interactionColor(background, strength > 1) or Theme.borderColor(background)
-  local _, tint, value = color:ToHSV()
-  if saturation < 0.1 then
-    hue = 0.69
+  local hue, saturation, value = background:ToHSV()
+  local function stop(offset)
+    return Theme.borderColor(Color3.fromHSV((hue + offset) % 1, saturation, value), strength)
   end
-  return ColorSequence.new(Color3.fromHSV((hue - 0.025) % 1, tint, value), Color3.fromHSV((hue + 0.025) % 1, tint, value))
+  return ColorSequence.new(stop(-0.025), stop(0.025))
 end
 
 return Theme

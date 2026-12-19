@@ -668,13 +668,15 @@ function Kit.create(options)
     return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.control) }, root)
   end
 
-  -- Automatic stroke: static gradient derived from the surface color,
-  -- recolored on hover/focus (ExodusBorderHover 0/1/2). No infinite tween,
-  -- no visibility observer: a page of controls costs zero idle animation.
-  function kit.stroke(root, color, thickness, light)
+  -- The standardized outline (Theme.STROKE): one algorithm, one weight,
+  -- no color/thickness/light overrides. Static gradient derived from the
+  -- surface color with guaranteed contrast, recolored on hover/focus
+  -- (strength 0/1/2). No infinite tween, no visibility observer: a page
+  -- of controls costs zero idle animation.
+  function kit.stroke(root)
     local surface = root
     if root:IsA("CanvasGroup") then
-      local inset = thickness or 1
+      local inset = Theme.STROKE.thickness
       surface = inst("Frame", {
         Name = "Outline",
         BackgroundTransparency = 1,
@@ -686,35 +688,30 @@ function Kit.create(options)
       local radius = root:FindFirstChildOfClass("UICorner")
       kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Theme.RADIUS.control)
     end
-    local automatic = color == nil or color == C.border
     local line = inst("UIStroke", {
-      Color = automatic and Color3.new(1, 1, 1) or color,
-      Thickness = thickness or 1,
+      Color = Color3.new(1, 1, 1),
+      Thickness = Theme.STROKE.thickness,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
-    if automatic then
-      local gradient = inst("UIGradient", { Rotation = 20 }, line)
-      local strength = 0
-      local function update(nextStrength)
-        strength = nextStrength or strength
-        -- light: surfaces over the world / dark header need the hover-level
-        -- border at rest or the outline is invisible against the background.
-        gradient.Color = Theme.borderGradient(root.BackgroundColor3, math.max(strength, light and 1 or 0))
-      end
-      update(0)
-      local updaters = hoverUpdaters[root] or {}
-      hoverUpdaters[root] = updaters
-      updaters[update] = true
-      local lifetime = scope.child()
-      lifetime.connect(root:GetPropertyChangedSignal("BackgroundColor3"), function()
-        update()
-      end)
-      lifetime.connect(line.Destroying, lifetime.destroy)
-      lifetime.connect(root.Destroying, lifetime.destroy)
-      lifetime.add(function()
-        updaters[update] = nil
-      end)
+    local gradient = inst("UIGradient", { Rotation = 20 }, line)
+    local strength = 0
+    local function update(nextStrength)
+      strength = nextStrength or strength
+      gradient.Color = Theme.borderGradient(root.BackgroundColor3, strength)
     end
+    update(0)
+    local updaters = hoverUpdaters[root] or {}
+    hoverUpdaters[root] = updaters
+    updaters[update] = true
+    local lifetime = scope.child()
+    lifetime.connect(root:GetPropertyChangedSignal("BackgroundColor3"), function()
+      update()
+    end)
+    lifetime.connect(line.Destroying, lifetime.destroy)
+    lifetime.connect(root.Destroying, lifetime.destroy)
+    lifetime.add(function()
+      updaters[update] = nil
+    end)
     return line
   end
 
@@ -1042,17 +1039,18 @@ function Kit.create(options)
       ZIndex = 40,
     }, parent)
     kit.corner(badge, 6)
-    kit.stroke(badge, C.accentPink, 1)
+    kit.stroke(badge)
     local shackle = inst("Frame", {
       AnchorPoint = Vector2.new(0.5, 0),
       Position = UDim2.new(0.5, 0, 0, 3),
       Size = UDim2.fromOffset(8, 7),
+      BackgroundColor3 = C.btnDark,
       BackgroundTransparency = 1,
       Active = false,
       ZIndex = 41,
     }, badge)
     kit.corner(shackle, 4)
-    kit.stroke(shackle, C.icon, 1.5)
+    kit.stroke(shackle)
     local body = inst("Frame", {
       AnchorPoint = Vector2.new(0.5, 0),
       Position = UDim2.new(0.5, 0, 0, 8),
@@ -1447,20 +1445,23 @@ function Kit.create(options)
       or definition.kind == "tabs"
       or definition.kind == "rate_selector"
       or definition.fullWidth
+    -- A child row that itself owns disclosure children keeps the same
+    -- proportion: chevron and title shift scale with the row.
+    local childScale = handle.childScale or 1
     local target = button(handle.Root, "", {
       Name = "Disclosure",
       Position = UDim2.fromOffset(0, 0),
-      Size = wholeRow and UDim2.fromScale(1, 1) or (headerOnly and UDim2.fromOffset(40, 28) or UDim2.new(0, 40, 1, 0)),
+      Size = wholeRow and UDim2.fromScale(1, 1) or (headerOnly and UDim2.fromOffset(40 * childScale, 28 * childScale) or UDim2.new(0, 40 * childScale, 1, 0)),
       BackgroundTransparency = 1,
       AutoButtonColor = false,
       ZIndex = 14,
     })
-    local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 20, 0.5, 0) })
+    local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14 * childScale, 14 * childScale), Position = UDim2.new(0, 20 * childScale, 0.5, 0) })
     for _, name in ipairs({ "Title", "Description" }) do
       local label = handle.Root:FindFirstChild(name)
       if label then
-        label.Position += UDim2.fromOffset(30, 0)
-        label.Size -= UDim2.fromOffset(30, 0)
+        label.Position += UDim2.fromOffset(30 * childScale, 0)
+        label.Size -= UDim2.fromOffset(30 * childScale, 0)
       end
     end
     handle.attachFeedback(target)
@@ -1691,7 +1692,7 @@ function Kit.create(options)
           ZIndex = 21,
         }, slot)
         kit.corner(track, checkbox and 8 or Theme.RADIUS.pill)
-        local trackOutline = kit.stroke(track, checkbox and tint or nil)
+        kit.stroke(track)
         local thumb
         if checkbox then
           thumb =
@@ -1702,6 +1703,11 @@ function Kit.create(options)
           kit.corner(thumb, Theme.RADIUS.pill)
         end
         local value
+        local function thumbPosition(on)
+          local margin = 3 * (track.Size.Y.Offset / 24)
+          local x = on and (track.Size.X.Offset - thumb.Size.X.Offset - margin) or margin
+          return UDim2.new(0, x, 0.5, -thumb.Size.Y.Offset / 2)
+        end
         function partHandle.setValue(nextValue)
           nextValue = nextValue == true
           if value == nextValue then
@@ -1714,7 +1720,7 @@ function Kit.create(options)
             if checkbox then
               thumb.GroupTransparency = value and 0 or 1
             else
-              thumb.Position = UDim2.new(0, value and 19 or 3, 0.5, -9)
+              thumb.Position = thumbPosition(value)
             end
             return
           end
@@ -1722,7 +1728,7 @@ function Kit.create(options)
           if checkbox then
             handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
           else
-            handle.motion.play(thumb, "control", { Position = UDim2.new(0, value and 19 or 3, 0.5, -9) })
+            handle.motion.play(thumb, "control", { Position = thumbPosition(value) })
           end
         end
         function partHandle.getValue()

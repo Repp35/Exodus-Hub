@@ -40,7 +40,7 @@ function Toggle.install(context)
       track.Position = UDim2.new(1, checkbox and -46 or -62, 0, 8)
     end
     kit.corner(track, checkbox and 8 or Theme.RADIUS.pill)
-    local trackOutline = kit.stroke(track, checkbox and tint or nil)
+    kit.stroke(track)
     local thumb
     if checkbox then
       thumb = inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 9 }, track)
@@ -51,6 +51,14 @@ function Toggle.install(context)
     end
     local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
     local value
+    -- Thumb travel from the track's current size, so a child-scaled row
+    -- (ui/pages shrinks track and thumb together) keeps equal margins
+    -- instead of the thumb hugging the right edge at a fixed offset.
+    local function thumbPosition(on)
+      local margin = 4 * (track.Size.Y.Offset / 30)
+      local x = on and (track.Size.X.Offset - thumb.Size.X.Offset - margin) or margin
+      return UDim2.new(0, x, 0.5, -thumb.Size.Y.Offset / 2)
+    end
     function handle.setValue(nextValue)
       nextValue = nextValue == true
       if value == nextValue then
@@ -64,7 +72,7 @@ function Toggle.install(context)
           thumb.GroupTransparency = value and 0 or 1
           checkScale.Scale = value and 1 or 0.9
         else
-          thumb.Position = UDim2.new(0, value and 24 or 4, 0.5, -10)
+          thumb.Position = thumbPosition(value)
         end
         return
       end
@@ -73,7 +81,7 @@ function Toggle.install(context)
         handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
         handle.motion.play(checkScale, "feedback", { Scale = value and 1 or 0.9 })
       else
-        handle.motion.play(thumb, "control", { Position = UDim2.new(0, value and 24 or 4, 0.5, -10) })
+        handle.motion.play(thumb, "control", { Position = thumbPosition(value) })
       end
     end
     function handle.setColor(color)
@@ -82,9 +90,6 @@ function Toggle.install(context)
       end
       local normalized = context.colorValue(color)
       tint, tintAlpha = Color3.new(normalized.r, normalized.g, normalized.b), normalized.a
-      if checkbox then
-        trackOutline.Color = tint
-      end
       if value then
         handle.motion.play(track, "control", { BackgroundColor3 = tint })
       end

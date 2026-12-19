@@ -298,8 +298,16 @@ Color3 = {
   fromRGB = function(r, g, b)
     return Color3.new((r or 0) / 255, (g or 0) / 255, (b or 0) / 255)
   end,
-  fromHSV = function()
-    return Color3.new(1, 1, 1)
+  fromHSV = function(h, s, v)
+    h = (h or 0) % 1
+    s, v = s or 0, v or 0
+    local c = v * s
+    local x = c * (1 - math.abs((h * 6) % 2 - 1))
+    local m = v - c
+    local sector = math.floor(h * 6) % 6
+    local rgb = { { c, x, 0 }, { x, c, 0 }, { 0, c, x }, { 0, x, c }, { x, 0, c }, { c, 0, x } }
+    local channels = rgb[sector + 1]
+    return Color3.new(channels[1] + m, channels[2] + m, channels[3] + m)
   end,
   fromHex = function()
     return Color3.new(1, 1, 1)
@@ -319,7 +327,21 @@ Color3._mt = {
     end
     if k == "ToHSV" then
       return function()
-        return 0, 0, math.max(self.R, self.G, self.B)
+        local max = math.max(self.R, self.G, self.B)
+        local min = math.min(self.R, self.G, self.B)
+        local delta = max - min
+        local hue = 0
+        if delta > 0 then
+          if max == self.R then
+            hue = ((self.G - self.B) / delta) % 6
+          elseif max == self.G then
+            hue = (self.B - self.R) / delta + 2
+          else
+            hue = (self.R - self.G) / delta + 4
+          end
+          hue /= 6
+        end
+        return hue, max > 0 and delta / max or 0, max
       end
     end
     return nil
@@ -1381,6 +1403,44 @@ if globals.__exodusLoaderExecutions ~= 1 then
 end
 if globals.ExodusLoaderRevision ~= BUNDLE_REVISION then
   fail("loader revision marker is " .. tostring(globals.ExodusLoaderRevision) .. ", expected the bundle revision")
+end
+
+-- Standardized outline: every theme surface (plus saturated extremes)
+-- gets a border at or above the target contrast, on the correct side
+-- (dark surface -> lighter outline, light surface -> darker outline).
+do
+  local theme = session.import("ui/theme")
+  local samples = {}
+  for name, color in pairs(theme.COLORS) do
+    samples[name] = color
+  end
+  samples.white = Color3.new(1, 1, 1)
+  samples.black = Color3.new(0, 0, 0)
+  samples.pureRed = Color3.new(1, 0, 0)
+  samples.pureBlue = Color3.new(0, 0, 1)
+  samples.midGray = Color3.fromRGB(128, 128, 128)
+  for name, background in pairs(samples) do
+    for strength = 0, 2 do
+      local border = theme.borderColor(background, strength)
+      local ratio = theme.contrastRatio(background, border)
+      if ratio < theme.STROKE.contrast[strength] - 0.01 then
+        fail(
+          "outline contrast for "
+            .. name
+            .. " strength "
+            .. strength
+            .. " is "
+            .. string.format("%.2f", ratio)
+            .. ", target "
+            .. theme.STROKE.contrast[strength]
+        )
+      end
+      local surfaceLum, borderLum = theme.luminance(background), theme.luminance(border)
+      if (surfaceLum <= 0.1833) ~= (borderLum > surfaceLum) then
+        fail("outline for " .. name .. " is on the wrong side of its surface")
+      end
+    end
+  end
 end
 
 -- Top-level import of every module in the bundle through the session's

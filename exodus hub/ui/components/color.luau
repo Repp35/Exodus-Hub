@@ -70,7 +70,7 @@ function Color.install(context)
         ZIndex = 9,
       }, square)
       kit.corner(cursor, 6)
-      kit.stroke(cursor, C.inputBg, 2)
+      kit.stroke(cursor)
       local spectrum = {}
       for index = 0, 6 do
         spectrum[#spectrum + 1] = ColorSequenceKeypoint.new(index / 6, Color3.fromHSV(index / 6, 1, 1))

@@ -160,7 +160,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
-    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
+    assert(page.transition == nil or page.transition == "top", 'UI page transition must be "top": ' .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
@@ -521,18 +521,41 @@ function Pages.create(kit, parent, definitions, context)
                     rowPadding.PaddingLeft = UDim.new(0, indent)
                   end
                   local cardSize = handle.Root.Size
-                  local cardHeight = cardSize.Y.Offset
-                  if hierarchy.relation == "under" and cardHeight >= T.CARD_H then
-                    -- Independent children read smaller than their parent.
-                    cardHeight -= 6
-                    for _, labelName in ipairs({ "Title", "Description" }) do
-                      local label = handle.Root:FindFirstChild(labelName)
-                      if label and label:IsA("TextLabel") then
-                        label.TextSize = math.max(9, label.TextSize - 1)
+                  -- Children read a little smaller as a WHOLE: card
+                  -- height, text and the inner control (toggle track,
+                  -- thumb, joined parts, shortcut cap) all scale by the
+                  -- same factor. Shrinking only the card left the toggle
+                  -- at parent size, giant inside the narrower row.
+                  -- Offsets scale, scale-components stay, so right-edge
+                  -- anchoring (Position 1,-x) keeps the control aligned
+                  -- with the parent's right edge. Stroke weight is the
+                  -- hub standard and never scales.
+                  local childScale = T.CHILD_SCALE[hierarchy.relation] or 1
+                  handle.childScale = childScale
+                  local function scaled(udim)
+                    return UDim2.new(udim.X.Scale, udim.X.Offset * childScale, udim.Y.Scale, udim.Y.Offset * childScale)
+                  end
+                  for _, descendant in ipairs(handle.Root:GetDescendants()) do
+                    if descendant:IsA("GuiObject") then
+                      descendant.Size = scaled(descendant.Size)
+                      descendant.Position = scaled(descendant.Position)
+                      if descendant:IsA("TextLabel") or descendant:IsA("TextButton") or descendant:IsA("TextBox") then
+                        descendant.TextSize = math.max(9, descendant.TextSize * childScale)
                       end
+                    elseif descendant:IsA("UIPadding") then
+                      for _, side in ipairs({ "PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom" }) do
+                        descendant[side] = UDim.new(descendant[side].Scale, descendant[side].Offset * childScale)
+                      end
+                    elseif descendant:IsA("UICorner") then
+                      local radius = descendant.CornerRadius
+                      if radius.Offset < T.RADIUS.pill then
+                        descendant.CornerRadius = UDim.new(radius.Scale, radius.Offset * childScale)
+                      end
+                    elseif descendant:IsA("UIListLayout") then
+                      descendant.Padding = UDim.new(descendant.Padding.Scale, descendant.Padding.Offset * childScale)
                     end
                   end
-                  handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset - indent, cardSize.Y.Scale, cardHeight)
+                  handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset - indent, cardSize.Y.Scale, cardSize.Y.Offset * childScale)
                   if hierarchy.relation == "under" then
                     -- Tree guides (folder lines), drawn only when
                     -- ShowHierarchyLines is on; the tree itself always

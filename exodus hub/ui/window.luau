@@ -478,7 +478,7 @@ function Window.create(declarations, api)
       ZIndex = 10,
     }, refs.screenGui)
     kit.corner(refs.floatingButton, 999)
-    refs.floatingButtonStroke = kit.stroke(refs.floatingButton, nil, 2, true)
+    refs.floatingButtonStroke = kit.stroke(refs.floatingButton)
     refs.floatingButtonStroke.Transparency = 1
     local btnDragging = makeDrag(refs.floatingButton, refs.floatingButton, {
       onDragEnd = function()
@@ -509,7 +509,7 @@ function Window.create(declarations, api)
       ClipsDescendants = true,
     }, refs.screenGui)
     kit.corner(refs.configPanel, 16)
-    kit.stroke(refs.configPanel, nil, 1.5)
+    kit.stroke(refs.configPanel)
     refs.particleLayer = inst("Frame", {
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
@@ -757,7 +757,7 @@ function Window.create(declarations, api)
         LayoutOrder = layoutOrder,
       }, header.buttons)
       kit.corner(item, 8)
-      kit.stroke(item, nil, 1.5, true)
+      kit.stroke(item)
       if icon then
         kit.icon(item, icon)
       end
@@ -804,7 +804,7 @@ function Window.create(declarations, api)
       ZIndex = 7,
     }, refs.configPanel)
     kit.corner(kill, 6)
-    kit.stroke(kill, nil, 1)
+    kit.stroke(kill)
     buildScope.connect(kill.Activated, function()
       if api.onClose then
         api.onClose()
@@ -828,7 +828,7 @@ function Window.create(declarations, api)
       Visible = type(api.onReload) == "function",
     }, refs.configPanel)
     kit.corner(reload, 8)
-    kit.stroke(reload, nil, 1)
+    kit.stroke(reload)
     buildScope.connect(reload.Activated, function()
       if api.onReload then
         local ok, reason = api.onReload(function(message)
@@ -869,7 +869,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(previous, 6)
     kit.corner(nextPage, 6)
-    local navStrokes = { [previous] = kit.stroke(previous, nil, 1, true), [nextPage] = kit.stroke(nextPage, nil, 1, true) }
+    local navStrokes = { [previous] = kit.stroke(previous), [nextPage] = kit.stroke(nextPage) }
     local previousIcon = kit.icon(previous, "chevron", { Rotation = 90 })
     local nextIcon = kit.icon(nextPage, "chevron", { Rotation = -90 })
     local navRevision = 0
@@ -998,7 +998,7 @@ function Window.create(declarations, api)
           ZIndex = 100,
         }, gui)
         kit.corner(label, 8)
-        local outline = kit.stroke(label, nil, 1.5, true)
+        local outline = kit.stroke(label)
         outline.Transparency = 1
         inst("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, label)
         entries[#entries + 1] = { label = label, outline = outline, definition = definition, shown = false, revision = 0 }

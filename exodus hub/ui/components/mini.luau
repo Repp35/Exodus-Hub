@@ -36,7 +36,7 @@ local function surface(context, parent, definition)
       ZIndex = 8,
     }, parent)
     local radius = kit.corner(button, 999)
-    local outline = kit.stroke(button, nil, 2)
+    local outline = kit.stroke(button)
     outline.Transparency = 1
     local icon
     if definition.icon then
@@ -73,7 +73,7 @@ local function surface(context, parent, definition)
     }, root),
     18
   )
-  local outline = kit.stroke(root, nil, 1.5)
+  local outline = kit.stroke(root)
   local header = inst("Frame", { Size = UDim2.new(1, 0, 0.22, 0), BackgroundColor3 = C.card, BackgroundTransparency = 0.05, ZIndex = 16 }, root)
   kit.corner(header, 14)
   inst("Frame", {

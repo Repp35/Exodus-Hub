@@ -124,7 +124,7 @@ function Icons.create(parent, name, properties)
     corner.Parent = icon
     local outline = Instance.new("UIStroke")
     outline.Color = Theme.COLORS.icon
-    outline.Thickness = 1.5
+    outline.Thickness = Theme.STROKE.thickness
     outline.Parent = icon
     for _, shape in ipairs({ { 3, 3, 0.28 }, { 2, 6, 0.62 } }) do
       local mark = Instance.new("Frame")
