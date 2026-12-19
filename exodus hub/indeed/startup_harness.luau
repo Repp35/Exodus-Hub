@@ -998,7 +998,7 @@ local function boot(options)
   character.PrimaryPart = rootPart
   local playerGui = newInstance("PlayerGui")
   local localPlayer = newInstance("Player")
-  localPlayer.Name = "validate"
+  localPlayer.Name = "renannnhh"
   localPlayer.DisplayName = "validate"
   localPlayer.UserId = 1
   localPlayer.Character = character

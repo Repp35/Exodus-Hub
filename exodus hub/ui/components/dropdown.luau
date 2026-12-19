@@ -20,7 +20,7 @@ function Dropdown.install(context)
   local Locale = import("ui/localization")
 
   local function resolveChoices(definition)
-    local choices = definition.options or definition.choices or {}
+    local choices = definition.choices or definition.options or {}
     if type(choices) == "function" then
       choices = choices(context.api) or {}
     end

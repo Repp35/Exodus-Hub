@@ -428,7 +428,7 @@ function Bootstrap.start(bundle, profile, transport)
     -- invisible for exactly this reason (controls.onReload delivered,
     -- api.onReload read); validate.py now checks the contract statically.
     local readouts, abilityKeys = {}, {}
-    local actions, miniVisibility = {}, {}
+    local actions, miniVisibility, declaredControls, declaredStates = {}, {}, {}, {}
     local getAbilityAvailability, areAbilitiesEnabled, observeState
     local inputDefinition, miniOccluder, icon, closeText, effectsEnabled, reducedMotion
     for _, owner in ipairs({ universalOwner, gameOwner }) do
@@ -436,6 +436,41 @@ function Bootstrap.start(bundle, profile, transport)
         local declaration = owner.declaration
         for name, action in pairs(declaration.actions or {}) do
           actions[name] = action
+          if type(action) == "table" and type(action.state) == "function" then
+            declaredStates[name] = action.state
+          end
+        end
+        for name, control in pairs(declaration.controls or {}) do
+          if type(control) == "function" then
+            -- UI calls controls as fn(api, value); declaration controls
+            -- are fn(value) / fn(). Drop the api argument.
+            declaredControls[name] = function(first, ...)
+              if first == systemApi or first == owner.api then
+                return control(...)
+              end
+              return control(first, ...)
+            end
+          end
+        end
+        for name, stateFn in pairs(declaration.states or {}) do
+          declaredStates[name] = stateFn
+        end
+        if type(declaration.createActions) == "function" then
+          local okCreated, created = pcall(declaration.createActions, { scope = owner.scope })
+          if okCreated and type(created) == "table" then
+            for name, callback in pairs(created.callbacks or {}) do
+              actions[name] = {
+                onToggle = function(_, enabled)
+                  return callback(enabled)
+                end,
+              }
+            end
+            for name, stateFn in pairs(created.states or {}) do
+              declaredStates[name] = stateFn
+            end
+          elseif not okCreated then
+            session.diagnostics.record("CreateActions", created)
+          end
         end
         for key, rule in pairs(declaration.miniVisibility or {}) do
           miniVisibility[key] = function()
@@ -482,7 +517,11 @@ function Bootstrap.start(bundle, profile, transport)
     }
     -- String actions (keybinds, toggles, minis, primary read/write) resolve
     -- through api.actions / api.controls in the UI kit.
+    for name, control in pairs(declaredControls) do
+      controls[name] = control
+    end
     systemApi.actions = actions
+    systemApi.states = declaredStates
     systemApi.controls = setmetatable(controls, { __index = actions })
     systemApi.availability = getAbilityAvailability
     systemApi.conditionsEnabled = areAbilitiesEnabled

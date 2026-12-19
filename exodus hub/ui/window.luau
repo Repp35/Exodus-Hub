@@ -228,6 +228,21 @@ function Window.create(declarations, api)
       miniScale = api.miniScale or configSource("MiniUIScale", 1),
       miniLocked = api.miniLocked or configSource("MiniUILocked", false),
       miniAllowed = api.miniAllowed or configSource("MiniUIsAllowed", true),
+      actionContext = function()
+        return {
+          desktop = desktop,
+          setPrimaryActive = function(value)
+            if instance.floating then
+              instance.floating.setPrimaryActive(value)
+            end
+          end,
+          showPrimary = function(value)
+            if instance.floating then
+              instance.floating.showPrimary(value)
+            end
+          end,
+        }
+      end,
     })
     instance.kit = kit
     kitRef = kit

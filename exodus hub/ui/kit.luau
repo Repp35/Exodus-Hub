@@ -1288,6 +1288,25 @@ function Kit.create(options)
     return nil
   end
 
+  local function actionContext()
+    local context = { desktop = desktop, notify = kit.notify }
+    if options.actionContext then
+      for key, value in pairs(options.actionContext()) do
+        context[key] = value
+      end
+    end
+    return context
+  end
+  kit.actionContext = actionContext
+
+  local function actionTable(definition)
+    if type(definition.action) ~= "string" or not api then
+      return nil
+    end
+    local found = (api.actions and api.actions[definition.action]) or (api.controls and api.controls[definition.action])
+    return type(found) == "table" and found or nil
+  end
+
   function kit.getStateOf(definition)
     local getState = definition.getState
     if type(getState) == "function" then
@@ -1299,10 +1318,18 @@ function Kit.create(options)
     if definition.action and type(definition.action) == "string" and states[definition.action] then
       return states[definition.action](api)
     end
+    local action = actionTable(definition)
+    if action and type(action.state) == "function" then
+      return action.state(api, actionContext())
+    end
     return nil
   end
   function kit.hasState(definition)
-    return definition.getState ~= nil or (type(definition.action) == "string" and states[definition.action] ~= nil)
+    if definition.getState ~= nil or (type(definition.action) == "string" and states[definition.action] ~= nil) then
+      return true
+    end
+    local action = actionTable(definition)
+    return action ~= nil and type(action.state) == "function"
   end
   function kit.setStates(nextStates)
     states = nextStates or {}
@@ -1326,9 +1353,21 @@ function Kit.create(options)
     if type(onChange) == "string" then
       onChange = kit.resolveCallback(definition, "onChange")
     end
-    if onChange then
+    if type(onChange) == "function" then
       local result = onChange(api, value)
       if result == false and not definition.key then
+        return false
+      end
+    end
+    -- Declarative action protocol: { onToggle(api, enabled, context) }.
+    local action = actionTable(definition)
+    if action and type(action.onToggle) == "function" then
+      if action.onToggle(api, value, actionContext()) == false then
+        return false
+      end
+    elseif type(definition.action) == "string" and not definition.key and not onChange then
+      local callback = kit.resolveCallback(definition, "action")
+      if type(callback) == "function" and callback(api, value) == false then
         return false
       end
     end

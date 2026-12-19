@@ -90,7 +90,7 @@ GROUPS = ("SINTAXE", "GLOBAL ROBLOX", "GLOBAL EXECUTOR", "API INTERNA",
           "CONFIG/UI", "FRONTEIRA UI", "FIAÇÃO", "GERADOS", "STARTUP")
 API_FIELDS = {"config", "notify", "scope", "character", "scheduler",
               "services", "player", "env", "import", "ui", "log", "isActive"}
-API_SUBFIELDS = {"config": {"get", "set", "observe"},
+API_SUBFIELDS = {"config": {"get", "set", "observe", "has"},
                  "scheduler": {"every", "onRender", "onPhysics"},
                  "env": {"get", "has", "fn"}}
 # SPEC kinds plus the field names the current UI definitions already use
@@ -1087,46 +1087,46 @@ def check_startup_execution(report, root, luau_bin, require_tools):
         report.error("STARTUP", "indeed/startup_harness.luau not found")
         return
     template = template_path.read_text()
-    # Select a real game by place id when the manifest has one, so
-    # registry.resolve takes the game path, not only universal.
-    place_id, game_id, expected = 0, 0, "universal"
+    # Boot EVERY game by place id (plus universal): a schema crash in one
+    # game must not hide behind the first game that happens to boot.
+    targets = [(0, 0, "universal")]
     for game in bundle.get("games") or []:
         if not game.get("always") and game.get("places"):
-            place_id = int(game["places"][0])
-            game_id = int(game["universes"][0]) if game.get("universes") else 0
-            expected = game["id"]
-            break
-    harness = (template
-               .replace("__INDEX_BODY__", _long_string(index_path.read_text()))
-               .replace("__RUNTIME_BODY__", _long_string(json.dumps(bundle)))
-               .replace("__LOADER_SOURCE__", _long_string(loader_path.read_text()))
-               .replace("__EXPECTED_PROFILE__", json.dumps(expected))
-               .replace("__BUNDLE_REVISION__",
-                        json.dumps(bundle.get("revision") or ""))
-               .replace("__PLACE_ID__", str(place_id))
-               .replace("__GAME_ID__", str(game_id)))
-    with tempfile.TemporaryDirectory(prefix="exodus-validate-") as tmp:
-        harness_path = Path(tmp) / "startup-harness.luau"
-        harness_path.write_text(harness)
-        try:
-            result = subprocess.run([luau_bin, str(harness_path)],
-                                    capture_output=True, text=True, timeout=30)
-        except subprocess.TimeoutExpired:
-            report.error("STARTUP", "loader startup execution timed out (30s)")
-            return
-    output = (result.stdout or "") + (result.stderr or "")
-    if result.returncode == 0 and "EXODUS_STARTUP_OK" in output:
-        return
-    failures = [line.split("EXODUS_STARTUP_FAIL ", 1)[1]
-                for line in output.splitlines()
-                if "EXODUS_STARTUP_FAIL " in line]
-    if failures:
-        for failure in failures[:20]:
-            report.error("STARTUP", f"loader startup: {failure}")
-    else:
-        tail = [line.strip() for line in output.splitlines() if line.strip()]
-        detail = tail[-1] if tail else f"luau exited {result.returncode}"
-        report.error("STARTUP", f"loader startup execution failed: {detail}")
+            targets.append((int(game["places"][0]),
+                            int(game["universes"][0]) if game.get("universes") else 0,
+                            game["id"]))
+    for place_id, game_id, expected in targets:
+        harness = (template
+                   .replace("__INDEX_BODY__", _long_string(index_path.read_text()))
+                   .replace("__RUNTIME_BODY__", _long_string(json.dumps(bundle)))
+                   .replace("__LOADER_SOURCE__", _long_string(loader_path.read_text()))
+                   .replace("__EXPECTED_PROFILE__", json.dumps(expected))
+                   .replace("__BUNDLE_REVISION__",
+                            json.dumps(bundle.get("revision") or ""))
+                   .replace("__PLACE_ID__", str(place_id))
+                   .replace("__GAME_ID__", str(game_id)))
+        with tempfile.TemporaryDirectory(prefix="exodus-validate-") as tmp:
+            harness_path = Path(tmp) / "startup-harness.luau"
+            harness_path.write_text(harness)
+            try:
+                result = subprocess.run([luau_bin, str(harness_path)],
+                                        capture_output=True, text=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                report.error("STARTUP", f"loader startup ({expected}) timed out (30s)")
+                continue
+        output = (result.stdout or "") + (result.stderr or "")
+        if result.returncode == 0 and "EXODUS_STARTUP_OK" in output:
+            continue
+        failures = [line.split("EXODUS_STARTUP_FAIL ", 1)[1]
+                    for line in output.splitlines()
+                    if "EXODUS_STARTUP_FAIL " in line]
+        if failures:
+            for failure in failures[:20]:
+                report.error("STARTUP", f"loader startup ({expected}): {failure}")
+        else:
+            tail = [line.strip() for line in output.splitlines() if line.strip()]
+            detail = tail[-1] if tail else f"luau exited {result.returncode}"
+            report.error("STARTUP", f"loader startup ({expected}) failed: {detail}")
 
 
 def main():

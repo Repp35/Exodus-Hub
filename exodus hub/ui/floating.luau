@@ -143,6 +143,9 @@ function Floating.create(ctx)
     if type(callback) == "string" then
       callback = (api.actions and api.actions[callback]) or (api.controls and api.controls[callback])
     end
+    if type(callback) == "table" and type(callback.onToggle) == "function" then
+      callback = callback.onToggle
+    end
     if type(callback) == "function" then
       local ok, accepted, reason = pcall(callback, api, ...)
       if not ok then

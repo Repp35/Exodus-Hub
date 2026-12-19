@@ -24,7 +24,10 @@ function Keybind.install(context)
         return false
       end
       local callback = kit.resolveCallback(definition, "onClick")
-      if callback then
+      if type(callback) == "table" and type(callback.onToggle) == "function" then
+        return callback.onToggle(context.api, true, kit.actionContext()) ~= false
+      end
+      if type(callback) == "function" then
         return callback(context.api) ~= false
       end
       return true

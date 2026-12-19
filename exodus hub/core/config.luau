@@ -144,7 +144,7 @@ local componentKinds = {
   scroll = "number",
   number = "number",
   rate = "number",
-  rate_selector = "number",
+  rate_selector = "text",
   dropdown = "text",
   input = "text",
   textInput = "text",
@@ -188,15 +188,17 @@ function Config.schema(owners)
     assert(type(key) == "string" and key ~= "", "Config key required")
     local existing = schema.keys[key]
     if existing then
-      assert(existing.kind == kind, ("Config key %s declared as both %s and %s"):format(key, existing.kind, kind))
-      if constraints and not existing.constraints then
+      -- A component kind can disagree with the declared default's kind
+      -- (rate_selector edits a text mode, textInput parses a number):
+      -- the first registration (the default) wins, never crash boot.
+      if constraints and not existing.constraints and existing.kind == kind then
         existing.constraints = constraints
       end
       if persistent == false then
         existing.persistent = false
       end
-      if default ~= nil and existing.default == nil then
-        existing.default = freezeValue(kind, copyValue(normalizeDefault(kind, default)))
+      if default ~= nil and existing.default == nil and validators[existing.kind](normalizeDefault(existing.kind, default)) then
+        existing.default = freezeValue(existing.kind, copyValue(normalizeDefault(existing.kind, default)))
         schema.defaults[key] = existing.default
       end
       return existing

@@ -133,7 +133,7 @@ def game_manifest(root, modules):
         elif len(parts) == 2:
             game_id = parts[1]
         elif parts[-1] == "init" and len(parts) >= 3:
-            game_id = "/".join(parts[1:-1])
+            game_id = parts[-2]
         else:
             continue  # submodule of a game, not a declaration
         table = declaration_table(ast_of(path), path)

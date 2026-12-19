@@ -179,7 +179,9 @@ function Deps.build(api)
   local function observeAll(callback)
     local observers = {}
     for _, key in ipairs(KEYS) do
-      observers[#observers + 1] = api.config.observe(key, callback)
+      if api.config.has(key) then
+        observers[#observers + 1] = api.config.observe(key, callback)
+      end
     end
     local observer = { Connected = true }
     function observer:Disconnect()
