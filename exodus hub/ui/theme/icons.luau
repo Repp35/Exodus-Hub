@@ -761,15 +761,19 @@ function Icons.create(parent, name, properties)
     icon.Active, icon.Selectable = false, false
     icon.AnchorPoint, icon.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
     icon.Size, icon.ZIndex = UDim2.fromOffset(16, 16), parent.ZIndex + 1
+    local tint = properties and properties.ImageColor3 or Theme.current.Icon
     for key, value in pairs(properties or {}) do
-      icon[key] = value
+      if key ~= "ImageColor3" and key ~= "ImageTransparency" then
+        icon[key] = value
+      end
     end
     local lines = name == "close" and { { 0.5, 0.5, 0.85, 45 }, { 0.5, 0.5, 0.85, -45 } } or { { 0.29, 0.59, 0.43, 45 }, { 0.62, 0.48, 0.78, -45 } }
     for _, data in ipairs(lines) do
       local line = Instance.new("Frame")
       line.AnchorPoint, line.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(data[1], data[2])
       line.Size, line.Rotation = UDim2.new(data[3], 0, 0, 2), data[4]
-      line.BackgroundColor3, line.BorderSizePixel = Theme.current.Icon, 0
+      line.BackgroundColor3, line.BorderSizePixel = tint, 0
+      line.BackgroundTransparency = properties and properties.ImageTransparency or 0
       line.Active, line.ZIndex = false, icon.ZIndex
       local corner = Instance.new("UICorner")
       corner.CornerRadius, corner.Parent = UDim.new(0, 1), line
@@ -788,14 +792,17 @@ function Icons.create(parent, name, properties)
     icon.Position = UDim2.fromScale(0.5, 0.5)
     icon.Size = UDim2.fromOffset(18, 18)
     icon.ZIndex = parent.ZIndex + 1
+    local tint = properties and properties.ImageColor3 or Theme.current.Icon
     for key, value in pairs(properties or {}) do
-      icon[key] = value
+      if key ~= "ImageColor3" and key ~= "ImageTransparency" then
+        icon[key] = value
+      end
     end
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0.5, 0)
     corner.Parent = icon
     local outline = Instance.new("UIStroke")
-    outline.Color = Theme.current.Icon
+    outline.Color = tint
     outline.Thickness = Theme.OUTLINE.Thickness
     outline.Parent = icon
     for _, shape in ipairs({ { 3, 3, 0.28 }, { 2, 6, 0.62 } }) do
@@ -803,7 +810,7 @@ function Icons.create(parent, name, properties)
       mark.AnchorPoint = Vector2.new(0.5, 0.5)
       mark.Position = UDim2.fromScale(0.5, shape[3])
       mark.Size = UDim2.fromOffset(shape[1], shape[2])
-      mark.BackgroundColor3 = Theme.current.Icon
+      mark.BackgroundColor3 = tint
       mark.BorderSizePixel = 0
       mark.ZIndex = icon.ZIndex
       local radius = Instance.new("UICorner")

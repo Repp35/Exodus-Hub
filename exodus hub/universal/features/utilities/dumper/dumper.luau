@@ -1389,12 +1389,12 @@ Dumper.components = {
   {
     kind = "group",
     id = "dumper",
-    title = "Exportar scripts (Dumper)",
+    title = "Dumper",
     description = "Salva scripts, remotes, animações, assets e a estrutura do jogo.",
   },
   {
     kind = "click",
-    title = "Iniciar exportação",
+    title = "Iniciar dump",
     description = "Usa as opções abaixo.",
     action = function(api)
       return Dumper.runWithNotifications(api)

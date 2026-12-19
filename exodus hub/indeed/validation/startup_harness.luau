@@ -673,6 +673,31 @@ for _, name in ipairs({
   eventNames[name] = true
 end
 
+-- members
+local classMembers = {
+  GroupTransparency = { CanvasGroup = true },
+  Image = { ImageLabel = true, ImageButton = true },
+  ImageColor3 = { ImageLabel = true, ImageButton = true },
+  ImageTransparency = { ImageLabel = true, ImageButton = true },
+  ScaleType = { ImageLabel = true, ImageButton = true },
+  Text = { TextLabel = true, TextButton = true, TextBox = true },
+  TextColor3 = { TextLabel = true, TextButton = true, TextBox = true },
+  TextTransparency = { TextLabel = true, TextButton = true, TextBox = true },
+  TextSize = { TextLabel = true, TextButton = true, TextBox = true },
+  PlaceholderColor3 = { TextBox = true },
+  PlaceholderText = { TextBox = true },
+  ScrollBarImageColor3 = { ScrollingFrame = true },
+  ScrollBarImageTransparency = { ScrollingFrame = true },
+  ScrollBarThickness = { ScrollingFrame = true },
+  CanvasSize = { ScrollingFrame = true },
+}
+local function checkMember(className, key)
+  local classes = classMembers[key]
+  if classes and not classes[className] then
+    error(tostring(key) .. " is not a valid member of " .. className, 0)
+  end
+end
+
 -- instance
 local Instance
 local function newInstance(className, parent)
@@ -685,9 +710,7 @@ local function newInstance(className, parent)
 
   -- writing
   mt.__newindex = function(self, k, v)
-    if k == "GroupTransparency" and className ~= "CanvasGroup" then
-      error("GroupTransparency is not a valid member of " .. className, 0)
-    end
+    checkMember(className, k)
     if k == "Parent" then
       local old = rawget(props, "Parent")
       if old then
@@ -710,9 +733,7 @@ local function newInstance(className, parent)
 
   -- reading
   mt.__index = function(self, k)
-    if k == "GroupTransparency" and className ~= "CanvasGroup" then
-      error("GroupTransparency is not a valid member of " .. className, 0)
-    end
+    checkMember(className, k)
     local v = rawget(props, k)
     if v ~= nil then
       return v
@@ -825,9 +846,7 @@ local function newInstance(className, parent)
     -- signals
     if k == "GetPropertyChangedSignal" then
       return function(_, name)
-        if name == "GroupTransparency" and className ~= "CanvasGroup" then
-          error("GroupTransparency is not a valid member of " .. className, 0)
-        end
+        checkMember(className, name)
         if not rawget(props, "_signals")[name] then
           rawget(props, "_signals")[name] = signal()
         end

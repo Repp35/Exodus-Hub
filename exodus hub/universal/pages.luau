@@ -67,14 +67,6 @@ local declaration = {
         { title = "Pulos e gravidade", column = 1, components = components(jumpPower, infiniteJump, autojump, gravity) },
         { title = "Câmera", column = 1, components = components(fieldOfView, cameraSensitivity, infiniteZoom, cameraObstacles, shiftLock) },
         { title = "Visibilidade", column = 1, components = components(fullbright, noFog) },
-      },
-    },
-    -- utilities
-    {
-      id = "utilidades",
-      title = "Utilidades",
-      columns = 1,
-      sections = {
         { title = "Utilidades", column = 1, components = components(antiAfk, dumper) },
       },
     },
@@ -152,9 +144,9 @@ local declaration = {
       ["Enxerga mais longe, sem neblina."] = "See farther, without fog.",
       ["Manter sessão ativa (Anti AFK)"] = "Stay connected (Anti AFK)",
       ["Evita desconexão por inatividade."] = "Prevent disconnection while idle.",
-      ["Exportar scripts (Dumper)"] = "Export scripts (Dumper)",
+      ["Dumper"] = "Dumper",
       ["Salva scripts, remotes, animações, assets e a estrutura do jogo."] = "Save scripts, remotes, animations, assets and the game's structure.",
-      ["Iniciar exportação"] = "Start export",
+      ["Iniciar dump"] = "Start dump",
       ["Usa as opções abaixo."] = "Uses the options below.",
       ["Decompilar pelo executor"] = "Decompile with executor",
       ["Salva só o código decompilado, sem bytecode."] = "Save decompiled source only, without bytecode.",

@@ -47,10 +47,33 @@ end
 Kit.equal = equal
 
 -- apply
+local classProperties = {
+  GroupTransparency = { "CanvasGroup" },
+  Image = { "ImageLabel", "ImageButton" },
+  ImageColor3 = { "ImageLabel", "ImageButton" },
+  ImageTransparency = { "ImageLabel", "ImageButton" },
+  Text = { "TextLabel", "TextButton", "TextBox" },
+  TextColor3 = { "TextLabel", "TextButton", "TextBox" },
+  TextTransparency = { "TextLabel", "TextButton", "TextBox" },
+  PlaceholderColor3 = { "TextBox" },
+  PlaceholderText = { "TextBox" },
+  ScrollBarImageColor3 = { "ScrollingFrame" },
+  ScrollBarImageTransparency = { "ScrollingFrame" },
+}
 function Kit.apply(object, goals, onComplete)
   if object then
     for key, value in pairs(goals) do
-      if key ~= "GroupTransparency" or object:IsA("CanvasGroup") then
+      local classes = classProperties[key]
+      local valid = classes == nil
+      if classes then
+        for _, class in ipairs(classes) do
+          if object:IsA(class) then
+            valid = true
+            break
+          end
+        end
+      end
+      if valid then
         object[key] = value
       end
     end

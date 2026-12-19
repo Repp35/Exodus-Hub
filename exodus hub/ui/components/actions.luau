@@ -39,7 +39,7 @@ function Actions.install(context)
     local thumb
     if checkbox then
       thumb = inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 9 }, track)
-      kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) }).ImageColor3 = T.Checkmark
+      kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18), ImageColor3 = T.Checkmark })
     else
       thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = T.ToggleThumb, ZIndex = 9 }, track)
       kit.corner(thumb, T.Radius.Pill)

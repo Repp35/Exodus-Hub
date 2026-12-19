@@ -444,7 +444,7 @@ function Control.install(context)
         if checkbox then
           thumb =
             inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 22 }, track)
-          kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) }).ImageColor3 = T.Checkmark
+          kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18), ImageColor3 = T.Checkmark })
         else
           thumb =
             inst("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = T.ToggleThumb, BackgroundTransparency = 0, Active = false, ZIndex = 22 }, track)
