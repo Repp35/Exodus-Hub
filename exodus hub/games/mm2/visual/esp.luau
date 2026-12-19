@@ -140,57 +140,57 @@ local function create(API)
 
   -- players
   local function refreshPlayer(target, inMatch, roleData)
-      local isSelf = target == Player
-      if isSelf and not ESP.ShowSelf then
-        return false
+    local isSelf = target == Player
+    if isSelf and not ESP.ShowSelf then
+      return false
+    end
+    local character = target.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not character or not character:IsDescendantOf(Workspace) or not humanoid or humanoid.Health <= 0 or not root then
+      return false
+    end
+    local profile = inMatch and roleData and roleData[target.Name] or nil
+    local dead = type(profile) == "table" and (profile.Dead == true or profile.Killed == true)
+    if dead or (inMatch and target:GetAttribute("Alive") == false) then
+      return false
+    end
+    local role = type(profile) == "table" and profile.Role or nil
+    local category = isSelf and "Self" or ROLE_CATEGORY[role] or "Player"
+    if not ESP.Filters[category] then
+      return false
+    end
+    local roleLabel = ROLE_LABEL[role]
+    local identity = isSelf and (roleLabel and "Você · " .. roleLabel or "Você") or roleLabel or "Sem papel"
+    local head = character:FindFirstChild("Head")
+    local adornee = head and head:IsA("BasePart") and head or root
+    local marker = ESP.PlayerMarkers[target]
+    if not marker or marker.Character ~= character or marker.Adornee ~= adornee or not markerAlive(marker) then
+      if marker then
+        destroyMarker(marker)
       end
-      local character = target.Character
-      local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-      local root = character and character:FindFirstChild("HumanoidRootPart")
-      if not character or not character:IsDescendantOf(Workspace) or not humanoid or humanoid.Health <= 0 or not root then
-        return false
-      end
-      local profile = inMatch and roleData and roleData[target.Name] or nil
-      local dead = type(profile) == "table" and (profile.Dead == true or profile.Killed == true)
-      if dead or (inMatch and target:GetAttribute("Alive") == false) then
-        return false
-      end
-      local role = type(profile) == "table" and profile.Role or nil
-      local category = isSelf and "Self" or ROLE_CATEGORY[role] or "Player"
-      if not ESP.Filters[category] then
-        return false
-      end
-      local roleLabel = ROLE_LABEL[role]
-      local identity = isSelf and (roleLabel and "Você · " .. roleLabel or "Você") or roleLabel or "Sem papel"
-      local head = character:FindFirstChild("Head")
-      local adornee = head and head:IsA("BasePart") and head or root
-      local marker = ESP.PlayerMarkers[target]
-      if not marker or marker.Character ~= character or marker.Adornee ~= adornee or not markerAlive(marker) then
-        if marker then
-          destroyMarker(marker)
-        end
-        local parent = isSelf and Player:FindFirstChildOfClass("PlayerGui") or root
-        marker = makeMarker("ExodusPlayer", adornee, parent or root, ESP.Colors[category], true, character)
-        marker.Character, marker.Root = character, root
-        ESP.PlayerMarkers[target] = marker
-      end
-      marker.Category, marker.Identity = category, identity
-      if marker.Top.Text ~= target.Name then
-        marker.Top.Text = target.Name
-      end
-      local distance = distanceTo(root)
-      marker.Meters = distance and math.floor(distance * 0.28) or nil
-      local size = textSize(distance)
-      if marker.Main.TextSize ~= size then
-        marker.Main.TextSize = size
-      end
-      local topSize = math.max(10, size - 3)
-      if marker.Top.TextSize ~= topSize then
-        marker.Top.TextSize = topSize
-      end
-      applyColor(marker, ESP.Colors[category])
-      composeMain(marker)
-      return true
+      local parent = isSelf and Player:FindFirstChildOfClass("PlayerGui") or root
+      marker = makeMarker("ExodusPlayer", adornee, parent or root, ESP.Colors[category], true, character)
+      marker.Character, marker.Root = character, root
+      ESP.PlayerMarkers[target] = marker
+    end
+    marker.Category, marker.Identity = category, identity
+    if marker.Top.Text ~= target.Name then
+      marker.Top.Text = target.Name
+    end
+    local distance = distanceTo(root)
+    marker.Meters = distance and math.floor(distance * 0.28) or nil
+    local size = textSize(distance)
+    if marker.Main.TextSize ~= size then
+      marker.Main.TextSize = size
+    end
+    local topSize = math.max(10, size - 3)
+    if marker.Top.TextSize ~= topSize then
+      marker.Top.TextSize = topSize
+    end
+    applyColor(marker, ESP.Colors[category])
+    composeMain(marker)
+    return true
   end
   local function refreshPlayers(inMatch, roleData)
     local keep = {}

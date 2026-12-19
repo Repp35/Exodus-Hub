@@ -160,8 +160,22 @@ local definition = {
         {
           title = "Hitbox",
           components = {
-            { kind = "toggle", title = "Aumentar hitbox", key = "HitboxEnabled", description = "Amplia localmente a área do personagem dos outros jogadores." },
-            { kind = "slider", title = "Tamanho extra", key = "HitboxExtra", parentKey = "HitboxEnabled", min = 0, max = 8, increment = 0.5, valueName = " studs" },
+            {
+              kind = "toggle",
+              title = "Aumentar hitbox",
+              key = "HitboxEnabled",
+              description = "Amplia localmente a área do personagem dos outros jogadores.",
+            },
+            {
+              kind = "slider",
+              title = "Tamanho extra",
+              key = "HitboxExtra",
+              parentKey = "HitboxEnabled",
+              min = 0,
+              max = 8,
+              increment = 0.5,
+              valueName = " studs",
+            },
           },
         },
       },
