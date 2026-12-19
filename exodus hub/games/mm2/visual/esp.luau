@@ -18,6 +18,9 @@ local function create(API)
     OutlineTransparency = 0,
     Generation = 0,
     RefreshQueued = false,
+    RestartQueued = false,
+    BootRestarted = false,
+    LastRestartAt = -math.huge,
     LastErrorAt = 0,
     PlayerMarkers = {},
     CoinMarkers = {},
@@ -355,6 +358,21 @@ local function create(API)
   end
 
   -- lifecycle
+  local function scheduleRestart(delay)
+    if ESP.RestartQueued or not ESP.Enabled or Runtime.ShuttingDown then
+      return
+    end
+    ESP.RestartQueued = true
+    local generation = ESP.Generation
+    Runtime:TrackTask(task.delay(delay, function()
+      ESP.RestartQueued = false
+      if ESP.Enabled and generation == ESP.Generation and not Runtime.ShuttingDown then
+        ESP.LastRestartAt = os.clock()
+        ESP:Stop()
+        ESP:Start()
+      end
+    end))
+  end
   function ESP:Start()
     if Runtime.ShuttingDown then
       return
@@ -366,6 +384,10 @@ local function create(API)
     end
     self.Enabled = true
     self.Generation += 1
+    if not self.BootRestarted then
+      self.BootRestarted = true
+      scheduleRestart(1)
+    end
     local generation = self.Generation
     clearAll()
     local ok, message = xpcall(refresh, API.Util.FormatError)
@@ -393,6 +415,19 @@ local function create(API)
               reportError("highlight", reviveMessage)
             end
           end
+          local character = Player.Character
+          local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+          if
+            self.ShowSelf
+            and character
+            and humanoid
+            and humanoid.Health > 0
+            and character:IsDescendantOf(Workspace)
+            and not self.PlayerMarkers[Player]
+            and os.clock() - self.LastRestartAt >= 5
+          then
+            scheduleRestart(0.5)
+          end
         end
       end
     end))
@@ -412,12 +447,22 @@ local function create(API)
     end
     clearAll()
   end
+  local function onCharacter(target)
+    requestRefresh()
+    if target == Player then
+      scheduleRestart(0.6)
+    end
+  end
   Runtime:Track(Services.Players.PlayerAdded:Connect(function(target)
-    Runtime:Track(target.CharacterAdded:Connect(requestRefresh))
+    Runtime:Track(target.CharacterAdded:Connect(function()
+      onCharacter(target)
+    end))
     requestRefresh()
   end))
   for _, target in ipairs(Services.Players:GetPlayers()) do
-    Runtime:Track(target.CharacterAdded:Connect(requestRefresh))
+    Runtime:Track(target.CharacterAdded:Connect(function()
+      onCharacter(target)
+    end))
   end
   Runtime:Track(Services.Players.PlayerRemoving:Connect(requestRefresh))
   Runtime:OnShutdown(function()
