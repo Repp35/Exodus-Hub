@@ -14,6 +14,10 @@ local function create(API)
     ShowUsername = true,
     ShowSelf = true,
     ShowDistance = true,
+    -- Read by the kit's highlight factory at creation; applyColor keeps
+    -- the same values afterwards.
+    FillTransparency = 0.82,
+    OutlineTransparency = 0,
     Generation = 0,
     RefreshQueued = false,
     LastErrorAt = 0,
@@ -55,10 +59,14 @@ local function create(API)
   end
 
   local function applyColor(marker, color)
+    if marker.AppliedColor == color then
+      return
+    end
+    marker.AppliedColor = color
     marker.Highlight.FillColor = color
-    marker.Highlight.FillTransparency = 0.82
+    marker.Highlight.FillTransparency = ESP.FillTransparency
     marker.Highlight.OutlineColor = color
-    marker.Highlight.OutlineTransparency = 0
+    marker.Highlight.OutlineTransparency = ESP.OutlineTransparency
     local text = labelColor(color)
     if marker.Top then
       marker.Top.TextColor3 = text
@@ -130,11 +138,18 @@ local function create(API)
     if marker.Main.Text ~= text then
       marker.Main.Text = text
     end
-    marker.Main.Visible = text ~= ""
-    if marker.Top then
-      marker.Top.Visible = ESP.ShowUsername == true
+    local mainVisible = text ~= ""
+    if marker.Main.Visible ~= mainVisible then
+      marker.Main.Visible = mainVisible
     end
-    marker.Gui.Enabled = marker.Main.Visible or (marker.Top ~= nil and marker.Top.Visible)
+    local topVisible = ESP.ShowUsername == true
+    if marker.Top and marker.Top.Visible ~= topVisible then
+      marker.Top.Visible = topVisible
+    end
+    local guiEnabled = mainVisible or (marker.Top ~= nil and topVisible)
+    if marker.Gui.Enabled ~= guiEnabled then
+      marker.Gui.Enabled = guiEnabled
+    end
   end
 
   local function refreshPlayers(inMatch, roleData)
@@ -175,12 +190,19 @@ local function create(API)
       end
       keep[target] = true
       marker.Category, marker.Identity = category, identity
-      marker.Top.Text = target.Name
+      if marker.Top.Text ~= target.Name then
+        marker.Top.Text = target.Name
+      end
       local distance = distanceTo(root)
       marker.Meters = distance and math.floor(distance * 0.28) or nil
       local size = textSize(distance)
-      marker.Main.TextSize = size
-      marker.Top.TextSize = math.max(10, size - 3)
+      if marker.Main.TextSize ~= size then
+        marker.Main.TextSize = size
+      end
+      local topSize = math.max(10, size - 3)
+      if marker.Top.TextSize ~= topSize then
+        marker.Top.TextSize = topSize
+      end
       applyColor(marker, ESP.Colors[category])
       composeMain(marker)
     end
@@ -205,7 +227,10 @@ local function create(API)
       keep[entry.key] = true
       marker.Identity = text
       marker.Meters = nil
-      marker.Main.TextSize = textSize(distanceTo(part))
+      local size = textSize(distanceTo(part))
+      if marker.Main.TextSize ~= size then
+        marker.Main.TextSize = size
+      end
       applyColor(marker, color)
       composeMain(marker)
     end
@@ -271,9 +296,47 @@ local function create(API)
         local meters = distance and math.floor(distance * 0.28) or nil
         if meters ~= marker.Meters then
           marker.Meters = meters
-          marker.Main.TextSize = textSize(distance)
+          local size = textSize(distance)
+          if marker.Main.TextSize ~= size then
+            marker.Main.TextSize = size
+          end
         end
         composeMain(marker)
+      end
+    end
+  end
+
+  -- Roblox bug: highlights vanish after the client returns from the
+  -- background and never redraw on their own. Cycling Enabled off for
+  -- one whole rendered frame (not false->true inside the same frame,
+  -- which does not force a redraw) revives them; at 0.5s cadence the
+  -- single dark frame is not perceptible. Config/colors untouched.
+  local function reviveHighlights()
+    local disabled = {}
+    for _, map in ipairs({ ESP.PlayerMarkers, ESP.CoinMarkers, ESP.GunMarkers }) do
+      for _, marker in pairs(map) do
+        local highlight = marker.Highlight
+        if highlight.Parent and highlight.Enabled then
+          local ok = pcall(function()
+            highlight.Enabled = false
+          end)
+          if ok then
+            disabled[#disabled + 1] = highlight
+          end
+        end
+      end
+    end
+    if #disabled == 0 then
+      return
+    end
+    task.wait()
+    for _, highlight in ipairs(disabled) do
+      -- Skip markers destroyed while off (Stop/filter sweep); a live
+      -- marker must never be left disabled.
+      if highlight.Parent then
+        pcall(function()
+          highlight.Enabled = true
+        end)
       end
     end
   end
@@ -327,38 +390,28 @@ local function create(API)
     if not ok then
       reportError("atualização inicial", message)
     end
+    -- PreRender only drives the 0.1s distance text; the full refresh
+    -- runs on the thread below (it used to run here every frame).
     self.RenderConnection = Runtime:Track(Services.RunService.PreRender:Connect(function()
       if self.Enabled and generation == self.Generation then
-        -- Refresh before the frame draws: markers killed by closing the hub
-        -- are recreated for every player (not only new ones), and existing
-        -- markers switch off/on so the highlight redraws this frame.
-        local ok, message = xpcall(function()
-          local inMatch = Match:GetRoundContext()
-          refreshPlayers(inMatch, inMatch and Match:GetPlayerData() or nil)
-          for _, marker in pairs(self.PlayerMarkers) do
-            if marker.Highlight.Parent then
-              marker.Highlight.Enabled = false
-              marker.Highlight.Enabled = true
-            end
-            if marker.Gui.Parent then
-              marker.Gui.Enabled = false
-              composeMain(marker)
-            end
-          end
-        end, API.Util.FormatError)
-        if not ok then
-          reportError("PreRender", message)
-        end
         updateDistances()
       end
     end))
     self.Thread = Runtime:TrackTask(task.spawn(function()
+      local nextReviveAt = os.clock() + 0.5
       while self.Enabled and generation == self.Generation and not Runtime.ShuttingDown do
-        task.wait(0.75)
-        if self.Enabled and generation == self.Generation then
+        task.wait(0.25)
+        if self.Enabled and generation == self.Generation and not Runtime.ShuttingDown then
           local refreshed, refreshMessage = xpcall(refresh, API.Util.FormatError)
           if not refreshed then
             reportError("atualização", refreshMessage)
+          end
+          if os.clock() >= nextReviveAt then
+            nextReviveAt = os.clock() + 0.5
+            local revived, reviveMessage = xpcall(reviveHighlights, API.Util.FormatError)
+            if not revived then
+              reportError("highlight", reviveMessage)
+            end
           end
         end
       end

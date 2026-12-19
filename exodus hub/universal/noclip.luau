@@ -57,12 +57,27 @@ local function bindCharacter(nextCharacter)
     return
   end
   character, bindingScope = nextCharacter, rootScope.child()
+  local boundScope = bindingScope
   bindingScope.connect(character.DescendantAdded, watchPart)
-  bindingScope.connect(character.DescendantRemoving, restorePart)
+  bindingScope.connect(character.DescendantRemoving, function(part)
+    restorePart(part)
+    -- A part reparented inside the same character can fire Added before
+    -- Removing, leaving it restored but unwatched; recheck once it has
+    -- settled. Permanent removals and destroys fail the descendant test.
+    boundScope.defer(function()
+      if character == nextCharacter and next(owners) and part:IsDescendantOf(nextCharacter) then
+        watchPart(part)
+      end
+    end)
+  end)
   for _, part in ipairs(character:GetDescendants()) do
     watchPart(part)
   end
 end
+-- Physics step (Pre+Post): only character swaps are polled here. Parts
+-- are enforced by their CanCollide signal, watched on bind and on
+-- DescendantAdded, and restored on DescendantRemoving, so scanning
+-- every part every step was pure duplicate work.
 local function step()
   if not next(owners) then
     return
@@ -72,13 +87,6 @@ local function step()
     current = nil
   end
   bindCharacter(current)
-  for part, entry in pairs(parts) do
-    if not part.Parent or not character or not part:IsDescendantOf(character) then
-      restorePart(part)
-    else
-      enforce(part, entry)
-    end
-  end
 end
 local function stopPhysics()
   if physicsScope then

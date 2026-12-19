@@ -6,7 +6,7 @@
 -- config keys to the features, exactly as the old game_ui + game_runtime did.
 -- Menu is static, ordered by importance: Combate, Farm, Visuals, Partida.
 
-local apiRef, owner, features
+local apiRef, owner, features, matchService
 
 local function feature(name)
   return features and features[name]
@@ -683,6 +683,7 @@ local function onLoad(api)
   for _, entry in ipairs({ { "Coin", "coin" }, { "Match", "match" }, { "Drops", "drops" }, { "Map", "map" } }) do
     internal.Services[entry[1]] = api.import("games/mm2/" .. entry[2]).create(internal)
   end
+  matchService = internal.Services.Match
   features = internal.Features
   for _, entry in ipairs({
     { "ESP", "esp" },
@@ -857,7 +858,7 @@ local function onUnload()
   end
   -- Keep `owner` (ShuttingDown = true): scope cleanups still read it
   -- after onUnload; the next onLoad replaces it.
-  apiRef, features = nil, nil
+  apiRef, features, matchService = nil, nil, nil
 end
 
 return {
@@ -884,9 +885,19 @@ return {
       action = throwKnife,
     },
   },
+  -- Whole round while he is alive in it (GetContext), plus the farm /
+  -- gun-pickup transactions that also run outside a round. pcall-guarded:
+  -- an error here would count as blocked forever.
   updateBlocked = function()
     local farm, pickup = feature("AutoFarm"), feature("AutoGunPickup")
-    return (farm and farm.Farming) or (pickup and pickup.Busy) or false
+    if (farm and farm.Farming) or (pickup and pickup.Busy) then
+      return true
+    end
+    if not matchService then
+      return false
+    end
+    local ok, inRound = pcall(matchService.GetContext, matchService)
+    return ok and inRound == true
   end,
   onLoad = onLoad,
   onUnload = onUnload,

@@ -287,6 +287,9 @@ end
 -- Instance ------------------------------------------------------------------
 function Config.create(schema, profileId)
   local values, observers = {}, {}
+  -- Observers indexed by key (plus the observe-all list) so emit only
+  -- touches observers whose keys actually changed, in registration order.
+  local observersByKey, observersAll, observerSequence, emitStamp = {}, {}, 0, 0
   local config = { schema = schema, profile = profileId }
   for key, value in pairs(schema.defaults) do
     values[key] = value
@@ -334,7 +337,9 @@ function Config.create(schema, profileId)
   end
 
   function config.get(key)
-    assert(schema.keys[key], "Unknown option: " .. tostring(key))
+    if not schema.keys[key] then
+      error("Unknown option: " .. tostring(key))
+    end
     return values[key]
   end
 
@@ -360,9 +365,47 @@ function Config.create(schema, profileId)
       return
     end
     local frozen = table.freeze(changes)
-    for _, observer in ipairs(table.clone(observers)) do
+    -- Snapshot the relevant observers up front: keyed observers only when
+    -- one of their keys changed, observe-all always. Registration order is
+    -- preserved; observers added mid-emit wait for the next one, and the
+    -- Connected check still skips anyone disconnected before their turn.
+    emitStamp += 1
+    local stamp, candidates, changeCount = emitStamp, {}, 0
+    for key in pairs(changes) do
+      changeCount += 1
+      for _, observer in ipairs(observersByKey[key] or {}) do
+        if observer.seen ~= stamp then
+          observer.seen = stamp
+          candidates[#candidates + 1] = observer
+        end
+      end
+    end
+    for _, observer in ipairs(observersAll) do
+      if observer.seen ~= stamp then
+        observer.seen = stamp
+        candidates[#candidates + 1] = observer
+      end
+    end
+    table.sort(candidates, function(a, b)
+      return a.sequence < b.sequence
+    end)
+    for _, observer in ipairs(candidates) do
       if observer.Connected then
-        local ok, reason = pcall(observer.callback, frozen)
+        local payload = frozen
+        if observer.selected then
+          local result, matched = nil, 0
+          for key, item in pairs(changes) do
+            if observer.selected[key] then
+              matched += 1
+              result = result or {}
+              result[key] = item
+            end
+          end
+          -- Every changed key was selected: hand over the frozen table
+          -- itself instead of an identical copy.
+          payload = matched == changeCount and frozen or table.freeze(result)
+        end
+        local ok, reason = pcall(observer.callback, payload)
         if not ok then
           warn("[Exodus] Config observer: " .. tostring(reason))
         end
@@ -372,9 +415,37 @@ function Config.create(schema, profileId)
 
   -- set(key, value) or set(patchTable). Invalid patches raise, like before.
   function config.set(keyOrPatch, value)
-    local patch = type(keyOrPatch) == "table" and keyOrPatch or { [keyOrPatch] = value }
+    if type(keyOrPatch) ~= "table" then
+      -- Single-key fast path (slider/toggle writes): no patch/normalized
+      -- tables, and an unchanged value returns before allocating changes,
+      -- queueing persistence or emitting. A nil value stays the no-op it
+      -- was when it vanished from the patch table.
+      if value == nil then
+        return true
+      end
+      local entry = schema.keys[keyOrPatch]
+      if not entry then
+        error("Config inválida: chave de configuração desconhecida: " .. tostring(keyOrPatch))
+      end
+      local item = normalizeDefault(entry.kind, value)
+      local ok, reason = validate(keyOrPatch, item)
+      if not ok then
+        error("Config inválida: " .. tostring(reason))
+      end
+      item = freezeValue(entry.kind, item)
+      if values[keyOrPatch] == item then
+        return true
+      end
+      values[keyOrPatch] = item
+      local changes = { [keyOrPatch] = item }
+      if entry.persistent and persistence then
+        persistence.queue(changes)
+      end
+      emit(changes)
+      return true
+    end
     local normalized = {}
-    for key, item in pairs(patch) do
+    for key, item in pairs(keyOrPatch) do
       local entry = schema.keys[key]
       assert(entry, "Config inválida: chave de configuração desconhecida: " .. tostring(key))
       item = normalizeDefault(entry.kind, item)
@@ -390,6 +461,9 @@ function Config.create(schema, profileId)
           persistentChanged = true
         end
       end
+    end
+    if next(changes) == nil then
+      return true
     end
     if persistentChanged and persistence then
       persistence.queue(changes)
@@ -414,31 +488,38 @@ function Config.create(schema, profileId)
         selected[key] = true
       end
     end
-    local observer = { Connected = true }
-    function observer.callback(changes)
-      if not selected then
-        callback(changes)
-        return
-      end
-      local result
-      for key, item in pairs(changes) do
-        if selected[key] then
-          result = result or {}
-          result[key] = item
-        end
-      end
-      if result then
-        callback(table.freeze(result))
+    observerSequence += 1
+    local observer = { Connected = true, callback = callback, selected = selected, sequence = observerSequence }
+    local function unindex(list)
+      local index = table.find(list, observer)
+      if index then
+        table.remove(list, index)
       end
     end
     function observer:Disconnect()
       observer.Connected = false
-      local index = table.find(observers, observer)
-      if index then
-        table.remove(observers, index)
+      unindex(observers)
+      if selected then
+        for key in pairs(selected) do
+          unindex(observersByKey[key])
+        end
+      else
+        unindex(observersAll)
       end
     end
     observers[#observers + 1] = observer
+    if selected then
+      for key in pairs(selected) do
+        local list = observersByKey[key]
+        if not list then
+          list = {}
+          observersByKey[key] = list
+        end
+        list[#list + 1] = observer
+      end
+    else
+      observersAll[#observersAll + 1] = observer
+    end
     return observer
   end
 
@@ -652,35 +733,49 @@ function Config.persistence(config, scope, migrate)
         queueSave()
       end
     end
+    -- Real debounce: every queue pushes the save to 0.25s after the last
+    -- change, capped at 2s after the first pending queue so a long drag
+    -- still saves periodically instead of deferring forever. One timer
+    -- re-arms itself; queues during a drag only move the deadline.
+    local pendingSince, lastQueueAt = nil, 0
     queueSave = function()
       if not ready then
         return
       end
       dirty = true
       revision += 1
+      lastQueueAt = os.clock()
       if pending then
         return
       end
-      pending = true
+      pending, pendingSince = true, lastQueueAt
       token += 1
       local mine = token
-      scope.delay(0.25, function()
-        if mine ~= token then
-          return
-        end
-        pending = false
-        saveNow()
-      end)
+      local function arm()
+        local deadline = math.min(lastQueueAt + 0.25, pendingSince + 2)
+        scope.delay(math.max(deadline - os.clock(), 0), function()
+          if mine ~= token or not pending then
+            return
+          end
+          if os.clock() < math.min(lastQueueAt + 0.25, pendingSince + 2) - 0.001 then
+            arm()
+            return
+          end
+          pending, pendingSince = false, nil
+          saveNow()
+        end)
+      end
+      arm()
     end
     store.queue = queueSave
     function store.flush()
       token += 1
-      pending = false
+      pending, pendingSince = false, nil
       saveNow()
     end
     function store.stop()
       store.flush()
-      ready, dirty, pending = false, false, false
+      ready, dirty, pending, pendingSince = false, false, false, nil
       token += 1
     end
 

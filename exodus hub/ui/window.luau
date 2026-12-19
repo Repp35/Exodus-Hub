@@ -173,6 +173,7 @@ function Window.create(declarations, api)
     buildScope.add(refs.screenGui)
     buildScope.add(State.mountLayer(buildScope, refs.screenGui, playerGui, Spec.SCREEN_LAYERS.window))
 
+    local yieldWork = api.yieldWork or function() end
     local kit = Kit.create({
       scope = buildScope,
       parent = refs.screenGui,
@@ -472,7 +473,13 @@ function Window.create(declarations, api)
         owner.delay(math.random() * 0.6 + 0.15, emit)
       end
       owner.delay(math.random() * 0.6 + 0.15, emit)
+      local particleAccum = 0
       owner.connect(RunService.Heartbeat, function(dt)
+        particleAccum += dt
+        if particleAccum < 1 / 30 then
+          return
+        end
+        dt, particleAccum = particleAccum, 0
         for dot, particle in pairs(particles) do
           particle.elapsed += dt
           local t = particle.elapsed / particle.duration
@@ -493,6 +500,7 @@ function Window.create(declarations, api)
       table.clear(particles)
     end)
 
+    yieldWork()
     refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Spec.TITLE_H), BackgroundColor3 = T.TitleBar, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, Theme.RADIUS.TitleBar)
     local header = Header.create(kit, refs.titleBar, brand, buildScope)
@@ -732,6 +740,7 @@ function Window.create(declarations, api)
         utilityOrder[#utilityOrder + 1] = definition.page
       end
     end
+    yieldWork()
     instance.pages = Pages.create(kit, refs.configPanel, pageDefs, {
       utilityOrder = utilityOrder,
       api = api,
@@ -751,6 +760,7 @@ function Window.create(declarations, api)
       end,
     })
     instance.pages.resize(panelW, panelH)
+    yieldWork()
     instance.floating = Floating.create({
       kit = kit,
       api = api,
@@ -1075,7 +1085,25 @@ function Window.create(declarations, api)
         GuiService.SelectedObject = nil
       end
     end
-    State.every(buildScope, 0, refreshFocus)
+    local lastFocusScan = 0
+    State.every(buildScope, 0, function()
+      -- Cheap path every frame; the descendant scan inside refreshFocus
+      -- only matters while gamepad-navigating with a bad selection.
+      if not controllerNavigation or not instance.panelOpen then
+        refreshFocus()
+        return
+      end
+      local selected = GuiService.SelectedObject
+      if selected and selected.Selectable and selected.Active and visibleIn(selected) then
+        refreshFocus()
+        return
+      end
+      local now = os.clock()
+      if now - lastFocusScan >= 0.25 then
+        lastFocusScan = now
+        refreshFocus()
+      end
+    end)
     buildScope.add(function()
       setNavigation(false)
       local selected = GuiService.SelectedObject
@@ -1261,6 +1289,7 @@ function Window.create(declarations, api)
       end)
     end
     instance.setIcon = setIcon
+    yieldWork()
     setIcon(iconOverride and configuredIcon or declarations.icon)
 
     -- Present: appears directly at final size/position, no

@@ -119,6 +119,7 @@ function Bootstrap.start(bundle, profile, transport)
       end
     end
     local schema = Config.schema(owners)
+    yieldWork()
     local config = Config.create(schema, profile.id)
     session.config = config
 
@@ -166,6 +167,7 @@ function Bootstrap.start(bundle, profile, transport)
     config.attachPersistence(persistence)
     session.setPhase("configuring")
     persistence.load()
+    yieldWork()
     -- Same-server restart/update keeps in-memory values over the file.
     local saved = _G.ExodusSessionSettings
     if type(saved) == "table" and saved.placeId == game.PlaceId and saved.jobId == game.JobId then
@@ -183,6 +185,7 @@ function Bootstrap.start(bundle, profile, transport)
 
     -- Services, character, notify -----------------------------------------
     local services = Services.create(session)
+    yieldWork()
     session.services = services
     services.autoExecute.setup()
     Character.start(session.scope)
@@ -316,6 +319,8 @@ function Bootstrap.start(bundle, profile, transport)
     end
 
     local systemApi = buildApi(nil)
+    systemApi.yieldWork = yieldWork
+    yieldWork()
     -- Window wiring expects these on the api itself (ui/window header):
     -- without onReload the Reload button stays hidden.
     systemApi.onReload = transport.reload
@@ -380,21 +385,35 @@ function Bootstrap.start(bundle, profile, transport)
         unloaders[index]()
       end
     end
+    -- A pending update applies only outside every owner's protected
+    -- moment (game match/combat, universal dump). A blocker that keeps
+    -- erroring must not block forever: after 30 failed polls (~30s) the
+    -- update is allowed through.
+    local blockerErrors = 0
     session.updateBlocked = function()
-      local blocker = gameOwner and gameOwner.declaration.updateBlocked
-      if type(blocker) ~= "function" then
-        return false
+      for _, owner in ipairs({ gameOwner, universalOwner }) do
+        local blocker = owner and owner.declaration.updateBlocked
+        if type(blocker) == "function" then
+          local okBlocked, blocked = pcall(blocker, owner.api)
+          if not okBlocked then
+            blockerErrors += 1
+            session.diagnostics.record("UpdateBlocked", blocked)
+            if blockerErrors < 30 then
+              return true
+            end
+          elseif blocked == true then
+            blockerErrors = 0
+            return true
+          end
+        end
       end
-      local okBlocked, blocked = pcall(blocker, gameOwner.api)
-      if not okBlocked then
-        session.diagnostics.record("UpdateBlocked", blocked)
-        return true
-      end
-      return blocked == true
+      blockerErrors = 0
+      return false
     end
 
     -- Pages + window (built hidden, presented last) ------------------------
     local pages, minis, tree = Pages.compose(gameOwner, universalOwner, systemApi)
+    yieldWork()
     session.tree = tree
     -- kind="custom" valve: only those components receive api.ui.
     local uiKit

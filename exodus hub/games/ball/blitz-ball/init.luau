@@ -366,6 +366,11 @@ return {
       return apiRef ~= nil and apiRef.config.get("BlitzManualUIOnDuel") == true and combat.getStatus().duel == true
     end,
   },
+  -- Whole round while alive in it; getStatus freshness-gates the signal
+  -- on the last snapshot, so a stopped loop/snapshot stream unblocks.
+  updateBlocked = function()
+    return combat.getStatus().inMatch == true
+  end,
   onLoad = function(api)
     apiRef = api
     combat.setup(api)

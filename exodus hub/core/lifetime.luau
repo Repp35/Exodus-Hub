@@ -9,7 +9,26 @@ local Lifetime = {}
 
 function Lifetime.scope()
   local scope = { alive = true }
-  local entries, byResource, count = {}, {}, 0
+  local entries, byResource, count, deadCount = {}, {}, 0, 0
+
+  -- Completed delay/defer/forget entries used to stay in the array until
+  -- destroy, growing without bound in maintenance loops. Compact them
+  -- out once dead entries dominate: order of the survivors is preserved
+  -- (teardown stays reverse-registration), cost is amortized O(1) per
+  -- forget, and the array stays within ~2x the live entries + slack.
+  local function compact()
+    deadCount = 0
+    local write = 1
+    for read = 1, #entries do
+      local entry = entries[read]
+      if not entry.dead then
+        entries[write], write = entry, write + 1
+      end
+    end
+    for index = #entries, write, -1 do
+      entries[index] = nil
+    end
+  end
 
   local function cleanupOf(resource, dispose)
     if dispose then
@@ -63,6 +82,11 @@ function Lifetime.scope()
     byResource[resource] = nil
     entry.dead = true
     count -= 1
+    deadCount += 1
+    -- Never compact mid-destroy: destroy is walking this same array.
+    if scope.alive and deadCount > 32 and deadCount >= count then
+      compact()
+    end
     return true
   end
 
@@ -147,7 +171,7 @@ function Lifetime.scope()
         end
       end
     end
-    count = 0
+    count, deadCount = 0, 0
   end
 
   return scope

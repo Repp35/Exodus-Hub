@@ -16,7 +16,6 @@ local autoDark = sibling("auto_dark")
 local movement = sibling("movement")
 local autoSpam = sibling("auto_spam")
 local spam = sibling("spam")
-local matchState = sibling("match_state")
 local playerRegistry = sibling("player_registry")
 local inventoryActions = sibling("inventory_actions")
 local telemetry = sibling("telemetry")
@@ -668,15 +667,13 @@ declaration = {
       return playerRegistry.getLivingCount() == 2
     end,
   },
+  -- Whole match, not just clash/spam: inMatch already means inside the
+  -- round, alive, with lives left. pcall-guarded: an error here would
+  -- count as blocked forever, and getGameContext only throws when the
+  -- module is not set up (then he is not in a match anyway).
   updateBlocked = function()
-    local match = gameInfo.getGameContext()
-    if not match.inMatch or not match.alive then
-      return false
-    end
-    local inClash = matchState.isNativeClash()
-    local clash = gameInfo.getClashContext()
-    local spamContext = autoSpam.getActivationContext()
-    return inClash or (clash and type(clash.age) == "number" and clash.age >= 0 and clash.age <= 0.8) or (spamContext and spamContext.active == true)
+    local ok, match = pcall(gameInfo.getGameContext)
+    return ok and match ~= nil and match.inMatch == true
   end,
   migrateConfig = function(data)
     local changed = false

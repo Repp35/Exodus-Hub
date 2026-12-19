@@ -139,6 +139,11 @@ return {
     end
     return resolved
   end,
+  -- A running dump must finish (or be cancelled) before an update
+  -- restarts the session; isRunning is a plain token check, never throws.
+  updateBlocked = function()
+    return dumper.isRunning() == true
+  end,
   onLoad = function(api)
     for _, feature in ipairs(features) do
       feature.setup(api)

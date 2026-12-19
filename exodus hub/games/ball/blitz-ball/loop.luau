@@ -23,6 +23,10 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     local t = workspace:GetServerTimeNow()
     local me, s = match.living(), match.read()
     local validRound = match.validRound(s, t)
+    -- Update blocker signal: in a live round and alive in it. getStatus
+    -- freshness-gates this on the snapshot age, so it self-clears when
+    -- snapshots (or this loop) stop.
+    status.inMatch = (validRound and me) and true or false
     local clash = s and match.inClash(s) or false
     local opponentAvailable = true
     local opponentId = s and (s.target == player.UserId and s.other or s.target)

@@ -76,6 +76,7 @@ function Combat.getStatus()
   local fresh = status.observedAt and workspace:GetServerTimeNow() - status.observedAt <= 0.45
   result.ballSpeed, result.clash = fresh and status.ballSpeed or nil, fresh and status.clash or false
   result.duel = fresh and status.duel or false
+  result.inMatch = fresh and status.inMatch == true or false
   result.distance, result.startDistance = status.distance, status.startDistance
   result.autoActive = status.autoActive == true
   result.dynamicActive = status.dynamicActive == true
@@ -104,18 +105,15 @@ function Combat.setup(gameApi)
       end
       return true
     end,
+    -- One observer over every Blitz key instead of one per key: config
+    -- delivers the filtered changes table, which is what callbacks scan.
     observeConfig = function(callback)
-      local disconnects = {}
-      for _, key in ipairs(api.import("games/ball/blitz-ball/keys")) do
-        disconnects[#disconnects + 1] = api.config.observe(key, callback)
-      end
+      local observer = api.config.observe(api.import("games/ball/blitz-ball/keys"), callback)
       return function()
-        for _, disconnect in ipairs(disconnects) do
-          if type(disconnect) == "function" then
-            disconnect()
-          elseif disconnect and disconnect.Disconnect then
-            disconnect:Disconnect()
-          end
+        if type(observer) == "function" then
+          observer()
+        elseif observer and observer.Disconnect then
+          observer:Disconnect()
         end
       end
     end,

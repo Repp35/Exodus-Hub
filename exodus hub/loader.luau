@@ -292,13 +292,29 @@ local function fetchBundle(revision, commit)
   return bundle, reason, retry
 end
 
--- Module system ---------------------------------------------------------------
-local workDeadline = os.clock() + 0.003
+-- Load scheduler --------------------------------------------------------------
+-- Work is sliced by a dynamic time budget: at most `budget` seconds of
+-- loading per frame, then yield. The budget adapts to the measured frame:
+-- if resuming took long (the game is busy / frame dropped), shrink it so
+-- loading never causes a freeze; if frames are cheap, grow it so the load
+-- finishes almost instantly. Essential work runs first in program order;
+-- everything after the present is already deferred by the bootstrap.
+local budget = 0.004
+local workDeadline = os.clock() + budget
 local function yieldWork()
-  if os.clock() >= workDeadline then
-    task.wait()
-    workDeadline = os.clock() + 0.003
+  local now = os.clock()
+  if now < workDeadline then
+    return
   end
+  task.wait()
+  local resumed = os.clock()
+  local frame = resumed - now
+  if frame > 0.025 then
+    budget = math.max(0.002, budget * 0.7)
+  elseif frame < 0.018 then
+    budget = math.min(0.008, budget * 1.25)
+  end
+  workDeadline = resumed + budget
 end
 
 local function makeImport(bundle)
@@ -344,6 +360,7 @@ local cachedBundle = type(_G.ExodusBundleCache) == "table" and _G.ExodusBundleCa
 local session, generation = nil, 0
 local starting, reloading = false, false
 local failedRevision = nil -- poll never retries a revision that crashed; manual reload/exec does
+local checkImmediately = false -- exec from cache: verify for updates right after present
 local handedOff = false
 
 local function entryURL()
@@ -410,7 +427,10 @@ local function maybeSelfUpdate(bundle)
   local previousSession = liveSession()
   _G.ExodusLoaderRevision = bundle.revision
   _G.ExodusBundleCache = bundle
+  _G.ExodusHandoffRevision = bundle.revision
+  _G.ExodusHandoffAt = os.time()
   local ok, result = pcall(chunk)
+  _G.ExodusHandoffRevision, _G.ExodusHandoffAt = nil, nil
   local current = liveSession()
   if current and current.transport and current.transport.revision == bundle.revision then
     handedOff = true
@@ -494,7 +514,9 @@ local function tryStart(bundle, reason, options)
   if failedRevision == bundle.revision then
     failedRevision = nil
   end
-  task.spawn(pollLoop, mine)
+  local immediate = checkImmediately
+  checkImmediately = false
+  task.spawn(pollLoop, mine, immediate)
   return newSession, "up"
 end
 
@@ -542,10 +564,11 @@ end
 -- Update polling: index every 10s; a new revision downloads once and waits
 -- pending until updateBlocked() is false (checked every 1s, no redownload).
 -- A revision that crashed on apply is not retried by the poll.
-pollLoop = function(mine)
-  local pending = nil
+pollLoop = function(mine, immediate)
+  local pending, notifiedPending = nil, false
   while mine == generation and session and session.active do
-    task.wait(CONFIG.POLL_SECONDS)
+    task.wait(immediate and 0 or CONFIG.POLL_SECONDS)
+    immediate = false
     if mine ~= generation or not session or not session.active then
       return
     end
@@ -580,8 +603,15 @@ pollLoop = function(mine)
         if not blockedOk or not blocked then
           break
         end
+        if not notifiedPending then
+          notifiedPending = true
+          if session.notify then
+            pcall(session.notify, "Atualização agendada", "Baixada. Aplica quando sair da partida.", { duration = 4 })
+          end
+        end
         task.wait(CONFIG.BLOCKER_SECONDS)
       end
+      notifiedPending = false
       if mine ~= generation or not session or not session.active then
         return
       end
@@ -699,6 +729,35 @@ function Loader.start()
   end
   starting = true
   failedRevision = nil -- a fresh execution retries even a crashed revision
+  -- Handoff from the previous loader: this bundle was just downloaded and
+  -- verified; do not repeat the commit/index round-trips.
+  if cachedBundle and _G.ExodusHandoffRevision == cachedBundle.revision and os.time() - (_G.ExodusHandoffAt or 0) <= 30 then
+    local okHandoff, sessionHandoff = pcall(startWithBundle, cachedBundle, "restart", { skipSelfUpdate = true })
+    starting = false
+    if okHandoff and sessionHandoff then
+      retryCount = 0
+      return true
+    end
+    starting = true
+  end
+  -- Instant start: a cached bundle is the last revision that booted fine.
+  -- Run it now (no HTTP on the critical path) and check for a newer
+  -- revision immediately after present; the update downloads in the
+  -- background and applies when the game does not block it.
+  if cachedBundle and not liveSession() and _G.ExodusLoaderRevision == cachedBundle.revision then
+    checkImmediately = true
+    local okCached, sessionCached = pcall(startWithBundle, cachedBundle, "restart", { skipSelfUpdate = true })
+    starting = false
+    if okCached and sessionCached then
+      retryCount = 0
+      if not handedOff then
+        print("Exodus: Initialized.")
+      end
+      return true
+    end
+    checkImmediately = false
+    starting = true
+  end
   local ok, newSession, err, retryAfter, retryable = xpcall(function()
     -- Execution always runs the latest version: resolve the newest commit
     -- and fetch dist at that SHA, never a CDN-cached branch copy.

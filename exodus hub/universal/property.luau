@@ -39,8 +39,28 @@ function Binding.apply(owner, target, key, value, priority)
     layer = { order = sequence }
     entry.layers[owner] = layer
   end
+  local previousPriority = layer.priority
   layer.value, layer.priority = value, priority or 20
+  -- Fast path for the steady state: entry.selected (maintained by every
+  -- apply and release) already tells who wins after this update, unless
+  -- the winning layer just lowered its priority. When the property is
+  -- already at the winner's desired value, skip the winner scan, the
+  -- pcall and its closure.
+  local selectedBefore = entry.selected
+  local knownWinner
+  if selectedBefore == layer then
+    knownWinner = layer.priority >= (previousPriority or layer.priority) and layer or nil
+  elseif not selectedBefore or layer.priority > selectedBefore.priority or layer.priority == selectedBefore.priority and layer.order > selectedBefore.order then
+    knownWinner = layer
+  else
+    knownWinner = selectedBefore
+  end
+  if knownWinner and target[key] == knownWinner.value then
+    entry.selected = knownWinner
+    return true
+  end
   local selected = winner(entry)
+  entry.selected = selected
   return pcall(function()
     if target[key] ~= selected.value then
       target[key] = selected.value
@@ -58,6 +78,7 @@ function Binding.release(owner, target, key, restoreValue)
   end
   entry.layers[owner] = nil
   local selected = winner(entry)
+  entry.selected = selected
   local value = entry.original
   if selected then
     value = selected.value

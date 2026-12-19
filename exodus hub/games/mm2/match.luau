@@ -3,7 +3,11 @@
 local function create(API)
   local services, player, runtime = API.Roblox, API.Player, API.Runtime
   local Match = { Data = nil, DataAt = 0, DataMap = nil, RoundEnded = false }
-  local cachedMap, endedMap = nil, nil
+  -- Positive map validation and its coin container are cached per map
+  -- instance; ChildAdded/ChildRemoved below invalidate on swap/exit.
+  -- Negative validation is never cached: a map whose spawns/coins have
+  -- not replicated yet must be rechecked until it qualifies.
+  local cachedMap, cachedContainer, endedMap = nil, nil, nil
   local polling, attempt, nextAttempt = false, nil, 0
   local remoteCache = {}
 
@@ -50,10 +54,10 @@ local function create(API)
   end
 
   local function roundMap()
-    if cachedMap and cachedMap.Parent == services.Workspace and isRoundMap(cachedMap) then
+    if cachedMap and cachedMap.Parent == services.Workspace then
       return cachedMap
     end
-    cachedMap = nil
+    cachedMap, cachedContainer = nil, nil
     for _, child in ipairs(services.Workspace:GetChildren()) do
       if isRoundMap(child) then
         cachedMap = child
@@ -64,13 +68,13 @@ local function create(API)
   end
 
   runtime:Track(services.Workspace.ChildAdded:Connect(function(child)
-    if isRoundMap(child) then
-      cachedMap = child
+    if child ~= cachedMap and isRoundMap(child) then
+      cachedMap, cachedContainer = child, nil
     end
   end))
   runtime:Track(services.Workspace.ChildRemoved:Connect(function(child)
     if child == cachedMap then
-      cachedMap = nil
+      cachedMap, cachedContainer = nil, nil
     end
   end))
 
@@ -118,12 +122,18 @@ local function create(API)
     if not map then
       return false
     end
+    if cachedContainer and cachedContainer.Parent == map then
+      return true, map, cachedContainer
+    end
     local container = map:FindFirstChild("CoinContainer")
     if container and not (container:IsA("Folder") or container:IsA("Model")) then
       container = nil
     end
-    -- No CoinContainer (2026 dump): coins are CoinVisual-tagged parts in the
-    -- map, so the map itself is the container.
+    -- Only a found container is cached, so a CoinContainer replicating
+    -- late is still picked up; the Parent check above drops it if the
+    -- map loses it. No CoinContainer (2026 dump): coins are
+    -- CoinVisual-tagged parts in the map, so the map is the container.
+    cachedContainer = container
     return true, map, container or map
   end
 
@@ -169,9 +179,17 @@ local function create(API)
   end
 
   function Match:GetPlayerData()
-    local _, map = self:GetRoundContext()
-    if self.DataMap and self.DataMap ~= map then
-      self:Invalidate()
+    -- Already holding data for the still-cached map: no context to
+    -- re-resolve. RoundEnded goes through GetRoundContext so the
+    -- ended-map transition keeps its exact semantics.
+    local map
+    if not self.RoundEnded and self.DataMap and self.DataMap == cachedMap and cachedMap.Parent == services.Workspace then
+      map = self.DataMap
+    else
+      map = select(2, self:GetRoundContext())
+      if self.DataMap and self.DataMap ~= map then
+        self:Invalidate()
+      end
     end
     self:Poll()
     if self.Data and map then

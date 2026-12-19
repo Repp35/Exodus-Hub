@@ -245,8 +245,24 @@ function State.create(api, defaults)
   end
   local known, listeners, subscribed = {}, {}, {}
   local state = {}
+  -- With observeAll, config echoes every write back through emit below,
+  -- so set() must not also emit locally. setPatch batches: emits during
+  -- the patch merge into one notification when the outermost patch ends.
+  local hasObserveAll = config.observeAll ~= nil
+  local batchDepth, batched, batchedNil = 0, nil, false
 
   local function emit(changes)
+    if batchDepth > 0 then
+      if type(changes) == "table" then
+        batched = batched or {}
+        for key, value in pairs(changes) do
+          batched[key] = value
+        end
+      else
+        batchedNil = true
+      end
+      return
+    end
     for listener in pairs(listeners) do
       local ok, reason = pcall(listener, changes)
       if not ok then
@@ -274,12 +290,23 @@ function State.create(api, defaults)
   for key in pairs(values) do
     localKeys[key] = true
   end
+  -- Schema membership never changes during a session: validate once per
+  -- key, then answer from the cache instead of a pcall per read/write.
+  local configKeys = {}
   local function inConfig(key)
+    local cached = configKeys[key]
+    if cached ~= nil then
+      return cached
+    end
+    local result
     if config.has then
       local ok, knownKey = pcall(config.has, key)
-      return ok and knownKey == true
+      result = ok and knownKey == true
+    else
+      result = not localKeys[key]
     end
-    return not localKeys[key]
+    configKeys[key] = result
+    return result
   end
 
   local function subscribe(key)
@@ -314,8 +341,14 @@ function State.create(api, defaults)
     subscribe(key)
     local value
     if inConfig(key) then
-      local ok, current = pcall(config.get, key)
-      value = ok and current or nil
+      if config.has then
+        -- Membership was verified against the schema, so config.get
+        -- cannot reject the key: call it directly, no pcall per read.
+        value = config.get(key)
+      else
+        local ok, current = pcall(config.get, key)
+        value = ok and current or nil
+      end
     end
     if value == nil then
       value = values[key]
@@ -329,7 +362,8 @@ function State.create(api, defaults)
   function state.set(key, value)
     known[key] = true
     subscribe(key)
-    if inConfig(key) then
+    local inCfg = inConfig(key)
+    if inCfg then
       local ok, accepted = pcall(config.set, key, value)
       if not ok or accepted == false then
         if not ok then
@@ -343,24 +377,40 @@ function State.create(api, defaults)
       state.recordError("UI.state", "Unknown option: " .. tostring(key))
       return false
     end
-    -- api.config.observe may not echo our own write; notify locally either
-    -- way. Duplicate emits are harmless: refreshes are value-guarded.
-    emit({ [key] = value })
+    -- Config keys echo through observeAll (with the normalized value);
+    -- emitting locally too would notify every listener twice per write.
+    -- UI-only keys never reach config, so they still emit here, as does
+    -- every key when there is no observeAll echo to rely on.
+    if not (inCfg and hasObserveAll) then
+      emit({ [key] = value })
+    end
     return true
   end
 
   function state.setPatch(patch)
-    local applied = {}
-    for key, value in pairs(patch) do
-      if not state.set(key, value) then
-        if next(applied) then
-          emit(applied)
+    batchDepth += 1
+    local ok, applied = pcall(function()
+      for key, value in pairs(patch) do
+        if not state.set(key, value) then
+          return false
         end
-        return false
       end
-      applied[key] = value
+      return true
+    end)
+    batchDepth -= 1
+    if batchDepth == 0 then
+      local changes, notifyNil = batched, batchedNil
+      batched, batchedNil = nil, false
+      if changes and next(changes) then
+        emit(changes)
+      elseif notifyNil then
+        emit(nil)
+      end
     end
-    return true
+    if not ok then
+      error(applied, 0)
+    end
+    return applied
   end
 
   function state.observe(listener)

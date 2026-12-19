@@ -1198,6 +1198,7 @@ function Pages.tree(pages)
 end
 
 function Pages.compose(gameOwner, universalOwner, systemApi)
+  local yieldWork = systemApi and systemApi.yieldWork or function() end
   local pages, minis = {}, {}
   local function annotate(value, api)
     if type(value) == "table" then
@@ -1279,8 +1280,11 @@ function Pages.compose(gameOwner, universalOwner, systemApi)
       annotateComponents(section.components, section.api)
     end
   end
+  yieldWork()
   addMiniGroups(pages, minis)
+  yieldWork()
   addMiniLocks(pages, minis)
+  yieldWork()
   -- The organization tree is built last, over the final declarations
   -- (generated mini groups included), and always exists.
   local tree = Pages.tree(pages)

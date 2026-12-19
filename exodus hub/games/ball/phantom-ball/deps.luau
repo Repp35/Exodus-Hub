@@ -176,25 +176,26 @@ local Deps = {}
 
 function Deps.build(api)
   local Runtime = api.import("universal/runtime")
+  -- One observer over every known key instead of one per key: config
+  -- delivers the filtered changes table, which is what callbacks scan.
+  local knownKeys
   local function observeAll(callback)
-    local observers = {}
-    for _, key in ipairs(KEYS) do
-      if api.config.has(key) then
-        observers[#observers + 1] = api.config.observe(key, callback)
-      end
-    end
-    local observer = { Connected = true }
-    function observer:Disconnect()
-      self.Connected = false
-      for _, entry in ipairs(observers) do
-        if type(entry) == "function" then
-          entry()
-        elseif entry and entry.Disconnect then
-          entry:Disconnect()
+    if not knownKeys then
+      knownKeys = {}
+      for _, key in ipairs(KEYS) do
+        if api.config.has(key) then
+          knownKeys[#knownKeys + 1] = key
         end
       end
     end
-    return observer
+    if #knownKeys == 0 then
+      local observer = { Connected = true }
+      function observer:Disconnect()
+        self.Connected = false
+      end
+      return observer
+    end
+    return api.config.observe(knownKeys, callback)
   end
   local utils = {
     getConfigValue = api.config.get,

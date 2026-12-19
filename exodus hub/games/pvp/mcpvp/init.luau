@@ -1026,10 +1026,24 @@ local function createAPI(loaded)
       loaded.mcpmining.busy,
       loaded.mcpmace.busy,
       loaded.mcpmace.windBusy,
-      loaded.mcpinventory.pending,
+      -- busy(), not pending(): pending stays set until the InventoryAction
+      -- RPC returns, so a hung InvokeServer would block updates forever.
+      -- busy() drops the operation once it expires (3s timeout in step),
+      -- while still covering the hand-restore window and the open lease.
+      loaded.mcpinventory.busy,
       function()
         local snap = loaded.mcpnative.snapshot()
         return snap ~= nil and loaded.mcpnative.attackPending(snap)
+      end,
+      -- Fight in progress: activity stamps on engage/manual swing/damage
+      -- taken/confirmed hit and quiet() clears 3s after the last one.
+      -- snapshot() is built fresh per call (now = os.clock()), so this
+      -- self-clears even if the combat loop died; dead/no character
+      -- snapshots to nil and unblocks. Never Target.state() ~= "idle":
+      -- a fight context can linger long after the fight ends.
+      function()
+        local snap = loaded.mcpnative.snapshot()
+        return snap ~= nil and not loaded.mcptarget.quiet(snap, 3)
       end,
     },
   }

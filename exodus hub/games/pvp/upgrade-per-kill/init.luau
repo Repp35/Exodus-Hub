@@ -182,8 +182,11 @@ for key, kind in pairs(config.schema) do
     declaration.keys[key] = kind
   end
 end
+local nativeRef, blockedFrames
 function declaration.onLoad(api)
-  api.import("games/pvp/upgrade-per-kill/native").setup(api)
+  nativeRef = api.import("games/pvp/upgrade-per-kill/native")
+  blockedFrames = nil
+  nativeRef.setup(api)
   local attack = api.import("games/pvp/upgrade-per-kill/attack")
   attack.setup(api)
   declaration.resetState = attack.reset
@@ -191,7 +194,29 @@ function declaration.onLoad(api)
   declaration.actions = declaration.controls
 end
 function declaration.onUnload(api)
+  nativeRef, blockedFrames = nil, nil
   api.import("games/pvp/upgrade-per-kill/attack").teardown()
   api.import("games/pvp/upgrade-per-kill/native").teardown()
+end
+-- Blocked while a target is engaged or an emergency heal is running.
+-- Not phase == "combat": that holds with a toggle on and no target.
+-- Frozen-status guard: frames only advances while the watcher runs, so
+-- the same frames on two blocker polls (~1s apart) means the watcher
+-- stopped (or errored) with a stale target/heal latched -- unblock on
+-- the second equal reading instead of blocking forever.
+function declaration.updateBlocked()
+  if not nativeRef then
+    return false
+  end
+  local status = nativeRef.getStatus()
+  if status.targetUserId == nil and status.phase ~= "healing" then
+    blockedFrames = nil
+    return false
+  end
+  if blockedFrames ~= nil and status.frames == blockedFrames then
+    return false
+  end
+  blockedFrames = status.frames
+  return true
 end
 return declaration
