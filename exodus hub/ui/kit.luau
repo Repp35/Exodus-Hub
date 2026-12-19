@@ -1648,11 +1648,7 @@ function Kit.create(options)
             inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 22 }, track)
           kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
         else
-          thumb = inst(
-            "Frame",
-            { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.thumb, BackgroundTransparency = 0, Active = false, ZIndex = 22 },
-            track
-          )
+          thumb = inst("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.thumb, BackgroundTransparency = 0, Active = false, ZIndex = 22 }, track)
           kit.corner(thumb, Theme.RADIUS.pill)
         end
         local value
