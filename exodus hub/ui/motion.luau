@@ -237,9 +237,40 @@ function Motion.create(scope, options)
     return tween
   end
 
-  -- CanvasGroup fade: GroupTransparency carries every descendant.
+  -- CanvasGroup fade: GroupTransparency carries every descendant,
+  -- but NOT the stroke on the group root itself -- left alone it
+  -- stays at full strength while the contents fade and only vanishes
+  -- when Visible flips at the end (owner: outline disappears after
+  -- the rest). Sync the root stroke in the same call, same preset,
+  -- same start/end, linked so cancelling the group tween cancels it.
+  local strokeBase = setmetatable({}, { __mode = "k" })
   function motion.group(object, preset, goals, onComplete)
-    return motion.play(object, preset, goals, onComplete)
+    local alpha = goals and goals.GroupTransparency
+    local strokeTweens = {}
+    if alpha ~= nil and object and object:IsA("CanvasGroup") then
+      local current = object.GroupTransparency
+      for _, child in ipairs(object:GetChildren()) do
+        if child:IsA("UIStroke") then
+          local base = strokeBase[child]
+          if base == nil then
+            -- Recover the resting transparency from the current
+            -- value at the current group alpha; a stroke created
+            -- under a fully faded group rests at the universal 0.25.
+            base = current < 1 and math.clamp((child.Transparency - current) / (1 - current), 0, 1) or 0.25
+            strokeBase[child] = base
+          end
+          local tween = motion.play(child, preset, { Transparency = base + (1 - base) * alpha })
+          if tween then
+            strokeTweens[#strokeTweens + 1] = tween
+          end
+        end
+      end
+    end
+    local tween = motion.play(object, preset, goals, onComplete)
+    if tween and #strokeTweens > 0 then
+      linked[tween] = strokeTweens
+    end
+    return tween
   end
 
   -- Transparency fade for roots that are not CanvasGroups. Nested fade roots

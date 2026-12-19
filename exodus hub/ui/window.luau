@@ -466,6 +466,9 @@ function Window.create(declarations, api)
         if refs.floatingIcon then
           motion.play(refs.floatingIcon, "control", { ImageTransparency = 0.6 })
         end
+        if refs.floatingOutline then
+          motion.play(refs.floatingOutline, "control", { Transparency = 0.6 })
+        end
       else
         local done = false
         panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97), GroupTransparency = 1 }, function()
@@ -483,6 +486,9 @@ function Window.create(declarations, api)
         })
         if refs.floatingIcon then
           motion.play(refs.floatingIcon, "control", { ImageTransparency = 0 })
+        end
+        if refs.floatingOutline then
+          motion.play(refs.floatingOutline, "control", { Transparency = 0.25 })
         end
       end
       if refreshParticles then
@@ -515,6 +521,10 @@ function Window.create(declarations, api)
       ZIndex = 10,
     }, refs.screenGui)
     kit.corner(refs.floatingButton, 999)
+    -- Starts fully transparent for the entrance fade, so kit.corner
+    -- skips the outline; add the universal one explicitly, hidden
+    -- until the fade brings it in with everything else.
+    refs.floatingOutline = kit.outline(refs.floatingButton, 1)
     local btnDragging = makeDrag(refs.floatingButton, refs.floatingButton, {
       onDragEnd = function()
         buttonRestPos = refs.floatingButton.Position
@@ -546,6 +556,7 @@ function Window.create(declarations, api)
       ClipsDescendants = true,
     }, refs.screenGui)
     kit.corner(refs.configPanel, 16)
+    refs.panelOutline = kit.outline(refs.configPanel)
     refs.particleLayer = inst("CanvasGroup", {
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
@@ -724,6 +735,7 @@ function Window.create(declarations, api)
       resize.captured, resizeActive = true, true
       motion.cancel(panelTween)
       refs.configPanel.GroupTransparency = 0
+      refs.panelOutline.Transparency = 0.25
       kit.dismiss()
     end
     local corner = Theme.RESIZE_CORNER
@@ -1353,6 +1365,7 @@ function Window.create(declarations, api)
           refs.configPanel.Size = UDim2.fromOffset(panelW, panelH)
           if instance.panelOpen then
             refs.configPanel.GroupTransparency = 0
+            refs.panelOutline.Transparency = 0.25
           end
           header.setWidth(panelW)
           instance.pages.resize(panelW, panelH)
@@ -1548,6 +1561,16 @@ function Window.create(declarations, api)
             hide = false,
             goals = { ImageTransparency = goals.TextTransparency },
             from = { ImageTransparency = exitGoals.TextTransparency },
+          },
+          {
+            -- Outline rests at the universal subtle transparency,
+            -- fades out with the button (exit goal 1).
+            root = refs.floatingOutline,
+            delay = delay,
+            fade = false,
+            hide = false,
+            goals = { Transparency = math.max(0.25, goals.TextTransparency or 0) },
+            from = { Transparency = math.max(0.25, exitGoals.TextTransparency or 0) },
           },
         },
       }
@@ -1747,6 +1770,7 @@ function Window.create(declarations, api)
         button.Visible = true
         button.BackgroundTransparency, button.TextTransparency = Theme.GLASS.outside, 0
         floatingIcon.ImageTransparency = 0
+        refs.floatingOutline.Transparency = 0.25
         buttonRestPos = button.Position
         instance.initializing = false
         instance.floating.sync()
@@ -1770,6 +1794,7 @@ function Window.create(declarations, api)
       button.Position, button.Size = exitGoals.Position, exitGoals.Size
       button.BackgroundTransparency, button.TextTransparency = 1, 1
       floatingIcon.ImageTransparency = 1
+      refs.floatingOutline.Transparency = 1
       refs.screenGui.Enabled = true
       instance.initializing = false
       local finished = false

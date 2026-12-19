@@ -537,6 +537,7 @@ function Bootstrap.start(bundle, profile, transport)
     systemApi.yieldWork = yieldWork
     systemApi.onError = function(source, reason)
       session.diagnostics.record(source, reason)
+      warn(("[Exodus] Erro em %s: %s"):format(tostring(source), debug.traceback(tostring(reason), 2)))
     end
 
     local window = importModule("ui/window")

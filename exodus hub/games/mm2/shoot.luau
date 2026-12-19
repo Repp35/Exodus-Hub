@@ -50,13 +50,24 @@ local function create(API)
     -- Confirm a clear line before equipping, so auto shoot does not reveal
     -- the Sheriff by pulling the gun out with no shot available.
     local _, _, container = Match:GetRoundContext()
-    local aim
+    local aim, aimPart
     for _, name in ipairs(AIM_PARTS) do
       local part = murdererCharacter:FindFirstChild(name)
       if part and part:IsA("BasePart") and Match:ClearRay(root.Position + Vector3.new(0, 1.2, 0), part, { character, gun, container }) then
-        aim = part.Position
+        aim, aimPart = part.Position, part
         break
       end
+    end
+    if aim and aimPart then
+      -- Lead the target: from far away the position we see is already stale
+      -- by our ping when the server resolves the shot, so a moving Murderer
+      -- was missed. Predict with the part velocity over the ping window.
+      local ping = 0
+      pcall(function()
+        ping = Player:GetNetworkPing()
+      end)
+      local velocity = aimPart.AssemblyLinearVelocity
+      aim += Vector3.new(velocity.X, 0, velocity.Z) * math.clamp(ping, 0, 0.5)
     end
     if not aim then
       return false
@@ -80,9 +91,13 @@ local function create(API)
     -- Cooldown is set on the attempt, not on success, so a refused shot
     -- does not retry every tick.
     self.NextShotAt = os.clock() + math.clamp(tonumber(gun:GetAttribute("FireCooldown")) or 0.3, 0.1, 5)
-    return pcall(function()
+    local fired, fireError = pcall(function()
       remote:FireServer(origin, CFrame.new(aim))
     end)
+    if not fired then
+      warn("[Exodus MM2] Shoot Murder FireServer: " .. debug.traceback(tostring(fireError), 2))
+    end
+    return fired
   end
   function Shoot:SetManualEnabled(enabled)
     self.ManualEnabled = enabled == true

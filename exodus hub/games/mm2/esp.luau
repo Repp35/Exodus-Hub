@@ -329,6 +329,26 @@ local function create(API)
     end
     self.RenderConnection = Runtime:Track(Services.RunService.PreRender:Connect(function()
       if self.Enabled and generation == self.Generation then
+        -- Refresh before the frame draws: markers killed by closing the hub
+        -- are recreated for every player (not only new ones), and existing
+        -- markers switch off/on so the highlight redraws this frame.
+        local ok, message = xpcall(function()
+          local inMatch = Match:GetRoundContext()
+          refreshPlayers(inMatch, inMatch and Match:GetPlayerData() or nil)
+          for _, marker in pairs(self.PlayerMarkers) do
+            if marker.Highlight.Parent then
+              marker.Highlight.Enabled = false
+              marker.Highlight.Enabled = true
+            end
+            if marker.Gui.Parent then
+              marker.Gui.Enabled = false
+              composeMain(marker)
+            end
+          end
+        end, API.Util.FormatError)
+        if not ok then
+          reportError("PreRender", message)
+        end
         updateDistances()
       end
     end))

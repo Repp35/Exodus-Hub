@@ -680,11 +680,20 @@ function Kit.create(options)
   -- The universal outline: thin, fixed subtle transparency, color
   -- from Theme.outline. Applied by kit.corner to every visible
   -- surface; decorative shapes pass noOutline.
-  function kit.outline(root)
+  function kit.outline(root, transparency)
+    for _, child in ipairs(root:GetChildren()) do
+      if child:IsA("UIStroke") then
+        child.Color = Theme.outline(root.BackgroundColor3)
+        if transparency ~= nil then
+          child.Transparency = transparency
+        end
+        return child
+      end
+    end
     return inst("UIStroke", {
       Color = Theme.outline(root.BackgroundColor3),
       Thickness = 1,
-      Transparency = 0.25,
+      Transparency = transparency or 0.25,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, root)
   end

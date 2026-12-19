@@ -179,10 +179,10 @@ Theme.GRADIENT = {
 Theme.PARTICLE_COLORS = { Color3.fromRGB(125, 115, 175), Color3.fromRGB(140, 132, 195), Color3.fromRGB(155, 155, 210), Color3.fromRGB(115, 115, 168) }
 Theme.ICON = nil
 -- ~7% near-black blue multiply filter over the ghost logo (nav +
--- floating button): 93% white + 7% near-black blue, barely
--- desaturated, so the mark stays light without reading pure white.
--- ImageColor3 multiplies the artwork.
-Theme.LOGO_TINT = Color3.fromRGB(237, 240, 250)
+-- floating button): 93% white + 7% near-black blue, desaturated a
+-- little further so the blue barely reads, and the mark stays light
+-- without reading pure white. ImageColor3 multiplies the artwork.
+Theme.LOGO_TINT = Color3.fromRGB(238, 241, 247)
 Theme.BTN_SIZE = 56
 Theme.CLASH_SIZE = 64
 Theme.MINI_W = 112

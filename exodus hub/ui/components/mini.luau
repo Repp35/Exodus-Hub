@@ -36,6 +36,10 @@ local function surface(context, parent, definition)
       ZIndex = 8,
     }, parent)
     local radius = kit.corner(button, 999)
+    -- The ball starts fully transparent for its entrance fade, so
+    -- kit.corner skips the outline; add it explicitly, hidden until
+    -- the fade brings it in with everything else.
+    kit.outline(button, 1)
     local icon
     if definition.icon then
       icon = inst("ImageLabel", {
@@ -71,7 +75,8 @@ local function surface(context, parent, definition)
       BackgroundTransparency = 0.92,
       ZIndex = 14,
     }, root),
-    18
+    18,
+    true
   )
   local header = inst("Frame", {
     Size = UDim2.new(1, 0, 0.22, 0),
@@ -132,6 +137,14 @@ function Mini.install(context)
     local scope = context.scope()
     local motion = kit.createMotion(scope)
     local root, button, header, radius, icon = surface(context, parent, definition)
+    -- Universal outline on every mini surface: ball, panel root and
+    -- header, and the panel action button (kit.outline reuses the
+    -- stroke kit.corner already added where the surface was opaque).
+    local buttonOutline = kit.outline(button)
+    if definition.panel then
+      kit.outline(root)
+      kit.outline(header)
+    end
     scope.add(root)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
@@ -254,8 +267,10 @@ function Mini.install(context)
       local textColor = C.text
       if immediate then
         button.BackgroundColor3, button.TextColor3 = color, textColor
+        buttonOutline.Color = context.Theme.outline(color)
       else
         motion.play(button, "control", { BackgroundColor3 = color, TextColor3 = textColor })
+        motion.play(buttonOutline, "control", { Color = context.Theme.outline(color) })
       end
     end
     function handle.pulse()
@@ -340,6 +355,9 @@ function Mini.install(context)
       if icon then
         motion.play(icon, "panel", { ImageTransparency = alpha })
       end
+      -- The outline fades with everything else, same preset/time;
+      -- shown it rests at the universal subtle transparency.
+      motion.play(buttonOutline, "panel", { Transparency = alpha == 0 and 0.25 or 1 })
       return motion.play(button, "panel", {
         TextTransparency = alpha,
         BackgroundTransparency = value and not invisible and transparency or 1,

@@ -354,6 +354,11 @@ local function create(API)
       while self.Enabled and generation == gen and not Runtime.ShuttingDown do
         local ok, err = xpcall(function()
           local active, char, humanoid, rootPart, container = context()
+          if active and not self.Farming and rootPart then
+            -- Last real position inside the round: Stop returns here, never
+            -- the (possibly lobby) spot where the toggle was flipped.
+            activationCharacter, activationCFrame = char, rootPart.CFrame
+          end
           if not active or self.BagFull or nearMurderer(rootPart and rootPart.Position, AVOID_PLAYER) then
             standUp()
             task.wait(0.15)
