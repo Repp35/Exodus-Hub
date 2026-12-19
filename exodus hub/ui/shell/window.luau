@@ -291,6 +291,7 @@ function Window.create(declarations, api)
       state = state,
       scope = buildScope,
       screenGui = refs.screenGui,
+      refs = refs,
       playerGui = playerGui,
       responsiveScale = refs.responsiveScale,
       viewport = viewport,
