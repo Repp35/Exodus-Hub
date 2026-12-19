@@ -712,6 +712,7 @@ function Kit.create(options)
     local line = inst("UIStroke", {
       Color = Color3.new(1, 1, 1),
       Thickness = Theme.STROKE.thickness,
+      Transparency = Theme.STROKE.transparency,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
     local gradient = inst("UIGradient", { Rotation = 20 }, line)
@@ -789,9 +790,6 @@ function Kit.create(options)
           TextTruncate = Enum.TextTruncate.None,
           TextYAlignment = Enum.TextYAlignment.Top,
         })
-        if field == "title" and role == "page" then
-          kit.gradient(label, "text")
-        end
       end
     end
     return root

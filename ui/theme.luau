@@ -21,8 +21,8 @@ local Theme = {}
 -- outline (Theme.STROKE) -- no surface ships without it.
 -- Restored verbatim from the pre-reform theme (owner-approved):
 -- bg/header/card/border/btn tokens below are the original values,
--- including the light header/footer bands.
-local BASE = Color3.fromRGB(8, 8, 22)
+-- including the light header band.
+local BASE = Color3.fromRGB(14, 7, 18) -- ghost base, pink-shifted
 local ELEVATION_TOP = Color3.fromRGB(178, 140, 255)
 local function elevate(amount)
   return BASE:Lerp(ELEVATION_TOP, amount)
@@ -31,18 +31,18 @@ end
 local function solid(red, green, blue, alpha)
   return BASE:Lerp(Color3.fromRGB(red, green, blue), alpha)
 end
-local SURFACE = Color3.fromRGB(14, 14, 34) -- original header
--- Nav/footer bands: a clearly distinct light elevation over the panel
+local SURFACE = Color3.fromRGB(24, 13, 30)
+-- Nav band only: a clearly distinct light elevation over the panel
 -- base. At the original header value (14,14,34 over bg 8,8,22) the
--- bands read flat/invisible in game even though they exist; the
--- owner's render has them as visible light strips, so the band sits
--- one clear step above the card instead.
-local BAND = Color3.fromRGB(28, 28, 62)
-local CARD = Color3.fromRGB(20, 20, 44) -- original card
-local RAISED = Color3.fromRGB(30, 30, 65) -- original btnDark
-local HOVER = Color3.fromRGB(24, 24, 50) -- original cardHover
-local INPUT = Color3.fromRGB(16, 16, 38) -- original inputBg
-local OFF = Color3.fromRGB(45, 45, 80) -- original toggleOff
+-- band read flat/invisible in game even though it exists; the
+-- owner's render has it as a visible light strip, so the band sits
+-- one clear step above the card instead. The footer has no band.
+local BAND = Color3.fromRGB(44, 24, 52) -- nav band, pink-shifted
+local CARD = Color3.fromRGB(34, 19, 40)
+local RAISED = Color3.fromRGB(50, 30, 56)
+local HOVER = Color3.fromRGB(42, 25, 48)
+local INPUT = Color3.fromRGB(28, 15, 34)
+local OFF = Color3.fromRGB(66, 42, 70)
 local TEXT = Color3.fromRGB(244, 239, 243)
 -- Colored action buttons (close red, restart navy) are never the pure
 -- sampled color: a fifth of the ghost pink/magenta accent is mixed
@@ -57,13 +57,13 @@ Theme.BASE = BASE
 Theme.ACTION_TINT_AMOUNT = 0.2
 Theme.tintAction = tintAction
 Theme.COLORS = {
-  icon = Color3.fromRGB(220, 230, 255),
+  icon = Color3.fromRGB(246, 226, 238),
   bg = BASE,
   surface = SURFACE,
   header = BAND,
   card = CARD,
   cardHover = HOVER,
-  accent = Color3.fromRGB(99, 102, 241),
+  accent = Color3.fromRGB(219, 112, 168),
   accentPink = Color3.fromRGB(236, 72, 153),
   autoMode = Color3.fromRGB(16, 154, 201),
   green = Color3.fromRGB(34, 197, 94),
@@ -80,7 +80,7 @@ Theme.COLORS = {
   -- Placeholder/scrollbar have no transparency channel: the text color
   -- pre-blended toward the base at the same visual weight.
   placeholder = TEXT:Lerp(BASE, 0.58),
-  border = Color3.fromRGB(55, 55, 100),
+  border = Color3.fromRGB(96, 58, 96),
   btnBlue = tintAction(Color3.fromRGB(45, 55, 130)),
   btnDark = RAISED,
   -- On/selected fill: solid lavender with visible saturation, never
@@ -88,7 +88,7 @@ Theme.COLORS = {
   -- Clearly lifted from the off track, soft enough that the tinted
   -- near-white thumb/check/text stays on top. State reads by
   -- position + that lift; the tint is the theme, not a hue signal.
-  toggleOn = Color3.fromRGB(139, 92, 246), -- original toggleOn
+  toggleOn = Color3.fromRGB(176, 128, 164), -- desaturated pink (slider/segmented/progress/mini share it)
   toggleOff = OFF,
   darkOn = Color3.fromRGB(219, 39, 119),
   darkOff = OFF,
@@ -171,7 +171,7 @@ Theme.GRADIENT = {
     ColorSequenceKeypoint.new(1, Color3.fromRGB(242, 192, 220)),
   }),
 }
-Theme.PARTICLE_COLORS = { Color3.fromRGB(109, 72, 160), Color3.fromRGB(147, 92, 190), Color3.fromRGB(190, 92, 180), Color3.fromRGB(92, 72, 150) }
+Theme.PARTICLE_COLORS = { Color3.fromRGB(160, 92, 150), Color3.fromRGB(190, 110, 175), Color3.fromRGB(215, 130, 185), Color3.fromRGB(140, 85, 145) }
 Theme.ICON = nil
 Theme.BTN_SIZE = 56
 Theme.CLASH_SIZE = 64
@@ -314,7 +314,7 @@ Theme.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 
 -- floor, so the inverted outline stays tinted with the theme instead
 -- of landing on dry white/black/gray. Hover/pressed never change
 -- this rule (strength is accepted for call-site compatibility only).
-Theme.STROKE = { thickness = 1 }
+Theme.STROKE = { thickness = 1, transparency = 0.45 } -- inverted lightness, weaker
 -- Independent/disclosure children read a little smaller as a whole:
 -- card, text and inner control scale by the same factor (ui/pages).
 Theme.CHILD_SCALE = { under = 0.88, disclosure = 0.92 }
