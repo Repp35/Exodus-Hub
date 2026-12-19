@@ -3,7 +3,7 @@
 
 -- state
 local GameInfo = {}
-local utils, world, playersService, players, native, matchState, ballSync, physics, geometry
+local utils, world, playersService, players, native, matchState, ballInfo, geometry
 local lifetime, events, constants, config, ids
 local scope, watcherScope, trainingScope, trainingChanged, collection
 local trainingRecords, trainingAreas = {}, {}
@@ -45,12 +45,12 @@ local function resolveTarget(time, provider, sync, currentBall)
     provider = native.getBallReplicator()
   end
   if sync == nil then
-    sync = ballSync.getSyncData(provider or false)
+    sync = GameInfo.getSyncData(provider or false)
   end
   if currentBall == nil then
-    currentBall = ballSync.getBall()
+    currentBall = GameInfo.getBall()
   end
-  local receivedAt = ballSync.getReceivedAt()
+  local receivedAt = GameInfo.getReceivedAt()
   local matchStatus = world:GetAttribute("MatchStatus")
   local report = resolveTargetSignals({
     player = playersService.LocalPlayer,
@@ -61,10 +61,10 @@ local function resolveTarget(time, provider, sync, currentBall)
     sync = sync,
     syncFresh = receivedAt > 0 and time >= receivedAt and time - receivedAt <= config.PACKET_AGE,
     receivedAt = receivedAt,
-    attributeAt = ballSync.getTargetAttributeAt(),
+    attributeAt = GameInfo.getTargetAttributeAt(),
     provider = provider,
     serverNow = world:GetServerTimeNow(),
-    sequence = ballSync.getSyncSequence(sync, provider),
+    sequence = GameInfo.getSyncSequence(sync, provider),
     maxAge = config.PACKET_AGE,
     active = not finite(matchStatus) or matchStatus == 6,
   })
@@ -579,22 +579,22 @@ function getSnapshotValue(time)
   end
 
   -- ball
-  local currentBall = ballSync.getBall()
+  local currentBall = GameInfo.getBall()
   if not currentBall then
     snapshotBuilder.missing = (evaluationDepth > 0)
     return nil
   end
   local provider = native.getBallReplicator()
-  local position, velocity, sync = currentBall.Position, currentBall.AssemblyLinearVelocity, ballSync.getSyncData(provider or false)
+  local position, velocity, sync = currentBall.Position, currentBall.AssemblyLinearVelocity, GameInfo.getSyncData(provider or false)
   local targetReport = resolveTarget(time, provider, sync, currentBall)
-  local syncReceivedAt = ballSync.getReceivedAt()
+  local syncReceivedAt = GameInfo.getReceivedAt()
   local syncFresh = syncReceivedAt > 0 and time >= syncReceivedAt and time - syncReceivedAt <= config.PACKET_AGE
   if not syncFresh then
     sync = nil
     syncReceivedAt = nil
   end
   local target = targetReport.targetId
-  local frozen = ballSync.getBallFrozen() == true
+  local frozen = GameInfo.getBallFrozen() == true
   if sampledBall ~= currentBall or (sync and sync.Teleported == true) then
     sampledBall, sampledPosition, sampledAt, measuredVelocity, movedAt = currentBall, position, time, Vector3.zero, nil
   elseif sampledPosition and sampledAt and time - sampledAt >= config.SAMPLE_INTERVAL then
@@ -665,13 +665,13 @@ function getSnapshotValue(time)
     oldGrace = sync and sync.OldGrace == true or false,
     syncAt = syncReceivedAt,
     serverTime = sync and sync.ServerTime or nil,
-    syncSequence = ballSync.getSyncSequence(sync, provider),
-    syncVersion = ballSync.getSyncVersion(),
+    syncSequence = GameInfo.getSyncSequence(sync, provider),
+    syncVersion = GameInfo.getSyncVersion(),
     highlightTargetId = sync and sync.HighlightTargetPlayerID,
   }
   local _, _, _, targetRoot = players.getParts(target)
   if targetRoot and syncFresh and sync and sync.TargetPlayerID == target then
-    local projected, projectedVelocity = physics.project(result, targetRoot.Position)
+    local projected, projectedVelocity = ballInfo.project(result, targetRoot.Position)
     if typeof(projected) == "Vector3" and typeof(projectedVelocity) == "Vector3" then
       result.visualPosition, result.visualVelocity = result.position, result.velocity
       result.position, result.velocity, result.speed = projected, projectedVelocity, projectedVelocity.Magnitude
@@ -684,26 +684,563 @@ function invalidateSnapshot()
   snapshotBuilder.cached, snapshotBuilder.cachedAt, snapshotBuilder.missing = nil, -math.huge, false
 end
 
+-- sync
+local ballConfig
+local getReplicator, invalidateSnapshotCache, serverNow, reportError
+local lastSync, packet, packetAt, syncReceivedAt = nil, nil, 0, 0
+local receivedSequence
+local version, lastServerTime = 0, nil
+local nativeEntry
+local MOTION_FIELDS = { "Accel", "CurveTime", "CurveTimeMax", "FlightTime", "BouncesLeft" }
+local syncScope, visualScope, transportScope, maintenanceScope
+local ball, ballData, searchAt, attributeAt
+local changed
+local endpoints, connections = {}, {}
+
+-- watching
+local function emit(data)
+  changed.emit(data)
+end
+function GameInfo.observeChange(callback)
+  return changed.connect(callback)
+end
+local function watchBall(value)
+  if visualScope then
+    visualScope.destroy()
+  end
+  visualScope = syncScope.child()
+  ball = value
+  if ball then
+    for _, property in ipairs({ "Color", "Transparency", "LocalTransparencyModifier" }) do
+      visualScope.connect(ball:GetPropertyChangedSignal(property), function()
+        emit({ Source = "target" })
+      end)
+    end
+  end
+  emit()
+end
+
+-- ball
+function GameInfo.getBall()
+  if ball and ball.Parent then
+    return ball
+  end
+  if not world or os.clock() < searchAt then
+    return nil
+  end
+  searchAt = os.clock() + ballConfig.SEARCH_INTERVAL
+  local value = world:FindFirstChild("GameBall") or world:FindFirstChild("GameBall", true)
+  if value and value:IsA("BasePart") then
+    watchBall(value)
+    return value
+  end
+  return nil
+end
+function GameInfo.getBallFrozen()
+  if not ballData or not ballData.Parent then
+    ballData = world:FindFirstChild("BallData")
+  end
+  if not ballData then
+    return nil
+  end
+  return ballData:GetAttribute("Frozen") == true
+end
+function GameInfo.getTargetAttributeAt()
+  return attributeAt
+end
+function GameInfo.getBallTargetAttribute()
+  return world:GetAttribute("GameBallTarget")
+end
+
+-- validation
+local function finite(value)
+  return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+local function validBallSpeed(value)
+  return finite(value) and value >= 0 and value <= constants.ball.MAX_VALID_SPEED
+end
+local function finiteVector(value)
+  return typeof(value) == "Vector3" and finite(value.X) and finite(value.Y) and finite(value.Z)
+end
+local function readSyncData(provider)
+  if provider == nil then
+    provider = getReplicator()
+  end
+  if packet and os.clock() - packetAt > ballConfig.PACKET_AGE then
+    packet = nil
+  end
+  if packet then
+    local sequence = provider and provider.hasState == true and provider.lastSeq
+    if type(sequence) ~= "number" or (packet.Sequence ~= sequence and (packet.Sequence - sequence) % 65536 < 32768) then
+      return packet
+    end
+    packet = nil
+  end
+  local sequence = provider and provider.hasState == true and provider.lastSeq
+  if lastSync and receivedSequence and (not finite(sequence) or receivedSequence == sequence or (receivedSequence - sequence) % 65536 < 32768) then
+    return lastSync
+  end
+  local data = provider and provider.hasState == true and provider.syncData or lastSync
+  if type(data) ~= "table" then
+    data = provider and provider.syncData
+  end
+  return type(data) == "table" and data or nil
+end
+local function readSyncSequence(current, provider)
+  if packet and current == packet then
+    return packet.Sequence
+  end
+  local sequence = provider and provider.hasState == true and provider.lastSeq or nil
+  if not finite(sequence) then
+    return receivedSequence
+  end
+  if receivedSequence and (receivedSequence - sequence) % 65536 < 32768 then
+    return receivedSequence
+  end
+  return sequence
+end
+local function valid(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  local now = serverNow and serverNow()
+  if
+    value.ServerTime ~= nil
+    and (
+      not finite(value.ServerTime)
+      or (finite(now) and (now - value.ServerTime < -constants.ball.FUTURE_TOLERANCE or now - value.ServerTime > ballConfig.PACKET_AGE))
+    )
+  then
+    return false
+  end
+  for _, key in ipairs(MOTION_FIELDS) do
+    local v = value[key]
+    if v ~= nil and (not finite(v) or (key ~= "Accel" and v < 0)) then
+      return false
+    end
+  end
+  if value.ForcedDirection ~= nil and not finiteVector(value.ForcedDirection) then
+    return false
+  end
+  if value.CurveAxis ~= nil and not finiteVector(value.CurveAxis) then
+    return false
+  end
+  if value.TargetPlayerID ~= nil and (not finite(value.TargetPlayerID) or value.TargetPlayerID % 1 ~= 0) then
+    return false
+  end
+  return true
+end
+
+-- packet
+function GameInfo.applyPacket(value)
+  if not valid(value) then
+    return false
+  end
+  if value.Speed ~= nil and not validBallSpeed(value.Speed) then
+    return false
+  end
+  if value.MaxSpeed ~= nil and not validBallSpeed(value.MaxSpeed) then
+    return false
+  end
+  if value.RealPosition ~= nil and not finiteVector(value.RealPosition) then
+    return false
+  end
+  if value.ServerTime ~= nil and (not finite(value.ServerTime) or (lastServerTime and value.ServerTime < lastServerTime)) then
+    return false
+  end
+  local sequence = value.Sequence
+  if not finite(sequence) or sequence < 0 or sequence >= 65536 or sequence % 1 ~= 0 then
+    return false
+  end
+  if receivedSequence ~= nil then
+    local delta = (sequence - receivedSequence) % 65536
+    if delta == 0 or delta >= 32768 then
+      return false
+    end
+  end
+  local provider = getReplicator()
+  local previous = provider and provider.hasState == true and provider.lastSeq
+  if finite(previous) and (sequence - previous) % 65536 >= 32768 then
+    return false
+  end
+  packet, packetAt = table.clone(value), os.clock()
+  syncReceivedAt = packetAt
+  receivedSequence, lastSync = sequence, packet
+  lastServerTime = value.ServerTime or lastServerTime
+  version += 1
+  invalidateSnapshotCache()
+  return true
+end
+
+-- decoding
+local function decodeBallPacketFallback(value)
+  if typeof(value) ~= "buffer" or buffer.len(value) < 92 then
+    return nil
+  end
+  local flags = buffer.readu8(value, 0)
+  local serverTime = buffer.readf64(value, 3)
+  local x, y, z = buffer.readf32(value, 11), buffer.readf32(value, 15), buffer.readf32(value, 19)
+  local dx, dy, dz = buffer.readf32(value, 23), buffer.readf32(value, 27), buffer.readf32(value, 31)
+  local speed, accel, maximum = buffer.readf32(value, 35), buffer.readf32(value, 39), buffer.readf32(value, 43)
+  local curve, curveMax = buffer.readf32(value, 47), buffer.readf32(value, 51)
+  local target, highlight, possessor = buffer.readf64(value, 55), buffer.readf64(value, 63), buffer.readf64(value, 83)
+  if
+    not finite(serverTime)
+    or not finite(x)
+    or not finite(y)
+    or not finite(z)
+    or not finite(dx)
+    or not finite(dy)
+    or not finite(dz)
+    or not validBallSpeed(speed)
+    or not finite(accel)
+    or not validBallSpeed(maximum)
+    or not finite(curve)
+    or curve < 0
+    or not finite(curveMax)
+    or curveMax < 0
+    or not finite(target)
+    or not finite(highlight)
+    or not finite(possessor)
+  then
+    return nil
+  end
+  return {
+    seq = buffer.readu16(value, 1),
+    serverTime = serverTime,
+    position = Vector3.new(x, y, z),
+    direction = Vector3.new(dx, dy, dz),
+    speed = speed,
+    accel = accel,
+    maxSpeed = maximum,
+    targetId = target,
+    highlightId = highlight,
+    possessorId = possessor,
+    teleported = bit32.btest(flags, 1),
+    locked = bit32.btest(flags, 2),
+    grace = bit32.btest(flags, 4),
+    oldGrace = bit32.btest(flags, 8),
+    possessed = bit32.btest(flags, 32),
+    forceDirection = bit32.btest(flags, 16),
+    curveTime = curve,
+    curveTimeMax = curveMax,
+    curveAxis = Vector3.new(buffer.readf32(value, 71), buffer.readf32(value, 75), buffer.readf32(value, 79)),
+    bouncesLeft = buffer.readu8(value, 91),
+    flightTime = buffer.len(value) >= 96 and buffer.readf32(value, 92) or nil,
+    noSpeedFeel = bit32.btest(flags, 128),
+  }
+end
+
+-- native
+local function nativePacket(sample)
+  return {
+    Sequence = sample.seq,
+    ServerTime = sample.serverTime,
+    RealPosition = sample.position,
+    ForcedDirection = sample.direction,
+    Speed = sample.speed,
+    TargetPlayerID = sample.targetId,
+    HighlightTargetPlayerID = sample.highlightId,
+    MaxSpeed = sample.maxSpeed,
+    Accel = sample.accel,
+    Teleported = sample.teleported,
+    Locked = sample.locked,
+    Grace = sample.grace,
+    OldGrace = sample.oldGrace,
+    PossessorId = sample.possessed and (sample.possessorId or 1) or 0,
+    CurveTime = sample.curveTime,
+    CurveTimeMax = sample.curveTimeMax,
+    CurveAxis = sample.curveAxis,
+    BouncesLeft = sample.bouncesLeft,
+    FlightTime = sample.flightTime,
+    NoSpeedFeel = sample.noSpeedFeel,
+  }
+end
+function GameInfo.decodeBallPacket(value)
+  local ok, provider = pcall(getReplicator)
+  local decoded
+  if ok and provider and type(provider.Decode) == "function" then
+    local success, result = pcall(provider.Decode, provider, value)
+    if success then
+      decoded = result
+    else
+      decoded = decodeBallPacketFallback(value)
+    end
+  else
+    decoded = decodeBallPacketFallback(value)
+  end
+  if type(decoded) ~= "table" then
+    decoded = decodeBallPacketFallback(value)
+  end
+  if type(decoded) ~= "table" then
+    return nil
+  end
+  if not finiteVector(decoded.position) or not finiteVector(decoded.direction) or not validBallSpeed(decoded.speed) then
+    return nil
+  end
+  if decoded.maxSpeed ~= nil and not validBallSpeed(decoded.maxSpeed) then
+    return nil
+  end
+  local result = nativePacket(decoded)
+  result.TeleportSequence, result.ForceDirection = decoded.seq, decoded.forceDirection
+  result.PossessorId = decoded.possessed and decoded.possessorId or 0
+  return result
+end
+
+-- applying
+function GameInfo.applySync(value)
+  local explicit = value ~= nil
+  if type(value) == "table" and type(value.syncData) == "table" then
+    value = value.syncData
+  end
+  local provider = getReplicator()
+  if type(value) ~= "table" then
+    value = provider and provider.syncData
+  end
+  if type(value) ~= "table" then
+    return nil
+  end
+  if not valid(value) then
+    return nil
+  end
+  if value.Speed ~= nil and not validBallSpeed(value.Speed) then
+    return nil
+  end
+  if value.MaxSpeed ~= nil and not validBallSpeed(value.MaxSpeed) then
+    return nil
+  end
+  if value.RealPosition ~= nil and not finiteVector(value.RealPosition) then
+    return nil
+  end
+  if value.Sequence ~= nil and not finite(value.Sequence) then
+    return nil
+  end
+  if value.ServerTime ~= nil and (not finite(value.ServerTime) or (lastServerTime and value.ServerTime < lastServerTime)) then
+    return nil
+  end
+  local sequence = value.Sequence or (provider and provider.hasState == true and provider.lastSeq)
+  if finite(sequence) then
+    if sequence < 0 or sequence >= 65536 or sequence % 1 ~= 0 then
+      return nil
+    end
+    if receivedSequence ~= nil then
+      local delta = (sequence - receivedSequence) % 65536
+      if delta >= 32768 then
+        return nil
+      end
+      if delta == 0 then
+        return nil
+      end
+    end
+    receivedSequence = sequence
+  elseif not explicit then
+    return readSyncData(provider)
+  end
+  lastSync, packet, syncReceivedAt = table.clone(value), nil, os.clock()
+  if finite(sequence) then
+    lastSync.Sequence = sequence
+  end
+  lastServerTime = value.ServerTime or lastServerTime
+  version += 1
+  invalidateSnapshotCache()
+  return lastSync
+end
+
+-- binding
+local function detachNative()
+  local entry = nativeEntry
+  nativeEntry = nil
+  if not entry then
+    return
+  end
+  entry.active, entry.handler, entry.serverNow, entry.report = false, nil, nil, nil
+  if entry.provider.ApplySnapshot == entry.wrapper then
+    entry.provider.ApplySnapshot = entry.original
+  end
+end
+function GameInfo.bindNative(handler)
+  local provider = getReplicator()
+  if nativeEntry and nativeEntry.provider == provider and provider.ApplySnapshot == nativeEntry.wrapper then
+    nativeEntry.handler = handler
+    return true
+  end
+  detachNative()
+  if not provider or type(provider.ApplySnapshot) ~= "function" then
+    return false
+  end
+  local entry = { provider = provider, original = provider.ApplySnapshot, active = true, handler = handler, serverNow = serverNow, report = reportError }
+  local function freshNative(sample)
+    if type(sample) ~= "table" or not finite(sample.serverTime) then
+      return false
+    end
+    local now = entry.serverNow and entry.serverNow()
+    return finite(now) and now - sample.serverTime >= -constants.ball.FUTURE_TOLERANCE and now - sample.serverTime <= ballConfig.PACKET_AGE
+  end
+  local function receive(sample, ...)
+    if
+      entry.active
+      and entry.handler
+      and freshNative(sample)
+      and finite(sample.serverTime)
+      and finiteVector(sample.position)
+      and validBallSpeed(sample.speed)
+      and (sample.direction == nil or finiteVector(sample.direction))
+    then
+      local packet = nativePacket(sample)
+      local ok, detail = pcall(entry.handler, packet)
+      if not ok and entry.report then
+        entry.report(detail)
+      end
+    end
+    return ...
+  end
+  entry.wrapper = function(self, sample, ...)
+    return receive(sample, entry.original(self, sample, ...))
+  end
+  provider.ApplySnapshot = entry.wrapper
+  nativeEntry = entry
+  local history = provider.history
+  local latest = type(history) == "table" and history[#history]
+  if latest then
+    receive(latest)
+  end
+  return true
+end
+function GameInfo.refreshNative(provider)
+  if provider == nil then
+    provider = getReplicator()
+  end
+  local history = provider and provider.history
+  local latest = type(history) == "table" and history[#history]
+  if type(latest) == "table" and (latest.seq ~= receivedSequence or latest.serverTime ~= lastServerTime) then
+    GameInfo.applySync(nativePacket(latest))
+  end
+end
+function GameInfo.getSyncData(provider)
+  if not getReplicator then
+    return nil
+  end
+  if provider == nil then
+    provider = getReplicator()
+  end
+  GameInfo.refreshNative(provider or false)
+  return readSyncData(provider or false)
+end
+function GameInfo.getSyncSequence(current, provider)
+  if not native then
+    return nil
+  end
+  provider = provider == nil and native.getBallReplicator() or provider
+  return readSyncSequence(current or GameInfo.getSyncData(provider), provider)
+end
+function GameInfo.getSyncVersion()
+  return version or 0
+end
+function GameInfo.getReceivedAt()
+  return syncReceivedAt or 0
+end
+
+-- transport
+local function disconnectTransport()
+  if transportScope then
+    transportScope.destroy()
+  end
+  transportScope = nil
+  table.clear(endpoints)
+  table.clear(connections)
+end
+local function syncRemote(name)
+  return native.getRemote("game", name) or native.getRemote("game", name, "UnreliableRemoteEvent")
+end
+local function bindBallSyncTransport(handler)
+  if type(handler) ~= "function" or not scope or not scope.alive then
+    return false
+  end
+  local nativeReady = GameInfo.bindNative(handler)
+  local reliable, snapshot = syncRemote("BallSyncData"), syncRemote("BallSnapshot")
+  local same = endpoints.reliable == reliable and endpoints.snapshot == snapshot and endpoints.handler == handler
+  if same then
+    for _, connection in ipairs(connections) do
+      if connection.Connected == false then
+        same = false
+        break
+      end
+    end
+  end
+  if not same then
+    disconnectTransport()
+    transportScope = syncScope.child()
+    endpoints.reliable, endpoints.snapshot, endpoints.handler = reliable, snapshot, handler
+    if reliable then
+      connections[#connections + 1] = transportScope.connect(reliable.OnClientEvent, handler)
+    end
+    if snapshot and snapshot ~= reliable then
+      connections[#connections + 1] = transportScope.connect(snapshot.OnClientEvent, handler)
+    end
+  end
+  return nativeReady or #connections > 0
+end
+
+-- maintenance
+function GameInfo.stopMaintenance()
+  if maintenanceScope then
+    maintenanceScope.destroy()
+    maintenanceScope = nil
+  end
+  disconnectTransport()
+  detachNative()
+end
+
+-- maintenance
+function GameInfo.startMaintenance(options)
+  if type(options) ~= "table" or type(options.isActive) ~= "function" or type(options.onBallSync) ~= "function" then
+    return false
+  end
+  options = table.clone(options)
+  options.onMaintenance = function()
+    bindTraining()
+  end
+  if maintenanceScope then
+    maintenanceScope.destroy()
+  end
+  local owner = syncScope.child()
+  maintenanceScope = owner
+  local function step()
+    if not owner.alive or not options.isActive() then
+      return
+    end
+    if options.onMaintenance then
+      options.onMaintenance()
+    end
+    local bound = GameInfo.bindBallSync(options.onBallSync)
+    owner.delay(bound and ballConfig.SYNC_CONNECTED_INTERVAL or ballConfig.SYNC_RETRY_INTERVAL, step)
+  end
+  owner.defer(step)
+  return true
+end
+
 -- lifecycle
 function GameInfo.teardown()
-  if ballSync then
-    ballSync.stopMaintenance()
+  GameInfo.stopMaintenance()
+  if syncScope then
+    syncScope.destroy()
   end
+  syncScope, visualScope, ball, ballData, searchAt, attributeAt = nil, nil, nil, nil, nil, nil
   if scope then
     scope.destroy()
   end
   scope, watcherScope, trainingScope, trainingChanged, collection, targetCache = nil, nil, nil, nil, nil, nil
   evaluationDepth, targetCacheAt, ids = 0, -math.huge, nil
-  utils, world, playersService, players, native, matchState, ballSync, physics, geometry = nil, nil, nil, nil, nil, nil, nil, nil, nil
-  lifetime, events, constants, config = nil, nil, nil, nil
+  utils, world, playersService, players, native, matchState, ballInfo, geometry = nil, nil, nil, nil, nil, nil, nil, nil
+  lifetime, events, constants, config, ballConfig = nil, nil, nil, nil, nil
 end
 function GameInfo.setup(api)
   local deps = api.import("games/phantom-ball/lifecycle").context(api)
   GameInfo.teardown()
   utils, players, native, matchState = deps.Utils, deps.Players, deps.NativeAccess, deps.MatchState
-  ballSync, physics, geometry = deps.BallSync, deps.Physics, deps.DeflectGeometry
+  ballInfo, geometry = deps.BallInfo, deps.DeflectGeometry
   lifetime, events, constants = deps.Lifetime, deps.Events, deps.GameRules.constants
-  config, ids = constants.ball, constants.ids
+  config, ids, ballConfig = constants.ball, constants.ids, constants.ball
   world, playersService = utils.getWorkspace(), utils.getPlayers()
   scope = lifetime.scope()
   local cleanup = { Disconnect = scope.destroy }
@@ -732,11 +1269,55 @@ function GameInfo.setup(api)
   end)
   snapshotBuilder = { cachedAt = -math.huge }
   sampledBall, sampledPosition, sampledAt, measuredVelocity, movedAt = nil, nil, nil, nil, nil
-  scope.add(ballSync.observeChange(invalidate))
+  syncScope = lifetime.scope()
+  changed = events.create("BallObserver", utils.recordError)
+  local syncCleanup = { Disconnect = syncScope.destroy }
+  utils.trackGlobal(syncCleanup)
+  syncScope.add(function()
+    utils.untrackGlobal(syncCleanup)
+  end)
+  syncScope.add(changed.clear)
+  getReplicator, invalidateSnapshotCache = native.getBallReplicator, emit
+  serverNow = function()
+    return world:GetServerTimeNow()
+  end
+  reportError = function(detail)
+    utils.recordError("GameInfo.sync", detail)
+  end
+  lastSync, packet, packetAt, syncReceivedAt = nil, nil, 0, 0
+  receivedSequence, version, lastServerTime, nativeEntry = nil, 0, nil, nil
+  syncScope.add(detachNative)
+  for _, name in ipairs({ "LastParryAt", "LastParryBy", "LastParryTarget", "ClashStartedAt", "ClashHits" }) do
+    syncScope.connect(world:GetAttributeChangedSignal(name), function()
+      emit({ Source = "clash" })
+    end)
+  end
+  syncScope.connect(world:GetAttributeChangedSignal("GameBallTarget"), function()
+    attributeAt = os.clock()
+    emit({ Source = "target", TargetPlayerID = world:GetAttribute("GameBallTarget") })
+  end)
+  syncScope.connect(world.DescendantAdded or world.ChildAdded, function(item)
+    if item.Name == "GameBall" and item:IsA("BasePart") and ball ~= item then
+      watchBall(item)
+    end
+  end)
+  syncScope.connect(world.DescendantRemoving or world.ChildRemoved, function(item)
+    if item == ball then
+      watchBall(nil)
+      searchAt = 0
+    end
+  end)
+  searchAt, attributeAt = 0, 0
+  scope.add(GameInfo.observeChange(invalidate))
+  GameInfo.getBall()
   return true
 end
 
 -- context
+function GameInfo.bindBallSync(handler)
+  bindTraining()
+  return bindBallSyncTransport(handler)
+end
 function GameInfo.isTrainingArea()
   return inTrainingArea()
 end
@@ -746,10 +1327,6 @@ end
 function GameInfo.getGameContext()
   return matchState.getGameContext(inTrainingArea())
 end
-function GameInfo.bindBallSync(handler)
-  bindTraining()
-  return ballSync.bindBallSync(handler)
-end
 function GameInfo.installBallWatcher(track, callback)
   if type(track) ~= "function" then
     return false, "trackConnection invalido"
@@ -758,7 +1335,7 @@ function GameInfo.installBallWatcher(track, callback)
     watcherScope.destroy()
   end
   watcherScope = scope.child()
-  local connection = ballSync.observeChange(function(data)
+  local connection = GameInfo.observeChange(function(data)
     if data and type(callback) == "function" then
       invalidate()
       callback(data)
@@ -771,23 +1348,8 @@ function GameInfo.installBallWatcher(track, callback)
   end)
   return true
 end
-function GameInfo.startMaintenance(options)
-  local settings = table.clone(options)
-  settings.onMaintenance = function()
-    bindTraining()
-  end
-  return ballSync.startMaintenance(settings)
-end
-function GameInfo.stopMaintenance()
-  if ballSync then
-    ballSync.stopMaintenance()
-  end
-end
 
 -- snapshot
-function GameInfo.getSyncData()
-  return ballSync.getSyncData()
-end
 function GameInfo.getSnapshotAt(time)
   return snapshot(time)
 end

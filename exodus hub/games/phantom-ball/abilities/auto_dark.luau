@@ -3,7 +3,7 @@
 
 -- state
 local AutoDark = {}
-local abilityAPI, utils, sender, gameInfo, world, configObserver
+local abilityAPI, utils, sendMethod, gameInfo, world, configObserver
 local active, lastErrorAt = false, -math.huge
 
 -- firing
@@ -19,7 +19,7 @@ function AutoDark.step()
   if not camera then
     return
   end
-  local ok, reason = pcall(sender.fireDark, gameInfo.getDarkSealEventId(), camera.CFrame)
+  local ok, reason = pcall(sendMethod.fireDark, gameInfo.getDarkSealEventId(), camera.CFrame)
   if not ok and os.clock() - lastErrorAt >= 1 then
     lastErrorAt = os.clock()
     utils.recordError("AutoDark", reason)
@@ -32,14 +32,14 @@ function AutoDark.setup(api)
   if
     type(deps) ~= "table"
     or type(deps.Utils) ~= "table"
-    or type(deps.Sender) ~= "table"
+    or type(deps.SendMethod) ~= "table"
     or type(deps.GameInfo) ~= "table"
     or type(deps.AbilityInfo) ~= "table"
   then
     return false, "dependências ausentes"
   end
   AutoDark.teardown()
-  abilityAPI, utils, sender, gameInfo = deps.AbilityInfo, deps.Utils, deps.Sender, deps.GameInfo
+  abilityAPI, utils, sendMethod, gameInfo = deps.AbilityInfo, deps.Utils, deps.SendMethod, deps.GameInfo
   world = utils.getWorkspace()
   configObserver = utils.observeConfig(function(changes)
     if changes.AutoDark ~= nil then
@@ -54,7 +54,7 @@ function AutoDark.teardown()
     utils.untrackGlobal(configObserver)
     configObserver:Disconnect()
   end
-  abilityAPI, utils, sender, gameInfo, world, configObserver = nil, nil, nil, nil, nil, nil
+  abilityAPI, utils, sendMethod, gameInfo, world, configObserver = nil, nil, nil, nil, nil, nil
   active, lastErrorAt = false, -math.huge
 end
 

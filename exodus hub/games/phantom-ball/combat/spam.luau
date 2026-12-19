@@ -446,7 +446,7 @@ function Spam.setup(api)
   Spam.teardown()
   Utils = deps.Utils
   changedReport = Utils.recordError
-  Remote = deps.Sender
+  Remote = deps.SendMethod
   abilityAPI, constants, world = deps.AbilityInfo, deps.GameRules.constants, Utils.getWorkspace()
   AutoSpam = deps.AutoSpam
   DynamicParry = deps.DynamicParry

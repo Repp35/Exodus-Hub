@@ -8,7 +8,7 @@ local utils
 local gameInfo
 local geometry
 local cooldown
-local sender
+local sendMethod
 local autoParry
 local autoSpam
 local generation = 0
@@ -36,11 +36,35 @@ local function fierceReady()
   end
   return type(ability.IsAvailable) ~= "function" or ability:IsAvailable(false)
 end
+
+-- recovery
+local function finite(value)
+  return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+local function getDeflectRecoveryState()
+  local current = cooldown.getDeflectCooldownState()
+  if not current then
+    return nil
+  end
+  local known = current.source == "local"
+  local blocked = known and current.blocking == true and finite(current.localRemaining) and current.localRemaining > 0
+  return {
+    cooldown = current,
+    ready = known and current.blocking == false,
+    recoveryIn = blocked and current.localRemaining or 0,
+    needsFierce = blocked
+      and current.miss == true
+      and current.missConfirmed == true
+      and not current.pending
+      and not current.predictedReset
+      and current.outcome == "miss",
+  }
+end
 local function eligible()
   if not enabled() or not fierceReady() then
     return nil
   end
-  local recovery = cooldown.getDeflectRecoveryState()
+  local recovery = getDeflectRecoveryState()
   if not recovery or not recovery.needsFierce then
     return nil
   end
@@ -62,7 +86,7 @@ local function eligible()
   then
     return nil
   end
-  local t = geometry.getParryTiming(value, root.Position, {
+  local t = autoParry.getTiming(value, root.Position, {
     profile = "autoParry",
     factor = 0.3,
     ping = nativeAccess.getAveragePing(),
@@ -99,7 +123,7 @@ local function update()
   local owner, token = generation, nil
   local boundParry = autoParry
   pending = true
-  local ok, sent = pcall(sender.fireFierce, function()
+  local ok, sent = pcall(sendMethod.fireFierce, function()
     if owner ~= generation then
       return false
     end
@@ -141,15 +165,15 @@ function AutoFierce.setup(api)
   if type(deps) ~= "table" then
     return false, "dependências ausentes"
   end
-  for _, name in ipairs({ "Utils", "GameInfo", "DeflectGeometry", "DeflectCooldown", "Sender", "AutoParry", "AutoSpam" }) do
+  for _, name in ipairs({ "Utils", "GameInfo", "DeflectGeometry", "DeflectCooldown", "SendMethod", "AutoParry", "AutoSpam" }) do
     if type(deps[name]) ~= "table" then
       return false, "dependência ausente: " .. name
     end
   end
   AutoFierce.teardown()
   abilityAPI, nativeAccess = deps.AbilityInfo, deps.NativeAccess
-  utils, gameInfo, geometry, cooldown, sender, autoParry, autoSpam =
-    deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.DeflectCooldown, deps.Sender, deps.AutoParry, deps.AutoSpam
+  utils, gameInfo, geometry, cooldown, sendMethod, autoParry, autoSpam =
+    deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.DeflectCooldown, deps.SendMethod, deps.AutoParry, deps.AutoSpam
   return true
 end
 function AutoFierce.onBallSync()
@@ -159,7 +183,7 @@ end
 function AutoFierce.teardown()
   generation += 1
   pending, lastEpisode, errorAt = false, 0, -math.huge
-  utils, gameInfo, geometry, cooldown, sender, autoParry, autoSpam = nil, nil, nil, nil, nil, nil, nil
+  utils, gameInfo, geometry, cooldown, sendMethod, autoParry, autoSpam = nil, nil, nil, nil, nil, nil, nil
   abilityAPI, nativeAccess = nil, nil
 end
 

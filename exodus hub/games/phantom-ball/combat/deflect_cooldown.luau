@@ -11,8 +11,6 @@ local cooldownConnection
 local parriedConnection
 local nativeParriedConnection
 local nativeParriedSignal
-local trainingConnection
-local trainingRemote
 local missConnection, missRemote
 local cooldown
 local signalAt
@@ -22,21 +20,17 @@ local observedAbility
 local blockingSince
 local previousBlocking
 local cooldownEpisode
-local trainingLockoutUntil
-local trainingAttemptUntil
 local cooldownSignal
 local parriedSignal
 local epoch = 0
 local changed
 local evaluationDepth, evaluated = 0, false
-local nextTrainingAt = 0
 local nextParriedAt = 0
 
 -- config
 local config = {
   COOLDOWN_RETRY = 0.5,
   HELD_COOLDOWN_INTERVAL = 0.05,
-  TRAINING_RETRY = 0.5,
 }
 
 -- signals
@@ -90,70 +84,6 @@ local function confirmParry(native)
     deflectAttempt.missed, deflectAttempt.confirmed = false, true
   end
   notify()
-end
-
--- training
-function DeflectCooldown.getTrainingMissCooldown()
-  local source = native.load("Training", "TrainingShared")
-  local duration = source and source.MissCooldown
-  return finite(duration) and duration > 0 and duration or constants.training.MISS_COOLDOWN
-end
-function DeflectCooldown.recordTrainingDeflectAttempt(time)
-  if finite(time) then
-    trainingAttemptUntil = time + DeflectCooldown.getTrainingMissCooldown()
-  end
-end
-function DeflectCooldown.getTrainingCooldownState()
-  local now = os.clock()
-  local endsAt = math.max(trainingAttemptUntil or 0, trainingLockoutUntil or 0)
-  return {
-    known = trainingAttemptUntil ~= nil or trainingLockoutUntil ~= nil,
-    blocking = now < endsAt,
-    remaining = math.max(0, endsAt - now),
-    endsAt = endsAt > 0 and endsAt or nil,
-  }
-end
-local function bindTraining(now)
-  if now < nextTrainingAt then
-    return
-  end
-  nextTrainingAt = now + config.TRAINING_RETRY
-  local event = native.getRemote("training", "Event")
-  if not event or not event:IsA("RemoteEvent") then
-    event = nil
-  end
-  if trainingConnection and (trainingConnection.Connected == false or trainingRemote ~= event) then
-    disconnect(trainingConnection)
-    trainingConnection, trainingRemote = nil, nil
-  end
-  if trainingConnection then
-    return
-  end
-  if not event then
-    return
-  end
-  trainingRemote = event
-  local owner = epoch
-  trainingConnection = event.OnClientEvent:Connect(function(kind, value, playerId)
-    if owner ~= epoch or trainingRemote ~= event or not utils then
-      return
-    end
-    local player = utils.getLocalPlayer()
-    local areaPacket = typeof(value) == "Instance"
-    if areaPacket and not gameInfo.isCurrentTrainingArea(value) then
-      return
-    end
-    local ownerId = areaPacket and playerId or value
-    if kind == "BallSpawn" or ((kind == "Parry" or kind == "Kill") and player and ownerId == player.UserId) then
-      trainingLockoutUntil, trainingAttemptUntil = nil, nil
-      notify()
-    elseif kind == "Lockout" then
-      local duration = finite(value) and value >= 0 and value or DeflectCooldown.getTrainingMissCooldown()
-      trainingLockoutUntil = os.clock() + duration
-      notify()
-    end
-  end)
-  utils.trackGlobal(trainingConnection)
 end
 
 -- server
@@ -460,174 +390,11 @@ function DeflectCooldown.getDeflectCooldownState()
   return cooldown
 end
 
--- state
-local protectionScope, protectionBoundScope, protectionEndpoints
-local protectionActive, protectionHooked = {}, {}
-local protectionRootScope, protectionCachedRoot, protectionHookScope
-local protectionRootChildren = {}
-local PROTECTION_IDS = { 4, 19, 25 }
-local protectionBoundAt, protectionCharacter = 0, nil
-local players
-
--- helpers
-local function updateProtection(id, event, remaining)
-  if id ~= 4 and id ~= 19 and id ~= 25 then
-    return
-  end
-  if event == ids.COOLDOWN_EVENT and finite(remaining) then
-    if remaining <= 0 then
-      protectionActive[id] = nil
-    elseif id ~= 4 or not (protectionActive[id] and protectionActive[id].confirmed) then
-      protectionActive[id] = { untilAt = os.clock() + (id == 19 and 5 or id == 25 and 0.85 or 0.25) }
-    end
-  elseif event == 1.853637948345756e76 then
-    protectionActive[id] = nil
-  end
-end
-local function bindProtection()
-  local now, player = os.clock(), utils.getLocalPlayer()
-  if protectionCharacter ~= player.Character then
-    if protectionHookScope then
-      protectionHookScope.destroy()
-    end
-    protectionHookScope = protectionScope.child()
-    table.clear(protectionHooked)
-    protectionActive, protectionBoundAt = {}, 0
-    protectionCharacter = player.Character
-  end
-  if now < protectionBoundAt then
-    return
-  end
-  protectionBoundAt = now + 0.2
-  local nextEndpoints = {
-    native.getRemote("generated", ids.COOLDOWN_REMOTE),
-    native.getRemote("generated", 5.2881199306010444e76),
-    native.getRemote("generated", 3.5970522122095045e76),
-  }
-  if
-    not protectionEndpoints
-    or protectionEndpoints[1] ~= nextEndpoints[1]
-    or protectionEndpoints[2] ~= nextEndpoints[2]
-    or protectionEndpoints[3] ~= nextEndpoints[3]
-  then
-    if protectionBoundScope then
-      protectionBoundScope.destroy()
-    end
-    protectionBoundScope, protectionEndpoints = protectionScope.child(), nextEndpoints
-    if protectionEndpoints[1] then
-      protectionBoundScope.connect(protectionEndpoints[1].OnClientEvent, updateProtection)
-    end
-    if protectionEndpoints[2] then
-      protectionBoundScope.connect(protectionEndpoints[2].OnClientEvent, function(owner)
-        if owner == player.UserId then
-          protectionActive[4] = { untilAt = os.clock() + 15, confirmed = true }
-        end
-      end)
-    end
-    if protectionEndpoints[3] then
-      protectionBoundScope.connect(protectionEndpoints[3].OnClientEvent, function(owner)
-        if owner == player.UserId then
-          protectionActive[4] = nil
-        end
-      end)
-    end
-  end
-  if not protectionHookScope then
-    protectionHookScope = protectionScope.child()
-  end
-  local list = abilityAPI.getAbilityList()
-  for _, id in ipairs(PROTECTION_IDS) do
-    local object = list and list[id]
-    local method = id == 4 and "ClientImmunity" or "ActivateAndBlock"
-    if object and not protectionHooked[object] and type(object[method]) == "function" then
-      local original = object[method]
-      local wrapper = function(self, ...)
-        if self:IsOwnerAlive() and self:IsAvailable(false) then
-          local ping = player:GetNetworkPing()
-          protectionActive[id] = { untilAt = os.clock() + math.max(0, ping) * 2 + 0.285 }
-        end
-        return original(self, ...)
-      end
-      object[method], protectionHooked[object] = wrapper, true
-      protectionHookScope.add(function()
-        if object[method] == wrapper then
-          object[method] = original
-        end
-      end)
-    end
-  end
-end
-local function immunityRoot(player)
-  local _, _, _, root = players.getParts(player.UserId)
-  if root ~= protectionCachedRoot then
-    if protectionRootScope then
-      protectionRootScope.destroy()
-    end
-    protectionCachedRoot, protectionRootChildren = root, root and root:GetChildren() or {}
-    protectionRootScope = protectionScope.child()
-    if root then
-      protectionRootScope.connect(root.ChildAdded, function(child)
-        protectionRootChildren[#protectionRootChildren + 1] = child
-      end)
-      protectionRootScope.connect(root.ChildRemoved, function(child)
-        local index = table.find(protectionRootChildren, child)
-        if index then
-          table.remove(protectionRootChildren, index)
-        end
-      end)
-    end
-  end
-  return protectionRootChildren
-end
-function DeflectCooldown.getProtectionState()
-  bindProtection()
-  local player, now = utils.getLocalPlayer(), os.clock()
-  local source = native.load("Core", "GameData", "GameData")
-  local automatic = source and type(source.GetFallback) == "function" and source:GetFallback(player, "AutoParry", false) or player:GetAttribute("AutoParry")
-  local result = { blocked = automatic == true, reason = automatic == true and "native_auto_parry" or nil }
-  for id, value in pairs(protectionActive) do
-    if now >= value.untilAt then
-      protectionActive[id] = nil
-    else
-      result.blocked, result.reason = true, result.reason or tostring(id)
-    end
-  end
-  for _, node in ipairs(immunityRoot(player)) do
-    if node:GetAttribute("ImmunityVFX") == true and not node:GetAttribute("FadingOut") then
-      result.blocked, result.reason = true, "immunity"
-      break
-    end
-  end
-  return result
-end
-
--- recovery
-function DeflectCooldown.getDeflectRecoveryState(timeToImpact, responseLead)
-  local current = DeflectCooldown.getDeflectCooldownState()
-  if not current then
-    return nil
-  end
-  local known = current.source == "local"
-  local blocked = known and current.blocking == true and finite(current.localRemaining) and current.localRemaining > 0
-  return {
-    cooldown = current,
-    ready = known and current.blocking == false,
-    recoveryIn = blocked and current.localRemaining or 0,
-    needsFierce = blocked
-      and current.miss == true
-      and current.missConfirmed == true
-      and not current.pending
-      and not current.predictedReset
-      and current.outcome == "miss",
-  }
-end
-
 -- lifecycle
 function DeflectCooldown.step()
   if not utils then
     return
   end
-  bindTraining(os.clock())
   DeflectCooldown.getDeflectCooldownState()
 end
 function DeflectCooldown.setup(api)
@@ -639,29 +406,19 @@ function DeflectCooldown.setup(api)
   abilityAPI, nativeAccess = deps.AbilityInfo, deps.NativeAccess
   utils, gameInfo, native, constants = deps.Utils, deps.GameInfo, deps.NativeAccess, deps.GameRules.constants
   ids = constants.ids
-  players = deps.Players
-  protectionScope = deps.Lifetime.scope()
   changed = deps.Events.create("Cooldown.observer", utils.recordError)
   cooldown = { known = false, active = false, rawActive = false, lastEventAt = -math.huge, lastParriedAt = -math.huge }
-  signalAt, heldAt, nextTrainingAt = 0, 0, 0
+  signalAt, heldAt = 0, 0
   deflectAttempt, observedAbility, blockingSince, previousBlocking, cooldownEpisode = nil, nil, nil, nil, 0
   nextParriedAt = 0
-  trainingLockoutUntil, trainingAttemptUntil = nil, nil
   local service = utils.getRunService()
   if not service or not service.Heartbeat then
     return false, "Heartbeat indisponível"
   end
-  bindTraining(os.clock())
   DeflectCooldown.getDeflectCooldownState()
   return true
 end
 function DeflectCooldown.teardown()
-  if protectionScope then
-    protectionScope.destroy()
-  end
-  protectionScope, protectionBoundScope, protectionEndpoints, protectionCharacter = nil, nil, nil, nil
-  protectionActive, protectionHooked, protectionBoundAt = {}, {}, 0
-  players, protectionRootScope, protectionCachedRoot, protectionHookScope, protectionRootChildren = nil, nil, nil, nil, {}
   disconnect(missConnection)
   missConnection, missRemote = nil, nil
   epoch += 1
@@ -673,11 +430,9 @@ function DeflectCooldown.teardown()
   nativeParriedConnection, nativeParriedSignal = nil, nil
   disconnect(cooldownConnection)
   disconnect(parriedConnection)
-  disconnect(trainingConnection)
-  cooldownConnection, parriedConnection, trainingConnection, trainingRemote = nil, nil, nil, nil
+  cooldownConnection, parriedConnection = nil, nil
   cooldownSignal, parriedSignal = nil, nil
   cooldown, deflectAttempt, observedAbility, blockingSince, previousBlocking, cooldownEpisode = nil, nil, nil, nil, nil, nil
-  trainingLockoutUntil, trainingAttemptUntil = nil, nil
   utils, gameInfo = nil, nil
   abilityAPI, nativeAccess, native, ids, constants = nil, nil, nil, nil, nil
 end

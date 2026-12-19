@@ -8,7 +8,7 @@ local abilityAPI, players, nativeAPI
 local utils
 local gameInfo
 local cooldownInfo
-local sender
+local sendMethod
 local connections = {}
 local nativeAbility
 local inputMode
@@ -102,7 +102,7 @@ local function press(input)
   end
   held, pulseUntil = input, os.clock() + 0.12
   local owner = epoch
-  sender.fireNativeParry(function()
+  sendMethod.fireNativeParry(function()
     return enabled() and epoch == owner
   end)
   task.delay(0.18, function()
@@ -259,7 +259,7 @@ function Dynamic.setup(api)
   Dynamic.teardown()
   spam = deps.Spam
   abilityAPI, players, nativeAPI = deps.AbilityInfo, deps.Players, deps.NativeAccess
-  utils, gameInfo, cooldownInfo, sender = deps.Utils, deps.GameInfo, deps.DeflectCooldown, deps.Sender
+  utils, gameInfo, cooldownInfo, sendMethod = deps.Utils, deps.GameInfo, deps.DeflectCooldown, deps.SendMethod
   nativeAbility, inputMode = deps.NativeAbility, deps.InputMode
   local input = game:GetService("UserInputService")
   connect(connections, input.InputBegan, function(event, processed)
@@ -312,7 +312,7 @@ function Dynamic.teardown()
   stop()
   restore()
   disconnect(connections)
-  utils, gameInfo, cooldownInfo, sender = nil, nil, nil, nil
+  utils, gameInfo, cooldownInfo, sendMethod = nil, nil, nil, nil
   abilityAPI, players, nativeAPI = nil, nil, nil
   nativeAbility, inputMode, protectedUntil, lastStopReason, spam = nil, nil, nil, nil, nil
   editing, pulseUntil = false, 0

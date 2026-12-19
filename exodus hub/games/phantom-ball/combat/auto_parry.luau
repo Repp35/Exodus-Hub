@@ -9,8 +9,19 @@ local utils
 local gameInfo
 local geometry
 local cooldown
-local sender
+local sendMethod
 local deadlineScope, deadlineToken, deadlineAt, wakeHandler
+local ids, constants, players, ballInfo
+local trainingConnection, trainingRemote
+local trainingLockoutUntil, trainingAttemptUntil
+local nextTrainingAt = 0
+local epoch = 0
+local getTrainingGeometry, getTrainingLatency, getAutoParryTiming, getTrainingCooldownState, recordTrainingDeflectAttempt, getProtectionState, bindTraining
+
+-- config
+local config = {
+  TRAINING_RETRY = 0.5,
+}
 
 -- deadline
 local function cancelDeadline()
@@ -175,18 +186,15 @@ local function timing(value, now, explicitFactor, own)
   local configured = tonumber(utils.getConfigValue("AutoParryWindowFactor"))
   local base = finite(explicitFactor) and explicitFactor or (finite(configured) and configured or POLICY.DEFAULT_FACTOR)
   base = math.clamp(base, 0, POLICY.MAX_FACTOR)
-  local result = geometry.getAutoParryTiming(
-    value,
-    own,
-    { factor = base, ping = ping, frameLead = state.frameTime or 1 / 60, rootVelocity = state.root.AssemblyLinearVelocity }
-  )
+  local result =
+    getAutoParryTiming(value, own, { factor = base, ping = ping, frameLead = state.frameTime or 1 / 60, rootVelocity = state.root.AssemblyLinearVelocity })
   if not result then
     return nil
   end
   return result
 end
 local function cooldownState(mode)
-  return mode == "training" and cooldown.getTrainingCooldownState() or cooldown.getDeflectCooldownState()
+  return mode == "training" and getTrainingCooldownState() or cooldown.getDeflectCooldownState()
 end
 local function ready(cd, mode)
   if not cd then
@@ -312,7 +320,7 @@ local function dispatch(value, now)
     return t ~= nil and t.ready
   end
   sending, state.lastAttemptAt = true, now
-  local ok, sent, detail = pcall(sender.fireCheckedParry, guard)
+  local ok, sent, detail = pcall(sendMethod.fireCheckedParry, guard)
   sending = false
   if not utils or not utils.isActive() then
     return false
@@ -350,7 +358,7 @@ local function dispatch(value, now)
   }
   state.lastClickAt = now
   if mode == "training" then
-    cooldown.recordTrainingDeflectAttempt(now)
+    recordTrainingDeflectAttempt(now)
   else
     cooldown.recordDeflectAttempt(nativeStamp or now)
   end
@@ -385,7 +393,7 @@ local function tick()
   if state.wasSpamActive then
     state.lastOwnPress, state.wasSpamActive = abilityAPI.getLastAcceptedDeflectAt(), false
   end
-  if state.mode ~= "training" and cooldown.getProtectionState().blocked then
+  if state.mode ~= "training" and getProtectionState().blocked then
     phase("native_protection")
     return false
   end
@@ -461,6 +469,9 @@ local function evaluate()
   return result == true
 end
 function AutoParry.step(dt)
+  if utils then
+    bindTraining(os.clock())
+  end
   if finite(dt) and dt > 0 then
     state.frameTime = math.clamp(dt, 1 / 240, 0.12)
     state.visualFrame = (state.visualFrame or 0) + 1
@@ -596,14 +607,475 @@ local function createParryTracker()
   return tracker
 end
 
+-- training
+local function getTrainingMissCooldown()
+  local source = nativeAccess.load("Training", "TrainingShared")
+  local duration = source and source.MissCooldown
+  return finite(duration) and duration > 0 and duration or constants.training.MISS_COOLDOWN
+end
+function recordTrainingDeflectAttempt(time)
+  if finite(time) then
+    trainingAttemptUntil = time + getTrainingMissCooldown()
+  end
+end
+function getTrainingCooldownState()
+  local now = os.clock()
+  local endsAt = math.max(trainingAttemptUntil or 0, trainingLockoutUntil or 0)
+  return {
+    known = trainingAttemptUntil ~= nil or trainingLockoutUntil ~= nil,
+    blocking = now < endsAt,
+    remaining = math.max(0, endsAt - now),
+    endsAt = endsAt > 0 and endsAt or nil,
+  }
+end
+local function disconnect(connection)
+  if not connection then
+    return
+  end
+  if utils then
+    utils.untrackGlobal(connection)
+  end
+  connection:Disconnect()
+end
+function bindTraining(now)
+  if now < nextTrainingAt then
+    return
+  end
+  nextTrainingAt = now + config.TRAINING_RETRY
+  local event = nativeAccess.getRemote("training", "Event")
+  if not event or not event:IsA("RemoteEvent") then
+    event = nil
+  end
+  if trainingConnection and (trainingConnection.Connected == false or trainingRemote ~= event) then
+    disconnect(trainingConnection)
+    trainingConnection, trainingRemote = nil, nil
+  end
+  if trainingConnection then
+    return
+  end
+  if not event then
+    return
+  end
+  trainingRemote = event
+  local owner = epoch
+  trainingConnection = event.OnClientEvent:Connect(function(kind, value, playerId)
+    if owner ~= epoch or trainingRemote ~= event or not utils then
+      return
+    end
+    local player = utils.getLocalPlayer()
+    local areaPacket = typeof(value) == "Instance"
+    if areaPacket and not gameInfo.isCurrentTrainingArea(value) then
+      return
+    end
+    local ownerId = areaPacket and playerId or value
+    if kind == "BallSpawn" or ((kind == "Parry" or kind == "Kill") and player and ownerId == player.UserId) then
+      trainingLockoutUntil, trainingAttemptUntil = nil, nil
+    elseif kind == "Lockout" then
+      local duration = finite(value) and value >= 0 and value or getTrainingMissCooldown()
+      trainingLockoutUntil = os.clock() + duration
+    end
+  end)
+  utils.trackGlobal(trainingConnection)
+end
+
+-- protection
+local protectionScope, protectionBoundScope, protectionEndpoints
+local protectionActive, protectionHooked = {}, {}
+local protectionRootScope, protectionCachedRoot, protectionHookScope
+local protectionRootChildren = {}
+local PROTECTION_IDS = { 4, 19, 25 }
+local protectionBoundAt, protectionCharacter = 0, nil
+local players
+local function updateProtection(id, event, remaining)
+  if id ~= 4 and id ~= 19 and id ~= 25 then
+    return
+  end
+  if event == ids.COOLDOWN_EVENT and finite(remaining) then
+    if remaining <= 0 then
+      protectionActive[id] = nil
+    elseif id ~= 4 or not (protectionActive[id] and protectionActive[id].confirmed) then
+      protectionActive[id] = { untilAt = os.clock() + (id == 19 and 5 or id == 25 and 0.85 or 0.25) }
+    end
+  elseif event == 1.853637948345756e76 then
+    protectionActive[id] = nil
+  end
+end
+local function bindProtection()
+  local now, player = os.clock(), utils.getLocalPlayer()
+  if protectionCharacter ~= player.Character then
+    if protectionHookScope then
+      protectionHookScope.destroy()
+    end
+    protectionHookScope = protectionScope.child()
+    table.clear(protectionHooked)
+    protectionActive, protectionBoundAt = {}, 0
+    protectionCharacter = player.Character
+  end
+  if now < protectionBoundAt then
+    return
+  end
+  protectionBoundAt = now + 0.2
+  local nextEndpoints = {
+    nativeAccess.getRemote("generated", ids.COOLDOWN_REMOTE),
+    nativeAccess.getRemote("generated", 5.2881199306010444e76),
+    nativeAccess.getRemote("generated", 3.5970522122095045e76),
+  }
+  if
+    not protectionEndpoints
+    or protectionEndpoints[1] ~= nextEndpoints[1]
+    or protectionEndpoints[2] ~= nextEndpoints[2]
+    or protectionEndpoints[3] ~= nextEndpoints[3]
+  then
+    if protectionBoundScope then
+      protectionBoundScope.destroy()
+    end
+    protectionBoundScope, protectionEndpoints = protectionScope.child(), nextEndpoints
+    if protectionEndpoints[1] then
+      protectionBoundScope.connect(protectionEndpoints[1].OnClientEvent, updateProtection)
+    end
+    if protectionEndpoints[2] then
+      protectionBoundScope.connect(protectionEndpoints[2].OnClientEvent, function(owner)
+        if owner == player.UserId then
+          protectionActive[4] = { untilAt = os.clock() + 15, confirmed = true }
+        end
+      end)
+    end
+    if protectionEndpoints[3] then
+      protectionBoundScope.connect(protectionEndpoints[3].OnClientEvent, function(owner)
+        if owner == player.UserId then
+          protectionActive[4] = nil
+        end
+      end)
+    end
+  end
+  if not protectionHookScope then
+    protectionHookScope = protectionScope.child()
+  end
+  local list = abilityAPI.getAbilityList()
+  for _, id in ipairs(PROTECTION_IDS) do
+    local object = list and list[id]
+    local method = id == 4 and "ClientImmunity" or "ActivateAndBlock"
+    if object and not protectionHooked[object] and type(object[method]) == "function" then
+      local original = object[method]
+      local wrapper = function(self, ...)
+        if self:IsOwnerAlive() and self:IsAvailable(false) then
+          local ping = player:GetNetworkPing()
+          protectionActive[id] = { untilAt = os.clock() + math.max(0, ping) * 2 + 0.285 }
+        end
+        return original(self, ...)
+      end
+      object[method], protectionHooked[object] = wrapper, true
+      protectionHookScope.add(function()
+        if object[method] == wrapper then
+          object[method] = original
+        end
+      end)
+    end
+  end
+end
+local function immunityRoot(player)
+  local _, _, _, root = players.getParts(player.UserId)
+  if root ~= protectionCachedRoot then
+    if protectionRootScope then
+      protectionRootScope.destroy()
+    end
+    protectionCachedRoot, protectionRootChildren = root, root and root:GetChildren() or {}
+    protectionRootScope = protectionScope.child()
+    if root then
+      protectionRootScope.connect(root.ChildAdded, function(child)
+        protectionRootChildren[#protectionRootChildren + 1] = child
+      end)
+      protectionRootScope.connect(root.ChildRemoved, function(child)
+        local index = table.find(protectionRootChildren, child)
+        if index then
+          table.remove(protectionRootChildren, index)
+        end
+      end)
+    end
+  end
+  return protectionRootChildren
+end
+function getProtectionState()
+  bindProtection()
+  local player, now = utils.getLocalPlayer(), os.clock()
+  local source = nativeAccess.load("Core", "GameData", "GameData")
+  local automatic = source and type(source.GetFallback) == "function" and source:GetFallback(player, "AutoParry", false) or player:GetAttribute("AutoParry")
+  local result = { blocked = automatic == true, reason = automatic == true and "native_auto_parry" or nil }
+  for id, value in pairs(protectionActive) do
+    if now >= value.untilAt then
+      protectionActive[id] = nil
+    else
+      result.blocked, result.reason = true, result.reason or tostring(id)
+    end
+  end
+  for _, node in ipairs(immunityRoot(player)) do
+    if node:GetAttribute("ImmunityVFX") == true and not node:GetAttribute("FadingOut") then
+      result.blocked, result.reason = true, "immunity"
+      break
+    end
+  end
+  return result
+end
+
+-- timing
+local EMPTY_OPTIONS = {}
+local function validBallSpeed(value)
+  return finite(value) and value >= 0 and value <= 1000
+end
+local function getAutoParryWindow(speed, playerId)
+  return geometry.getDeflectWindow(speed, false, playerId)
+end
+local function getAutoParryGeometry(speed, factor, frameLead, latencyOverride, playerId)
+  if not validBallSpeed(speed) then
+    return nil
+  end
+  local window = getAutoParryWindow(speed, playerId)
+  if not finite(window) or window <= 0 then
+    return nil
+  end
+  local range = playerId and geometry.getPlayerDeflectRange(playerId) or geometry.getDeflectRange()
+  range = finite(range) and range > 0 and range or constants.defense.RANGE_BASE
+  local ping = finite(latencyOverride) and math.max(0, latencyOverride) or nativeAccess.getAveragePing()
+  ping = finite(ping) and math.max(0, ping) or 0
+  factor = finite(factor) and math.clamp(factor, 0, constants.parry.MAX_FACTOR) or constants.parry.DEFAULT_FACTOR
+  local frame = finite(frameLead) and math.clamp(frameLead, 0, 0.15) or 0
+  local jitter = nativeAccess.getJitter()
+  local uncertainty = math.min(frame * 0.5, 0.025) + math.min(jitter * 2, 0.05)
+  local speedRadius = math.clamp(1 + math.floor(speed / constants.parry.SPEED_DIVISOR), 1, 300)
+  local speedLead = math.max(0, (speedRadius - range) / math.max(speed, 1))
+  local early = math.min(math.max(0, window - uncertainty), math.max(0, window * factor, speedLead))
+  local lead = ping + early
+  return {
+    fullRadius = range + speed * lead,
+    pureRadius = constants.defense.RANGE_BASE,
+    noWindowParryRadius = range,
+    resilienceBonus = range - constants.defense.RANGE_BASE,
+    pingRadius = speed * ping,
+    deflectWindow = window,
+    effectiveWindow = lead,
+    leadTime = lead,
+    serverLeadTime = window + ping,
+    windowFactor = factor,
+    triggerPadding = 0,
+    earlyWindow = early,
+    speedLead = speedLead,
+    uncertainty = uncertainty,
+    networkLead = ping + frame,
+    uplinkLead = ping,
+    frameLead = frame,
+    autoParry = true,
+    killRadius = constants.defense.KILL_RADIUS,
+  }
+end
+
+-- timing
+function getAutoParryTiming(value, own, options)
+  options = type(options) == "table" and options or EMPTY_OPTIONS
+  if type(value) ~= "table" or not vector(own) or not vector(value.position) then
+    return nil
+  end
+  local speed = value.syncSpeed or value.speed
+  if not validBallSpeed(speed) or speed < constants.ball.MIN_SPEED then
+    return nil
+  end
+  local ping = finite(options.ping) and math.max(0, options.ping) or nativeAccess.getAveragePing()
+  local factor = finite(options.factor) and math.clamp(options.factor, 0, constants.parry.MAX_FACTOR) or constants.parry.DEFAULT_FACTOR
+  local training = value.mode == "training"
+  local result
+  if training then
+    local window = gameInfo.getTrainingWindow(speed)
+    if not finite(window) or window <= 0 then
+      return nil
+    end
+    local frame = finite(options.frameLead) and math.clamp(options.frameLead, 0, 0.15) or 0
+    result = {
+      noWindowParryRadius = constants.defense.RANGE_BASE,
+      deflectWindow = window,
+      windowFactor = factor,
+      effectiveWindow = window * factor + ping + frame,
+      uplinkLead = ping,
+      frameLead = frame,
+      training = true,
+    }
+  else
+    result = getAutoParryGeometry(speed, factor, options.frameLead, ping, options.playerId)
+  end
+  if not result then
+    return nil
+  end
+  local delta = value.position - own
+  local distance, closing = delta.Magnitude, speed
+  local ownVelocity = vector(options.rootVelocity) and options.rootVelocity or Vector3.zero
+  if vector(value.velocity) then
+    closing = distance > 0.001 and -(value.velocity - ownVelocity):Dot(delta) / distance or speed
+  end
+  if not finite(closing) then
+    return nil
+  end
+  local radius, lead = result.noWindowParryRadius, result.effectiveWindow
+  if not training and (not value.motion or value.motion.targetId ~= value.targetId or value.targetUncertain) then
+    return nil
+  end
+  if training then
+    local frame = finite(options.frameLead) and options.frameLead or 1 / 60
+    local uncertainty = math.min(frame, 0.05) + math.min(nativeAccess.getJitter() * 2, 0.05)
+    lead = ping + math.max(0, result.deflectWindow - uncertainty)
+    result.effectiveWindow = lead
+  end
+  local horizon = math.max(0.06, lead + math.max((options.frameLead or 1 / 60) * 2, 0.035))
+  local entry, killTime = ballInfo.getImpactTimes(value, own, ownVelocity, radius, constants.defense.KILL_RADIUS, horizon)
+  entry = finite(entry) and entry or math.huge
+  result.speed, result.distance, result.closingSpeed = speed, distance, closing
+  result.fullRadius = radius + math.max(0, closing) * lead
+  result.triggerDistance, result.timeToRange = result.fullRadius, entry
+  result.timeToTrigger, result.ready = math.max(0, entry - lead), entry <= lead
+  result.approaching = closing > 0
+  result.killRadius = constants.defense.KILL_RADIUS
+  result.timeToKill = killTime or math.huge
+  return result
+end
+local function getParryTiming(value, own, options)
+  options = type(options) == "table" and options or EMPTY_OPTIONS
+  if options.profile == "autoParry" then
+    return getAutoParryTiming(value, own, options)
+  end
+  if type(value) ~= "table" or not vector(value.position) or not vector(own) or not vector(value.velocity) then
+    return nil
+  end
+  local speed = value.syncSpeed ~= nil and value.syncSpeed or value.speed
+  if not validBallSpeed(speed) or speed < (value.mode == "training" and 1 or 16) then
+    return nil
+  end
+  local ping = finite(options.ping) and math.max(0, options.ping) or nativeAccess.getAveragePing()
+  local factor = finite(options.factor) and math.max(0, options.factor) or 1
+  local training = value.mode == "training"
+  local window = finite(options.window) and math.max(0, options.window) or nil
+  local g = training and getTrainingGeometry(speed, factor, window)
+    or geometry.getDeflectGeometry(speed, window or geometry.getDeflectWindow(speed, false), factor, false, ping, { latencyFactor = 1 })
+  if not g then
+    return nil
+  end
+  local frame = finite(options.frameLead) and math.max(0, options.frameLead) or 0
+  local lead = g.effectiveWindow + frame + (training and getTrainingLatency(ping) or 0)
+  if finite(options.maxWindowLead) then
+    lead = math.min(lead, ping + math.max(0, options.maxWindowLead))
+  end
+  local distance, closing, _, entry = ballInfo.getTrajectory(value.position, value.velocity, own, speed, g, nil, options.rootVelocity)
+  local killRadius = ballInfo.getKillRadius()
+  local danger = ballInfo.getDanger(value.position, value.velocity, own, speed, killRadius, 0, options.rootVelocity)
+  local timing = table.clone(g)
+  timing.speed, timing.velocity, timing.distance, timing.closingSpeed = speed, value.velocity, distance, closing
+  local _, cap, step = geometry.getDeflectRangeParameters()
+  timing.resilience = {
+    size = g.resilienceBonus,
+    cap = cap,
+    perParry = step,
+    stack = math.floor(g.resilienceBonus / step + 0.5),
+    maxStack = math.ceil(cap / step),
+    source = "DeflectRange",
+  }
+  timing.fullRadius = g.noWindowParryRadius + (g.triggerPadding or 0) + math.max(0, closing) * lead
+  timing.parryRadius, timing.triggerDistance, timing.effectiveWindow = timing.fullRadius, timing.fullRadius, lead
+  timing.timeToRange, timing.predictionTimeToRange, timing.tti = entry, entry, entry
+  timing.timeToTrigger = math.max(0, entry - lead)
+  timing.timeToKill, timing.killRadius = danger and danger.entryTime or math.huge, killRadius
+  timing.ready = entry == 0 or (closing > 0 and entry <= lead)
+  timing.approaching, timing.targeted = closing > 0, value.targeted == true
+  timing.distanceToParryRadius, timing.adaptiveWindowFactor = distance - timing.fullRadius, factor
+  timing.defenseRadius, timing.radiusGateLead = geometry.getGuaranteedRadius(g, speed, ping), g.deflectWindow
+  timing.predictionSource, timing.training = value.predictionSource or "visual_fallback", training
+  return timing
+end
+
+-- training
+function getTrainingGeometry(speed, factor, windowOverride)
+  speed = finite(speed) and math.max(speed, constants.ball.MIN_SPEED) or constants.ball.MIN_SPEED
+  local span = constants.ball.MAX_SPEED - constants.ball.MIN_SPEED
+  local progress = span > 0 and math.clamp((speed - constants.ball.MIN_SPEED) / span, 0, 1) or 1
+  local blockWindow = constants.defense.WINDOW_SLOW + (constants.defense.WINDOW_FAST - constants.defense.WINDOW_SLOW) * progress
+  local deflectDistance = constants.defense.RANGE_BASE
+  if finite(windowOverride) and windowOverride >= 0 then
+    blockWindow = windowOverride
+  end
+  factor = finite(factor) and math.max(0, factor) or constants.parry.DEFAULT_FACTOR
+  local effectiveWindow = blockWindow * factor
+  return {
+    fullRadius = deflectDistance + speed * effectiveWindow + 2,
+    pureRadius = deflectDistance,
+    noWindowParryRadius = deflectDistance,
+    resilienceBonus = 0,
+    pingRadius = 0,
+    deflectWindow = blockWindow,
+    effectiveWindow = effectiveWindow,
+    leadTime = blockWindow,
+    windowFactor = factor,
+    triggerPadding = 2,
+    training = true,
+  }
+end
+local function isBallWithinDeflectRadius(factor)
+  local snapshot = gameInfo.getSnapshotAt()
+  if not gameInfo.isSnapshotValid(snapshot) or snapshot.teleported then
+    return false
+  end
+  local player = utils.getLocalPlayer()
+  local root = player and player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+  if not root or not root.Parent then
+    return false
+  end
+  local speed = tonumber(snapshot.syncSpeed)
+  if not finite(speed) or speed <= 0 then
+    speed = snapshot.speed
+  end
+  if not finite(speed) or speed <= 0 then
+    return false
+  end
+  local geometry = geometry.getDeflectGeometry(speed, nil, factor, false)
+  return geometry ~= nil and (snapshot.position - root.Position).Magnitude <= geometry.fullRadius
+end
+local function withAutoParryFactor(value, factor, closingSpeed, ping)
+  local result = table.clone(value)
+  result.windowFactor = math.clamp(factor, 0, constants.parry.MAX_FACTOR)
+  result.effectiveWindow = (value.uplinkLead or ping or 0) + value.deflectWindow * result.windowFactor + (value.frameLead or 0)
+  result.leadTime = result.effectiveWindow
+  result.fullRadius = value.noWindowParryRadius + math.max(0, closingSpeed) * result.effectiveWindow
+  result.triggerDistance = result.fullRadius
+  if finite(value.timeToRange) then
+    result.timeToTrigger = math.max(0, value.timeToRange - result.effectiveWindow)
+  end
+  if finite(value.distance) then
+    result.ready = value.distance <= value.noWindowParryRadius or (closingSpeed > 0 and value.distance <= result.fullRadius)
+  end
+  return result
+end
+local function getTrainingTrigger(value, closingSpeed, ping, frameAllowance, retryFactor)
+  if finite(retryFactor) then
+    return value.noWindowParryRadius + math.max(0, closingSpeed) * value.deflectWindow * retryFactor
+  end
+  local latency = finite(ping) and math.clamp(ping, 0, 0.25) or 0
+  local lead = math.min(value.deflectWindow * 0.8, value.effectiveWindow + latency + (1 / 60) + frameAllowance)
+  return value.noWindowParryRadius + 2 + math.max(0, closingSpeed) * lead
+end
+function getTrainingLatency(ping)
+  return finite(ping) and math.clamp(ping, 0, 0.25) or 0
+end
+function AutoParry.getTiming(value, own, options)
+  return getParryTiming(value, own, options)
+end
+
 -- lifecycle
 function AutoParry.setup(api)
   local deps = api.import("games/phantom-ball/lifecycle").context(api)
   AutoParry.teardown()
   spam = deps.Spam
   abilityAPI, matchState, nativeAccess = deps.AbilityInfo, deps.MatchState, deps.NativeAccess
-  utils, gameInfo, geometry, cooldown, sender = deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.DeflectCooldown, deps.Sender
-  local constants = deps.GameRules.constants
+  utils, gameInfo, geometry, cooldown, sendMethod = deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.DeflectCooldown, deps.SendMethod
+  constants = deps.GameRules.constants
+  ids, players, ballInfo = constants.ids, deps.Players, deps.BallInfo
+  protectionScope = deps.Lifetime.scope()
+  nextTrainingAt = 0
+  trainingLockoutUntil, trainingAttemptUntil = nil, nil
+  bindTraining(os.clock())
   POLICY = {
     DEFAULT_FACTOR = constants.parry.DEFAULT_FACTOR,
     MAX_FACTOR = constants.parry.MAX_FACTOR,
@@ -662,6 +1134,17 @@ function AutoParry.resetState()
   AutoParry.detachCharacter()
 end
 function AutoParry.teardown()
+  epoch += 1
+  if protectionScope then
+    protectionScope.destroy()
+  end
+  protectionScope, protectionBoundScope, protectionEndpoints, protectionCharacter = nil, nil, nil, nil
+  protectionActive, protectionHooked, protectionBoundAt = {}, {}, 0
+  players, protectionRootScope, protectionCachedRoot, protectionHookScope, protectionRootChildren = nil, nil, nil, nil, {}
+  disconnect(trainingConnection)
+  trainingConnection, trainingRemote = nil, nil
+  trainingLockoutUntil, trainingAttemptUntil = nil, nil
+  ids, constants, ballInfo = nil, nil, nil
   cancelDeadline()
   if deadlineScope then
     deadlineScope.destroy()
@@ -669,7 +1152,7 @@ function AutoParry.teardown()
   deadlineScope, wakeHandler = nil, nil
   AutoParry.detachCharacter()
   state.tracker = nil
-  utils, gameInfo, geometry, cooldown, sender, spam = nil, nil, nil, nil, nil, nil
+  utils, gameInfo, geometry, cooldown, sendMethod, spam = nil, nil, nil, nil, nil, nil
   table.clear(calls)
   firstCall, lastCall, state.cps, state.maxCps = 1, 0, 0, 0
   abilityAPI, matchState, nativeAccess = nil, nil, nil

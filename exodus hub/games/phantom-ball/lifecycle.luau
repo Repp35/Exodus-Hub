@@ -203,7 +203,7 @@ function Lifecycle.context(api)
     AutoFierce = sibling("abilities/auto_fierce"),
     AutoParry = sibling("combat/auto_parry"),
     AutoSpam = sibling("combat/auto_spam"),
-    BallSync = sibling("ball/ball_sync"),
+    BallInfo = sibling("ball/ball_info"),
     ClashStats = sibling("ball/clash_stats"),
     DeflectCooldown = sibling("combat/deflect_cooldown"),
     Dash = sibling("abilities/dash"),
@@ -212,9 +212,8 @@ function Lifecycle.context(api)
     GameInfo = sibling("match/game_info"),
     MatchState = sibling("match/match_state"),
     NativeAccess = sibling("native/native_access"),
-    Physics = sibling("ball/ball_physics"),
     Players = sibling("match/players"),
-    Sender = sibling("native/sender"),
+    SendMethod = sibling("native/send_method"),
     GameRules = sibling("native/game_rules"),
     Spam = sibling("combat/spam"),
   }
@@ -330,26 +329,23 @@ end
 -- imports
 local gameInfo = sibling("match/game_info")
 local abilityInfo = sibling("abilities/ability_info")
-local ballSync = sibling("ball/ball_sync")
 local dash = sibling("abilities/dash")
 local spam = sibling("combat/spam")
 local autoDark = sibling("abilities/auto_dark")
 local autoSpam = sibling("combat/auto_spam")
 local players = sibling("match/players")
 local crates = sibling("native/crates")
-local indicators = sibling("combat/indicators")
 local combatLoop = sibling("combat/combat_loop")
 local SETUP_ORDER = {
   "native/native_access",
   "abilities/ability_info",
   "match/players",
   "match/match_state",
-  "ball/ball_sync",
   "match/game_info",
-  "native/sender",
+  "native/send_method",
   "native/crates",
   "combat/deflect_cooldown",
-  "ball/ball_physics",
+  "ball/ball_info",
   "ball/deflect_geometry",
   "ball/clash_stats",
   "abilities/dash",
@@ -549,7 +545,7 @@ function Lifecycle.attach(declaration)
         if not api.isActive() then
           return
         end
-        local refreshed = ballSync.applySync(nil)
+        local refreshed = gameInfo.applySync(nil)
         if type(refreshed) == "table" then
           refreshed = table.clone(refreshed)
           refreshed.Source = "replicator"
@@ -569,11 +565,11 @@ function Lifecycle.attach(declaration)
       for index = 1, argCount do
         local value = select(index, ...)
         if typeof(value) == "buffer" then
-          if type(ballSync.decodeBallPacket) == "function" then
-            local packet = ballSync.decodeBallPacket(value)
+          if type(gameInfo.decodeBallPacket) == "function" then
+            local packet = gameInfo.decodeBallPacket(value)
             if type(packet) == "table" and type(packet.Sequence) == "number" then
               packet.Source = "packet"
-              if ballSync.applyPacket(packet) then
+              if gameInfo.applyPacket(packet) then
                 notifyBallSync(packet)
               end
             end
@@ -593,7 +589,7 @@ function Lifecycle.attach(declaration)
           end
         end
       end
-      local decodedData = ballSync.applySync(data)
+      local decodedData = gameInfo.applySync(data)
       if type(decodedData) ~= "table" then
         scheduleSyncRefresh()
         return
@@ -623,19 +619,174 @@ function Lifecycle.attach(declaration)
     }
 
     -- readouts
-    declaration.readouts = indicators.create({
-      utils = { getConfigValue = api.config.get },
-      status = {
-        get = function(name)
-          local provider = providers[name]
-          if not provider or type(provider.getStatus) ~= "function" then
-            return nil
+    local function statusOf(name)
+      local provider = providers[name]
+      if not provider or type(provider.getStatus) ~= "function" then
+        return nil
+      end
+      local ok, value = pcall(provider.getStatus)
+      return ok and type(value) == "table" and value or nil
+    end
+    local function finite(v)
+      return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+    end
+    local function positive(v)
+      return finite(v) and v > 0
+    end
+    local function object(v)
+      return type(v) == "table" and v or {}
+    end
+    local function text(v)
+      return type(v) == "string" and v ~= "" and v ~= "nil" and v ~= "null"
+    end
+    local function formatPanels(data)
+      data = object(data)
+      local ap, auto = object(data.ap), object(data.autoSpam)
+      local stats = object(auto.clashStats)
+      local out = { ap = {}, gates = {}, travel = {}, distance = {} }
+      if positive(ap.maxObservedCps) then
+        out.ap[1] = string.format("AP max: %.2f CPS", ap.maxObservedCps)
+      end
+      local predictionGate = object(auto.gates).prediction
+      if text(predictionGate) then
+        out.gates[#out.gates + 1] = "Prediction: " .. predictionGate
+      end
+      if text(auto.lastActivationReason) then
+        out.gates[#out.gates + 1] = "Last activation: " .. auto.lastActivationReason
+      end
+      if text(auto.lastStopReason) then
+        out.gates[#out.gates + 1] = "Last deactivation: " .. auto.lastStopReason
+      end
+      local dynamic = object(data.dynamicParry)
+      if text(dynamic.lastStopReason) and dynamic.lastStopReason ~= "player_died" and dynamic.lastStopReason ~= "opponent_left_or_died" then
+        out.gates[#out.gates + 1] = "Dynamic deactivation: " .. dynamic.lastStopReason
+      end
+      local start = object(stats.startSample)
+      if finite(start.distance) and start.distance >= 0 then
+        out.distance[#out.distance + 1] = string.format("Start: %.1f studs", start.distance)
+      end
+      local sample = object(stats.endSample)
+      if finite(sample.distance) and sample.distance >= 0 then
+        out.distance[#out.distance + 1] = string.format(stats.frozen == true and "Final distance: %.1f studs" or "Distance: %.1f studs", sample.distance)
+      end
+      local speed = positive(sample.speed) and sample.speed or stats.speed
+      if positive(speed) then
+        out.distance[#out.distance + 1] = string.format("Speed: %.0f", speed)
+      end
+      if positive(stats.currentCps) then
+        out.distance[#out.distance + 1] = string.format("Clash: %.2f CPS", stats.currentCps)
+      end
+      if positive(stats.duration) then
+        out.distance[#out.distance + 1] = string.format("Duration: %.2fs", stats.duration)
+      end
+      local travel = object(data.travel or stats)
+      if finite(travel.incomingRecordedAt) or finite(travel.outgoingRecordedAt) then
+        local function tti(value)
+          return finite(value) and value >= 0 and string.format("%.0f ms", value * 1000) or "unavailable"
+        end
+        out.travel[1] = "Last target TTI: " .. tti(travel.lastIncomingTTI)
+        out.travel[2] = "Previous target TTI: " .. tti(travel.previousIncomingTTI)
+        if finite(travel.outgoingRecordedAt) then
+          out.travel[#out.travel + 1] = "Opponent target TTI: " .. tti(travel.lastOutgoingTTI)
+          out.travel[#out.travel + 1] = "Previous opponent TTI: " .. tti(travel.previousOutgoingTTI)
+        end
+        return out
+      end
+      if finite(travel.travelElapsed) and travel.travelElapsed >= 0 and text(travel.travelTargetName) then
+        out.travel[#out.travel + 1] = string.format("Target (%s): %.0f ms", travel.travelTargetName, travel.travelElapsed * 1000)
+      end
+      if positive(travel.lastTravelTime) then
+        local who = text(travel.lastTravelTargetName) and (" (" .. travel.lastTravelTargetName .. ")") or ""
+        out.travel[#out.travel + 1] = string.format("Last target%s: %.0f ms", who, travel.lastTravelTime * 1000)
+      end
+      if positive(travel.fatalTravelTime) then
+        local who = text(travel.deceasedName) and (" (" .. travel.deceasedName .. ")") or ""
+        out.travel[#out.travel + 1] = string.format("Last death%s: %.0f ms", who, travel.fatalTravelTime * 1000)
+      end
+      return out
+    end
+    local function panels()
+      local lastActivation, lastStop = nil, nil
+      local lastPeak = nil
+      local lastTravel = {}
+      local function finite(v)
+        return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+      end
+      local function validText(v)
+        return type(v) == "string" and v ~= "" and v ~= "nil" and v ~= "null"
+      end
+      local function read()
+        local enabled = {
+          ap = api.config.get("APMaxCpsVisible") == true,
+          gates = api.config.get("ClashGateInfoVisible") == true,
+          travel = api.config.get("ClashTravelTimeVisible") == true,
+          distance = api.config.get("ClashDistanceVisible") == true,
+        }
+        local data = {}
+        if enabled.ap then
+          data.ap = statusOf("autoparry")
+        end
+        if enabled.gates then
+          data.dynamicParry = statusOf("dynamicparry")
+        end
+        if enabled.gates or enabled.travel or enabled.distance then
+          data.autoSpam = statusOf("autospam")
+        end
+        if type(data.autoSpam) == "table" then
+          local status = data.autoSpam
+          if
+            type(status.lastActivationReason) == "string"
+            and status.lastActivationReason ~= ""
+            and status.lastActivationReason ~= "nil"
+            and status.lastActivationReason ~= "null"
+          then
+            lastActivation = status.lastActivationReason
           end
-          local ok, value = pcall(provider.getStatus)
-          return ok and type(value) == "table" and value or nil
-        end,
-      },
-    })
+          if type(status.lastStopReason) == "string" and status.lastStopReason ~= "" and status.lastStopReason ~= "nil" and status.lastStopReason ~= "null" then
+            lastStop = status.lastStopReason
+          end
+        end
+        local status = type(data.autoSpam) == "table" and table.clone(data.autoSpam) or {}
+        status.lastActivationReason, status.lastStopReason = lastActivation, lastStop
+        data.autoSpam = status
+        local peak = type(data.ap) == "table" and data.ap.maxObservedCps
+        if finite(peak) and peak > 0 and (not lastPeak or peak > lastPeak) then
+          lastPeak = peak
+        end
+        data.ap = { maxObservedCps = lastPeak }
+        local stats = type(status.clashStats) == "table" and status.clashStats or {}
+        if stats.partnerId and stats.partnerId ~= lastTravel.partnerId then
+          lastTravel.partnerId = stats.partnerId
+          lastTravel.outgoingRecordedAt, lastTravel.lastOutgoingTTI, lastTravel.previousOutgoingTTI = nil, nil, nil
+        end
+        if finite(stats.outgoingRecordedAt) then
+          lastTravel.outgoingRecordedAt, lastTravel.lastOutgoingTTI, lastTravel.previousOutgoingTTI =
+            stats.outgoingRecordedAt, stats.lastOutgoingTTI, stats.previousOutgoingTTI
+        end
+        if finite(stats.incomingRecordedAt) then
+          lastTravel.incomingRecordedAt, lastTravel.lastIncomingTTI, lastTravel.previousIncomingTTI =
+            stats.incomingRecordedAt, stats.lastIncomingTTI, stats.previousIncomingTTI
+        end
+        if finite(stats.travelElapsed) and stats.travelElapsed >= 0 and validText(stats.travelTargetName) then
+          lastTravel.travelElapsed, lastTravel.travelTargetName = stats.travelElapsed, stats.travelTargetName
+        end
+        if finite(stats.lastTravelTime) and stats.lastTravelTime > 0 then
+          lastTravel.lastTravelTime, lastTravel.lastTravelTargetName = stats.lastTravelTime, stats.lastTravelTargetName
+        end
+        if finite(stats.fatalTravelTime) and stats.fatalTravelTime > 0 then
+          lastTravel.fatalTravelTime, lastTravel.deceasedName = stats.fatalTravelTime, stats.deceasedName
+        end
+        data.travel = lastTravel
+        local panels = formatPanels(data)
+        return panels
+      end
+    end
+    declaration.readouts = {
+      { id = "distance", key = "ClashDistanceVisible", anchor = Vector2.new(0.5, 0), position = UDim2.new(0.5, 0, 0, 0), panels = panels, keepLast = true },
+      { id = "travel", key = "ClashTravelTimeVisible", anchor = Vector2.new(0.5, 1), position = UDim2.new(0.5, 0, 1, -20), panels = panels },
+      { id = "gates", key = "ClashGateInfoVisible", anchor = Vector2.new(0, 0.5), position = UDim2.new(0, 0, 0.5, 0), panels = panels },
+      { id = "ap", key = "APMaxCpsVisible", anchor = Vector2.new(1, 0.5), position = UDim2.new(1, 0, 0.5, 0), panels = panels },
+    }
   end
 
   -- unloading

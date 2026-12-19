@@ -4,7 +4,7 @@
 -- state
 local Dash = {}
 local players, playersService
-local abilityAPI, sender
+local abilityAPI, sendMethod
 local utils
 local handler
 local records, recordList, connections = {}, {}, {}
@@ -294,7 +294,7 @@ end
 
 -- actions
 local function performDash(direction, upward)
-  if not utils or not abilityAPI or not sender or not utils.isActive() then
+  if not utils or not abilityAPI or not sendMethod or not utils.isActive() then
     return false, "Hub inativo"
   end
   if not abilityAPI.areAbilitiesEnabled() then
@@ -321,7 +321,7 @@ local function performDash(direction, upward)
   if not upward and not vectorValue and typeof(moveDir) ~= "Vector3" then
     return false, "Direção do dash indisponível"
   end
-  local ok, err = sender.fireDash()
+  local ok, err = sendMethod.fireDash()
   if not ok then
     return false, tostring(err)
   end
@@ -352,7 +352,7 @@ function Dash.setup(api)
     return false, "dependências ausentes: Utils ou Players"
   end
   Dash.teardown()
-  players, abilityAPI, sender = deps.Players, deps.AbilityInfo, deps.Sender
+  players, abilityAPI, sendMethod = deps.Players, deps.AbilityInfo, deps.SendMethod
   utils, playersService = deps.Utils, deps.Utils.getPlayers()
   if not playersService then
     return false, "Players indisponível"
@@ -436,7 +436,7 @@ function Dash.teardown()
   dashAnimation = nil
   Dash.resetState()
   utils, handler = nil, nil
-  players, abilityAPI, sender = nil, nil, nil
+  players, abilityAPI, sendMethod = nil, nil, nil
 end
 
 -- getters

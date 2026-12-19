@@ -27,7 +27,7 @@ function Readouts.create(env)
     buildScope.add(gui)
     buildScope.add(State.mountLayer(buildScope, gui, playerGui, Spec.SCREEN_LAYERS.information))
     refs.informationGui = gui
-    local entries = {}
+    local entries, panelCache = {}, {}
     for _, definition in ipairs(declarations.readouts) do
       local label = inst("TextLabel", {
         Name = definition.id,
@@ -57,13 +57,35 @@ function Readouts.create(env)
         local label, definition = entry.label, entry.definition
         local text = ""
         if state.get(definition.key) == true then
-          local ok, value = pcall(definition.read, api)
+          local function resolve()
+            if definition.panels then
+              local cached = panelCache[definition.panels]
+              local now = os.clock()
+              if not cached or now - cached.at >= (definition.refresh or 0.05) then
+                cached = { at = now, panels = definition.panels(api) }
+                panelCache[definition.panels] = cached
+              end
+              local lines = type(cached.panels) == "table" and cached.panels[definition.id] or nil
+              return type(lines) == "table" and table.concat(lines, "\n") or tostring(lines or "")
+            end
+            if definition.lines then
+              local lines = definition.lines(api)
+              return type(lines) == "table" and table.concat(lines, "\n") or tostring(lines or "")
+            end
+            return tostring(definition.read(api) or "")
+          end
+          local ok, value = pcall(resolve)
           if ok then
-            text = tostring(value or "")
+            text = value
             entry.failed = false
           elseif not entry.failed then
             state.recordError("Readout." .. definition.id, value)
             entry.failed = true
+          end
+          if text == "" and definition.keepLast then
+            text = entry.lastText or ""
+          elseif text ~= "" then
+            entry.lastText = text
           end
         end
         if label.Text ~= text and text ~= "" then

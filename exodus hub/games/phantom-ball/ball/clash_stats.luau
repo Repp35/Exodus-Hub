@@ -7,7 +7,7 @@ local players, matchState
 local utils
 local playersService
 local localPlayer
-local deflectGeometry
+local ballInfo
 local stats
 
 -- config
@@ -42,12 +42,12 @@ function ClashStats.setup(api)
   if type(deps) ~= "table" or type(deps.Utils) ~= "table" or type(deps.Players) ~= "table" then
     return false, "dependências ausentes"
   end
-  if type(deps.DeflectGeometry) ~= "table" then
-    return false, "DeflectGeometry ausente"
+  if type(deps.BallInfo) ~= "table" then
+    return false, "BallInfo ausente"
   end
   ClashStats.teardown()
   players, matchState = deps.Players, deps.MatchState
-  utils, deflectGeometry = deps.Utils, deps.DeflectGeometry
+  utils, ballInfo = deps.Utils, deps.BallInfo
   playersService, localPlayer = utils.getPlayers(), utils.getLocalPlayer()
   if not playersService or not localPlayer then
     return false, "serviços indisponíveis"
@@ -57,7 +57,7 @@ function ClashStats.setup(api)
 end
 function ClashStats.teardown()
   stats = nil
-  utils, playersService, localPlayer, deflectGeometry = nil, nil, nil, nil
+  utils, playersService, localPlayer, ballInfo = nil, nil, nil, nil
   players, matchState = nil, nil
 end
 
@@ -168,7 +168,7 @@ function ClashStats.observe(session, snapshot, time, fresh)
         local tti
         if root and root.Parent and typeof(position) == "Vector3" and typeof(velocity) == "Vector3" then
           local rootVelocity = typeof(root.AssemblyLinearVelocity) == "Vector3" and root.AssemblyLinearVelocity or Vector3.zero
-          tti = deflectGeometry.getTravelTime(position, velocity, root.Position, rootVelocity, snapshot.syncAcceleration)
+          tti = ballInfo.getTravelTime(position, velocity, root.Position, rootVelocity, snapshot.syncAcceleration)
         end
         local value = finite(tti) and tti >= 0 and tti or nil
         if target == me then
