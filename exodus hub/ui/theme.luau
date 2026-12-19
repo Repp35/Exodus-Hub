@@ -152,11 +152,47 @@ end
 -- The universal outline color: the component color one small fixed
 -- step away from its own lightness -- a dark surface lightens one
 -- step, a light surface darkens one step -- same hue, less
--- saturated than the component. That is the whole rule.
+-- saturated than the component. That is the whole rule. Lightness
+-- is HSL, not HSV value: a light yellow has near-max value but
+-- high lightness, so an HSV step barely darkened it and the
+-- desaturation washed it pale; HSL darkens light colors for real
+-- while dark surfaces step the same as before.
 function Theme.outline(color)
-  local hue, saturation, value = color:ToHSV()
-  local stepped = value < 0.5 and math.min(1, value + 0.16) or math.max(0, value - 0.16)
-  return Color3.fromHSV(hue, saturation * 0.55, stepped)
+  local r, g, b = color.R, color.G, color.B
+  local max, min = math.max(r, g, b), math.min(r, g, b)
+  local lightness = (max + min) / 2
+  local delta = max - min
+  local hue, saturation = 0, 0
+  if delta > 0 then
+    saturation = lightness > 0.5 and delta / (2 - max - min) or delta / (max + min)
+    if max == r then
+      hue = ((g - b) / delta) % 6
+    elseif max == g then
+      hue = (b - r) / delta + 2
+    else
+      hue = (r - g) / delta + 4
+    end
+    hue = hue / 6
+  end
+  local stepped = lightness < 0.5 and math.min(1, lightness + 0.16) or math.max(0, lightness - 0.16)
+  saturation = saturation * 0.55
+  if saturation == 0 then
+    return Color3.new(stepped, stepped, stepped)
+  end
+  local q = stepped < 0.5 and stepped * (1 + saturation) or stepped + saturation - stepped * saturation
+  local p = 2 * stepped - q
+  local function channel(t)
+    t = t % 1
+    if t < 1 / 6 then
+      return p + (q - p) * 6 * t
+    elseif t < 1 / 2 then
+      return q
+    elseif t < 2 / 3 then
+      return p + (q - p) * (2 / 3 - t) * 6
+    end
+    return p
+  end
+  return Color3.new(channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3))
 end
 -- Ghost-ecosystem accent: violet -> blue. Decoration
 -- only: page titles (and particles/brand); never function state.
