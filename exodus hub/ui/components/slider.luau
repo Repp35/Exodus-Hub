@@ -37,13 +37,20 @@ function Slider.install(context)
     }, handle.Root)
     kit.corner(track, Theme.RADIUS.pill)
     kit.stroke(track)
-    local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.accent, Size = UDim2.new(), ZIndex = 9 }, track)
+    -- Neutral fill: a colored slider reads as a feature/mode color
+    -- (owner); only an explicit definition.color paints it.
+    local fill = inst("Frame", {
+      Name = "Fill",
+      BackgroundColor3 = definition.color or C.thumb,
+      Size = UDim2.new(),
+      ZIndex = 9,
+    }, track)
     kit.corner(fill, Theme.RADIUS.pill)
     local knob = inst("Frame", {
       Name = "Thumb",
       AnchorPoint = Vector2.new(0.5, 0.5),
       Size = UDim2.fromOffset(14, 14),
-      BackgroundColor3 = C.text,
+      BackgroundColor3 = C.thumb,
       ZIndex = 10,
     }, track)
     kit.corner(knob, Theme.RADIUS.pill)
@@ -66,6 +73,7 @@ function Slider.install(context)
         gradient.Color, gradient.Enabled = sequence, true
         gradient.Transparency = transparency or NumberSequence.new(0)
         track.BackgroundColor3 = Color3.new(1, 1, 1)
+        track.BackgroundTransparency = 0
         if not gradientOn then
           gradientOn = true
           handle.motion.play(fill, "feedback", { BackgroundTransparency = 1 }, function()
@@ -79,6 +87,7 @@ function Slider.install(context)
           gradient.Enabled = false
         end
         track.BackgroundColor3 = C.inputBg
+        track.BackgroundTransparency = Theme.GLASS.input
         if gradientOn then
           gradientOn = false
           fill.Visible = true

@@ -33,7 +33,7 @@ function Selection.install(context)
     }, handle.Root)
     kit.corner(track)
     kit.stroke(track)
-    local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.accent, ZIndex = 9 }, track)
+    local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.toggleOn, ZIndex = 9 }, track)
     kit.corner(thumb)
     local buttons, value = {}, nil
     function handle.setValue(nextValue)
@@ -41,14 +41,30 @@ function Selection.install(context)
         return
       end
       value = nextValue
+      -- Selected reads by position + neutral contrast, never a mode
+      -- hue by default (owner); only an explicit choice/definition
+      -- color paints the thumb, keeping light text on it.
+      local explicit = nil
+      for _, choice in ipairs(choices) do
+        if choiceValue(choice) == value then
+          explicit = type(choice) == "table" and choice.color or nil
+        end
+      end
+      explicit = explicit or (definition.colors and definition.colors[value])
       for index, choice in ipairs(choices) do
         local selected = choiceValue(choice) == value
         if selected then
-          local color = type(choice) == "table" and choice.color or nil
-          color = color or (definition.colors and definition.colors[value]) or Theme.SELECTOR_COLORS[value] or C.accent
-          handle.motion.play(thumb, "control", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
+          local color = explicit or C.toggleOn
+          handle.motion.play(thumb, "control", {
+            Position = UDim2.new((index - 1) / #choices, 2, 0, 2),
+            BackgroundColor3 = color,
+            BackgroundTransparency = explicit and (Theme.glassTransparency(color) or Theme.GLASS.action) or 0,
+          })
         end
-        handle.motion.play(buttons[index], "control", { TextColor3 = selected and C.text or C.subtext })
+        handle.motion.play(buttons[index], "control", {
+          TextColor3 = selected and not explicit and C.bg or C.text,
+          TextTransparency = selected and 0 or Theme.SUBTEXT_TRANSPARENCY,
+        })
       end
     end
     function handle.getValue()
@@ -124,7 +140,9 @@ function Selection.install(context)
       input.TextEditable = choice.readOnly ~= true and handle.enabled and not handle.locked and not kit.isLocked(handle)
       handle.motion.play(input, "feedback", {
         BackgroundColor3 = choice.readOnly and C.btnDark or C.inputBg,
-        TextColor3 = choice.readOnly and C.subtext or C.text,
+        BackgroundTransparency = choice.readOnly and Theme.GLASS.raised or Theme.GLASS.input,
+        TextColor3 = C.text,
+        TextTransparency = choice.readOnly and Theme.SUBTEXT_TRANSPARENCY or 0,
       })
       if UIS:GetFocusedTextBox() ~= input then
         input.Text = choice.readOnly and tostring(choice.label or choice.value) or tostring(read(choice.valueKey, 0))

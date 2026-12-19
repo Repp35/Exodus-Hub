@@ -160,7 +160,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
-    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
+    assert(page.transition == nil or page.transition == "top", 'UI page transition must be "top": ' .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
@@ -352,7 +352,7 @@ function Pages.create(kit, parent, definitions, context)
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
       ScrollBarThickness = T.SCROLLBAR,
-      ScrollBarImageColor3 = T.COLORS.accent,
+      ScrollBarImageColor3 = T.COLORS.placeholder,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       ClipsDescendants = true,
       Active = true,
@@ -524,16 +524,15 @@ function Pages.create(kit, parent, definitions, context)
                 local entry = { Root = row, handle = handle, definition = source, parentKey = parentKeyOf(source), hierarchy = hierarchy }
                 -- Visual indent: independent children indent by their tree
                 -- level; disclosure children indent one step inside their
-                -- parent's container (nesting accumulates). The card width
-                -- shrinks by the same amount, otherwise padding alone pushes
-                -- the full-width card against the right edge.
+                -- parent's container (nesting accumulates). The indent is
+                -- SYMMETRIC: the width shrinks by TWICE the indent and the
+                -- row's centered UIListLayout centers the narrower card on
+                -- the parent's center -- smaller and centered, never
+                -- shifted right. No left padding: padding + centered list
+                -- double-shifts the card (the crooked child, +indent/2).
                 local visualIndent = hierarchy.relation == "disclosure" and T.HIERARCHY_INDENT or (hierarchy.indent or 0) * T.HIERARCHY_INDENT
                 if visualIndent > 0 then
                   local indent = visualIndent
-                  local rowPadding = row:FindFirstChildOfClass("UIPadding")
-                  if rowPadding then
-                    rowPadding.PaddingLeft = UDim.new(0, indent)
-                  end
                   local cardSize = handle.Root.Size
                   -- Children read a little smaller as a WHOLE: card
                   -- height, text and the inner control (toggle track,
@@ -541,8 +540,8 @@ function Pages.create(kit, parent, definitions, context)
                   -- same factor. Shrinking only the card left the toggle
                   -- at parent size, giant inside the narrower row.
                   -- Offsets scale, scale-components stay, so right-edge
-                  -- anchoring (Position 1,-x) keeps the control aligned
-                  -- with the parent's right edge. Stroke weight is the
+                  -- anchoring (Position 1,-x) keeps the control inside
+                  -- the centered child card. Stroke weight is the
                   -- hub standard and never scales.
                   local childScale = T.CHILD_SCALE[hierarchy.relation] or 1
                   handle.childScale = childScale
@@ -569,7 +568,7 @@ function Pages.create(kit, parent, definitions, context)
                       descendant.Padding = UDim.new(descendant.Padding.Scale, descendant.Padding.Offset * childScale)
                     end
                   end
-                  handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset - indent, cardSize.Y.Scale, cardSize.Y.Offset * childScale)
+                  handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset - indent * 2, cardSize.Y.Scale, cardSize.Y.Offset * childScale)
                   if hierarchy.relation == "under" then
                     -- Tree guides (folder lines), drawn only when
                     -- ShowHierarchyLines is on; the tree itself always
@@ -708,7 +707,10 @@ function Pages.create(kit, parent, definitions, context)
       if (relation == "under" or relation == "disclosure") and not entry.children then
         local childScale = entry.handle.childScale or 1
         local visualIndent = relation == "disclosure" and T.HIERARCHY_INDENT or (entry.hierarchy.indent or 0) * T.HIERARCHY_INDENT
-        local shift = math.max(0, 30 * childScale - visualIndent)
+        -- Card inset from the parent card's left edge (disclosure
+        -- children sit in a container offset by the card margin).
+        local inset = visualIndent + (relation == "disclosure" and 4 or 0)
+        local shift = math.max(0, 44 - inset - 14 * childScale)
         -- A described child's text block hugs the top while the
         -- control centers on the card; nudge the block down so the
         -- two read centered together.

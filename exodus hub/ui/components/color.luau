@@ -127,7 +127,7 @@ function Color.install(context)
         ClearTextOnFocus = false,
         Text = "",
         PlaceholderText = "#RRGGBB",
-        PlaceholderColor3 = C.subtext,
+        PlaceholderColor3 = C.placeholder,
         Font = context.FONT.strong,
         TextSize = context.TEXT.control,
         TextColor3 = C.text,

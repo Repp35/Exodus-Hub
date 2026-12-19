@@ -10,6 +10,7 @@
 -- ability.reveal(ability)
 
 local Motion = import("ui/motion")
+local Theme = import("ui/theme")
 local Ability = {}
 local function create(scope, ability, options)
   options = options or {}
@@ -88,7 +89,7 @@ local function create(scope, ability, options)
   local state = button:FindFirstChild("Label")
   if not state or not state:IsA("TextLabel") then
     state = Instance.new("TextLabel")
-    state.Font = Enum.Font.GothamBold
+    Theme.applyFont(state, "strong")
     state.Parent = button
   end
   state.Name = "DynamicState"
@@ -97,7 +98,7 @@ local function create(scope, ability, options)
   state.Position = UDim2.fromScale(0.5, 0.5)
   state.Size = UDim2.fromScale(0.8, 0.5)
   state.TextScaled = true
-  state.TextColor3 = Color3.new(1, 1, 1)
+  state.TextColor3 = Theme.COLORS.text
   state.Text = "OFF"
   state.ZIndex, state.Visible = button.ZIndex + 5, true
   local animations = options.animations
@@ -177,7 +178,7 @@ local function create(scope, ability, options)
     requestedMobile = mobile == true
     refreshVisibility()
     state.Text = active and "ON" or "OFF"
-    state.TextColor3 = Color3.new(1, 1, 1)
+    state.TextColor3 = Theme.COLORS.text
     image.Image, image.Visible = "", false
     local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
     motion.play(button, "feedback", { ImageColor3 = button.ImageColor3:Lerp(color, 0.65) })
@@ -215,7 +216,7 @@ function Ability.createStateIndicator(scope, button)
   label.Size = UDim2.fromScale(0.8, 0.35)
   label.Position = UDim2.fromScale(0.5, 0.5)
   label.AnchorPoint = Vector2.new(0.5, 0.5)
-  label.Font = Enum.Font.GothamBold
+  Theme.applyFont(label, "strong")
   label.TextScaled = true
   label.TextStrokeTransparency = 0.2
   label.Active = false
@@ -260,7 +261,7 @@ function Ability.editButton(scope, button)
     caption.AnchorPoint = Vector2.new(0.5, 0.5)
     caption.Position = UDim2.fromScale(0.5, 0.5)
     caption.Size = UDim2.fromScale(0.8, 0.58)
-    caption.Font = Enum.Font.GothamBold
+    Theme.applyFont(caption, "strong")
     caption.TextScaled = true
     caption.TextWrapped = true
     caption.TextStrokeTransparency = 0.45
@@ -283,7 +284,7 @@ function Ability.editButton(scope, button)
       motion.play(imageButton, "feedback", { ImageColor3 = color })
     end
     caption.Text = active and "DYNAMIC\nON" or "DYNAMIC\nOFF"
-    caption.TextColor3 = Color3.new(1, 1, 1)
+    caption.TextColor3 = Theme.COLORS.text
     caption.Visible = true
   end
   scope.add(function()

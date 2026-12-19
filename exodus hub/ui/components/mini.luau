@@ -24,13 +24,13 @@ local function surface(context, parent, definition)
       Name = definition.name or "MiniUI",
       Size = UDim2.fromOffset(size, size),
       Position = UDim2.fromOffset(-size - 40, 0),
-      BackgroundColor3 = C.red,
+      BackgroundColor3 = context.Theme.opaqueSurface(C.surface),
       BackgroundTransparency = 1,
       TextTransparency = 1,
       Text = "",
-      TextColor3 = Color3.new(1, 1, 1),
+      TextColor3 = C.text,
       TextSize = definition.textSize or 14,
-      Font = Enum.Font.GothamBold,
+      Font = context.Theme.FONT.strong,
       Active = true,
       Visible = false,
       ZIndex = 8,
@@ -59,7 +59,9 @@ local function surface(context, parent, definition)
     Visible = false,
     GroupTransparency = 1,
     Size = UDim2.fromOffset(context.Theme.MINI_W, context.Theme.MINI_H),
-    BackgroundColor3 = C.header,
+    -- Transparent glass over the game, like the notification.
+    BackgroundColor3 = context.Theme.opaqueSurface(C.surface),
+    BackgroundTransparency = context.Theme.GLASS.outside,
     ZIndex = 15,
   }, parent)
   local radius = kit.corner(root, 14)
@@ -67,43 +69,50 @@ local function surface(context, parent, definition)
     inst("Frame", {
       Size = UDim2.new(1, 8, 1, 8),
       Position = UDim2.fromOffset(-4, -4),
-      BackgroundColor3 = C.accent,
+      BackgroundColor3 = C.bg,
       BackgroundTransparency = 0.92,
       ZIndex = 14,
     }, root),
     18
   )
   local outline = kit.stroke(root)
-  local header = inst("Frame", { Size = UDim2.new(1, 0, 0.22, 0), BackgroundColor3 = C.card, BackgroundTransparency = 0.05, ZIndex = 16 }, root)
+  local header = inst("Frame", {
+    Size = UDim2.new(1, 0, 0.22, 0),
+    BackgroundColor3 = context.Theme.opaqueSurface(C.card),
+    BackgroundTransparency = context.Theme.GLASS.outside,
+    ZIndex = 16,
+  }, root)
   kit.corner(header, 14)
   inst("Frame", {
     Size = UDim2.new(1, 0, 0, 12),
     Position = UDim2.new(0, 0, 1, -12),
     BackgroundColor3 = C.card,
-    BackgroundTransparency = 0.05,
+    BackgroundTransparency = 1,
     ZIndex = 16,
   }, header)
-  kit.corner(inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = C.accentPink, ZIndex = 17 }, header), 1)
+  kit.corner(inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = C.border, ZIndex = 17 }, header), 1)
   inst("TextLabel", {
     Size = UDim2.new(1, -16, 1, 0),
     Position = UDim2.fromOffset(8, 0),
     BackgroundTransparency = 1,
     Text = definition.title or "Ação",
-    TextColor3 = C.subtext,
+    TextColor3 = C.text,
+    TextTransparency = 0.35,
     TextScaled = true,
     TextXAlignment = Enum.TextXAlignment.Center,
-    Font = Enum.Font.GothamBold,
+    Font = context.Theme.FONT.strong,
     ZIndex = 17,
   }, header)
   local button = inst("TextButton", {
     Name = "ActionButton",
     Size = UDim2.new(1, -12, 0.78, -8),
     Position = UDim2.new(0, 6, 0.22, 3),
-    BackgroundColor3 = C.red,
+    BackgroundColor3 = context.Theme.opaqueSurface(C.surface),
+    BackgroundTransparency = 0,
     Text = "OFF",
-    TextColor3 = Color3.new(1, 1, 1),
+    TextColor3 = C.text,
     TextScaled = true,
-    Font = Enum.Font.GothamBold,
+    Font = context.Theme.FONT.strong,
     ZIndex = 16,
   }, root)
   kit.corner(button, 10)
@@ -162,7 +171,11 @@ function Mini.install(context)
     local target = definition.position or UDim2.fromOffset(14, 160)
     local hiddenX = definition.panel and ((workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1920) + 30) or -width - 40
     root.Position = UDim2.fromOffset(hiddenX, target.Y.Offset)
-    local tint, offColor = definition.color or definition.onColor or C.green, definition.offColor or (actionButton and definition.color) or C.red
+    -- Neutral by default (owner): on is the light fill, off the dark
+    -- surface; only explicit definition colors hue a mini.
+    local tintCustom = definition.color ~= nil or definition.onColor ~= nil
+    local tint = definition.color or definition.onColor or C.toggleOn
+    local offColor = definition.offColor or (actionButton and definition.color) or context.Theme.opaqueSurface(C.surface)
     local caption = definition.text or definition.title or ""
     local onText = definition.onText or (actionButton and caption or (caption ~= "" and caption .. "\nON" or "ON"))
     local offText = definition.offText or (actionButton and caption or (caption ~= "" and caption .. "\nOFF" or "OFF"))
@@ -223,10 +236,11 @@ function Mini.install(context)
           * sizeScale
       end
       local color = current and tint or offColor
+      local textColor = current and not tintCustom and C.bg or C.text
       if immediate then
-        button.BackgroundColor3 = color
+        button.BackgroundColor3, button.TextColor3 = color, textColor
       else
-        motion.play(button, "control", { BackgroundColor3 = color })
+        motion.play(button, "control", { BackgroundColor3 = color, TextColor3 = textColor })
       end
     end
     function handle.pulse()
@@ -264,7 +278,7 @@ function Mini.install(context)
     end
     function handle.setColor(value)
       assert(typeof(value) == "Color3", "Mini UI color must be Color3")
-      tint = value
+      tint, tintCustom = value, true
       if actionButton then
         offColor = value
       end
@@ -312,7 +326,10 @@ function Mini.install(context)
       if icon then
         motion.play(icon, "panel", { ImageTransparency = alpha })
       end
-      return motion.play(button, "panel", { TextTransparency = alpha, BackgroundTransparency = alpha })
+      return motion.play(button, "panel", {
+        TextTransparency = alpha,
+        BackgroundTransparency = value and not invisible and context.Theme.GLASS.outside or 1,
+      })
     end
     function handle.setInvisible(value)
       value = value == true

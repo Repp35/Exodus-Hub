@@ -373,22 +373,26 @@ function Window.create(declarations, api)
     end
 
     local particles = {}
-    local function spawnParticle()
+    local refreshParticles -- forward: setPanel calls it, defined with the layer below
+    -- Particles read as 3D depth: depth 0 (far) .. 1 (near) drives size,
+    -- opacity and speed together, all drifting up with a slight coherent
+    -- lean. Slow, with real presence once the field fades in.
+    local function spawnParticle(startY)
       if not refs.particleLayer or not refs.particleLayer.Parent then
         return
       end
-      local isFar = math.random() < 0.6
-      local size = isFar and math.random(2, 3) or math.random(4, 6)
+      local depth = math.random() ^ 1.4
+      local size = 2 + depth * 4
       local dot = inst("Frame", {
         Size = UDim2.new(0, size, 0, size),
-        Position = UDim2.new(math.random(), 0, 1, 0),
+        Position = UDim2.new(math.random(), 0, startY or 1, 0),
         BackgroundColor3 = Theme.PARTICLE_COLORS[math.random(1, #Theme.PARTICLE_COLORS)],
-        BackgroundTransparency = isFar and 0.5 or 0.2,
+        BackgroundTransparency = 0.55 - depth * 0.45,
         ZIndex = 4,
       }, refs.particleLayer)
       kit.corner(dot, 999)
-      local duration = isFar and math.random(5, 9) or math.random(3, 5)
-      local endX = math.clamp(dot.Position.X.Scale + (math.random() - 0.5) * 0.15, 0, 1)
+      local duration = (16 - depth * 7 + math.random() * 2) * ((startY or 1) + 0.1) / 1.1
+      local endX = math.clamp(dot.Position.X.Scale + 0.03 + depth * 0.07 + (math.random() - 0.5) * 0.03, 0, 1)
       local travel
       travel = motion.play(dot, duration, { Position = UDim2.new(endX, 0, -0.1, 0), BackgroundTransparency = 1 }, function()
         particles[travel] = nil
@@ -434,8 +438,15 @@ function Window.create(declarations, api)
         refs.configPanel.Visible = true
         updateResponsiveScale()
         panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW, panelH), GroupTransparency = 0 })
-        btnTween = motion.play(refs.floatingButton, "control", { BackgroundTransparency = 0.6, TextTransparency = 0, Size = UDim2.fromOffset(44, 44) })
+        btnTween = motion.play(refs.floatingButton, "control", {
+          BackgroundTransparency = 0.6,
+          TextTransparency = 0.6,
+          Size = UDim2.fromOffset(44, 44),
+        })
         motion.play(refs.floatingButtonStroke, "control", { Transparency = 0.6 })
+        if refs.floatingIcon then
+          motion.play(refs.floatingIcon, "control", { ImageTransparency = 0.6 })
+        end
       else
         local done = false
         panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97), GroupTransparency = 1 }, function()
@@ -447,11 +458,17 @@ function Window.create(declarations, api)
           end
         end)
         btnTween = motion.play(refs.floatingButton, "control", {
-          BackgroundTransparency = 0.1,
+          BackgroundTransparency = Theme.GLASS.outside,
           TextTransparency = 0,
           Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
         })
         motion.play(refs.floatingButtonStroke, "control", { Transparency = 0.1 })
+        if refs.floatingIcon then
+          motion.play(refs.floatingIcon, "control", { ImageTransparency = 0 })
+        end
+      end
+      if refreshParticles then
+        refreshParticles()
       end
       return true
     end
@@ -467,13 +484,15 @@ function Window.create(declarations, api)
       Visible = false,
       Size = UDim2.fromOffset(Theme.BTN_SIZE * 0.7, Theme.BTN_SIZE * 0.7),
       Position = btnPos(),
-      BackgroundColor3 = C.header,
+      -- Transparent glass over the game, like the notification; the
+      -- logo on top stays fully legible.
+      BackgroundColor3 = C.bg,
       BackgroundTransparency = 1,
-      Text = brand.name:sub(1, 1),
+      Text = "",
       TextColor3 = C.text,
       TextTransparency = 1,
       TextSize = 26,
-      Font = Enum.Font.GothamBold,
+      Font = Theme.FONT.strong,
       Active = true,
       ZIndex = 10,
     }, refs.screenGui)
@@ -502,7 +521,6 @@ function Window.create(declarations, api)
       Size = UDim2.fromOffset(panelW, panelH),
       Position = panelPos(),
       BackgroundColor3 = C.bg,
-      BackgroundTransparency = 0.03,
       GroupTransparency = 0,
       Visible = false,
       ZIndex = Theme.LAYERS.panel,
@@ -510,15 +528,16 @@ function Window.create(declarations, api)
     }, refs.screenGui)
     kit.corner(refs.configPanel, 16)
     kit.stroke(refs.configPanel)
-    refs.particleLayer = inst("Frame", {
+    refs.particleLayer = inst("CanvasGroup", {
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
       BackgroundTransparency = 1,
+      GroupTransparency = 1,
       ZIndex = 4,
       ClipsDescendants = true,
     }, refs.configPanel)
     local particleScope
-    local function refreshParticles()
+    refreshParticles = function()
       local visible = refs.configPanel.Visible and refs.screenGui.Enabled and not closing
       if visible == (particleScope ~= nil) then
         return
@@ -527,33 +546,53 @@ function Window.create(declarations, api)
         particleScope.destroy()
         particleScope = nil
       end
-      for tween in pairs(particles) do
-        if visible then
-          tween:Play()
-        else
-          tween:Pause()
+      if not visible then
+        -- Closing resets the field: particles vanish with the panel and
+        -- the next opening starts empty again.
+        for tween in pairs(particles) do
+          tween:Cancel()
         end
+        table.clear(particles)
+        for _, dot in ipairs(refs.particleLayer:GetChildren()) do
+          dot:Destroy()
+        end
+        refs.particleLayer.GroupTransparency = 1
+        return
       end
-      if visible then
-        local owner = buildScope.child()
-        particleScope = owner
-        local function emit()
+      local owner = buildScope.child()
+      particleScope = owner
+      -- Particles only appear after the UI has been open a while: wait,
+      -- then fade the whole field in gradually.
+      owner.delay(2.5, function()
+        motion.group(refs.particleLayer, 3, { GroupTransparency = 0 })
+        local function effectsOn()
           local enabled = declarations.effectsEnabled
-          if enabled == nil or enabled == true or type(enabled) == "function" and enabled(api) then
+          return enabled == nil or enabled == true or type(enabled) == "function" and enabled(api)
+        end
+        -- Seed the field across the panel so it has presence as it
+        -- fades in, instead of only creeping up from the bottom edge.
+        if effectsOn() then
+          for _ = 1, 16 do
+            spawnParticle(math.random())
+          end
+        end
+        local function emit()
+          if effectsOn() then
             spawnParticle()
           end
-          owner.delay(math.random() * 0.6 + 0.15, emit)
+          owner.delay(0.4 + math.random() * 0.35, emit)
         end
-        owner.delay(math.random() * 0.6 + 0.15, emit)
-      end
+        emit()
+      end)
     end
     buildScope.connect(refs.configPanel:GetPropertyChangedSignal("Visible"), refreshParticles)
     buildScope.connect(refs.screenGui:GetPropertyChangedSignal("Enabled"), refreshParticles)
+    refreshParticles()
     buildScope.add(function()
       table.clear(particles)
     end)
 
-    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundColor3 = C.header, Active = true, ZIndex = 6 }, refs.configPanel)
+    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundColor3 = C.surface, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, 16)
     local header = Header.create(kit, refs.titleBar, brand, buildScope)
     header.setWidth(panelW)
@@ -751,7 +790,7 @@ function Window.create(declarations, api)
         Name = name,
         Size = UDim2.fromOffset(30, 30),
         BackgroundColor3 = C.btnDark,
-        BackgroundTransparency = 0.3,
+        BackgroundTransparency = Theme.GLASS.raised,
         Text = "",
         ZIndex = 9,
         LayoutOrder = layoutOrder,
@@ -763,7 +802,7 @@ function Window.create(declarations, api)
       end
       kit.feedback(buildScope, item, function(active, pressed)
         kit.hover(item, active and (pressed and 2 or 1) or 0)
-        motion.play(item, "feedback", { BackgroundTransparency = active and 0 or 0.3 })
+        motion.play(item, "feedback", { BackgroundTransparency = active and Theme.GLASS.hover or Theme.GLASS.raised })
       end)
       return item
     end
@@ -796,11 +835,10 @@ function Window.create(declarations, api)
       Size = UDim2.new(0, 124, 0, 26),
       Position = UDim2.new(1, -Theme.PAD - 124, 1, -Theme.PAD - 26),
       BackgroundColor3 = C.redDark,
-      BackgroundTransparency = 0.15,
       Text = Locale.translate(declarations.closeText or "Fechar"),
-      TextColor3 = Color3.fromRGB(255, 200, 200),
+      TextColor3 = C.text,
       TextSize = 11,
-      Font = Enum.Font.GothamBold,
+      Font = Theme.FONT.strong,
       ZIndex = 7,
     }, refs.configPanel)
     kit.corner(kill, 6)
@@ -819,11 +857,10 @@ function Window.create(declarations, api)
       Size = UDim2.new(0, 124, 0, 26),
       Position = UDim2.new(1, -Theme.PAD - 256, 1, -Theme.PAD - 26),
       BackgroundColor3 = C.btnBlue,
-      BackgroundTransparency = 0.1,
       Text = Locale.translate("Reiniciar"),
       TextColor3 = C.text,
       TextSize = 13,
-      Font = Enum.Font.GothamBold,
+      Font = Theme.FONT.strong,
       ZIndex = 7,
       Visible = type(api.onReload) == "function",
     }, refs.configPanel)
@@ -855,8 +892,9 @@ function Window.create(declarations, api)
       BackgroundTransparency = 1,
       Text = "",
       TextColor3 = C.text,
+      TextTransparency = Theme.SUBTEXT_TRANSPARENCY,
       TextSize = 9,
-      Font = Enum.Font.GothamBold,
+      Font = Theme.FONT.strong,
       ZIndex = 7,
     }, refs.configPanel)
     local nextPage = inst("TextButton", {
@@ -882,7 +920,7 @@ function Window.create(declarations, api)
         pageLabel.Text = label
         if not first then
           pageLabel.TextTransparency = 0.6
-          motion.play(pageLabel, "feedback", { TextTransparency = 0 })
+          motion.play(pageLabel, "feedback", { TextTransparency = Theme.SUBTEXT_TRANSPARENCY })
         end
       end
       local navVisible = not navState.utility
@@ -891,7 +929,7 @@ function Window.create(declarations, api)
           navButton.Visible = true
         end
         motion.play(navStrokes[navButton], "feedback", { Transparency = navVisible and 0 or 1 })
-        motion.play(navButton, "feedback", { BackgroundTransparency = navVisible and 0 or 1 }, function()
+        motion.play(navButton, "feedback", { BackgroundTransparency = navVisible and Theme.GLASS.raised or 1 }, function()
           if navRevision == revision and not navVisible then
             navButton.Visible = false
           end
@@ -901,10 +939,13 @@ function Window.create(declarations, api)
       previous.Selectable = previous.Active
       nextPage.Active = navState.index ~= nil and navState.index < navState.count
       nextPage.Selectable = nextPage.Active
-      motion.play(previousIcon, "feedback", { GroupTransparency = navVisible and (previous.Active and 0 or 0.7) or 1 })
-      motion.play(nextIcon, "feedback", { GroupTransparency = navVisible and (nextPage.Active and 0 or 0.7) or 1 })
+      motion.fade(previousIcon, "feedback", navVisible and (previous.Active and 0 or 0.7) or 1)
+      motion.fade(nextIcon, "feedback", navVisible and (nextPage.Active and 0 or 0.7) or 1)
       for _, entry in ipairs(pageButtons) do
-        motion.play(entry.button, "feedback", { BackgroundColor3 = navState.id == entry.page and C.accent or C.btnDark })
+        motion.play(entry.button, "feedback", {
+          BackgroundColor3 = navState.id == entry.page and C.cardHover or C.btnDark,
+          BackgroundTransparency = navState.id == entry.page and Theme.GLASS.hover or Theme.GLASS.raised,
+        })
       end
     end
     buildScope.connect(previous.Activated, function()
@@ -985,11 +1026,12 @@ function Window.create(declarations, api)
           Size = UDim2.fromOffset(1, 1),
           AnchorPoint = definition.anchor,
           Position = definition.position,
-          BackgroundColor3 = C.header,
+          -- Information overlay sits outside the menu: opaque.
+          BackgroundColor3 = Theme.opaqueSurface(C.surface),
           Text = "",
           TextColor3 = C.text,
           TextSize = 14,
-          Font = Enum.Font.GothamSemibold,
+          Font = Theme.FONT.label,
           TextXAlignment = Enum.TextXAlignment.Left,
           TextYAlignment = Enum.TextYAlignment.Top,
           TextTransparency = 1,
@@ -1031,7 +1073,7 @@ function Window.create(declarations, api)
               label.Visible = true
             end
             motion.play(entry.outline, "control", { Transparency = shown and 0 or 1 })
-            motion.play(label, "control", { TextTransparency = shown and 0 or 1, BackgroundTransparency = shown and 0.2 or 1 }, function()
+            motion.play(label, "control", { TextTransparency = shown and 0 or 1, BackgroundTransparency = shown and 0 or 1 }, function()
               if revision == entry.revision and label.Parent then
                 label.Visible = shown
               end
@@ -1376,13 +1418,13 @@ function Window.create(declarations, api)
       Name = "HubIcon",
       AnchorPoint = Vector2.new(0.5, 0.5),
       Position = UDim2.fromScale(0.5, 0.5),
-      Size = UDim2.fromScale(0.68, 0.68),
+      Size = UDim2.fromScale(0.6, 0.6),
       BackgroundTransparency = 1,
-      ImageColor3 = C.icon,
       ScaleType = Enum.ScaleType.Fit,
       Visible = false,
       ZIndex = 11,
     }, refs.floatingButton)
+    refs.floatingIcon = floatingIcon
     local iconGeneration, iconPending = 0, false
     local function setIcon(image)
       if type(image) == "number" or type(image) == "string" and image:match("^%d+$") then
@@ -1397,7 +1439,7 @@ function Window.create(declarations, api)
       local function apply(value)
         floatingIcon.Image, floatingIcon.Visible = value or "", value ~= nil
         floatingIcon.ImageTransparency = refs.floatingButton.TextTransparency
-        refs.floatingButton.Text = value and "" or brand.name:sub(1, 1)
+        refs.floatingButton.Text = ""
         header.setIcon(value)
       end
       apply(nil)
@@ -1455,7 +1497,7 @@ function Window.create(declarations, api)
       end)
     end
     instance.setIcon = setIcon
-    setIcon(iconOverride and configuredIcon or declarations.icon or Theme.ICON)
+    setIcon(iconOverride and configuredIcon or declarations.icon or Theme.ICON or kit.logo())
 
     -- Hub hide/restore + present/close --------------------------------------
     -- Entrance order is button -> minis (panel opens on top of that); exit
@@ -1483,7 +1525,7 @@ function Window.create(declarations, api)
             delay = delay,
             fade = false,
             hide = false,
-            goals = { Transparency = goals.BackgroundTransparency },
+            goals = { Transparency = goals.BackgroundTransparency >= 0.99 and 1 or (goals.TextTransparency or 0) > 0 and 0.6 or 0.1 },
             from = { Transparency = exitGoals.BackgroundTransparency },
           },
           {
@@ -1639,7 +1681,7 @@ function Window.create(declarations, api)
           Position = rest,
           Size = UDim2.fromOffset(44, 44),
           BackgroundTransparency = 0.6,
-          TextTransparency = 0,
+          TextTransparency = 0.6,
         }, buttonExitGoals()),
         panelNode(0.08),
         miniNode(0.16, true),
@@ -1685,7 +1727,7 @@ function Window.create(declarations, api)
         -- Rebuilt while completely hidden: stay hidden, the key restores.
         button.Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE)
         button.Visible = true
-        button.BackgroundTransparency, button.TextTransparency = 0.1, 0
+        button.BackgroundTransparency, button.TextTransparency = Theme.GLASS.outside, 0
         refs.floatingButtonStroke.Transparency = 0.1
         floatingIcon.ImageTransparency = 0
         buttonRestPos = button.Position
@@ -1719,7 +1761,7 @@ function Window.create(declarations, api)
         buttonNode(0, {
           Position = buttonRestPos,
           Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
-          BackgroundTransparency = 0.1,
+          BackgroundTransparency = Theme.GLASS.outside,
           TextTransparency = 0,
         }, exitGoals),
         miniNode(0.14, true),

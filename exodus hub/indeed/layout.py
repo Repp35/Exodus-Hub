@@ -31,7 +31,7 @@ FLAT = {
     "core": {"bootstrap", "character", "config", "diagnostics", "env",
              "lifetime", "pages", "registry", "scheduler", "services",
              "session"},
-    "ui": {"floating", "header", "icon_paths", "icons", "kit", "localization", "modal",
+    "ui": {"floating", "header", "icons", "kit", "localization", "modal",
            "motion", "notify", "pages", "state", "theme", "window"},
     "universal": {"anti_afk", "autojump", "camera", "dumper", "fly", "fov",
                   "fullbright", "gravity", "infinite_zoom", "infinitejump",

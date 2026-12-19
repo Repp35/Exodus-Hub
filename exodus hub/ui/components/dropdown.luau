@@ -170,7 +170,7 @@ function Dropdown.install(context)
         Active = true,
         CanvasSize = UDim2.new(),
         ScrollBarThickness = Theme.SCROLLBAR,
-        ScrollBarImageColor3 = C.accent,
+        ScrollBarImageColor3 = C.placeholder,
         ScrollingDirection = Enum.ScrollingDirection.Y,
         ZIndex = 2,
       }, menu)
@@ -185,7 +185,7 @@ function Dropdown.install(context)
           ClearTextOnFocus = false,
           BackgroundColor3 = C.inputBg,
           TextColor3 = C.text,
-          PlaceholderColor3 = C.subtext,
+          PlaceholderColor3 = C.placeholder,
           Font = context.FONT.body,
           TextSize = TEXT.body,
           Position = UDim2.fromOffset(6, 4),
@@ -327,7 +327,8 @@ function Dropdown.install(context)
           LayoutOrder = index,
           BackgroundColor3 = C.card,
           BackgroundTransparency = 1,
-          TextColor3 = selected and C.text or C.subtext,
+          TextColor3 = C.text,
+          TextTransparency = selected and 0 or Theme.SUBTEXT_TRANSPARENCY,
           ZIndex = 3,
         })
         items[#items + 1] = item
@@ -347,9 +348,10 @@ function Dropdown.install(context)
           kit.hover(item, active and (pressed and 2 or 1) or 0)
           menuMotion.play(border, "feedback", { Transparency = (active or selectedNow) and 0 or 1 })
           menuMotion.play(item, "feedback", {
-            BackgroundTransparency = selectedNow and 0.1 or 1,
+            BackgroundTransparency = selectedNow and Theme.GLASS.hover or 1,
             BackgroundColor3 = C.card,
-            TextColor3 = (active or selectedNow) and C.text or C.subtext,
+            TextColor3 = C.text,
+            TextTransparency = (active or selectedNow) and 0 or Theme.SUBTEXT_TRANSPARENCY,
           })
         end, function()
           return not selecting and not closing

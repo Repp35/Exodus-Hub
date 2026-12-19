@@ -30,7 +30,7 @@ function Input.install(context)
       Font = FONT.strong,
       ClearTextOnFocus = false,
       PlaceholderText = definition.placeholder or "",
-      PlaceholderColor3 = C.subtext,
+      PlaceholderColor3 = C.placeholder,
       ZIndex = 11,
     }, handle.Root)
     if definition.fullWidth and description then

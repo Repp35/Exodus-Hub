@@ -44,7 +44,7 @@ local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")
   text = text:gsub(">", "&gt;")
-  text = text:gsub("\"", "&quot;")
+  text = text:gsub('"', "&quot;")
   return text
 end
 
@@ -63,17 +63,17 @@ local function render(message)
       local attrs = {}
       if typeof(part.color) == "Color3" then
         local color = part.color
-        attrs[#attrs + 1] = string.format("color=\"rgb(%d,%d,%d)\"", math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
+        attrs[#attrs + 1] = string.format('color="rgb(%d,%d,%d)"', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
       end
       local size = tonumber(part.size)
       if size and size == size then
         size = math.clamp(math.round(size), 8, 24)
         largest = math.max(largest or 0, size)
-        attrs[#attrs + 1] = string.format("size=\"%d\"", size)
+        attrs[#attrs + 1] = string.format('size="%d"', size)
       end
       local transparency = tonumber(part.transparency)
       if transparency and transparency == transparency then
-        attrs[#attrs + 1] = string.format("transparency=\"%.2f\"", math.clamp(transparency, 0, 1))
+        attrs[#attrs + 1] = string.format('transparency="%.2f"', math.clamp(transparency, 0, 1))
       end
       if #attrs > 0 then
         text = "<font " .. table.concat(attrs, " ") .. ">" .. text .. "</font>"
@@ -126,7 +126,11 @@ local function inst(class, properties, parent)
     object.AutoButtonColor = false
   end
   for key, value in pairs(properties or {}) do
-    object[key] = value
+    if key == "Font" and (typeof(value) == "FontFace" or typeof(value) == "Font") then
+      object.FontFace = value
+    else
+      object[key] = value
+    end
   end
   object.Parent = parent
   return object
@@ -150,11 +154,16 @@ local function stroke(root)
   corner(outline, 11)
   local line = inst("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = Theme.STROKE.thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, outline)
   local gradient = inst("UIGradient", { Rotation = 20 }, line)
-  gradient.Color = Theme.borderGradient(root.BackgroundColor3)
+  gradient.Color = Theme.borderGradient(root.BackgroundColor3, 0, root.BackgroundTransparency)
   return line, gradient
 end
 
-local TOAST_TINTS = { info = C.btnBlue, success = Color3.fromRGB(20, 92, 58), warning = Color3.fromRGB(100, 67, 18), critical = C.redDark }
+-- Notifications are transparent glass, as they always were: the
+-- effective surface color at GLASS.outside, game showing through,
+-- text legible. Never black/pink/a loose tint; status color lives
+-- only in the corner card's timer line.
+local STANDARD = Theme.opaqueSurface(C.surface)
+local STATUS_TINTS = { info = C.border, success = C.green, warning = C.warning, critical = C.redDark }
 
 function Notify.create(options)
   local scope = assert(options.scope, "notify scope required")
@@ -196,21 +205,25 @@ function Notify.create(options)
     if card.channel == "toast" then
       local textSize = math.max(11, card.textSize or 11)
       local maxWidth = math.max(24, math.min(280, view.X - 24))
-      local bounds = TextService:GetTextSize(card.plain, textSize, Enum.Font.GothamMedium, Vector2.new(math.max(1, maxWidth - 20), 100000))
+      local bounds = TextService:GetTextSize(card.plain, textSize, Theme.measureFont("medium"), Vector2.new(math.max(1, maxWidth - 20), 100000))
       local width = math.min(maxWidth, math.max(math.min(80, maxWidth), math.ceil(bounds.X) + 22))
-      bounds = TextService:GetTextSize(card.plain, textSize, Enum.Font.GothamMedium, Vector2.new(math.max(1, width - 20), 100000))
+      bounds = TextService:GetTextSize(card.plain, textSize, Theme.measureFont("medium"), Vector2.new(math.max(1, width - 20), 100000))
       local height = math.max(26, math.ceil(bounds.Y) + 14)
       -- Rich segments wrap differently from the plain text at one size;
       -- the laid-out label is the truth, never let the bubble cut it.
+      -- Only once the root has a real size, though: measured at width 0
+      -- the label wraps per character and TextBounds.Y explodes, which
+      -- made the bubble be born giant and shrink into place (owner).
       local label = card.bodyLabel
-      if label and label.TextBounds.Y > 0 then
+      if label and card.Root.AbsoluteSize.X >= 40 and label.TextBounds.Y > 0 then
         height = math.max(height, math.ceil(label.TextBounds.Y) + 14)
         width = math.min(maxWidth, math.max(width, math.ceil(label.TextBounds.X) + 22))
       end
       return width, math.min(math.max(26, view.Y - 48), height)
     end
     local width = math.max(1, math.min(286, view.X - 28))
-    local bounds = TextService:GetTextSize(card.plain, math.max(12, card.textSize or 12), Theme.FONT.body, Vector2.new(math.max(1, width - 30), 10000))
+    local bounds =
+      TextService:GetTextSize(card.plain, math.max(12, card.textSize or 12), Theme.measureFont("body"), Vector2.new(math.max(1, width - 30), 10000))
     return width, math.clamp(bounds.Y + 42, 64, 108)
   end
 
@@ -229,7 +242,9 @@ function Notify.create(options)
       if card and not card.exiting then
         local width, height = measure(card)
         card.width, card.height = width, height
-        motion.group(card.Root, "panel", {
+        -- Toast entrance is the original surface's: 0.32s cubic-out
+        -- rising from below the edge; corner keeps the panel preset.
+        motion.group(card.Root, card.channel == "toast" and "control" or "panel", {
           Size = UDim2.fromOffset(width, height),
           Position = targetPosition(card, offsets[card.channel]),
           GroupTransparency = 0,
@@ -249,7 +264,7 @@ function Notify.create(options)
     if not card.duration then
       return
     end
-    local enter = Theme.MOTION.panel.duration
+    local enter = card.channel == "toast" and Theme.MOTION.control.duration or Theme.MOTION.panel.duration
     local timer = task.delay(enter, function()
       card.scope.forget("timer")
       if cards[card.id] ~= card or card.exiting then
@@ -299,8 +314,8 @@ function Notify.create(options)
         card.scope.destroy()
       end
     end
-    motion.group(card.Root, "panel", { Position = exitPosition, GroupTransparency = 1 }, complete)
-    card.scope.delay(Theme.MOTION.panel.duration + 0.1, complete)
+    motion.group(card.Root, card.channel == "toast" and "control" or "panel", { Position = exitPosition, GroupTransparency = 1 }, complete)
+    card.scope.delay((card.channel == "toast" and Theme.MOTION.control.duration or Theme.MOTION.panel.duration) + 0.1, complete)
     reflow()
     return true
   end
@@ -311,17 +326,13 @@ function Notify.create(options)
       return nil
     end
     local owner = scope.child()
-    local tint = typeof(opts.color) == "Color3" and opts.color
-      or channel == "toast" and (TOAST_TINTS[opts.kind] or TOAST_TINTS.info)
-      or opts.kind == "warning" and C.red
-      or opts.kind == "success" and C.green
-      or C.accent
-    local background = channel == "toast" and tint or C.card
+    local tint = STATUS_TINTS[opts.kind] or STATUS_TINTS.info
+    local background = typeof(opts.color) == "Color3" and opts.color or STANDARD
     local root = inst("CanvasGroup", {
       Name = "Notice",
       AnchorPoint = channel == "toast" and Vector2.new(0.5, 1) or Vector2.new(1, 1),
       BackgroundColor3 = background,
-      BackgroundTransparency = channel == "toast" and 0.12 or 0,
+      BackgroundTransparency = Theme.GLASS.outside,
       GroupTransparency = 1,
       ClipsDescendants = true,
       ZIndex = 110,
@@ -382,7 +393,8 @@ function Notify.create(options)
         Size = UDim2.fromOffset(26, 26),
         BackgroundTransparency = 1,
         Text = "×",
-        TextColor3 = C.subtext,
+        TextColor3 = C.text,
+        TextTransparency = Theme.SUBTEXT_TRANSPARENCY,
         TextSize = 20,
         ZIndex = 113,
       }, root)
@@ -411,8 +423,8 @@ function Notify.create(options)
         BackgroundTransparency = 1,
         Text = bodyText,
         RichText = rich,
-        TextColor3 = Color3.new(1, 1, 1),
-        Font = Enum.Font.GothamMedium,
+        TextColor3 = C.text,
+        Font = Theme.FONT.medium,
         TextSize = 11,
         TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Center,
@@ -498,7 +510,9 @@ function Notify.create(options)
     local width, height = measure(card)
     card.width, card.height = width, height
     card.Root.Size = UDim2.fromOffset(width, height)
-    card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, -12) or UDim2.new(1, width + 16, 1, -14)
+    -- Born below the edge at full measured size, transparent, then
+    -- rise + fade in (original toast entrance); never born oversized.
+    card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, 18) or UDim2.new(1, width + 16, 1, -14)
     cards[id] = card
     table.insert(order, 1, id)
     card.handle = {
@@ -518,8 +532,8 @@ function Notify.create(options)
         card.textSize = nextSize
         card.bodyLabel.Text = nextText
         card.bodyLabel.RichText = nextRich
-        if nextKind and channel == "toast" then
-          card.Root.BackgroundColor3 = TOAST_TINTS[nextKind] or TOAST_TINTS.info
+        if nextKind and card.line then
+          card.line.BackgroundColor3 = STATUS_TINTS[nextKind] or STATUS_TINTS.info
         end
         reflow()
         return true

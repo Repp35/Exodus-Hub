@@ -28,6 +28,10 @@ function Toggle.install(context)
     local handle = control(parent, definition, height)
     title(handle, definition, definition.shortcutKey and 102 or 58, height)
     local checkbox = definition.kind == "checkbox"
+    -- No colored function state by default (owner): the on track is
+    -- the neutral light fill; only an explicit definition.color (or
+    -- setColor) paints it a hue.
+    local custom = definition.color ~= nil
     local tint = definition.color or C.toggleOn
     local tintAlpha = 1
     local track = inst("Frame", {
@@ -45,8 +49,17 @@ function Toggle.install(context)
     if checkbox then
       thumb = inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 9 }, track)
       kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
+      -- Dark check on the neutral light on-track; an explicit color
+      -- keeps the light check.
+      if not custom then
+        for _, line in ipairs(thumb:GetDescendants()) do
+          if line:IsA("Frame") and line.BackgroundTransparency == 0 then
+            line.BackgroundColor3 = C.bg
+          end
+        end
+      end
     else
-      thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.text, ZIndex = 9 }, track)
+      thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.thumb, BackgroundTransparency = Theme.GLASS.thumb, ZIndex = 9 }, track)
       kit.corner(thumb, Theme.RADIUS.pill)
     end
     local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
@@ -66,22 +79,31 @@ function Toggle.install(context)
       end
       local first = value == nil
       value = nextValue
+      -- Thumb inverts on the neutral light track (dark on light);
+      -- explicit colors keep the near-white thumb.
+      local thumbColor = value and not custom and C.bg or C.thumb
+      local thumbTransparency = value and not custom and 0 or Theme.GLASS.thumb
       if first then
         track.BackgroundColor3 = value and tint or C.toggleOff
+        track.BackgroundTransparency = value and 1 - tintAlpha or Theme.GLASS.off
         if checkbox then
           thumb.GroupTransparency = value and 0 or 1
           checkScale.Scale = value and 1 or 0.9
         else
           thumb.Position = thumbPosition(value)
+          thumb.BackgroundColor3, thumb.BackgroundTransparency = thumbColor, thumbTransparency
         end
         return
       end
-      handle.motion.play(track, "control", { BackgroundColor3 = value and tint or C.toggleOff })
+      handle.motion.play(track, "control", {
+        BackgroundColor3 = value and tint or C.toggleOff,
+        BackgroundTransparency = value and 1 - tintAlpha or Theme.GLASS.off,
+      })
       if checkbox then
         handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
         handle.motion.play(checkScale, "feedback", { Scale = value and 1 or 0.9 })
       else
-        handle.motion.play(thumb, "control", { Position = thumbPosition(value) })
+        handle.motion.play(thumb, "control", { Position = thumbPosition(value), BackgroundColor3 = thumbColor, BackgroundTransparency = thumbTransparency })
       end
     end
     function handle.setColor(color)
@@ -90,8 +112,18 @@ function Toggle.install(context)
       end
       local normalized = context.colorValue(color)
       tint, tintAlpha = Color3.new(normalized.r, normalized.g, normalized.b), normalized.a
+      custom = true
+      if checkbox then
+        for _, line in ipairs(thumb:GetDescendants()) do
+          if line:IsA("Frame") and line.BackgroundTransparency == 0 then
+            line.BackgroundColor3 = C.icon
+          end
+        end
+      elseif value then
+        handle.motion.play(thumb, "control", { BackgroundColor3 = C.thumb, BackgroundTransparency = Theme.GLASS.thumb })
+      end
       if value then
-        handle.motion.play(track, "control", { BackgroundColor3 = tint })
+        handle.motion.play(track, "control", { BackgroundColor3 = tint, BackgroundTransparency = 1 - tintAlpha })
       end
       if handle.ColorButton then
         handle.motion.play(handle.ColorButton, "feedback", { BackgroundColor3 = tint })

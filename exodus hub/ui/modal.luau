@@ -181,7 +181,7 @@ function Modal.open(kit, definition, renderBody)
     backdrop = inst("TextButton", {
       Name = "ModalBlocker",
       Size = UDim2.fromScale(1, 1),
-      BackgroundColor3 = Color3.new(0, 0, 0),
+      BackgroundColor3 = C.bg,
       BackgroundTransparency = 1,
       Text = "",
       Active = true,
@@ -192,8 +192,9 @@ function Modal.open(kit, definition, renderBody)
       AnchorPoint = Vector2.new(0.5, 0.5),
       Position = UDim2.new(0.5, 0, 0.5, 10),
       Size = UDim2.fromOffset(width, height),
-      BackgroundColor3 = C.card,
-      BackgroundTransparency = 0.02,
+      -- Modal sits outside the menu: opaque card surface, no glass.
+      BackgroundColor3 = Theme.opaqueSurface(C.card),
+      BackgroundTransparency = 0,
       GroupTransparency = 1,
       ZIndex = 3,
     }, portal)
@@ -243,7 +244,15 @@ function Modal.open(kit, definition, renderBody)
       Font = FONT.strong,
       ZIndex = 5,
     })
-    local close = kit.button(panel, "", { Name = "Close", Position = UDim2.new(1, -48, 0, 12), Size = UDim2.fromOffset(32, 30), TextSize = 20, ZIndex = 6 })
+    local close = kit.button(panel, "", {
+      Name = "Close",
+      Position = UDim2.new(1, -48, 0, 12),
+      Size = UDim2.fromOffset(32, 30),
+      TextSize = 20,
+      ZIndex = 6,
+      BackgroundColor3 = Theme.opaqueSurface(C.inputBg),
+      BackgroundTransparency = 0,
+    })
     kit.icon(close, "close", { Size = UDim2.fromOffset(14, 14) })
     owner.connect(close.Activated, function()
       closeModal(false)
@@ -252,7 +261,7 @@ function Modal.open(kit, definition, renderBody)
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
       ScrollBarThickness = Theme.SCROLLBAR,
-      ScrollBarImageColor3 = C.accent,
+      ScrollBarImageColor3 = C.placeholder,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       Name = "Content",
       Position = UDim2.fromOffset(18, 54),
@@ -320,7 +329,8 @@ function Modal.open(kit, definition, renderBody)
         Name = "Action_" .. tostring(action.id),
         Position = UDim2.new(0, x, 1, -52),
         Size = UDim2.fromOffset(size, 34),
-        BackgroundColor3 = action.primary and C.accent or C.inputBg,
+        BackgroundColor3 = Theme.opaqueSurface(action.primary and C.btnDark or C.inputBg),
+        BackgroundTransparency = 0,
         ZIndex = 6,
       })
       owner.connect(item.Activated, function()

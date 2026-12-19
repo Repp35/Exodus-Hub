@@ -1232,6 +1232,11 @@ local function boot(options)
         end,
       }
     end,
+    FontFace = {
+      new = function(family, weight, style)
+        return typed("FontFace", { Family = family, Weight = weight, Style = style })
+      end,
+    },
     TweenInfo = {
       new = function(t)
         return { Time = t or 1 }

@@ -1,11 +1,10 @@
-"""Retired no-op: ui/icons.luau draws every icon with shapes (vector).
+"""No-op entrypoint: ui/icons.luau embeds its PNG icons as base64.
 
-Kept as an entrypoint because the current workflow calls it (build and
-verify). The old ui/assets/*.png sources are legacy awaiting deletion;
-regenerating from them would make the bundle depend on files outside
-the new structure (indeed/layout.py), so both modes succeed without
-touching the tree. To change an icon, edit indeed/tools/icons/<name>.svg
-and run indeed/tools/svg_to_icons.py.
+Kept because the current workflow calls it (build and verify). The
+embedded PNGs (assists/settings/chevron/minimize, resolved through
+getcustomasset with an rbxasset fallback) are the shipped icons;
+information/close/check are drawn with shapes in the same file.
+svg_to_icons.py + icons/*.svg remain as an unused experiment.
 """
 import argparse
 
@@ -16,7 +15,7 @@ def main():
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("mode", nargs="?", choices=("verify", "check"))
     parser.parse_args()
-    print("UI icons: drawn with shapes in ui/icons.luau, OK")
+    print("UI icons: embedded PNGs in ui/icons.luau, OK")
     return 0
 
 

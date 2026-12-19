@@ -56,6 +56,7 @@ Enum
 Faces
 FloatCurveKey
 Font
+FontFace
 Instance
 NumberRange
 NumberSequence

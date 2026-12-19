@@ -11,7 +11,7 @@ local Display = {}
 local TextService = game:GetService("TextService")
 
 function Display.install(context)
-  local kit, components, C, TEXT, inst, text = context.kit, context.components, context.C, context.TEXT, context.inst, context.text
+  local kit, components, Theme, C, TEXT, inst, text = context.kit, context.components, context.Theme, context.C, context.TEXT, context.inst, context.text
   local control, bind, read, finite = context.control, context.bind, context.read, context.finite
   local Locale = import("ui/localization")
 
@@ -114,7 +114,8 @@ function Display.install(context)
       TextWrapped = true,
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
-      TextColor3 = C.subtext,
+      TextColor3 = C.text,
+      TextTransparency = Theme.SUBTEXT_TRANSPARENCY,
     })
     local laidOut = false
     local function resize()
@@ -164,7 +165,7 @@ function Display.install(context)
     definition = definition or {}
     local handle = control(parent, definition, 8)
     handle.Root.ClipsDescendants = true
-    local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.accent, Size = UDim2.fromScale(0, 1), ZIndex = 8 }, handle.Root)
+    local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.thumb, Size = UDim2.fromScale(0, 1), ZIndex = 8 }, handle.Root)
     kit.corner(fill)
     local value
     function handle.setValue(nextValue)
@@ -198,7 +199,8 @@ function Display.install(context)
       TextWrapped = true,
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
-      TextColor3 = C.subtext,
+      TextColor3 = C.text,
+      TextTransparency = Theme.SUBTEXT_TRANSPARENCY,
     })
     local laidOut = false
     local function resize()
@@ -233,7 +235,7 @@ function Display.install(context)
   function components.alert(parent, definition)
     definition = definition or {}
     local handle = components.paragraph(parent, definition)
-    local tone = ({ info = C.accent, success = C.green, warning = Color3.fromRGB(234, 179, 8), error = C.red })[definition.severity or "info"] or C.accent
+    local tone = ({ info = C.border, success = C.green, warning = C.warning, error = C.red })[definition.severity or "info"] or C.border
     local stripe = inst("Frame", { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(4, 10), BackgroundColor3 = tone, ZIndex = 8 }, handle.Root)
     kit.corner(stripe, 2)
     handle.Root:FindFirstChild("Title").TextColor3 = tone

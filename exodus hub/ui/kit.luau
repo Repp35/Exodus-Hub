@@ -279,9 +279,9 @@ function Kit.markers.label(name, parent)
   label.Name = name
   label.BackgroundTransparency = 1
   label.BorderSizePixel = 0
-  label.Font = Enum.Font.GothamBold
-  label.TextColor3 = Color3.new(1, 1, 1)
-  label.TextStrokeColor3 = Color3.new(0, 0, 0)
+  Theme.applyFont(label, "strong")
+  label.TextColor3 = C.text
+  label.TextStrokeColor3 = C.bg
   label.TextStrokeTransparency = 0
   label.TextTruncate = Enum.TextTruncate.None
   label.TextWrapped = false
@@ -488,6 +488,7 @@ function Kit.create(options)
   end
   kit.motion = kit.createMotion(scope)
   kit.icon = Icons.create
+  kit.logo = Icons.logo
   kit.markers = Kit.markers
   kit.drag = Kit.drag
   kit.makeDraggable = Kit.makeDraggable
@@ -627,8 +628,20 @@ function Kit.create(options)
       if object:IsA("GuiButton") then
         object.AutoButtonColor = false
       end
+      -- Glass (menu components only): a standard surface color
+      -- created without an explicit transparency gets its
+      -- Theme.GLASS value. Outside-menu surfaces pass an explicit
+      -- opaque color + transparency 0 and never reach this.
+      if properties and properties.BackgroundTransparency == nil and object:IsA("GuiObject") then
+        local glass = Theme.glassTransparency(properties.BackgroundColor3)
+        if glass then
+          object.BackgroundTransparency = glass
+        end
+      end
       for key, value in pairs(properties or {}) do
-        if key ~= "Parent" then
+        if key == "Font" and (typeof(value) == "FontFace" or typeof(value) == "Font") then
+          object.FontFace = value
+        elseif key ~= "Parent" then
           object[key] = value
         end
       end
@@ -668,6 +681,14 @@ function Kit.create(options)
     return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.control) }, root)
   end
 
+  -- The ghost-ecosystem accent (Theme.GRADIENT): violet -> magenta ->
+  -- pink, decoration only (page titles use the "text" stops); never
+  -- function state. The host's own color is multiplied by the
+  -- gradient, so hosts paint white underneath.
+  function kit.gradient(root, kind, rotation)
+    return inst("UIGradient", { Color = Theme.GRADIENT[kind or "surface"], Rotation = rotation or 0 }, root)
+  end
+
   -- The standardized outline (Theme.STROKE): one algorithm, one weight,
   -- no color/thickness/light overrides. Static gradient derived from the
   -- surface color with guaranteed contrast, recolored on hover/focus
@@ -697,7 +718,7 @@ function Kit.create(options)
     local strength = 0
     local function update(nextStrength)
       strength = nextStrength or strength
-      gradient.Color = Theme.borderGradient(root.BackgroundColor3, strength)
+      gradient.Color = Theme.borderGradient(root.BackgroundColor3, strength, root.BackgroundTransparency)
     end
     update(0)
     local updaters = hoverUpdaters[root] or {}
@@ -705,6 +726,9 @@ function Kit.create(options)
     updaters[update] = true
     local lifetime = scope.child()
     lifetime.connect(root:GetPropertyChangedSignal("BackgroundColor3"), function()
+      update()
+    end)
+    lifetime.connect(root:GetPropertyChangedSignal("BackgroundTransparency"), function()
       update()
     end)
     lifetime.connect(line.Destroying, lifetime.destroy)
@@ -755,7 +779,7 @@ function Kit.create(options)
     for index, field in ipairs({ "title", "description" }) do
       local value = definition[field]
       if type(value) == "string" and value:match("%S") then
-        kit.typography(root, Locale.translate(value, field == "description"), field == "title" and role or "description", {
+        local label = kit.typography(root, Locale.translate(value, field == "description"), field == "title" and role or "description", {
           Name = field == "title" and "Title" or "Description",
           LayoutOrder = index,
           TextXAlignment = alignment or Enum.TextXAlignment.Left,
@@ -765,6 +789,9 @@ function Kit.create(options)
           TextTruncate = Enum.TextTruncate.None,
           TextYAlignment = Enum.TextYAlignment.Top,
         })
+        if field == "title" and role == "page" then
+          kit.gradient(label, "text")
+        end
       end
     end
     return root
@@ -862,16 +889,17 @@ function Kit.create(options)
   function kit.focusable(lifetime, input, motion)
     motion = motion or kit.motion
     local resting = input.BackgroundColor3
+    local restingTransparency = input.BackgroundTransparency
     lifetime.connect(input.Focused, function()
       if kit.isLocked(input) then
         return
       end
       kit.hover(input, 2)
-      motion.play(input, "feedback", { BackgroundColor3 = C.cardHover })
+      motion.play(input, "feedback", { BackgroundColor3 = C.cardHover, BackgroundTransparency = Theme.GLASS.hover })
     end)
     lifetime.connect(input.FocusLost, function()
       kit.hover(input, 0)
-      motion.play(input, "feedback", { BackgroundColor3 = resting })
+      motion.play(input, "feedback", { BackgroundColor3 = resting, BackgroundTransparency = restingTransparency })
     end)
   end
 
@@ -1082,7 +1110,6 @@ function Kit.create(options)
       Name = definition.name or definition.key or definition.id or definition.kind or "Control",
       Size = definition.size or UDim2.new(1, -8, 0, height),
       BackgroundColor3 = C.card,
-      BackgroundTransparency = 0.1,
       ZIndex = 6,
     }, parent)
     kit.corner(root, Theme.RADIUS.card)
@@ -1383,7 +1410,7 @@ function Kit.create(options)
     local capScale = inst("UIScale", { Scale = 1 }, cap)
     local function paint(value)
       cap.Text = Kit.keyName(Kit.keyBinding(value))
-      handle.motion.play(cap, "feedback", { BackgroundColor3 = C.btnDark, TextColor3 = C.text })
+      handle.motion.play(cap, "feedback", { BackgroundColor3 = C.btnDark, BackgroundTransparency = Theme.GLASS.raised, TextColor3 = C.text })
       handle.motion.play(capScale, "press", { Scale = 1.12 }, function()
         handle.motion.play(capScale, "feedback", { Scale = 1 })
       end)
@@ -1395,7 +1422,7 @@ function Kit.create(options)
       end
       kit.cancelCapture()
       cap.Text = "..."
-      handle.motion.play(cap, "feedback", { BackgroundColor3 = C.accent, TextColor3 = C.text })
+      handle.motion.play(cap, "feedback", { BackgroundColor3 = C.btnDark, BackgroundTransparency = Theme.GLASS.raised, TextColor3 = C.text })
       handle.motion.play(capScale, "feedback", { Scale = 1.12 })
       if inputMode == "gamepad" then
         kit.notify("Pressione um botão do controle. B cancela a captura.", false, { category = "system" })
@@ -1683,6 +1710,8 @@ function Kit.create(options)
         bind(partHandle, part.key, partHandle.setValue)
       elseif part.kind == "toggle" or part.kind == "checkbox" then
         local checkbox = part.kind == "checkbox"
+        -- Neutral on fill by default; only an explicit part.color hues it.
+        local custom = part.color ~= nil
         local tint = part.color or C.toggleOn
         local track = inst("Frame", {
           Size = checkbox and UDim2.fromOffset(28, 28) or UDim2.fromOffset(40, 24),
@@ -1698,8 +1727,19 @@ function Kit.create(options)
           thumb =
             inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 22 }, track)
           kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
+          if not custom then
+            for _, line in ipairs(thumb:GetDescendants()) do
+              if line:IsA("Frame") and line.BackgroundTransparency == 0 then
+                line.BackgroundColor3 = C.bg
+              end
+            end
+          end
         else
-          thumb = inst("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.text, Active = false, ZIndex = 22 }, track)
+          thumb = inst(
+            "Frame",
+            { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.thumb, BackgroundTransparency = Theme.GLASS.thumb, Active = false, ZIndex = 22 },
+            track
+          )
           kit.corner(thumb, Theme.RADIUS.pill)
         end
         local value
@@ -1715,20 +1755,27 @@ function Kit.create(options)
           end
           local first = value == nil
           value = nextValue
+          local thumbColor = value and not custom and C.bg or C.thumb
+          local thumbTransparency = value and not custom and 0 or Theme.GLASS.thumb
           if first then
             track.BackgroundColor3 = value and tint or C.toggleOff
+            track.BackgroundTransparency = value and 0 or Theme.GLASS.off
             if checkbox then
               thumb.GroupTransparency = value and 0 or 1
             else
               thumb.Position = thumbPosition(value)
+              thumb.BackgroundColor3, thumb.BackgroundTransparency = thumbColor, thumbTransparency
             end
             return
           end
-          handle.motion.play(track, "control", { BackgroundColor3 = value and tint or C.toggleOff })
+          handle.motion.play(track, "control", {
+            BackgroundColor3 = value and tint or C.toggleOff,
+            BackgroundTransparency = value and 0 or Theme.GLASS.off,
+          })
           if checkbox then
             handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
           else
-            handle.motion.play(thumb, "control", { Position = thumbPosition(value) })
+            handle.motion.play(thumb, "control", { Position = thumbPosition(value), BackgroundColor3 = thumbColor, BackgroundTransparency = thumbTransparency })
           end
         end
         function partHandle.getValue()
@@ -1816,7 +1863,7 @@ function Kit.create(options)
           Font = FONT.strong,
           ClearTextOnFocus = false,
           PlaceholderText = part.placeholder or "",
-          PlaceholderColor3 = C.subtext,
+          PlaceholderColor3 = C.placeholder,
           ZIndex = 21,
         }, slot)
         kit.corner(input)
