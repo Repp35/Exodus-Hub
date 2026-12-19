@@ -11,7 +11,11 @@
 -- lockedChildren, setEnabled, setVisible, destroy, isAlive, setValue?,
 -- getValue?, activate?, ... }.
 -- Locked components: declaration locked=true (lockedChildren=true lets the
--- disclosure open; default false). A locked component is dimmed with a
+-- disclosure open; default false). Hierarchy is organization only: a
+-- parent's value/enabled never disables, locks or hides its disclosure
+-- children (the ^ stays usable on a disabled parent; only an explicit
+-- locked without lockedChildren keeps the disclosure shut, and a child's
+-- own enabled/locked apply to itself). A locked component is dimmed with a
 -- padlock badge, has no hover/press, and cannot be changed by click,
 -- hitbox, shortcut, keybind/shortcut capture, slider/dropdown/input/
 -- color/selection/toggle/button or custom action; setEnabled never
@@ -513,21 +517,24 @@ function Kit.create(options)
     local root = type(handle) == "table" and handle.Root or handle
     return not (root and modal.root and (root == modal.root or root:IsDescendantOf(modal.root)))
   end
-  -- Locked state of a handle/instance, including a locked ancestor card.
-  -- Disclosure children of a locked owner are not locked by the owner
-  -- (lockedChildren governs whether they may open at all).
+  -- Locked state of a handle/instance, including a locked ancestor card
+  -- (joined `with` parts and controls nested inside a card). Disclosure
+  -- children are NOT locked by their owner: crossing the "Children"
+  -- container ui/pages builds is the hierarchy boundary, and locked
+  -- applies to the declaration itself only (lockedChildren governs
+  -- whether the disclosure may open at all, nothing past it).
   function kit.isLocked(handle)
     if type(handle) == "table" and handle.locked then
       return true
     end
     local current = type(handle) == "table" and handle.Root or handle
     while current do
+      if current.Name == "Children" then
+        return false
+      end
       local owner = controlOwners[current]
       if owner and owner.locked then
         return true
-      end
-      if current.Name == "Children" and current.Parent and controlOwners[current.Parent] and controlOwners[current.Parent].locked then
-        return false
       end
       current = current.Parent
     end
@@ -659,60 +666,17 @@ function Kit.create(options)
         ancestor = ancestor.Parent
       end
     end
-    -- Every button answers the pointer the moment it lands: scale
-    -- down on press, spring back on release/leave, and grow a touch
-    -- under gamepad selection so focus is always visible. Hitboxes
-    -- that cover a whole card are excluded -- the card itself scales.
-    if
-      class == "TextButton"
-      and object.Name ~= "CardHitbox"
-      and object.Name ~= "SpamButton"
-      and object.Name ~= "ExodusFloatingButton"
-      and object.Name ~= "SliderHitbox"
-      and object.Name ~= "PageInputShield"
-      and object.Name ~= "ModalBlocker"
-    then
-      local pressScale = Instance.new("UIScale")
-      pressScale.Name, pressScale.Scale, pressScale.Parent = "PressScale", 1, object
-      local held, focused = false, false
-      local function paintScale()
-        local target = object:GetAttribute("ExodusNoPressScale") and 1 or held and Theme.EFFECTS.ButtonPressScale or focused and Theme.EFFECTS.HoverScale or 1
-        kit.motion.play(pressScale, held and "press" or "feedback", { Scale = target })
-      end
-      scope.connect(object.InputBegan, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-          held = true
-          paintScale()
+    -- Interaction feedback is outline-only: gamepad selection
+    -- strengthens the generic outline, nothing scales or lightens.
+    if class == "TextButton" and object.SelectionGained then
+      scope.connect(object.SelectionGained, function()
+        object:SetAttribute("ExodusBorderHover", 2)
+      end)
+      scope.connect(object.SelectionLost, function()
+        if object:GetAttribute("ExodusBorderHover") == 2 then
+          object:SetAttribute("ExodusBorderHover", 0)
         end
       end)
-      scope.connect(object.InputEnded, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-          held = false
-          paintScale()
-        end
-      end)
-      if object.MouseLeave then
-        scope.connect(object.MouseLeave, function()
-          if held then
-            held = false
-            paintScale()
-          end
-        end)
-      end
-      if object.SelectionGained then
-        scope.connect(object.SelectionGained, function()
-          focused = true
-          object:SetAttribute("ExodusBorderHover", 2)
-          paintScale()
-        end)
-        scope.connect(object.SelectionLost, function()
-          focused = false
-          if object:GetAttribute("ExodusBorderHover") == 2 then
-            object:SetAttribute("ExodusBorderHover", 0)
-          end
-          paintScale()
-        end)
-      end
     end
     return object
   end
@@ -774,7 +738,7 @@ function Kit.create(options)
       local radius = root:FindFirstChildOfClass("UICorner")
       kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Theme.RADIUS.Control)
     end
-    local automatic = color == nil or color == T.ElementBorder
+    local automatic = true -- one generic algorithm; color arg kept for API compatibility and ignored
     local line = inst("UIStroke", {
       Color = automatic and Theme.borderColor(root.BackgroundColor3) or color,
       Thickness = thickness or Theme.OUTLINE.Thickness,
@@ -903,23 +867,9 @@ function Kit.create(options)
       if type(props.BackgroundTransparency) == "number" and props.BackgroundTransparency > 0 then
         kit.blur(root)
       end
-      -- Hover/press fill for every real button, derived from its
-      -- resting color through the theme interaction logic. The
-      -- resting color is captured when the pointer arrives, so a
-      -- button repainted by its owner (swatch, primary action)
-      -- always returns to its current color.
-      local resting
+      -- Hover/press changes only the generic outline.
       kit.feedback(scope, root, function(active, pressed)
-        if active and not resting then
-          resting = root.BackgroundColor3
-        end
-        local target = active and kit.interactionColor(resting or root.BackgroundColor3, pressed) or resting
-        if target then
-          kit.motion.play(root, "hover", { BackgroundColor3 = target })
-        end
-        if not active then
-          resting = nil
-        end
+        root:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
       end)
     end
     return root
@@ -997,16 +947,13 @@ function Kit.create(options)
 
   -- Focus transition for text inputs: original border hover strength.
   function kit.focusable(lifetime, input, motion)
-    local resting = input.BackgroundColor3
     lifetime.connect(input.Focused, function()
       if not kit.isLocked(input) then
         input:SetAttribute("ExodusBorderHover", 2)
-        motion.play(input, "feedback", { BackgroundColor3 = T.InputFocused })
       end
     end)
     lifetime.connect(input.FocusLost, function()
       input:SetAttribute("ExodusBorderHover", 0)
-      motion.play(input, "feedback", { BackgroundColor3 = resting })
     end)
     if input.SelectionGained then
       lifetime.connect(input.SelectionGained, function()
@@ -1218,16 +1165,7 @@ function Kit.create(options)
       for _, value in pairs(activeTargets) do
         strength = math.max(strength, value)
       end
-      root:SetAttribute("ExodusBorderHover", math.min(strength, 1))
-      -- The card only lifts its fill a touch on hover. Press
-      -- feedback belongs to the component actually clicked (the
-      -- toggle, the ^, the button), never to the whole card; the
-      -- one exception is a button/click row, where the card IS
-      -- the button, and even there it is color only, no scale.
-      local isButtonRow = definition.kind == "button" or definition.kind == "click"
-      handle.motion.play(root, "hover", {
-        BackgroundColor3 = isButtonRow and strength == 2 and T.Pressed or strength >= 1 and T.ElementHover or T.Element,
-      })
+      root:SetAttribute("ExodusBorderHover", strength)
     end
     function handle.attachFeedback(target)
       -- Children answer for themselves: only the card surface and
@@ -1268,14 +1206,21 @@ function Kit.create(options)
     function handle.setEnabled(enabled)
       handle.enabled = enabled == true
       local effective = handle.enabled and not handle.locked
-      root.Active = effective or handle.enabled and handle.lockedChildren
+      -- The disclosure ^ is screen organization, not part of this
+      -- control's own state: a disabled (enabled=false) parent must
+      -- not trap its children shut. Only an explicit locked without
+      -- lockedChildren closes it. Disclosure children themselves are
+      -- sibling rows under ui/pages, never descendants of this card,
+      -- so nothing below reaches them.
+      local disclosureUsable = not handle.locked or handle.lockedChildren == true
+      root.Active = effective or handle.__hasDisclosure == true and disclosureUsable or handle.enabled and handle.lockedChildren == true
       if not effective and capture and capture.owner == handle then
         kit.cancelCapture()
       end
       for _, descendant in ipairs(root:GetDescendants()) do
         local value
-        if descendant.Name == "Disclosure" and handle.lockedChildren then
-          value = handle.enabled
+        if descendant.Name == "Disclosure" then
+          value = disclosureUsable
         elseif not handle.enabled then
           value = false
         else
@@ -1473,7 +1418,7 @@ function Kit.create(options)
     })
     local function paint(value)
       cap.Text = Kit.keyName(Kit.keyBinding(value))
-      handle.motion.play(cap, "feedback", { BackgroundColor3 = T.Keybind, TextColor3 = T.Text })
+      cap:SetAttribute("ExodusBorderHover", 0)
     end
     bind(handle, key, paint)
     handle.scope.connect(cap.Activated, function()
@@ -1482,7 +1427,7 @@ function Kit.create(options)
       end
       kit.cancelCapture()
       cap.Text = "..."
-      handle.motion.play(cap, "feedback", { BackgroundColor3 = T.Accent, TextColor3 = T.Text })
+      cap:SetAttribute("ExodusBorderHover", 2)
       if inputMode == "gamepad" then
         kit.notify("Pressione um botão do controle. B cancela a captura.", false, { category = "system" })
       end
@@ -1538,9 +1483,6 @@ function Kit.create(options)
       AutoButtonColor = false,
       ZIndex = 14,
     })
-    if wholeRow then
-      target:SetAttribute("ExodusNoPressScale", true)
-    end
     local icon = kit.icon(target, "chevron", { Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 20, 0.5, 0) })
     for _, name in ipairs({ "Title", "Description" }) do
       local label = handle.Root:FindFirstChild(name)
@@ -1550,8 +1492,19 @@ function Kit.create(options)
       end
     end
     handle.attachFeedback(target)
+    -- Organization, not state: the ^ works on a disabled parent too
+    -- (its children stay reachable/editable and their values count);
+    -- only locked without lockedChildren keeps it shut. Re-assert
+    -- Active here because setEnabled may have run before the
+    -- disclosure existed.
+    handle.__hasDisclosure = true
+    local disclosureUsable = not handle.locked or handle.lockedChildren == true
+    target.Active, target.Selectable = disclosureUsable, disclosureUsable
+    if disclosureUsable then
+      handle.Root.Active = true
+    end
     handle.scope.connect(target.Activated, function()
-      if handle.enabled and (not handle.locked or handle.lockedChildren) and not kit.isBlocked(handle) then
+      if (not handle.locked or handle.lockedChildren) and not kit.isBlocked(handle) then
         toggle()
       end
     end)
@@ -1764,7 +1717,7 @@ function Kit.create(options)
           ZIndex = 21,
         }, slot)
         kit.corner(track, checkbox and Theme.RADIUS.Checkbox or Theme.RADIUS.Pill)
-        kit.stroke(track, checkbox and (part.color or T.CheckboxBorder) or nil)
+        kit.stroke(track)
         local thumb
         if checkbox then
           thumb =

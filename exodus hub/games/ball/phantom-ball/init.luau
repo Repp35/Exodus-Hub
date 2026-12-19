@@ -146,27 +146,6 @@ local definition = {
           title = "Spam",
           column = 2,
           components = {
-            {
-              kind = "rate_selector",
-              title = "Spam Rate",
-              key = "SpamRateMode",
-              options = {
-                { value = "CPS", label = "CPS", valueKey = "CPS" },
-                { value = "CPF", label = "CPF", valueKey = "CPF" },
-                { value = "MS", label = "MS", valueKey = "MS" },
-                { value = "Auto", label = "Auto", readOnly = true },
-              },
-            },
-            {
-              kind = "dropdown",
-              title = "Click Method",
-              key = "ClickMethod",
-              options = {
-                { value = "Deflect", label = "Standard" },
-                { value = "Direct", label = "Direct remote" },
-                { value = "Input", label = "Key input" },
-              },
-            },
             { kind = "toggle", title = "Auto Spam", key = "AutoSpam", shortcutKey = "ClashKeybind" },
             {
               kind = "toggle",
@@ -235,6 +214,29 @@ local definition = {
               parentAction = "manualSpam",
               mobileOnly = true,
             },
+            {
+              kind = "rate_selector",
+              title = "Spam Rate",
+              key = "SpamRateMode",
+              sectionChild = true,
+              options = {
+                { value = "CPS", label = "CPS", valueKey = "CPS" },
+                { value = "CPF", label = "CPF", valueKey = "CPF" },
+                { value = "MS", label = "MS", valueKey = "MS" },
+                { value = "Auto", label = "Auto", readOnly = true },
+              },
+            },
+            {
+              kind = "dropdown",
+              title = "Click Method",
+              key = "ClickMethod",
+              sectionChild = true,
+              options = {
+                { value = "Deflect", label = "Standard" },
+                { value = "Direct", label = "Direct remote" },
+                { value = "Input", label = "Key input" },
+              },
+            },
           },
         },
       },
@@ -249,8 +251,6 @@ local definition = {
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Dark", key = "AutoDark", shortcutKey = "DarkKeybind" },
-            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
-            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
             {
               kind = "toggle",
               title = "Mini Dark UI",
@@ -259,6 +259,8 @@ local definition = {
               mobileOnly = true,
               sectionChild = true,
             },
+            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
+            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
           },
         },
         {

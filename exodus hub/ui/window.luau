@@ -436,11 +436,8 @@ function Window.create(declarations, api)
     buildScope.connect(refs.floatingButton:GetPropertyChangedSignal("BackgroundTransparency"), function()
       refs.floatingOutline.Transparency = refs.floatingButton.BackgroundTransparency
     end)
-    local floatingScale = inst("UIScale", { Name = "FloatingScale", Scale = 1 }, refs.floatingButton)
     kit.feedback(buildScope, refs.floatingButton, function(active, pressed)
-      motion.play(floatingScale, pressed and "press" or "feedback", {
-        Scale = pressed and Theme.EFFECTS.ButtonPressScale or active and Theme.EFFECTS.HoverScale or 1,
-      })
+      refs.floatingButton:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end, function()
       return not closing
     end)
@@ -568,13 +565,7 @@ function Window.create(declarations, api)
         kit.icon(item, icon)
       end
       kit.feedback(buildScope, item, function(active, pressed)
-        motion.play(item, "hover", {
-          BackgroundColor3 = headerActive[item] and T.HeaderButtonActive
-            or pressed and T.Pressed
-            or active and kit.interactionColor(T.HeaderButton, false)
-            or T.HeaderButton,
-          BackgroundTransparency = active and 0 or Theme.TRANSPARENCY.HeaderButton,
-        })
+        item:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
       end)
       return item
     end
@@ -624,12 +615,9 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(kill, Theme.RADIUS.CloseButton)
     kit.blur(kill)
-    kit.stroke(kill, T.CloseButtonBorder, Theme.OUTLINE.ThicknessEmphasis)
+    kit.stroke(kill, nil, Theme.OUTLINE.ThicknessEmphasis)
     kit.feedback(buildScope, kill, function(active, pressed)
-      motion.play(kill, "hover", {
-        BackgroundColor3 = active and kit.interactionColor(T.CloseButton, pressed) or T.CloseButton,
-        BackgroundTransparency = active and 0 or Theme.TRANSPARENCY.CloseButton,
-      })
+      kill:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)
     buildScope.connect(kill.Activated, function()
       if api.onClose then
@@ -655,12 +643,9 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(reload, Theme.RADIUS.ReloadButton)
     kit.blur(reload)
-    kit.stroke(reload, T.ReloadButtonBorder, Theme.OUTLINE.ThicknessEmphasis)
+    kit.stroke(reload, nil, Theme.OUTLINE.ThicknessEmphasis)
     kit.feedback(buildScope, reload, function(active, pressed)
-      motion.play(reload, "hover", {
-        BackgroundColor3 = active and kit.interactionColor(T.ReloadButton, pressed) or T.ReloadButton,
-        BackgroundTransparency = active and 0 or Theme.TRANSPARENCY.ReloadButton,
-      })
+      reload:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)
     buildScope.connect(reload.Activated, function()
       if api.onReload then
@@ -716,9 +701,7 @@ function Window.create(declarations, api)
     kit.stroke(nextPage)
     for _, item in ipairs({ previous, nextPage }) do
       kit.feedback(buildScope, item, function(active, pressed)
-        motion.play(item, "hover", {
-          BackgroundColor3 = active and kit.interactionColor(T.PageButton, pressed) or T.PageButton,
-        })
+        item:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
       end, function()
         return item.Active
       end)

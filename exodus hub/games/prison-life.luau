@@ -198,7 +198,7 @@ local definition = {
               action = function()
                 return Clock.restart()
               end,
-              parentKey = "PrisonTimeEnabled",
+              under = "PrisonTimeEnabled",
             },
             {
               kind = "button",

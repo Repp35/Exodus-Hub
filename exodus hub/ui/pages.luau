@@ -24,6 +24,18 @@
 -- enabled?, locked?/lockedChildren? (locked disclosure children stay
 -- shut unless lockedChildren), with? = { compact joined parts, 1-3;
 -- contract in ui/kit }, ...kind fields (see ui/components/*) }.
+-- OWNER RULE: hierarchy (parentKey/parentId/parentAction, inline
+-- children, under, sectionChild) is visual/structural organization
+-- ONLY, never a functional dependency. Turning the parent off (its
+-- value, or enabled=false) does not turn off, lock, dim or hide the
+-- child: the child stays editable and its value counts. Collapsing
+-- via the ^ is screen organization and stays; a declaration's own
+-- enabled/locked apply to itself (locked without lockedChildren is
+-- the one explicit exception, and it only keeps the disclosure shut).
+-- Nothing here may read a parent's value/state to gate a child --
+-- visibleWhen/abilityOnly/shown are per-declaration, and a child
+-- whose parent is filtered out at mount (mobileOnly/desktopOnly/
+-- capability) renders standalone in its section instead of vanishing.
 -- pages.create(kit, parent, definitions, ctx) -> controller { select(id,
 -- animated?, direction?), step(dir), toggle(id), state(), refresh(),
 -- resize(panelWidth, panelHeight), suspend(), snapshot(), restore(s),
@@ -281,6 +293,8 @@ function Pages.create(kit, parent, definitions, context)
   -- ExpandedControls / childrenExpanded / local state cannot open it
   -- (kit.attachDisclosure already refuses the click; this keeps the
   -- rendered state shut too). lockedChildren=true opens normally.
+  -- This is the ONLY state that gates a disclosure: the owner's
+  -- value and enabled=false never do (hierarchy is organization).
   local function disclosureLocked(owner)
     local locked = owner.definition.locked == true or owner.handle and owner.handle.locked == true
     local lockedChildren = owner.definition.lockedChildren == true or owner.handle and owner.handle.lockedChildren == true
@@ -556,8 +570,11 @@ function Pages.create(kit, parent, definitions, context)
                   pending[#pending + 1] = entry
                 end
                 if ok and (handle.enabled == false or handle.locked) then
-                  -- Children exist now: apply the disabled treatment
-                  -- to the whole card, not just its shell.
+                  -- Re-apply the disabled treatment to the whole
+                  -- card (joined parts included), not just its shell.
+                  -- Disclosure children are sibling rows attached
+                  -- below, never descendants of the card, so a
+                  -- disabled/locked parent cannot dim or trap them.
                   handle.setEnabled(handle.enabled)
                 end
                 if ok then
@@ -577,7 +594,16 @@ function Pages.create(kit, parent, definitions, context)
     end
     for _, entry in ipairs(pending) do
       local owner = keyed[entry.parentKey]
-      assert(owner, "Visible child requires a visible parent: " .. entry.parentKey)
+      if not owner then
+        -- The parent declaration exists (Pages.validate checked it)
+        -- but was filtered out at mount (mobileOnly/desktopOnly/
+        -- requiresCapability, or its section/block was). Hierarchy
+        -- is organization only, so the child does not vanish or
+        -- crash the page with its parent: it stays standalone in
+        -- its section, fully editable.
+        entry.standalone = true
+        continue
+      end
       if not owner.children then
         owner.disclosureId = definition.id .. "/" .. identity(owner.definition)
         owner.disclosureIcon = kit.attachDisclosure(owner.handle, function()
@@ -924,7 +950,7 @@ function Pages.create(kit, parent, definitions, context)
       for _, page in pairs(registry) do
         local occupied = {}
         for _, entry in ipairs(page.rows) do
-          if entry.shown and not entry.parentKey then
+          if entry.shown and (not entry.parentKey or entry.standalone) then
             local column = entry.Root.Parent and entry.Root.Parent.Parent
             occupied[column] = true
           end

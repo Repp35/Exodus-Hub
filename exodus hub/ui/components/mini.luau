@@ -142,10 +142,6 @@ function Mini.install(context)
       scope.add(source.observe(refreshScale))
     end
     refreshScale()
-    local clickScale
-    if actionButton then
-      clickScale = button == root and groupScale or context.inst("UIScale", { Scale = 1 }, button)
-    end
     local current, shown, invisible, revision = nil, false, false, 0
     -- Kept for handle compatibility; minis have no transparency control.
     function handle.setTransparency() end
@@ -228,20 +224,15 @@ function Mini.install(context)
       end
     end
     function handle.pulse()
-      local pressed = definition.panel and UDim2.new(1, -14, 0.78, -12) or UDim2.fromOffset(width - 6, height - 6)
-      local restored = definition.panel and UDim2.new(1, -12, 0.78, -8) or UDim2.fromOffset(width, height)
-      motion.play(button, "press", { Size = pressed }, function()
-        motion.play(button, "feedback", { Size = restored })
+      button:SetAttribute("ExodusBorderHover", 2)
+      task.delay(0.14, function()
+        if button.Parent then
+          button:SetAttribute("ExodusBorderHover", 0)
+        end
       end)
     end
     function handle.click()
-      if not clickScale then
-        return
-      end
-      local factor = clickScale == groupScale and groupFactor or 1
-      motion.play(clickScale, "press", { Scale = 0.96 * factor }, function()
-        motion.play(clickScale, "feedback", { Scale = factor })
-      end)
+      handle.pulse()
     end
     function handle.setValue(value)
       value = value == true
@@ -393,14 +384,9 @@ function Mini.install(context)
     local function available()
       return handle.enabled and not kit.isBlocked(handle) and shown
     end
-    -- Hover lift: fill brightens through the theme interaction
-    -- logic and settles back to the state color on leave.
+    -- Hover/press changes only the generic outline.
     kit.feedback(scope, button, function(active, pressed)
-      if active then
-        motion.play(button, "hover", { BackgroundColor3 = kit.interactionColor(current and tint or offColor, pressed) })
-      else
-        paint(false)
-      end
+      button:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end, function()
       return available()
     end)

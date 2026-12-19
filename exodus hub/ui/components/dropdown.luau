@@ -348,7 +348,7 @@ function Dropdown.install(context)
             BackgroundTransparency = selectedNow and T.Transparency.DropdownSelected or 1,
             BackgroundColor3 = T.DropdownSelected,
             TextColor3 = T.DropdownOptionText,
-            TextTransparency = (active or selectedNow) and 0 or T.Transparency.SecondaryText,
+            TextTransparency = selectedNow and 0 or T.Transparency.SecondaryText,
           })
         end, function()
           return not selecting and not closing

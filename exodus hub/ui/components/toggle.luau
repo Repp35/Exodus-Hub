@@ -41,7 +41,7 @@ function Toggle.install(context)
       track.Position = UDim2.new(1, checkbox and -46 or -62, 0, 8)
     end
     kit.corner(track, checkbox and T.Radius.Checkbox or T.Radius.Pill)
-    local trackOutline = kit.stroke(track, checkbox and (definition.color or T.CheckboxBorder) or nil)
+    local trackOutline = kit.stroke(track)
     local thumb
     if checkbox then
       thumb = inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 9 }, track)

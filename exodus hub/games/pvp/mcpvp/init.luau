@@ -331,17 +331,18 @@ local definition = {
             },
             {
               kind = "toggle",
-              title = "Ajuste de lança",
-              key = "MCSpearAdjust",
-              description = "Ajusta o impulso para o alvo na mira, compensando o movimento dos dois, inclusive no auge do vento.",
-            },
-            {
-              kind = "toggle",
               title = "Lança automática",
               key = "MCSpearAuto",
               description = "Prevê o tempo de impulso e a primeira passagem sobre o oponente mais próximo. Usa a lança apenas se a queda e o alcance da Mace permitirem o acerto antes de pousar.",
             },
-            { kind = "toggle", title = "Voltar para mace após impulso", key = "MCSpearReturnMace" },
+            {
+              kind = "toggle",
+              title = "Ajuste de lança",
+              key = "MCSpearAdjust",
+              sectionChild = true,
+              description = "Ajusta o impulso para o alvo na mira, compensando o movimento dos dois, inclusive no auge do vento.",
+            },
+            { kind = "toggle", title = "Voltar para mace após impulso", key = "MCSpearReturnMace", sectionChild = true },
             {
               kind = "dropdown",
               title = "Mace após impulso",
@@ -382,8 +383,30 @@ for _, ball in ipairs(miniBalls) do
 end
 for _, page in ipairs(definition.pages) do
   for _, section in ipairs(page.sections) do
-    local components = {}
+    local components, pendingMinis = {}, {}
+    -- A Mini UI is a sectionChild companion: it goes after the feature's
+    -- own children, so hold its controls back while contiguous child
+    -- controls (parentKey/under/parentAction) of the feature follow.
+    local function flushPendingMinis(control)
+      local parent = control and (control.parentKey or control.under or control.parentAction and "action:" .. control.parentAction)
+      local index = 1
+      while index <= #pendingMinis do
+        local group = pendingMinis[index]
+        if parent and group.keys[parent] then
+          if control.key then
+            group.keys[control.key] = true
+          end
+          index += 1
+        else
+          for _, generated in ipairs(group.controls) do
+            components[#components + 1] = generated
+          end
+          table.remove(pendingMinis, index)
+        end
+      end
+    end
     for _, control in ipairs(section.components) do
+      flushPendingMinis(control)
       components[#components + 1] = control
       if
         control.key ~= "MCBreakBlockBallVisible"
@@ -402,8 +425,9 @@ for _, page in ipairs(definition.pages) do
         local visibilityControl = control.key == ball.visibleKey
         if visibilityControl or control.key and control.key == ball.key or control.action and control.action == ball.action then
           ball.description = ball.description or control.description or ("Controla a função " .. ball.title .. ".")
+          local generated = {}
           if not visibilityControl then
-            components[#components + 1] = {
+            generated[#generated + 1] = {
               kind = "toggle",
               title = "Mini UI " .. ball.title,
               key = ball.visibleKey,
@@ -412,7 +436,7 @@ for _, page in ipairs(definition.pages) do
               description = ball.description,
             }
           end
-          components[#components + 1] = {
+          generated[#generated + 1] = {
             kind = "slider",
             title = "Tamanho",
             description = "Ajusta o tamanho desta Mini UI.",
@@ -424,7 +448,7 @@ for _, page in ipairs(definition.pages) do
             increment = 0.05,
             valueName = "x",
           }
-          components[#components + 1] = {
+          generated[#generated + 1] = {
             kind = "toggle",
             title = "Formato quadrado",
             description = "Alterna esta Mini UI entre redonda e quadrada.",
@@ -432,7 +456,7 @@ for _, page in ipairs(definition.pages) do
             parentKey = ball.visibleKey,
             mobileOnly = true,
           }
-          components[#components + 1] = {
+          generated[#generated + 1] = {
             kind = "toggle",
             title = "Travar posição",
             description = "Fixa a posição sem desativar o botão.",
@@ -440,9 +464,18 @@ for _, page in ipairs(definition.pages) do
             parentKey = ball.visibleKey,
             mobileOnly = true,
           }
+          local keys = {}
+          if control.key then
+            keys[control.key] = true
+          end
+          if control.action then
+            keys["action:" .. control.action] = true
+          end
+          pendingMinis[#pendingMinis + 1] = { controls = generated, keys = keys }
         end
       end
     end
+    flushPendingMinis(nil)
     section.components = components
   end
 end

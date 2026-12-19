@@ -32,7 +32,7 @@ Spec.DRAG_THRESHOLD_SQ = 100
 Spec.TITLE_SPACING = 7
 Spec.TITLE_TEXT_SIZE = 16
 Spec.SECTION_TEXT_SIZE = 11
-Spec.HUB_TEXT_SIZE = 13
+Spec.HUB_TEXT_SIZE = 14
 Spec.AUTHOR_TEXT_SIZE = 14
 Spec.FONT_FAMILY = "Gotham"
 -- FontFace is a bare global in Roblox; some offline engines only expose
@@ -104,16 +104,16 @@ Spec.TYPOGRAPHY = {
 -- until they vanish, both of which read as dry/no fade. InOut
 -- spreads the fade evenly from start to finish.
 Spec.MOTION = {
-  press = { duration = 0.08, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  hover = { duration = 0.15, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  feedback = { duration = 0.18, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  pop = { duration = 0.22, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  control = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  exit = { duration = 0.26, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  page = { duration = 0.42, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  pageExit = { duration = 0.36, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  panel = { duration = 0.46, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  panelExit = { duration = 0.36, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  press = { duration = 0.06, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  hover = { duration = 0.12, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  feedback = { duration = 0.14, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
+  pop = { duration = 0.18, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
+  control = { duration = 0.22, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
+  exit = { duration = 0.2, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  page = { duration = 0.32, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
+  pageExit = { duration = 0.26, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  panel = { duration = 0.36, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
+  panelExit = { duration = 0.28, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
 }
 -- Small cascade cap for the few places that still stagger.
 Spec.MOTION_STAGGER = 0.012

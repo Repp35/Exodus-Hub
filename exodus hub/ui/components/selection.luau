@@ -65,10 +65,8 @@ function Selection.install(context)
         ZIndex = 10,
       })
       buttons[index] = item
-      kit.feedback(handle.scope, item, function(active)
-        if choiceValue(choice) ~= value then
-          handle.motion.play(item, "hover", { TextTransparency = active and 0.1 or T.Transparency.SecondaryText })
-        end
+      kit.feedback(handle.scope, item, function(active, pressed)
+        track:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
       end, function()
         return handle.enabled and not kit.isBlocked(handle)
       end)

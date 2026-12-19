@@ -36,6 +36,7 @@ function Slider.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track, T.Radius.Pill)
+    kit.stroke(track)
     local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or T.SliderFill, Size = UDim2.new(), ZIndex = 9 }, track)
     kit.corner(fill, T.Radius.Pill)
     local knob = inst("Frame", {
@@ -74,12 +75,8 @@ function Slider.install(context)
     end
     handle.setGradient(definition.gradient, definition.gradientTransparency)
     local value, dragging = nil, false
-    local knobScale = inst("UIScale", { Scale = 1 }, knob)
     kit.feedback(handle.scope, hit, function(active, pressed)
-      handle.motion.play(knobScale, pressed and "press" or "feedback", {
-        Scale = pressed and 1.18 or active and 1.1 or 1,
-      })
-      handle.motion.play(track, "hover", { Size = UDim2.new(1, -28, 0, active and 8 or 6) })
+      track:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end, function()
       return handle.enabled and not handle.locked
     end)

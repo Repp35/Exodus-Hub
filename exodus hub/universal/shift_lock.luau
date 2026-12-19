@@ -372,14 +372,14 @@ ShiftLock.components = {
     description = "Adiciona um Shift Lock independente do jogo.",
     key = "UniversalShiftLockEnabled",
   },
-  { kind = "label", title = "Controles", parentKey = "UniversalShiftLockEnabled", desktopOnly = true },
   {
     kind = "toggle",
     title = "Ativado",
     key = "UniversalShiftLockActive",
-    parentKey = "UniversalShiftLockEnabled",
+    under = "UniversalShiftLockEnabled",
     desktopOnly = true,
   },
+  { kind = "label", title = "Controles", parentKey = "UniversalShiftLockEnabled", desktopOnly = true },
   {
     kind = "keybind",
     title = "Tecla do Shift Lock",

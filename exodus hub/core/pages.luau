@@ -762,7 +762,11 @@ end
 -- When the owner already has disclosure children, the native mini
 -- controls that nobody declared join as a "Mini UI" group that is the
 -- owner's LAST child. Owners without children keep the old behavior
--- (addMiniLocks below, no group).
+-- (addMiniLocks below, no group). Exception: an undeclared mini
+-- visibility toggle is a companion of the section, not a config detail
+-- of the owner, so for a top-level owner it is generated as a
+-- sectionChild right after the owner's subtree (same shape as a
+-- declared "Mini X UI" toggle) and the group hangs off it instead.
 local function addMiniGroups(pages, minis)
   for _, mini in ipairs(minis) do
     Pages.deriveMiniKeys(mini)
@@ -788,34 +792,58 @@ local function addMiniGroups(pages, minis)
           end
         end
         local controls = nativeMiniControls(mini, owner.component, declared)
-        if #controls > 0 then
-          local id, suffix = "mini-ui-" .. miniKeyBase(mini), 2
-          while ids[id] do
-            id = "mini-ui-" .. miniKeyBase(mini) .. "-" .. suffix
-            suffix += 1
+        local visibleControl
+        if hasSectionChildren and not owner.inlineParent and not owner.parent then
+          for index, control in ipairs(controls) do
+            if mini.visibleKey and control.key == mini.visibleKey then
+              visibleControl = table.remove(controls, index)
+              visibleControl.sectionChild = true
+              break
+            end
           end
-          local group = inheritRestrictions({
-            kind = "group",
-            id = id,
-            title = "Mini UI",
-            description = "Botão flutuante desta função.",
-            children = controls,
-          }, mini, owner.component)
-          if not hasSectionChildren and owner.component.children and #owner.component.children > 0 then
+        end
+        if visibleControl or #controls > 0 then
+          local group
+          if #controls > 0 then
+            local id, suffix = "mini-ui-" .. miniKeyBase(mini), 2
+            while ids[id] do
+              id = "mini-ui-" .. miniKeyBase(mini) .. "-" .. suffix
+              suffix += 1
+            end
+            group = inheritRestrictions({
+              kind = "group",
+              id = id,
+              title = "Mini UI",
+              description = "Botão flutuante desta função.",
+              children = controls,
+            }, mini, owner.component)
+          end
+          if group and not visibleControl and not hasSectionChildren and owner.component.children and #owner.component.children > 0 then
             owner.component.children[#owner.component.children + 1] = group
           else
-            local component = owner.component
-            if component.key then
-              group.parentKey = component.key
-            elseif component.kind == "group" and component.id then
-              group.parentId = component.id
-            elseif type(component.action) == "string" then
-              group.parentAction = component.action
-            elseif component.id then
-              group.parentId = component.id
+            if group then
+              local component = owner.component
+              if visibleControl then
+                group.parentKey = mini.visibleKey
+              elseif component.key then
+                group.parentKey = component.key
+              elseif component.kind == "group" and component.id then
+                group.parentId = component.id
+              elseif type(component.action) == "string" then
+                group.parentAction = component.action
+              elseif component.id then
+                group.parentId = component.id
+              end
             end
             local slot = lastDescendantSlot(entries, owner)
-            table.insert(slot.section.components, slot.topIndex + 1, group)
+            local insertAt = slot.topIndex + 1
+            if visibleControl then
+              table.insert(slot.section.components, insertAt, visibleControl)
+              insertAt += 1
+            end
+            if group then
+              table.insert(slot.section.components, insertAt, group)
+            end
           end
         end
       end
@@ -928,12 +956,20 @@ end
 -- The hub organization tree: hub -> pages -> blocks -> sections ->
 -- components, derived from the declarations on every compose. It exists
 -- whether or not anything draws it: indent, cascade order and the
--- optional tree guides all read this one structure. Two kinds of child:
--- disclosure (parentKey/parentId/parentAction or inline children: opens
--- and hides with the parent), independent (`under = "<key>"`: always
--- visible and editable, only structurally below its parent) and
--- section child (`sectionChild = true`: visual child of the section,
--- always active, for options subordinate to 2+ options above). Each
+-- optional tree guides all read this one structure.
+-- OWNER RULE: hierarchy is visual/structural organization ONLY, never
+-- a functional dependency. Turning a parent off (its value, or
+-- enabled=false) does not turn off, lock, dim or hide its children;
+-- every child stays editable and its value counts. Collapsing via
+-- the ^ is screen organization; a declaration's own enabled/locked
+-- apply to itself (locked without lockedChildren only keeps the
+-- disclosure shut). Three kinds of child: disclosure
+-- (parentKey/parentId/parentAction or inline children: grouped under
+-- the parent's ^, shown/hidden only by that collapse), independent
+-- (`under = "<key>"`: always visible and editable, only structurally
+-- below its parent) and section child (`sectionChild = true`: visual
+-- child of the section, always active, for options subordinate to 2+
+-- options above). Each
 -- definition is annotated with `hierarchy` (level, indent, relation,
 -- parent identity, order, sibling position, guide state) so the UI
 -- never recomputes parentage. `under` and parent* are mutually

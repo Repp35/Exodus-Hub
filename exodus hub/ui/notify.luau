@@ -150,8 +150,8 @@ local function corner(root, radius)
   return inst("UICorner", { CornerRadius = UDim.new(0, radius) }, root)
 end
 
--- Original toast severity palette (ui-audit/appearance): the bubble
--- background IS the severity color at 0.12 transparency.
+-- Severity accent palette: the card surface is always the Exodus
+-- base color (Theme Panel); severity only tints the outline/accent.
 local function toastPalette(kind)
   if kind == "critical" then
     return T.ToastError
@@ -349,12 +349,13 @@ function Notify.create(options)
     return true
   end
 
-  -- Flat outline: inset frame with a plain stroke in the theme
-  -- border color. No gradient, no darkened glass edge. The stroke
+  -- Generic outline: same borderGradient algorithm as every other
+  -- surface, derived from the severity accent over the Exodus base.
+  -- The stroke
   -- is marked so ui/motion syncs it with the card group fade (a
   -- nested UIStroke does not follow GroupTransparency on its own:
   -- unsynced it stayed at full strength, then vanished at the end).
-  local function outline(root, radius)
+  local function outline(root, radius, accent)
     local frame = inst("Frame", {
       Name = "Outline",
       Size = UDim2.new(1, -Theme.OUTLINE.NotificationInset * 2, 1, -Theme.OUTLINE.NotificationInset * 2),
@@ -365,13 +366,14 @@ function Notify.create(options)
     }, root)
     corner(frame, math.max(0, radius - Theme.OUTLINE.NotificationInset))
     local line = inst("UIStroke", {
-      Color = T.NotificationBorder,
-      Thickness = Theme.OUTLINE.NotificationThickness,
+      Color = Color3.new(1, 1, 1),
+      Thickness = Theme.OUTLINE.ThicknessEmphasis,
       Transparency = root.GroupTransparency,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, frame)
+    local gradient = inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation, Color = Theme.borderGradient(accent or root.BackgroundColor3) }, line)
     line:SetAttribute("ExodusGroupOutline", true)
-    return line
+    return line, gradient
   end
 
   local function buildCard(channel, title, bodyText, plain, rich, opts)
@@ -381,7 +383,7 @@ function Notify.create(options)
     end
     local owner = scope.child()
     local tint = cornerTint(opts)
-    local background = channel == "toast" and toastPalette(opts.kind) or T.Notification
+    local background = T.Panel
     local radius = channel == "toast" and Theme.RADIUS.Toast or Theme.RADIUS.Notification
     local root = inst("CanvasGroup", {
       Name = "Notice",
@@ -409,9 +411,10 @@ function Notify.create(options)
       width = 0,
       height = 0,
       kind = opts.kind,
-      outline = outline(root, radius),
+      outline = nil,
       scale = cardScale,
     }
+    card.outline, card.outlineGradient = outline(root, radius, channel == "toast" and toastPalette(opts.kind) or tint)
     if channel == "corner" then
       inst("TextLabel", {
         Name = "Title",
@@ -470,14 +473,6 @@ function Notify.create(options)
         TextSize = 20,
         ZIndex = 113,
       }, root)
-      if card.close.MouseEnter then
-        owner.connect(card.close.MouseEnter, function()
-          motion.play(card.close, "hover", { TextTransparency = 0 })
-        end)
-        owner.connect(card.close.MouseLeave, function()
-          motion.play(card.close, "hover", { TextTransparency = Theme.TRANSPARENCY.SecondaryText })
-        end)
-      end
       owner.connect(card.close.Activated, function()
         if cards[card.id] == card then
           dismiss(card.id)
@@ -525,8 +520,10 @@ function Notify.create(options)
     card.kind = opts.kind or card.kind
     card.bodyLabel.Text = text
     card.bodyLabel.RichText = rich
-    local background = toastPalette(card.kind)
-    card.Root.BackgroundColor3 = background
+    card.Root.BackgroundColor3 = T.Panel
+    if card.outlineGradient then
+      card.outlineGradient.Color = Theme.borderGradient(toastPalette(card.kind))
+    end
     card.Root.BackgroundTransparency = Theme.TRANSPARENCY.Toast
     card.Root.Visible = true
     card.duration = durationOf(opts.duration, 2.5)
@@ -627,8 +624,10 @@ function Notify.create(options)
         if nextKind then
           card.kind = nextKind
           if card.channel == "toast" then
-            local background = toastPalette(nextKind)
-            card.Root.BackgroundColor3 = background
+            card.Root.BackgroundColor3 = T.Panel
+            if card.outlineGradient then
+              card.outlineGradient.Color = Theme.borderGradient(toastPalette(nextKind))
+            end
           elseif card.line then
             local tint = cornerTint({ kind = nextKind })
             card.line.BackgroundColor3 = tint

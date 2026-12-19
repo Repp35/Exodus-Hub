@@ -185,6 +185,7 @@ local definition = {
               kind = "slider",
               title = "Área de mira da faca",
               key = "KnifeCone",
+              sectionChild = true,
               min = 5,
               max = 85,
               increment = 1,

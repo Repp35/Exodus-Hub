@@ -110,17 +110,6 @@ local definition = {
           title = "Spam",
           column = 2,
           components = {
-            {
-              kind = "rate_selector",
-              title = "Spam Rate",
-              key = "BlitzSpamRateMode",
-              options = {
-                { value = "CPS", label = "CPS", valueKey = "BlitzCPS" },
-                { value = "CPF", label = "CPF", valueKey = "BlitzCPF" },
-                { value = "MS", label = "MS", valueKey = "BlitzMS" },
-                { value = "Auto", label = "Auto", readOnly = true },
-              },
-            },
             { kind = "toggle", title = "Auto Spam", key = "BlitzAutoSpam", shortcutKey = "BlitzAutoSpamKeybind" },
             { kind = "toggle", title = "Mini Clash UI", key = "BlitzClashMiniVisible", mobileOnly = true, sectionChild = true },
             {
@@ -183,6 +172,18 @@ local definition = {
               key = "BlitzManualUIOnDuel",
               mobileOnly = true,
               parentAction = "manualSpam",
+            },
+            {
+              kind = "rate_selector",
+              title = "Spam Rate",
+              key = "BlitzSpamRateMode",
+              sectionChild = true,
+              options = {
+                { value = "CPS", label = "CPS", valueKey = "BlitzCPS" },
+                { value = "CPF", label = "CPF", valueKey = "BlitzCPF" },
+                { value = "MS", label = "MS", valueKey = "BlitzMS" },
+                { value = "Auto", label = "Auto", readOnly = true },
+              },
             },
           },
         },
