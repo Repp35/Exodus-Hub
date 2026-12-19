@@ -36,7 +36,8 @@
 -- Visual behavior: fixed 540x380 panel (saved PanelWidth/
 -- PanelHeight/MenuTransparency are ignored; no resize), panel
 -- background transparency 0.03 with backdrop blur behind every
--- transparent surface. No animations anywhere: panel open/close,
+-- transparent surface. Panel particles are ambient decoration,
+-- not UI animation. No animations anywhere: panel open/close,
 -- present() and close/reload all land instantly on their final
 -- state; the floating button shrinks while the panel is open
 -- (text/icon opaque). Close/reload run their action immediately.
@@ -55,6 +56,7 @@ local T = Theme.current
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local TextService = game:GetService("TextService")
+local RunService = game:GetService("RunService")
 
 local Window = {}
 
@@ -412,6 +414,84 @@ function Window.create(declarations, api)
     kit.corner(refs.configPanel, Theme.RADIUS.Panel)
     kit.blur(refs.configPanel)
     kit.stroke(refs.configPanel) -- CanvasGroup surface: generic outer outline
+
+    -- Panel particles: ambient dots rising and fading inside the
+    -- panel. Not UI animation -- every state change stays instant;
+    -- the dots themselves drift on their own clock while the panel
+    -- is visible, pause while it is hidden, and never take input.
+    refs.particleLayer = inst("Frame", {
+      Name = "ParticleLayer",
+      Size = UDim2.new(1, 0, 1, 0),
+      BackgroundTransparency = 1,
+      Active = false,
+      ZIndex = 4,
+      ClipsDescendants = true,
+    }, refs.configPanel)
+    local particles = {}
+    local function spawnParticle()
+      if not refs.particleLayer.Parent then
+        return
+      end
+      local P = Theme.EFFECTS.Particles
+      local isFar = math.random() < P.FarChance
+      local size = isFar and math.random(P.FarSizeMin, P.FarSizeMax) or math.random(P.NearSizeMin, P.NearSizeMax)
+      local startX = math.random()
+      local transparency = isFar and Theme.TRANSPARENCY.ParticleFar or Theme.TRANSPARENCY.ParticleNear
+      local dot = inst("Frame", {
+        Size = UDim2.new(0, size, 0, size),
+        Position = UDim2.new(startX, 0, 1, 0),
+        BackgroundColor3 = Theme.PARTICLE_COLORS[math.random(1, #Theme.PARTICLE_COLORS)],
+        BackgroundTransparency = transparency,
+        Active = false,
+        ZIndex = 4,
+      }, refs.particleLayer)
+      kit.corner(dot, Theme.RADIUS.Pill)
+      particles[dot] = {
+        elapsed = 0,
+        duration = isFar and math.random(P.FarDurationMin, P.FarDurationMax) or math.random(P.NearDurationMin, P.NearDurationMax),
+        startX = startX,
+        endX = math.clamp(startX + (math.random() - 0.5) * P.Drift, 0, 1),
+        transparency = transparency,
+      }
+    end
+    local particleScope
+    local function refreshParticles()
+      local visible = refs.configPanel.Visible and refs.screenGui.Enabled and not closing
+      if visible == (particleScope ~= nil) then
+        return
+      end
+      if particleScope then
+        particleScope.destroy()
+        particleScope = nil
+        return
+      end
+      local owner = buildScope.child()
+      particleScope = owner
+      local function emit()
+        spawnParticle()
+        owner.delay(math.random() * 0.6 + 0.15, emit)
+      end
+      owner.delay(math.random() * 0.6 + 0.15, emit)
+      owner.connect(RunService.Heartbeat, function(dt)
+        for dot, particle in pairs(particles) do
+          particle.elapsed += dt
+          local t = particle.elapsed / particle.duration
+          if t >= 1 or not dot.Parent then
+            particles[dot] = nil
+            dot:Destroy()
+          else
+            dot.Position = UDim2.new(particle.startX + (particle.endX - particle.startX) * t, 0, 1 - 1.1 * t, 0)
+            dot.BackgroundTransparency = particle.transparency + (1 - particle.transparency) * t
+          end
+        end
+      end)
+    end
+    buildScope.connect(refs.configPanel:GetPropertyChangedSignal("Visible"), refreshParticles)
+    buildScope.connect(refs.screenGui:GetPropertyChangedSignal("Enabled"), refreshParticles)
+    refreshParticles()
+    buildScope.add(function()
+      table.clear(particles)
+    end)
 
     refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Spec.TITLE_H), BackgroundColor3 = T.TitleBar, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, Theme.RADIUS.TitleBar)

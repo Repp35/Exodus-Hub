@@ -141,6 +141,12 @@ local Exodus = {
     Toggle = rgb(188, 104, 206),
     Hold = rgb(242, 91, 166),
   },
+  ParticleColors = {
+    rgb(109, 99, 146),
+    rgb(133, 105, 156),
+    rgb(156, 105, 138),
+    rgb(106, 139, 171),
+  },
 
   -- Every resting transparency, surface and text. Shown/hidden
   -- endpoints (0/1) and invisible containers stay in code; they
@@ -163,6 +169,8 @@ local Exodus = {
     -- near-opaque 0.03.
     Toast = 0.2,
     Notification = 0.2,
+    ParticleNear = 0.2,
+    ParticleFar = 0.5,
     DisabledIcon = 0.7,
     Disabled = 0.45,
     Shadow = 0.55,
@@ -221,6 +229,23 @@ local Exodus = {
     GradientHueShift = 0.025,
   },
 
+  -- Panel particles: ambient dots rising inside the panel.
+  -- They are not UI animation; state changes stay instant.
+  Effects = {
+    Particles = {
+      FarChance = 0.6,
+      NearSizeMin = 4,
+      NearSizeMax = 6,
+      FarSizeMin = 2,
+      FarSizeMax = 3,
+      NearDurationMin = 3,
+      NearDurationMax = 5,
+      FarDurationMin = 5,
+      FarDurationMax = 9,
+      Drift = 0.15,
+    },
+  },
+
   Radius = {
     Panel = 14,
     Card = 10,
@@ -256,6 +281,8 @@ Theme.TRANSPARENCY = {}
 Theme.BLUR = {}
 Theme.OUTLINE = {}
 Theme.RADIUS = {}
+Theme.EFFECTS = {}
+Theme.PARTICLE_COLORS = {}
 Theme.SELECTOR_COLORS = {}
 
 local function isPlainTable(value)
@@ -308,10 +335,13 @@ function Theme.setTheme(theme)
   refill(Theme.BLUR, resolved.Blur)
   refill(Theme.OUTLINE, resolved.Outline)
   refill(Theme.RADIUS, resolved.Radius)
+  refill(Theme.EFFECTS, resolved.Effects)
+  refill(Theme.PARTICLE_COLORS, resolved.ParticleColors)
   refill(Theme.SELECTOR_COLORS, resolved.SelectorColors)
   resolved.Transparency, resolved.Blur, resolved.Outline = Theme.TRANSPARENCY, Theme.BLUR, Theme.OUTLINE
   resolved.Radius = Theme.RADIUS
-  resolved.SelectorColors = Theme.SELECTOR_COLORS
+  resolved.Effects = Theme.EFFECTS
+  resolved.ParticleColors, resolved.SelectorColors = Theme.PARTICLE_COLORS, Theme.SELECTOR_COLORS
   refill(Theme.current, resolved)
   Theme.currentName = name
   local T = Theme.current
