@@ -7,7 +7,7 @@
 -- The list opens INLINE under the trigger, expanding the card and
 -- pushing the content below it (owner: never an overlay portal);
 -- the chevron flips to ^ while open. Search filtering reflows rows
--- and the card height follows. Solid surfaces, one outline system.
+-- and the card height follows. Solid surfaces.
 
 local Dropdown = {}
 local UIS = game:GetService("UserInputService")
@@ -104,7 +104,6 @@ function Dropdown.install(context)
       end
     end
     kit.feedback(handle.scope, trigger, function(active, pressed)
-      kit.hover(trigger, active and (pressed and 2 or 1) or 0)
       handle.motion.play(trigger, "feedback", { BackgroundColor3 = active and C.cardHover or C.inputBg })
     end, function()
       return handle.enabled and not handle.locked and not kit.isLocked(handle)
@@ -172,7 +171,6 @@ function Dropdown.install(context)
       }, handle.Root)
       popup.root = menu
       kit.corner(menu)
-      kit.stroke(menu)
       local search
       if searchH > 0 then
         search = inst("TextBox", {
@@ -190,7 +188,6 @@ function Dropdown.install(context)
           ZIndex = 14,
         }, menu)
         kit.corner(search)
-        kit.stroke(search)
         kit.focusable(openScope, search, handle.motion)
       end
       local list = inst("ScrollingFrame", {
@@ -251,7 +248,6 @@ function Dropdown.install(context)
         })
         inst("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, item)
         -- Connected list: divider between rows instead of boxed rows;
-        -- the container carries the standardized outline.
         if index < #choices then
           inst("Frame", {
             Name = "Divider",
@@ -276,7 +272,6 @@ function Dropdown.install(context)
           })
         end
         local refresh = kit.feedback(openScope, item, function(active, pressed)
-          kit.hover(item, active and (pressed and 2 or 1) or 0)
           paint(active)
         end, function()
           return not selecting and not closing

@@ -44,7 +44,6 @@ function Toggle.install(context)
       track.Position = UDim2.new(1, checkbox and -46 or -62, 0, 8)
     end
     kit.corner(track, checkbox and 8 or Theme.RADIUS.pill)
-    kit.stroke(track)
     local thumb
     if checkbox then
       thumb = inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 9 }, track)
@@ -53,7 +52,6 @@ function Toggle.install(context)
     else
       thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.thumb, BackgroundTransparency = Theme.GLASS.thumb, ZIndex = 9 }, track)
       kit.corner(thumb, Theme.RADIUS.pill)
-      kit.stroke(thumb)
     end
     local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
     local value

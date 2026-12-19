@@ -44,7 +44,7 @@ local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")
   text = text:gsub(">", "&gt;")
-  text = text:gsub("\"", "&quot;")
+  text = text:gsub('"', "&quot;")
   return text
 end
 
@@ -63,17 +63,17 @@ local function render(message)
       local attrs = {}
       if typeof(part.color) == "Color3" then
         local color = part.color
-        attrs[#attrs + 1] = string.format("color=\"rgb(%d,%d,%d)\"", math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
+        attrs[#attrs + 1] = string.format('color="rgb(%d,%d,%d)"', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
       end
       local size = tonumber(part.size)
       if size and size == size then
         size = math.clamp(math.round(size), 8, 24)
         largest = math.max(largest or 0, size)
-        attrs[#attrs + 1] = string.format("size=\"%d\"", size)
+        attrs[#attrs + 1] = string.format('size="%d"', size)
       end
       local transparency = tonumber(part.transparency)
       if transparency and transparency == transparency then
-        attrs[#attrs + 1] = string.format("transparency=\"%.2f\"", math.clamp(transparency, 0, 1))
+        attrs[#attrs + 1] = string.format('transparency="%.2f"', math.clamp(transparency, 0, 1))
       end
       if #attrs > 0 then
         text = "<font " .. table.concat(attrs, " ") .. ">" .. text .. "</font>"
@@ -138,24 +138,6 @@ end
 
 local function corner(root, radius)
   return inst("UICorner", { CornerRadius = UDim.new(0, radius) }, root)
-end
-
--- Same outline construction as kit.stroke (CanvasGroup -> Outline frame),
--- static gradient, no idle tween. motion.group syncs it via descendants.
-local function stroke(root)
-  local outline = inst("Frame", {
-    Name = "Outline",
-    BackgroundTransparency = 1,
-    Active = false,
-    Position = UDim2.fromOffset(1, 1),
-    Size = UDim2.new(1, -2, 1, -2),
-    ZIndex = Theme.LAYERS.outline,
-  }, root)
-  corner(outline, 11)
-  local line = inst("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = Theme.STROKE.thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, outline)
-  local gradient = inst("UIGradient", { Rotation = 20 }, line)
-  gradient.Color = Theme.borderGradient(root.BackgroundColor3, 0, root.BackgroundTransparency)
-  return line, gradient
 end
 
 -- Notifications are transparent glass, as they always were: the
@@ -346,7 +328,12 @@ function Notify.create(options)
     }, parent)
     owner.add(root)
     corner(root, 12)
-    local _, gradient = stroke(root)
+    inst("UIStroke", {
+      Color = Theme.outline(background),
+      Thickness = 1,
+      Transparency = 0.25,
+      ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, root)
     local card = { Root = root, scope = owner, channel = channel, plain = plain, manual = false, exiting = false, width = 0, height = 0 }
     if channel == "corner" then
       inst("TextLabel", {
@@ -438,7 +425,6 @@ function Notify.create(options)
         TextYAlignment = Enum.TextYAlignment.Center,
         ZIndex = 112,
       }, body)
-      gradient.Color = Theme.borderGradient(background)
       if opts.kind and opts.kind ~= "info" then
         card.line = inst("Frame", {
           Name = "AccentLine",

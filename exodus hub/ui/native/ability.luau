@@ -218,7 +218,6 @@ function Ability.createStateIndicator(scope, button)
   label.AnchorPoint = Vector2.new(0.5, 0.5)
   Theme.applyFont(label, "strong")
   label.TextScaled = true
-  label.TextStrokeTransparency = 0.2
   label.Active = false
   label.ZIndex = button.ZIndex + 5
   label.Parent = button
@@ -264,7 +263,6 @@ function Ability.editButton(scope, button)
     Theme.applyFont(caption, "strong")
     caption.TextScaled = true
     caption.TextWrapped = true
-    caption.TextStrokeTransparency = 0.45
     caption.Active = false
     caption.ZIndex = button.ZIndex + 2
     caption.Parent = button

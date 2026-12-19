@@ -33,10 +33,6 @@ function Display.install(context)
     local joined = type(definition.with) == "table" and #definition.with > 0
     local handle = control(parent, definition, joined and 44 or 24)
     handle.Root.BackgroundTransparency = 1
-    local outline = handle.Root:FindFirstChildOfClass("UIStroke")
-    if outline then
-      outline:Destroy()
-    end
     local label = kit.typography(handle.Root, Locale.translate(definition.title or definition.text), "body", {
       Size = UDim2.new(1, joined and -(kit.withWidth(definition) + 8) or 0, 1, 0),
     })
@@ -173,7 +169,6 @@ function Display.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(fill)
-    kit.stroke(fill)
     local value
     function handle.setValue(nextValue)
       nextValue = math.clamp(finite(nextValue) or 0, 0, 1)
@@ -244,7 +239,7 @@ function Display.install(context)
     local handle = components.paragraph(parent, definition)
     local tone = ({ info = C.border, success = C.green, warning = C.warning, error = C.red })[definition.severity or "info"] or C.border
     local stripe = inst("Frame", { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(4, 10), BackgroundColor3 = tone, ZIndex = 8 }, handle.Root)
-    kit.corner(stripe, 2)
+    kit.corner(stripe, 2, true)
     handle.Root:FindFirstChild("Title").TextColor3 = tone
     return handle
   end

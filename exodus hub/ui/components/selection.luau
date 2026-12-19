@@ -32,10 +32,8 @@ function Selection.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track)
-    kit.stroke(track)
     local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.toggleOn, ZIndex = 9 }, track)
     kit.corner(thumb)
-    kit.stroke(thumb)
     local buttons, value = {}, nil
     function handle.setValue(nextValue)
       if value == nextValue then
@@ -122,7 +120,6 @@ function Selection.install(context)
       ZIndex = 11,
     }, handle.Root)
     kit.corner(input)
-    kit.stroke(input)
     kit.focusable(handle.scope, input, handle.motion)
     local function selected()
       local mode = read(modeKey, definition.value or definition.default or choices[1].value)

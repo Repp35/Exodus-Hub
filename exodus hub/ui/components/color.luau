@@ -46,7 +46,6 @@ function Color.install(context)
         ZIndex = 6,
       }, parent)
       kit.corner(square)
-      kit.stroke(square)
       local camera = workspace.CurrentCamera
       local function fitSquare()
         local height = camera and camera.ViewportSize.Y or 720
@@ -58,10 +57,10 @@ function Color.install(context)
       end
       fitSquare()
       local white = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 7 }, square)
-      kit.corner(white)
+      kit.corner(white, nil, true)
       inst("UIGradient", { Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) }) }, white)
       local black = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), ZIndex = 8 }, square)
-      kit.corner(black)
+      kit.corner(black, nil, true)
       inst("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }) }, black)
       local cursor = inst("Frame", {
         Name = "Cursor",
@@ -71,7 +70,6 @@ function Color.install(context)
         ZIndex = 9,
       }, square)
       kit.corner(cursor, 6)
-      kit.stroke(cursor)
       local spectrum = {}
       for index = 0, 6 do
         spectrum[#spectrum + 1] = ColorSequenceKeypoint.new(index / 6, Color3.fromHSV(index / 6, 1, 1))
@@ -136,7 +134,6 @@ function Color.install(context)
         ZIndex = 7,
       }, row)
       kit.corner(hex)
-      kit.stroke(hex)
       kit.focusable(owner, hex, kit.motion)
       local previous = inst("Frame", {
         Name = "Previous",
@@ -154,9 +151,7 @@ function Color.install(context)
         ZIndex = 7,
       }, row)
       kit.corner(previous)
-      kit.stroke(previous)
       kit.corner(preview)
-      kit.stroke(preview)
       -- Dragging the square refreshes dry (direct manipulation); a hex
       -- commit passes animated=true and everything glides to the new color.
       refresh = function(animated)

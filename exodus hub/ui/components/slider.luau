@@ -36,7 +36,6 @@ function Slider.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track, Theme.RADIUS.pill)
-    kit.stroke(track)
     -- Neutral fill: mid lavender-gray glass like the on toggle --
     -- themed tint, never a feature/mode hue (owner); only an
     -- explicit definition.color paints it.
@@ -48,7 +47,6 @@ function Slider.install(context)
       ZIndex = 9,
     }, track)
     kit.corner(fill, Theme.RADIUS.pill)
-    kit.stroke(fill)
     local knob = inst("Frame", {
       Name = "Thumb",
       AnchorPoint = Vector2.new(0.5, 0.5),
@@ -57,7 +55,6 @@ function Slider.install(context)
       ZIndex = 10,
     }, track)
     kit.corner(knob, Theme.RADIUS.pill)
-    kit.stroke(knob)
     local hit = button(handle.Root, "", {
       Name = "SliderHitbox",
       Size = UDim2.new(1, 0, 0, 36),

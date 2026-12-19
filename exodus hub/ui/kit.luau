@@ -281,8 +281,6 @@ function Kit.markers.label(name, parent)
   label.BorderSizePixel = 0
   Theme.applyFont(label, "strong")
   label.TextColor3 = C.text
-  label.TextStrokeColor3 = C.bg
-  label.TextStrokeTransparency = 0
   label.TextTruncate = Enum.TextTruncate.None
   label.TextWrapped = false
   label.TextXAlignment = Enum.TextXAlignment.Center
@@ -327,7 +325,7 @@ function Kit.markers.destroy(marker)
   if gui and gui.Parent then
     for _, label in ipairs(gui:GetDescendants()) do
       if label:IsA("TextLabel") then
-        motion.play(label, 0.16, { TextTransparency = 1, TextStrokeTransparency = 1 })
+        motion.play(label, 0.16, { TextTransparency = 1 })
       end
     end
   end
@@ -465,7 +463,6 @@ function Kit.create(options)
   local shortcuts, actionHandles, states = {}, {}, {}
   local changedListeners = {}
   local constructing
-  local hoverUpdaters = setmetatable({}, { __mode = "k" })
   local kit = {
     Theme = Theme,
     Components = components,
@@ -667,76 +664,31 @@ function Kit.create(options)
   local inst = kit.instance
   kit.inst = inst
 
-  -- Hover/focus strength (0/1/2) for automatic strokes; Lua-side state.
-  function kit.hover(root, strength)
-    local updaters = hoverUpdaters[root]
-    if updaters then
-      for update in pairs(updaters) do
-        update(strength)
-      end
+  -- The universal outline: thin, fixed subtle transparency, color
+  -- from Theme.outline. Applied by kit.corner to every visible
+  -- surface; decorative shapes pass noOutline.
+  function kit.outline(root)
+    return inst("UIStroke", {
+      Color = Theme.outline(root.BackgroundColor3),
+      Thickness = 1,
+      Transparency = 0.25,
+      ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, root)
+  end
+
+  function kit.corner(root, radius, noOutline)
+    local corner = inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.control) }, root)
+    if not noOutline and root:IsA("GuiObject") and root.BackgroundTransparency < 1 then
+      kit.outline(root)
     end
+    return corner
   end
 
-  function kit.corner(root, radius)
-    return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.control) }, root)
-  end
-
-  -- The ghost-ecosystem accent (Theme.GRADIENT): violet -> magenta ->
-  -- pink, decoration only (page titles use the "text" stops); never
+  -- The ghost-ecosystem accent (Theme.GRADIENT): violet -> blue, decoration only (page titles use the "text" stops); never
   -- function state. The host's own color is multiplied by the
   -- gradient, so hosts paint white underneath.
   function kit.gradient(root, kind, rotation)
     return inst("UIGradient", { Color = Theme.GRADIENT[kind or "surface"], Rotation = rotation or 0 }, root)
-  end
-
-  -- The standardized outline (Theme.STROKE): one algorithm, one weight,
-  -- no color/thickness/light overrides. Static gradient derived from the
-  -- surface color with guaranteed contrast, recolored on hover/focus
-  -- (strength 0/1/2). No infinite tween, no visibility observer: a page
-  -- of controls costs zero idle animation.
-  function kit.stroke(root)
-    local surface = root
-    if root:IsA("CanvasGroup") then
-      local inset = Theme.STROKE.thickness
-      surface = inst("Frame", {
-        Name = "Outline",
-        BackgroundTransparency = 1,
-        Active = false,
-        Position = UDim2.fromOffset(inset, inset),
-        Size = UDim2.new(1, -inset * 2, 1, -inset * 2),
-        ZIndex = Theme.LAYERS.outline,
-      }, root)
-      local radius = root:FindFirstChildOfClass("UICorner")
-      kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Theme.RADIUS.control)
-    end
-    local line = inst("UIStroke", {
-      Color = Color3.new(1, 1, 1),
-      Thickness = Theme.STROKE.thickness,
-      ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-    }, surface)
-    local gradient = inst("UIGradient", { Rotation = 20 }, line)
-    local strength = 0
-    local function update(nextStrength)
-      strength = nextStrength or strength
-      gradient.Color = Theme.borderGradient(root.BackgroundColor3, strength, root.BackgroundTransparency)
-    end
-    update(0)
-    local updaters = hoverUpdaters[root] or {}
-    hoverUpdaters[root] = updaters
-    updaters[update] = true
-    local lifetime = scope.child()
-    lifetime.connect(root:GetPropertyChangedSignal("BackgroundColor3"), function()
-      update()
-    end)
-    lifetime.connect(root:GetPropertyChangedSignal("BackgroundTransparency"), function()
-      update()
-    end)
-    lifetime.connect(line.Destroying, lifetime.destroy)
-    lifetime.connect(root.Destroying, lifetime.destroy)
-    lifetime.add(function()
-      updaters[update] = nil
-    end)
-    return line
   end
 
   local function text(parent, value, properties)
@@ -789,9 +741,6 @@ function Kit.create(options)
           TextTruncate = Enum.TextTruncate.None,
           TextYAlignment = Enum.TextYAlignment.Top,
         })
-        if field == "title" and role == "page" then
-          kit.gradient(label, "text")
-        end
       end
     end
     return root
@@ -813,7 +762,6 @@ function Kit.create(options)
     local root = inst("TextButton", props, parent)
     kit.corner(root)
     if props.BackgroundTransparency ~= 1 then
-      kit.stroke(root)
     end
     return root
   end
@@ -885,7 +833,7 @@ function Kit.create(options)
     end
   end)
 
-  -- Focus transition for text inputs: background + stroke strength animate.
+  -- Focus transition for text inputs: background animates.
   function kit.focusable(lifetime, input, motion)
     motion = motion or kit.motion
     local resting = input.BackgroundColor3
@@ -894,11 +842,9 @@ function Kit.create(options)
       if kit.isLocked(input) then
         return
       end
-      kit.hover(input, 2)
       motion.play(input, "feedback", { BackgroundColor3 = C.cardHover, BackgroundTransparency = Theme.GLASS.hover })
     end)
     lifetime.connect(input.FocusLost, function()
-      kit.hover(input, 0)
       motion.play(input, "feedback", { BackgroundColor3 = resting, BackgroundTransparency = restingTransparency })
     end)
   end
@@ -1067,7 +1013,6 @@ function Kit.create(options)
       ZIndex = 40,
     }, parent)
     kit.corner(badge, 6)
-    kit.stroke(badge)
     local shackle = inst("Frame", {
       AnchorPoint = Vector2.new(0.5, 0),
       Position = UDim2.new(0.5, 0, 0, 3),
@@ -1078,7 +1023,6 @@ function Kit.create(options)
       ZIndex = 41,
     }, badge)
     kit.corner(shackle, 4)
-    kit.stroke(shackle)
     local body = inst("Frame", {
       AnchorPoint = Vector2.new(0.5, 0),
       Position = UDim2.new(0.5, 0, 0, 8),
@@ -1113,12 +1057,10 @@ function Kit.create(options)
       ZIndex = 6,
     }, parent)
     kit.corner(root, Theme.RADIUS.card)
-    local border = kit.stroke(root)
     local childScope = kit.childScope()
     local locked = definition.locked == true
     local handle = {
       Root = root,
-      Border = border,
       scope = childScope,
       motion = kit.createMotion(childScope),
       enabled = true,
@@ -1127,22 +1069,7 @@ function Kit.create(options)
     }
     childScope.add(root)
     childScope.connect(root.Destroying, childScope.destroy)
-    local activeTargets = {}
-    function handle.attachFeedback(target)
-      kit.feedback(childScope, target, function(active, pressed)
-        if definition.kind == "label" or definition.kind == "divider" then
-          return
-        end
-        activeTargets[target] = active and (pressed and 2 or 1) or nil
-        local strength = 0
-        for _, value in pairs(activeTargets) do
-          strength = math.max(strength, value)
-        end
-        kit.hover(root, strength)
-      end, function()
-        return handle.enabled and not handle.locked
-      end)
-    end
+    function handle.attachFeedback(_target) end
     controlOwners[root] = handle
     handle.attachFeedback(root)
     childScope.add(function()
@@ -1722,7 +1649,6 @@ function Kit.create(options)
           ZIndex = 21,
         }, slot)
         kit.corner(track, checkbox and 8 or Theme.RADIUS.pill)
-        kit.stroke(track)
         local thumb
         if checkbox then
           thumb =
@@ -1735,7 +1661,6 @@ function Kit.create(options)
             track
           )
           kit.corner(thumb, Theme.RADIUS.pill)
-          kit.stroke(thumb)
         end
         local value
         local function thumbPosition(on)
@@ -1862,7 +1787,6 @@ function Kit.create(options)
           ZIndex = 21,
         }, slot)
         kit.corner(input)
-        kit.stroke(input)
         kit.focusable(partScope, input, handle.motion)
         local value
         local function display(nextValue)

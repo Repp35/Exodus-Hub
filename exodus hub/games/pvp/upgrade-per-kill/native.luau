@@ -4,7 +4,6 @@ local utils, inputMode, player, run, input, watcher
 local status = { phase = "idle", frames = 0, attacks = 0, queries = 0 }
 local CONFIG = {
   QUERY_INTERVAL = 0.05,
-  AIM_REACH_MULTIPLIER = 1.25,
   OUTSIDE_GRACE = 1,
   RECENT_ATTACKER_WINDOW = 0.85,
   NEAR_TURN_SPEED = 1200,
@@ -163,6 +162,13 @@ function Native.watch(parentScope, getSettings)
     if not (finite(value.x) and finite(value.y) and finite(value.z)) then
       return false
     end
+    -- Bots live in views.list like players (folder Kind == "bot"), but their
+    -- Team attribute can match the local player's, so teammate() would
+    -- wrongly filter them out. A bot is always a valid target.
+    local kind = value.folder and value.folder:GetAttribute("Kind")
+    if kind == "bot" or kind == "zombie" then
+      return true
+    end
     return not (type(apis.views.teammate) == "function" and apis.views.teammate(value))
   end
   local function contactId(contact)
@@ -272,7 +278,8 @@ function Native.watch(parentScope, getSettings)
       math.clamp(eye.Z, origin.Z - half, origin.Z + half)
     )
     local distance = (close - eye).Magnitude
-    if distance > reach * CONFIG.AIM_REACH_MULTIPLIER then
+    -- Aim only inside the real attack radius: outside it, do nothing.
+    if distance > reach then
       return nil, "outside"
     end
     local point = origin + Vector3.new(0, math.clamp(eye.Y - origin.Y, height * 0.3, height * 0.8), 0)
@@ -281,13 +288,11 @@ function Native.watch(parentScope, getSettings)
     local yawError = math.abs(angleDelta(desiredYaw, phys.yaw))
     local projected, visible = camera:WorldToViewportPoint(point * unit)
     local front = visible and projected.Z > 0 and yawError <= 90
-    local attackable = distance <= reach and contactId(apis.controller.computeMouseOver(apis.views.list, desiredYaw, desiredPitch)) == id
+    local attackable = contactId(apis.controller.computeMouseOver(apis.views.list, desiredYaw, desiredPitch)) == id
     if not attackable then
-      -- The native attack query stops at weapon reach. For the extra aim-only
-      -- distance, independently verify that no solid voxel blocks the view.
-      if distance <= reach then
-        return nil, "blocked"
-      end
+      -- Inside attack radius but the native query does not confirm contact:
+      -- blocked by a voxel or off-angle. Still aim only if line of sight is
+      -- clear, so the crosshair can settle into contact range.
       if not (apis.world and apis.blocks and type(apis.world.raycast) == "function" and type(apis.blocks.get) == "function") then
         return nil, "blocked"
       end
@@ -307,7 +312,7 @@ function Native.watch(parentScope, getSettings)
       angle = yawError + math.abs(desiredPitch - phys.pitch),
       attackable = attackable,
       distance = distance,
-      reach = reach * CONFIG.AIM_REACH_MULTIPLIER,
+      reach = reach,
       recent = attackable and id == recentAttacker and os.clock() - recentAttackAt <= CONFIG.RECENT_ATTACKER_WINDOW,
       rank = (front and 0 or 2) + (attackable and 0 or 1),
       threat = attackable and threatScore(id, os.clock()) or 0,

@@ -3,7 +3,7 @@
 --
 -- motion.create(scope, { reduced = boolean }) -> motion with:
 --   play(object, preset, goals, onComplete?)   preset = theme name | seconds | {duration, style?, direction?}
---   group(canvasGroup, preset, goals, onComplete?)  like play, plus syncs EVERY descendant UIStroke
+--   group(canvasGroup, preset, goals, onComplete?)  like play, for CanvasGroup roots
 --   fade(root, preset, alpha, onComplete?)     per-descendant transparency fade (non-CanvasGroup roots)
 --   enter(root, preset?, goals?, onComplete?)  Visible=true, then group/fade to opaque
 --   exit(root, preset?, goals?, onComplete?)   group/fade to transparent, then Visible=false
@@ -16,7 +16,7 @@
 --     action?(direction), duration? (action-only node completion delay) }.
 --     options = { direction = "in"|"out", preset?, stagger?, maxStagger?,
 --     settleOnCancel?, onComplete? }. Visible flips only at node ends,
---     CanvasGroups go through group() so outlines stay in sync, reduced
+--     CanvasGroups go through group(), reduced
 --     motion removes stagger and duration, cancel() drops pending delays
 --     and tweens without firing onComplete (settleOnCancel snaps endpoints).
 --   cancel(tween) cancelAll(preserve?) pause() resume()
@@ -33,7 +33,6 @@ local tweenInfos = {}
 -- the baseline for the next entrance, and state is never stored in attributes.
 local faded = setmetatable({}, { __mode = "k" }) -- object -> { field = baseline }
 local fadeAlpha = setmetatable({}, { __mode = "k" }) -- root -> alpha 0..1
-local strokeBase = setmetatable({}, { __mode = "k" }) -- UIStroke -> baseline Transparency
 local fadeFields = setmetatable({}, { __mode = "k" })
 -- Shared across motion instances: baselines above are global, so the
 -- "this goal came from a fade" flag must be too, or another instance's
@@ -54,9 +53,6 @@ local function fieldsFor(object)
   end
   if object:IsA("ImageLabel") or object:IsA("ImageButton") then
     fields[#fields + 1] = "ImageTransparency"
-  end
-  if object:IsA("UIStroke") then
-    fields[#fields + 1] = "Transparency"
   end
   if object:IsA("ScrollingFrame") then
     fields[#fields + 1] = "ScrollBarImageTransparency"
@@ -79,7 +75,7 @@ function Motion.create(scope, options)
   local reduced = options.reduced == true
   local owners = setmetatable({}, { __mode = "k" }) -- object -> { property = tween }
   local active = {} -- tween -> { object, goals, connection }
-  local linked = {} -- tween -> { child tweens } (fade descendants, group strokes)
+  local linked = {} -- tween -> { child tweens } (fade descendants)
   local cascades = {} -- cascade handle -> true
   local paused = false
   local motion = { reduced = reduced }
@@ -164,9 +160,6 @@ function Motion.create(scope, options)
         end
       end
     end
-    if object:IsA("UIStroke") and goals.Transparency ~= nil and not applyingFade then
-      strokeBase[object] = goals.Transparency
-    end
     local profile = profileOf(preset)
     local duration = reduced and 0 or (type(preset) == "number" and preset or profile.duration or 0.32)
     local properties = owners[object] or {}
@@ -216,35 +209,9 @@ function Motion.create(scope, options)
     return tween
   end
 
-  -- CanvasGroup fade. GroupTransparency does not fade UIStroke, so every
-  -- descendant stroke (not just direct children: kit.stroke nests its stroke
-  -- inside an Outline frame) is tweened with the same preset. This is the
-  -- fix for the notification outline appearing before / leaving after its card.
+  -- CanvasGroup fade: GroupTransparency carries every descendant.
   function motion.group(object, preset, goals, onComplete)
-    local strokes = {}
-    if goals.GroupTransparency ~= nil then
-      local from, to = object.GroupTransparency, goals.GroupTransparency
-      for _, descendant in ipairs(object:GetDescendants()) do
-        if descendant:IsA("UIStroke") then
-          if strokeBase[descendant] == nil then
-            strokeBase[descendant] = descendant.Transparency
-          end
-          local base = strokeBase[descendant]
-          descendant.Transparency = base + (1 - base) * from
-          applyingFade = true
-          local strokeTween = motion.play(descendant, preset, { Transparency = base + (1 - base) * to })
-          applyingFade = false
-          if strokeTween then
-            strokes[#strokes + 1] = strokeTween
-          end
-        end
-      end
-    end
-    local tween = motion.play(object, preset, goals, onComplete)
-    if tween and #strokes > 0 then
-      linked[tween] = strokes
-    end
-    return tween
+    return motion.play(object, preset, goals, onComplete)
   end
 
   -- Transparency fade for roots that are not CanvasGroups. Nested fade roots

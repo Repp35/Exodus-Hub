@@ -134,10 +134,6 @@ function Icons.create(parent, name, properties)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0.5, 0)
     corner.Parent = icon
-    local outline = Instance.new("UIStroke")
-    outline.Color = Theme.COLORS.icon
-    outline.Thickness = Theme.STROKE.thickness
-    outline.Parent = icon
     for _, shape in ipairs({ { 3, 3, 0.28 }, { 2, 6, 0.62 } }) do
       local mark = Instance.new("Frame")
       mark.AnchorPoint = Vector2.new(0.5, 0.5)

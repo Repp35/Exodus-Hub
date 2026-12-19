@@ -36,8 +36,6 @@ local function surface(context, parent, definition)
       ZIndex = 8,
     }, parent)
     local radius = kit.corner(button, 999)
-    local outline = kit.stroke(button)
-    outline.Transparency = 1
     local icon
     if definition.icon then
       icon = inst("ImageLabel", {
@@ -52,7 +50,7 @@ local function surface(context, parent, definition)
         ZIndex = 9,
       }, button)
     end
-    return button, button, button, radius, outline, icon
+    return button, button, button, radius, icon
   end
   local root = inst("CanvasGroup", {
     Name = definition.name or "MiniPanel",
@@ -75,7 +73,6 @@ local function surface(context, parent, definition)
     }, root),
     18
   )
-  local outline = kit.stroke(root)
   local header = inst("Frame", {
     Size = UDim2.new(1, 0, 0.22, 0),
     BackgroundColor3 = context.Theme.opaqueSurface(C.card),
@@ -90,7 +87,7 @@ local function surface(context, parent, definition)
     BackgroundTransparency = 1,
     ZIndex = 16,
   }, header)
-  kit.corner(inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = C.border, ZIndex = 17 }, header), 1)
+  kit.corner(inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = C.border, ZIndex = 17 }, header), 1, true)
   inst("TextLabel", {
     Size = UDim2.new(1, -16, 1, 0),
     Position = UDim2.fromOffset(8, 0),
@@ -116,9 +113,8 @@ local function surface(context, parent, definition)
     ZIndex = 16,
   }, root)
   kit.corner(button, 10)
-  kit.stroke(button)
   inst("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 12 }, button)
-  return root, button, header, radius, outline
+  return root, button, header, radius
 end
 function Mini.install(context)
   function context.components.mini(parent, definition)
@@ -135,7 +131,7 @@ function Mini.install(context)
       )
     local scope = context.scope()
     local motion = kit.createMotion(scope)
-    local root, button, header, radius, outline, icon = surface(context, parent, definition)
+    local root, button, header, radius, icon = surface(context, parent, definition)
     scope.add(root)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
@@ -341,7 +337,6 @@ function Mini.install(context)
       if definition.panel then
         return motion.group(root, "panel", { GroupTransparency = alpha })
       end
-      motion.play(outline, "panel", { Transparency = alpha })
       if icon then
         motion.play(icon, "panel", { ImageTransparency = alpha })
       end

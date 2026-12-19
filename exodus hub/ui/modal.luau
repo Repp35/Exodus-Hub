@@ -235,7 +235,6 @@ function Modal.open(kit, definition, renderBody)
       end
     end)
     kit.corner(panel, Theme.RADIUS.panel)
-    kit.stroke(panel)
     kit.typography(panel, Locale.translate(definition.title or "Modal"), "page", {
       Name = "Title",
       Position = UDim2.fromOffset(18, 14),

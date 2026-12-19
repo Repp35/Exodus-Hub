@@ -221,17 +221,39 @@ local function httpGet(url)
   return nil, reason or ("HTTP " .. tostring(lastCode or "sem status"))
 end
 
-local function distURLs(path)
+-- Branch URLs sit behind CDN caches (raw ~minutes, jsDelivr @branch up to
+-- hours), so a fresh push could take that long to show up. Resolve the
+-- latest commit first and fetch dist at that immutable SHA: no cache can
+-- serve an older revision for it. Branch URLs remain the fallback.
+local function resolveLatestCommit()
+  local url = "https://api.github.com/repos/" .. CONFIG.REPOSITORY .. "/commits/" .. CONFIG.BRANCH .. "?exodus_version=" .. HttpService:GenerateGUID(false)
+  local body = httpGet(url)
+  if not body then
+    return nil
+  end
+  local ok, value = pcall(HttpService.JSONDecode, HttpService, body)
+  if ok and type(value) == "table" and type(value.sha) == "string" and value.sha:match("^%x+$") then
+    return value.sha
+  end
+  return nil
+end
+
+local function distURLs(path, commit)
   local query = "?exodus_version=" .. HttpService:GenerateGUID(false)
+  if commit then
+    return {
+      "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY .. "/" .. commit .. "/" .. CONFIG.PROJECT_PATH .. path,
+      "https://cdn.jsdelivr.net/gh/" .. CONFIG.REPOSITORY .. "@" .. commit .. "/" .. CONFIG.PROJECT_PATH .. path,
+    }
+  end
   return {
     "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY .. "/" .. CONFIG.BRANCH .. "/" .. CONFIG.PROJECT_PATH .. path .. query,
-    "https://cdn.jsdelivr.net/gh/" .. CONFIG.REPOSITORY .. "@" .. CONFIG.BRANCH .. "/" .. CONFIG.PROJECT_PATH .. path .. query,
   }
 end
 
-local function fetchJSON(path, expectedRevision)
+local function fetchJSON(path, expectedRevision, commit)
   local reason, retryAfter
-  for _, url in ipairs(distURLs(path)) do
+  for _, url in ipairs(distURLs(path, commit)) do
     local body, err, retry = httpGet(url)
     if body then
       local ok, value = pcall(HttpService.JSONDecode, HttpService, body)
@@ -249,16 +271,16 @@ local function fetchJSON(path, expectedRevision)
   return nil, reason, retryAfter
 end
 
-local function fetchIndex()
-  local index, reason, retry = fetchJSON(CONFIG.INDEX_PATH)
+local function fetchIndex(commit)
+  local index, reason, retry = fetchJSON(CONFIG.INDEX_PATH, nil, commit)
   if index and type(index.revision) ~= "string" then
     return nil, "Índice do runtime inválido", retry
   end
   return index, reason, retry
 end
 
-local function fetchBundle(revision)
-  local bundle, reason, retry = fetchJSON(CONFIG.BUNDLE_PATH, revision)
+local function fetchBundle(revision, commit)
+  local bundle, reason, retry = fetchJSON(CONFIG.BUNDLE_PATH, revision, commit)
   if bundle and type(bundle.modules) ~= "table" then
     return nil, "Runtime inválido", retry
   end
@@ -468,8 +490,9 @@ reloadLatest = function()
     return false
   end
   task.spawn(function()
-    local index, reason = fetchIndex()
-    local bundle = index and (cachedBundle and cachedBundle.revision == index.revision and cachedBundle or fetchBundle(index.revision))
+    local commit = resolveLatestCommit()
+    local index, reason = fetchIndex(commit)
+    local bundle = index and (cachedBundle and cachedBundle.revision == index.revision and cachedBundle or fetchBundle(index.revision, commit))
     if not bundle then
       errorToast("Falha ao recarregar: " .. tostring(reason or "runtime indisponível"))
       return
@@ -512,7 +535,13 @@ function Loader.start()
   end
   starting = true
   local ok, newSession, err, retryAfter, retryable = xpcall(function()
-    local index, indexError, retry = fetchIndex()
+    -- Execution always runs the latest version: resolve the newest commit
+    -- and fetch dist at that SHA, never a CDN-cached branch copy.
+    local commit = resolveLatestCommit()
+    local index, indexError, retry = fetchIndex(commit)
+    if not index and commit then
+      index, indexError, retry = fetchIndex()
+    end
     if not index then
       -- Offline/rate-limited with a cached bundle: run what we have.
       if cachedBundle then
@@ -524,7 +553,10 @@ function Loader.start()
     local bundle = cachedBundle and cachedBundle.revision == index.revision and cachedBundle or nil
     if not bundle then
       local bundleError
-      bundle, bundleError, retry = fetchBundle(index.revision)
+      bundle, bundleError, retry = fetchBundle(index.revision, commit)
+      if not bundle and commit then
+        bundle, bundleError, retry = fetchBundle(index.revision)
+      end
       if not bundle then
         return nil, bundleError, retry, true
       end

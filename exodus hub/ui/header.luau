@@ -19,6 +19,7 @@ function Header.create(kit, parent, brand, scope)
     Position = UDim2.fromOffset(T.PAD, (T.TITLE_H - 24) / 2),
     Size = UDim2.fromOffset(27, 24),
     BackgroundTransparency = 1,
+    ImageColor3 = T.LOGO_TINT,
     ScaleType = Enum.ScaleType.Fit,
     Visible = false,
     ZIndex = 8,

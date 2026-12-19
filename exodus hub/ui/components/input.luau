@@ -3,7 +3,7 @@
 -- Fields: title, description, key, default/value, placeholder, fullWidth,
 -- numeric, min, max, displayScale, format(value), parse(text),
 -- validate(value) -> ok, reason, onSubmit(text, enterPressed).
--- Focus animates background + stroke (kit.focusable).
+-- Focus animates the background (kit.focusable).
 
 local Input = {}
 local UIS = game:GetService("UserInputService")
@@ -54,7 +54,6 @@ function Input.install(context)
       layout()
     end
     kit.corner(input)
-    kit.stroke(input)
     kit.focusable(handle.scope, input, handle.motion)
     local value
     function handle.setValue(nextValue)
