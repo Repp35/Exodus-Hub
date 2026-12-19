@@ -21,6 +21,7 @@ local function create(API)
     PendingThrow = nil,
     Destroyed = false,
   }
+  local throwJoint, throwBase, throwGeneration = nil, nil, 0
   local function accepted(role, mode)
     if mode == "Sheriff/Hero" then
       return role == "Sheriff" or role == "Hero"
@@ -76,15 +77,18 @@ local function create(API)
 
   -- melee
   local function melee(character, root, knife, profiles)
-    local origin, best, shortest = originOf(root, knife), nil, MELEE_RANGE
+    local hitbox = API.Features.Hitbox
+    local extra = hitbox and hitbox.Enabled and hitbox.Extra or 0
+    local origin, best, shortest = originOf(root, knife), nil, MELEE_RANGE + extra * 0.5
     for _, entry in ipairs(targets(root, profiles, Combat.AttackTargets)) do
-      local delta = entry.Torso.Position - origin
+      local targetPart = extra > 0 and entry.Root or entry.Torso
+      local delta = targetPart.Position - origin
       local distance = delta.Magnitude
       if
         distance > 0
         and distance <= shortest
         and root.CFrame.LookVector:Dot(delta.Unit) >= 0.6
-        and Match:ClearRay(origin, entry.Torso, { character, knife })
+        and Match:ClearRay(origin, targetPart, { character, knife })
       then
         best, shortest = entry, distance
       end
@@ -142,10 +146,41 @@ local function create(API)
       local humanoid = character and character:FindFirstChildOfClass("Humanoid")
       local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
       local animation = knife:FindFirstChild("ThrowAnimation", true) or knife:FindFirstChild("Throw", true)
+      local played = false
       if animator and animation and animation:IsA("Animation") then
-        pcall(function()
+        played = pcall(function()
           animator:LoadAnimation(animation):Play(0.05)
         end)
+      end
+      if not played and character then
+        local arm = character:FindFirstChild("RightUpperArm")
+        local torso = character:FindFirstChild("Torso")
+        local joint = arm and arm:FindFirstChild("RightShoulder") or torso and torso:FindFirstChild("Right Shoulder")
+        if joint and joint:IsA("Motor6D") then
+          throwGeneration += 1
+          local generation = throwGeneration
+          if throwJoint and throwJoint.Parent and throwBase then
+            throwJoint.C0 = throwBase
+          end
+          throwJoint, throwBase = joint, joint.C0
+          task.spawn(function()
+            local base = throwBase
+            local raised = base * CFrame.Angles(math.rad(-75), 0, 0)
+            local started = os.clock()
+            while throwGeneration == generation and joint.Parent and os.clock() - started < 0.24 do
+              local elapsed = os.clock() - started
+              local amount = elapsed < 0.09 and elapsed / 0.09 or math.clamp((0.24 - elapsed) / 0.15, 0, 1)
+              joint.C0 = base:Lerp(raised, amount)
+              task.wait()
+            end
+            if throwGeneration == generation then
+              if joint.Parent then
+                joint.C0 = base
+              end
+              throwJoint, throwBase = nil, nil
+            end
+          end)
+        end
       end
     end
     return ok
@@ -235,6 +270,11 @@ local function create(API)
   function Combat:Destroy()
     self.Destroyed, self.AutoAttack, self.AutoThrow = true, false, false
     cancelThrow()
+    throwGeneration += 1
+    if throwJoint and throwJoint.Parent and throwBase then
+      throwJoint.C0 = throwBase
+    end
+    throwJoint, throwBase = nil, nil
   end
 
   -- loop

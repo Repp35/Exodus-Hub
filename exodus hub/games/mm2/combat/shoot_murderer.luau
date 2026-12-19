@@ -49,7 +49,9 @@ local function create(API)
       return false
     end
     local aim, aimPart
-    for _, name in ipairs(AIM_PARTS) do
+    local hitbox = API.Features.Hitbox
+    local aimParts = hitbox and hitbox.Enabled and { "HumanoidRootPart", "UpperTorso", "Head" } or AIM_PARTS
+    for _, name in ipairs(aimParts) do
       local part = murdererCharacter:FindFirstChild(name)
       if part and part:IsA("BasePart") and Match:ClearRay(root.Position + Vector3.new(0, 1.2, 0), part, { character, gun }) then
         aim, aimPart = part.Position, part

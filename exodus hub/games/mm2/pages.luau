@@ -164,7 +164,7 @@ local definition = {
               kind = "toggle",
               title = "Aumentar hitbox",
               key = "HitboxEnabled",
-              description = "Amplia localmente a área do personagem dos outros jogadores.",
+              description = "Amplia localmente os alvos do ataque de faca e do tiro.",
             },
             {
               kind = "slider",

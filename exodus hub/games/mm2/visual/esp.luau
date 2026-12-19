@@ -151,10 +151,6 @@ local function create(API)
       return false
     end
     local profile = inMatch and roleData and roleData[target.Name] or nil
-    local dead = type(profile) == "table" and (profile.Dead == true or profile.Killed == true)
-    if dead or (inMatch and target:GetAttribute("Alive") == false) then
-      return false
-    end
     local role = type(profile) == "table" and profile.Role or nil
     local category = isSelf and "Self" or ROLE_CATEGORY[role] or "Player"
     if not ESP.Filters[category] then
@@ -171,6 +167,10 @@ local function create(API)
       end
       local parent = isSelf and Player:FindFirstChildOfClass("PlayerGui") or root
       marker = makeMarker("ExodusPlayer", adornee, parent or root, ESP.Colors[category], true, character)
+        if isSelf then
+          marker.Highlight.Parent = Workspace
+          marker.Gui.StudsOffsetWorldSpace = Vector3.new(0, 2, 0)
+        end
       marker.Character, marker.Root = character, root
       ESP.PlayerMarkers[target] = marker
     end
