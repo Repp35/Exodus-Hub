@@ -16,7 +16,7 @@
 --   readouts = { { id, key, anchor, position, read(api) -> string } },
 --   information = { snapshot(api) -> { [infoKey] = text } },
 --   translations / translationCatalogs, defaults (UI config fallbacks),
---   effectsEnabled (boolean | function(api)), reducedMotion, closeText,
+--   closeText,
 --   beforePresent(),
 -- }
 -- api (core/bootstrap): config { get, set, observe, observeAll? }, scope,
@@ -36,13 +36,10 @@
 -- Visual behavior: fixed 540x380 panel (saved PanelWidth/
 -- PanelHeight/MenuTransparency are ignored; no resize), panel
 -- background transparency 0.03 with backdrop blur behind every
--- transparent surface, particles, open/close at 97% scale + fade
--- with the floating button shrinking to 44 at 0.6 background
--- transparency (text/icon opaque), present() only raises and grows
--- the floating button. Close and reload are the same thing: the
--- whole live UI (panel, floating button, minis, notifications,
--- modal, information overlay) fades out globally first, and only
--- then does the action (teardown/reload) run.
+-- transparent surface. No animations anywhere: panel open/close,
+-- present() and close/reload all land instantly on their final
+-- state; the floating button shrinks while the panel is open
+-- (text/icon opaque). Close/reload run their action immediately.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -52,13 +49,11 @@ local Pages = import("ui/pages")
 local Header = import("ui/header")
 local Floating = import("ui/floating")
 local Notify = import("ui/notify")
-local Motion = import("ui/motion")
 local Logo = import("ui/logo")
 local Locale = import("ui/localization")
 local T = Theme.current
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
-local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 
 local Window = {}
@@ -95,7 +90,6 @@ function Window.create(declarations, api)
     desktop = function()
       return current and current.desktop or State.inputMode() ~= "touch"
     end,
-    reducedMotion = declarations.reducedMotion,
   })
 
   local function write(key, value)
@@ -184,7 +178,6 @@ function Window.create(declarations, api)
       state = state,
       desktop = desktop,
       inputMode = inputMode,
-      reducedMotion = declarations.reducedMotion,
       notify = function(...)
         return notifySystem.toast(...)
       end,
@@ -216,7 +209,6 @@ function Window.create(declarations, api)
     instance.kit = kit
     kit.setStates(api.states)
     inst = kit.instance
-    local motion = kit.motion
 
     refs.responsiveScale = inst("UIScale", { Scale = 1 }, refs.screenGui)
     local compactColumns = viewport().X < 600
@@ -316,133 +308,30 @@ function Window.create(declarations, api)
       return UDim2.new(0.5, -panelW / 2, 0.5, -panelH / 2)
     end
 
-    local particles = {}
-    local function effectsOn()
-      local enabled = declarations.effectsEnabled
-      return enabled == nil or enabled == true or type(enabled) == "function" and enabled(api)
-    end
-    local function spawnParticle()
-      if not refs.particleLayer or not refs.particleLayer.Parent then
-        return
-      end
-      local P = Theme.EFFECTS.Particles
-      local isFar = math.random() < P.FarChance
-      local size = isFar and math.random(P.FarSizeMin, P.FarSizeMax) or math.random(P.NearSizeMin, P.NearSizeMax)
-      local dot = inst("Frame", {
-        Size = UDim2.new(0, size, 0, size),
-        Position = UDim2.new(math.random(), 0, 1, 0),
-        BackgroundColor3 = Theme.PARTICLE_COLORS[math.random(1, #Theme.PARTICLE_COLORS)],
-        BackgroundTransparency = isFar and Theme.TRANSPARENCY.ParticleFar or Theme.TRANSPARENCY.ParticleNear,
-        ZIndex = 4,
-      }, refs.particleLayer)
-      kit.corner(dot, Theme.RADIUS.Pill)
-      local duration = isFar and math.random(P.FarDurationMin, P.FarDurationMax) or math.random(P.NearDurationMin, P.NearDurationMax)
-      local endX = math.clamp(dot.Position.X.Scale + (math.random() - 0.5) * P.Drift, 0, 1)
-      local travel
-      travel = motion.play(dot, duration, { Position = UDim2.new(endX, 0, -0.1, 0), BackgroundTransparency = 1 }, function()
-        particles[travel] = nil
-        dot:Destroy()
-      end)
-      if not travel then
-        dot:Destroy()
-        return
-      end
-      particles[travel] = true
-    end
-
-    local panelTween, btnTween
-    local panelHome
-    local refreshParticles -- forward: defined with the particle layer below
-    -- Open/close origin logic: the panel grows out of the floating
-    -- button's direction (slides from that side while scaling
-    -- 94% -> 100% and fading) and shrinks back toward it on close.
-    -- The button itself shrinks to 44 at 0.6 transparency while
-    -- open, back to 56 at 0.1 closed; text/icon stay opaque.
-    local function panelOriginOffset()
-      local button, panel = refs.floatingButton, refs.configPanel
-      local dx = button.AbsolutePosition.X + button.AbsoluteSize.X / 2 - (panel.AbsolutePosition.X + panel.AbsoluteSize.X / 2)
-      local dy = button.AbsolutePosition.Y + button.AbsoluteSize.Y / 2 - (panel.AbsolutePosition.Y + panel.AbsoluteSize.Y / 2)
-      local length = math.sqrt(dx * dx + dy * dy)
-      if length < 1 then
-        return Vector2.new(0, 18)
-      end
-      local travel = math.min(24, length * 0.16)
-      return Vector2.new(dx / length * travel, dy / length * travel)
-    end
+    -- Panel open/close is instant: final state immediately. The
+    -- floating button shrinks while open; text/icon stay opaque.
     local function setPanel(open)
       if closing or instance.initializing or not refs.configPanel.Parent or not refs.floatingButton.Parent then
         return false
       end
       instance.panelOpen = open
-      motion.cancel(panelTween)
-      motion.cancel(btnTween)
       kit.dismiss()
       if instance.pages then
         instance.pages.suspend()
       end
+      refs.panelScale.Scale = 1
+      refs.configPanel.GroupTransparency = 0
       if open then
-        if not refs.configPanel.Visible then
-          panelHome = refs.configPanel.Position
-          local offset = panelOriginOffset()
-          refs.configPanel.GroupTransparency = 1
-          refs.panelScale.Scale = 0.97
-          refs.configPanel.Position = UDim2.fromOffset(panelHome.X.Offset + offset.X + panelW * 0.015, panelHome.Y.Offset + offset.Y + panelH * 0.015)
-        end
         refs.configPanel.Visible = true
         updateResponsiveScale()
-        -- Scale, not Size: resizing the panel root reflows every
-        -- descendant layout each frame, which is what made the
-        -- opening read hard. UIScale transforms the whole object.
-        motion.play(refs.panelScale, "panel", { Scale = 1 })
-        panelTween = motion.group(refs.configPanel, "panel", {
-          Position = panelHome or refs.configPanel.Position,
-          GroupTransparency = 0,
-        })
-        buildScope.delay(Spec.MOTION.panel.duration * 2 + 0.3, function()
-          if instance.panelOpen and refs.configPanel.Parent then
-            refs.configPanel.Visible = true
-            refs.configPanel.GroupTransparency = 0
-            refs.panelScale.Scale = 1
-          end
-        end)
         local openSize = floatingOpenSize()
-        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(openSize, openSize) })
-        motion.play(refs.floatingButton, "control", {
-          BackgroundTransparency = math.min(0.85, floatingTransparency() + 0.5),
-        })
+        refs.floatingRoot.Size = UDim2.fromOffset(openSize, openSize)
+        refs.floatingButton.BackgroundTransparency = math.min(0.85, floatingTransparency() + 0.5)
       else
-        panelHome = panelHome or refs.configPanel.Position
-        local offset = panelOriginOffset()
-        local home = panelHome
-        motion.play(refs.panelScale, "panelExit", { Scale = 0.97 })
-        panelTween = motion.group(refs.configPanel, "panelExit", {
-          Position = UDim2.fromOffset(home.X.Offset + offset.X + panelW * 0.015, home.Y.Offset + offset.Y + panelH * 0.015),
-          GroupTransparency = 1,
-        }, function()
-          if not instance.panelOpen then
-            refs.configPanel.Visible = false
-            refs.panelScale.Scale = 1
-            refs.configPanel.Position = home
-            refs.configPanel.GroupTransparency = 0
-            if refreshParticles then
-              refreshParticles()
-            end
-          end
-        end)
-        buildScope.delay(Spec.MOTION.panelExit.duration * 2 + 0.3, function()
-          if not instance.panelOpen and refs.configPanel.Parent then
-            refs.configPanel.Visible = false
-            refs.panelScale.Scale = 1
-            refs.configPanel.Position = home
-            refs.configPanel.GroupTransparency = 0
-          end
-        end)
+        refs.configPanel.Visible = false
         local size = floatingSize()
-        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(size, size) })
-        motion.play(refs.floatingButton, "control", { BackgroundTransparency = floatingTransparency() })
-      end
-      if refreshParticles then
-        refreshParticles()
+        refs.floatingRoot.Size = UDim2.fromOffset(size, size)
+        refs.floatingButton.BackgroundTransparency = floatingTransparency()
       end
       return true
     end
@@ -454,21 +343,23 @@ function Window.create(declarations, api)
     instance.toggle = togglePanel
 
     -- One root object containing the whole floating button
-    -- (background, outline, text, icon): animation applies to
-    -- the root only, never to pieces of it.
+    -- (background, outline, text, icon). The button is inset by
+    -- the outline thickness so its border stroke stays inside
+    -- the CanvasGroup root and is never clipped.
     refs.floatingRoot = inst("CanvasGroup", {
       Name = "ExodusFloatingButton",
       Visible = false,
-      Size = UDim2.fromOffset(floatingSize() * 0.7, floatingSize() * 0.7),
+      Size = UDim2.fromOffset(floatingSize(), floatingSize()),
       Position = btnPos(),
       BackgroundTransparency = 1,
-      GroupTransparency = 1,
+      GroupTransparency = 0,
       Active = false,
       ZIndex = 10,
     }, refs.screenGui)
     refs.floatingButton = inst("TextButton", {
       Name = "Button",
-      Size = UDim2.fromScale(1, 1),
+      Size = UDim2.new(1, -2, 1, -2),
+      Position = UDim2.fromOffset(1, 1),
       BackgroundColor3 = T.FloatingButton,
       BackgroundTransparency = floatingTransparency(),
       Text = brand.name:sub(1, 1),
@@ -521,49 +412,6 @@ function Window.create(declarations, api)
     kit.corner(refs.configPanel, Theme.RADIUS.Panel)
     kit.blur(refs.configPanel)
     kit.stroke(refs.configPanel) -- CanvasGroup surface: generic outer outline
-    refs.particleLayer = inst("Frame", {
-      Name = "ParticleLayer",
-      Size = UDim2.new(1, 0, 1, 0),
-      BackgroundTransparency = 1,
-      Active = false,
-      ZIndex = 4,
-      ClipsDescendants = true,
-    }, refs.configPanel)
-    local particleScope
-    refreshParticles = function()
-      local visible = refs.configPanel.Visible and refs.screenGui.Enabled and not closing
-      if visible == (particleScope ~= nil) then
-        return
-      end
-      if particleScope then
-        particleScope.destroy()
-        particleScope = nil
-      end
-      for tween in pairs(particles) do
-        if visible then
-          tween:Play()
-        else
-          tween:Pause()
-        end
-      end
-      if visible then
-        local owner = buildScope.child()
-        particleScope = owner
-        local function emit()
-          if effectsOn() then
-            spawnParticle()
-          end
-          owner.delay(math.random() * 0.6 + 0.15, emit)
-        end
-        owner.delay(math.random() * 0.6 + 0.15, emit)
-      end
-    end
-    buildScope.connect(refs.configPanel:GetPropertyChangedSignal("Visible"), refreshParticles)
-    buildScope.connect(refs.screenGui:GetPropertyChangedSignal("Enabled"), refreshParticles)
-    refreshParticles()
-    buildScope.add(function()
-      table.clear(particles)
-    end)
 
     refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Spec.TITLE_H), BackgroundColor3 = T.TitleBar, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, Theme.RADIUS.TitleBar)
@@ -590,7 +438,6 @@ function Window.create(declarations, api)
     end
     makeDrag(dragHandles, refs.configPanel, {
       onDragEnd = function()
-        panelHome = refs.configPanel.Position
         state.setPatch({ PanelX = refs.configPanel.Position.X.Offset, PanelY = refs.configPanel.Position.Y.Offset })
       end,
       canDrag = function()
@@ -763,43 +610,27 @@ function Window.create(declarations, api)
     local function updateNavigation(navState)
       local label = navState.utility and navState.title or tostring(navState.index) .. "/" .. tostring(navState.count) .. " " .. navState.title
       if pageLabel.Text ~= label then
-        -- Label slides in from the direction of travel.
-        local direction = navState.index and lastNavIndex and (navState.index < lastNavIndex and -1 or 1) or 0
         pageLabel.Text = label
-        pageLabel.Position = UDim2.new(0, Spec.PAD + 34 + direction * 10, 1, -Spec.PAD - 26)
-        pageLabel.TextTransparency = 1
-        motion.play(pageLabel, "control", {
-          Position = UDim2.new(0, Spec.PAD + 34, 1, -Spec.PAD - 26),
-          TextTransparency = 0,
-        })
+        pageLabel.Position = UDim2.new(0, Spec.PAD + 34, 1, -Spec.PAD - 26)
+        pageLabel.TextTransparency = 0
       end
       lastNavIndex = navState.index or lastNavIndex
       for _, item in ipairs({ previous, nextPage }) do
-        if navState.utility then
-          motion.play(item, "exit", { BackgroundTransparency = 1 }, function()
-            if instance.pages and instance.pages.state().utility then
-              item.Visible = false
-            end
-          end)
-        else
-          item.Visible = true
-          motion.play(item, "feedback", { BackgroundTransparency = Theme.TRANSPARENCY.HeaderButton })
-        end
+        item.Visible = not navState.utility
+        item.BackgroundTransparency = Theme.TRANSPARENCY.HeaderButton
       end
       previous.Active = navState.index ~= nil and navState.index > 1
       previous.Selectable = previous.Active
       nextPage.Active = navState.index ~= nil and navState.index < navState.count
       nextPage.Selectable = nextPage.Active
-      motion.play(previousIcon, "feedback", { ImageTransparency = previous.Active and 0 or Theme.TRANSPARENCY.DisabledIcon })
-      motion.play(nextIcon, "feedback", { ImageTransparency = nextPage.Active and 0 or Theme.TRANSPARENCY.DisabledIcon })
+      previousIcon.ImageTransparency = previous.Active and 0 or Theme.TRANSPARENCY.DisabledIcon
+      nextIcon.ImageTransparency = nextPage.Active and 0 or Theme.TRANSPARENCY.DisabledIcon
       for _, entry in ipairs(pageButtons) do
         local isActive = navState.id == entry.page
         if headerActive[entry.button] ~= isActive then
           headerActive[entry.button] = isActive
-          motion.play(entry.button, "feedback", {
-            BackgroundColor3 = isActive and T.HeaderButtonActive or T.HeaderButton,
-            BackgroundTransparency = isActive and 0 or Theme.TRANSPARENCY.HeaderButton,
-          })
+          entry.button.BackgroundColor3 = isActive and T.HeaderButtonActive or T.HeaderButton
+          entry.button.BackgroundTransparency = isActive and 0 or Theme.TRANSPARENCY.HeaderButton
         end
       end
     end
@@ -905,7 +736,7 @@ function Window.create(declarations, api)
         kit.corner(label, Theme.RADIUS.Readout)
         kit.blur(label)
         inst("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, label)
-        entries[#entries + 1] = { label = label, definition = definition, shown = false, revision = 0 }
+        entries[#entries + 1] = { label = label, definition = definition, shown = false }
       end
       local function refreshReadouts()
         for _, entry in ipairs(entries) do
@@ -929,23 +760,10 @@ function Window.create(declarations, api)
           local shown = text ~= "" and not closing
           if entry.shown ~= shown then
             entry.shown = shown
-            entry.revision += 1
-            local revision = entry.revision
-            if shown then
-              label.Visible = true
-            end
-            if shown and definition.position then
-              label.Position = definition.position + UDim2.fromOffset(0, 8)
-            end
-            motion.play(label, shown and "control" or "exit", {
-              TextTransparency = shown and 0 or 1,
-              BackgroundTransparency = shown and Theme.TRANSPARENCY.Readout or 1,
-              Position = definition.position,
-            }, function()
-              if revision == entry.revision and label.Parent then
-                label.Visible = shown
-              end
-            end)
+            label.Position = definition.position
+            label.TextTransparency = shown and 0 or 1
+            label.BackgroundTransparency = shown and Theme.TRANSPARENCY.Readout or 1
+            label.Visible = shown
           end
         end
       end
@@ -1232,12 +1050,10 @@ function Window.create(declarations, api)
           refs.floatingRoot.Position = UDim2.fromOffset(pos.X.Offset + delta, pos.Y.Offset + delta)
           write("BtnX", refs.floatingRoot.Position.X.Offset)
           write("BtnY", refs.floatingRoot.Position.Y.Offset)
-          motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(size, size) })
+          refs.floatingRoot.Size = UDim2.fromOffset(size, size)
         end
         refs.floatingCorner.CornerRadius = UDim.new(0, floatingRadius())
-        motion.play(refs.floatingButton, "control", {
-          BackgroundTransparency = instance.panelOpen and math.min(0.85, floatingTransparency() + 0.5) or floatingTransparency(),
-        })
+        refs.floatingButton.BackgroundTransparency = instance.panelOpen and math.min(0.85, floatingTransparency() + 0.5) or floatingTransparency()
       end
       if not changes or changes.InterfaceLanguage ~= nil then
         Locale.configure(state.get("InterfaceLanguage", "mixed"), catalogs)
@@ -1328,13 +1144,7 @@ function Window.create(declarations, api)
         end
         ready, iconPending = true, false
         apply(image, T.Icon)
-        if instance.initializing then
-          header.icon.ImageTransparency = 0
-          return
-        end
-        floatingIcon.ImageTransparency, header.icon.ImageTransparency = 1, 1
-        motion.play(floatingIcon, "control", { ImageTransparency = 0 })
-        motion.play(header.icon, "control", { ImageTransparency = 0 })
+        floatingIcon.ImageTransparency, header.icon.ImageTransparency = 0, 0
       end
       local function failure()
         if failed or generation ~= iconGeneration or not buildScope.alive then
@@ -1373,12 +1183,9 @@ function Window.create(declarations, api)
     instance.setIcon = setIcon
     setIcon(iconOverride and configuredIcon or declarations.icon)
 
-    -- Present: only the floating button rises 12px and grows from
-    -- 70% while fading in; minis sync after it lands.
+    -- Present: appears directly at final size/position, no
+    -- entrance animation; minis sync right after.
     function instance.present(beforePresent)
-      while iconPending and buildScope.alive do
-        RunService.Heartbeat:Wait()
-      end
       if not buildScope.alive or closing then
         return false
       end
@@ -1388,50 +1195,18 @@ function Window.create(declarations, api)
       local button = refs.floatingRoot
       local size = floatingSize()
       button.Size = UDim2.fromOffset(size, size)
+      button.GroupTransparency = 0
       button.Visible = true
-      RunService.Heartbeat:Wait()
-      if not buildScope.alive then
-        return false
-      end
-      updateResponsiveScale()
-      local position = button.Position
-      button.Position = position + UDim2.fromOffset(0, 12)
-      button.Size = UDim2.fromOffset(size * 0.85, size * 0.85)
-      button.GroupTransparency = 1
       refs.screenGui.Enabled = true
-      refreshParticles()
-      btnTween = motion.group(button, "panel", {
-        Position = position,
-        Size = UDim2.fromOffset(size, size),
-        GroupTransparency = 0,
-      })
-      if btnTween then
-        -- Bounded wait: startup must never hang on an animation.
-        -- If the spring has not landed in time, snap to rest and
-        -- present anyway (minis + notifications wait behind this).
-        local deadline = os.clock() + Spec.MOTION.panel.duration * 2 + 0.5
-        while not btnTween.done and os.clock() < deadline and buildScope.alive do
-          RunService.Heartbeat:Wait()
-        end
-        if not btnTween.done then
-          motion.cancel(btnTween)
-          button.Position, button.Size, button.GroupTransparency = position, UDim2.fromOffset(size, size), 0
-        end
-      end
-      if not buildScope.alive then
-        return false
-      end
+      updateResponsiveScale()
       instance.initializing = false
       instance.floating.resume()
       return true
     end
 
-    -- Close/reload are the same thing: one global fade-out of the
-    -- live UI (panel, floating button, minis, notifications, modal,
-    -- dropdown popup, information overlay) on the panel preset, no
-    -- clone and no drop, input blocked throughout, and done() fires
-    -- exactly once only after the fade ends (safety timeout aside).
-    -- The action -- teardown or reload -- runs after done().
+    -- Close/reload are the same thing and run immediately: no
+    -- waiting. done() fires exactly once; the action --
+    -- teardown or reload -- runs right after it.
     local retired, retireDone, retireCallbacks = false, false, {}
     function instance.closeAnimated(done)
       done = done or function() end
@@ -1444,104 +1219,19 @@ function Window.create(declarations, api)
         return
       end
       retired = true
-      local function finish()
-        if retireDone then
-          return
-        end
-        retireDone = true
-        local callbacks = retireCallbacks
-        retireCallbacks = {}
-        for _, callback in ipairs(callbacks) do
-          pcall(callback)
-        end
-      end
       pcall(kit.cancelCapture)
       pcall(instance.releaseHeld)
       if instance.floating then
         instance.floating.suspend()
       end
-      if instance.initializing or not refs.screenGui.Enabled then
-        finish()
-        return
-      end
-      -- Notifications fade on their own motion, same preset/time,
-      -- outline and blur synced by motion.group.
-      pcall(notifySystem.exitAll)
-      local sources, seen = {}, {}
-      local function addSource(gui)
-        if gui and gui.Parent and gui.Enabled and not seen[gui] then
-          seen[gui] = true
-          sources[#sources + 1] = gui
-        end
-      end
-      addSource(refs.screenGui)
-      addSource(refs.informationGui)
-      if kit.modal and kit.modal.root and kit.modal.root.Parent then
-        addSource(kit.modal.root.Parent)
-      end
-      if kit.getFocusRoot then
-        local focusRoot = kit.getFocusRoot()
-        if focusRoot and focusRoot ~= refs.screenGui and not (kit.modal and focusRoot == kit.modal.root) then
-          -- Dropdown popup portal (its menu is a CanvasGroup).
-          local ancestor = focusRoot
-          while ancestor.Parent and not ancestor:IsA("ScreenGui") do
-            ancestor = ancestor.Parent
-          end
-          addSource(ancestor)
-        end
-      end
-      if instance.floating then
-        for _, root in pairs(instance.floating.refs) do
-          if root.Parent and not root:IsDescendantOf(refs.screenGui) then
-            local ancestor = root
-            while ancestor.Parent and not ancestor:IsA("ScreenGui") do
-              ancestor = ancestor.Parent
-            end
-            addSource(ancestor)
-          end
-        end
-      end
-      -- Block input everywhere and stop every competing tween, then
-      -- fade each top-level live root once.
-      local roots, rootSeen = {}, {}
-      for _, source in ipairs(sources) do
-        for _, object in ipairs(source:GetDescendants()) do
-          if object:IsA("GuiObject") then
-            object.Active, object.Selectable = false, false
-          end
-          if object:IsA("TextBox") then
-            object.TextEditable = false
-          end
-        end
-        for _, child in ipairs(source:GetChildren()) do
-          if child:IsA("GuiObject") and child.Visible and not rootSeen[child] then
-            rootSeen[child] = true
-            roots[#roots + 1] = child
-          end
-        end
-      end
-      pcall(kit.cancelMotions)
       instance.panelOpen = false
-      if #roots == 0 then
-        finish()
-        return
+      pcall(notifySystem.exitAll)
+      retireDone = true
+      local callbacks = retireCallbacks
+      retireCallbacks = {}
+      for _, callback in ipairs(callbacks) do
+        pcall(callback)
       end
-      local remaining = #roots
-      local function rootDone()
-        remaining -= 1
-        if remaining <= 0 then
-          finish()
-        end
-      end
-      for _, root in ipairs(roots) do
-        if root:IsA("CanvasGroup") then
-          motion.group(root, "panel", { GroupTransparency = 1 }, rootDone)
-        else
-          motion.fade(root, "panel", 1, rootDone)
-        end
-      end
-      -- Safety: a tween that never completes must not hang teardown.
-      task.delay(Spec.MOTION.panel.duration * 1.6 + 0.25, finish)
     end
 
     if preview and preview.snapshot then

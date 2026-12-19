@@ -52,8 +52,8 @@ function Dropdown.install(context)
       ZIndex = 11,
     })
     local arrow = kit.icon(trigger, "chevron", { Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(14, 14) })
-    local value, openScope, menu, menuMotion, menuScale, menuUpward, menuEnter, menuOpenedAt
-    local selecting, closing, optionViews = false, false, {}
+    local value, openScope, menu, menuUpward
+    local selecting, optionViews = false, {}
     local close
     local function finishClose(owner)
       if openScope ~= owner then
@@ -63,37 +63,16 @@ function Dropdown.install(context)
         popup.close = nil
         popup.root = nil
       end
-      openScope, menu, menuMotion, menuScale, menuEnter = nil, nil, nil, nil, nil
-      selecting, closing, optionViews = false, false, {}
+      openScope, menu = nil, nil
+      selecting, optionViews = false, {}
       owner.destroy()
     end
-    close = function(animated)
+    close = function()
       if not openScope then
         return
       end
-      handle.motion.play(arrow, "feedback", { Rotation = 0 })
-      local owner = openScope
-      if animated ~= false then
-        if closing then
-          return
-        end
-        closing = true
-        menuMotion.play(menu, "surface", { Position = menu.Position + UDim2.fromOffset(0, menuUpward and 6 or -6) })
-        menuMotion.group(menu, "surface", { GroupTransparency = 1 }, function()
-          finishClose(owner)
-        end)
-        owner.delay(Spec.MOTION.surface.duration * 1.6 + 0.2, function()
-          if openScope == owner and closing then
-            finishClose(owner)
-          end
-        end)
-      else
-        if popup.close == close then
-          popup.close = nil
-          popup.root = nil
-        end
-        finishClose(owner)
-      end
+      arrow.Rotation = 0
+      finishClose(openScope)
     end
     kit.feedback(handle.scope, trigger, function(active, pressed)
       trigger:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
@@ -118,7 +97,7 @@ function Dropdown.install(context)
         end
         label = #labels > 0 and table.concat(labels, ", ") or definition.placeholder or "Selecionar"
       end
-      -- Value display swaps instantly, no fade/blink.
+      -- Value display swaps instantly.
       selectedLabel.Text = label
       for _, refresh in ipairs(optionViews) do
         refresh()
@@ -158,14 +137,11 @@ function Dropdown.install(context)
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
       }, kit.parent.Parent)
       openScope.add(context.state.mountLayer(openScope, portal, kit.parent.Parent, kit.getPopupLayer()))
-      menu = inst("CanvasGroup", { BackgroundColor3 = T.DropdownFrame, GroupTransparency = 1, ZIndex = 1 }, portal)
+      menu = inst("CanvasGroup", { BackgroundColor3 = T.DropdownFrame, GroupTransparency = 0, ZIndex = 1 }, portal)
       popup.root = menu
       kit.corner(menu)
       kit.blur(menu)
       kit.stroke(menu) -- CanvasGroup surface: generic outer outline
-      menuScale = inst("UIScale", { Scale = 1 }, menu)
-      menuEnter = inst("NumberValue", { Name = "MenuEnter", Value = -6 }, menu)
-      menuOpenedAt = os.clock()
       local list = inst("ScrollingFrame", {
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
@@ -176,7 +152,6 @@ function Dropdown.install(context)
         ScrollingDirection = Enum.ScrollingDirection.Y,
         ZIndex = 2,
       }, menu)
-      menuMotion = kit.createMotion(openScope)
       openScope.add(portal, function()
         portal:Destroy()
       end)
@@ -199,15 +174,12 @@ function Dropdown.install(context)
         }, menu)
         kit.corner(search)
         kit.stroke(search)
-        kit.focusable(openScope, search, kit.motion)
+        kit.focusable(openScope, search)
       end
       local ensureRoom = true
       local lastGeometry, menuBaseY
       local items = {}
       local function position()
-        if closing then
-          return
-        end
         if not trigger.Parent or not kit.isVisible(trigger) then
           close()
           return
@@ -239,9 +211,6 @@ function Dropdown.install(context)
           end
         end
         if unchanged and not ensureRoom then
-          if menuBaseY and menuEnter and math.abs(menuEnter.Value) >= 0.01 then
-            menu.Position = UDim2.fromOffset(menu.Position.X.Offset, menuBaseY + menuEnter.Value)
-          end
           return
         end
         lastGeometry = geometry
@@ -278,15 +247,14 @@ function Dropdown.install(context)
         local width = math.min(size.X, math.max(1, view.X - margin * 2))
         menu.Visible = true
         menuUpward = upward
-        -- Origin logic: the menu is anchored to the trigger edge it
-        -- grows from (top edge below the trigger, bottom edge above
-        -- it) and slides out of the trigger, never from nowhere.
+        -- Anchored to the trigger edge it opens from: below the
+        -- trigger, above only when there is no room below.
         menu.AnchorPoint = Vector2.new(0.5, upward and 1 or 0)
         menu.Size = UDim2.fromOffset(width, height)
         local menuX = math.clamp(pos.X, margin, math.max(margin, view.X - width - margin)) + width / 2
         local menuY = upward and pos.Y - spacing or bottom + spacing
         menuBaseY = menuY
-        menu.Position = UDim2.fromOffset(menuX, menuY + (menuEnter and menuEnter.Value or 0))
+        menu.Position = UDim2.fromOffset(menuX, menuY)
         list.Position, list.Size = UDim2.fromOffset(0, searchHeight), UDim2.new(1, 0, 1, -searchHeight)
         local shown = 0
         for index, item in ipairs(items) do
@@ -296,8 +264,6 @@ function Dropdown.install(context)
             shown += 1
           end
           item.Size = UDim2.new(1, -pad * 2 - Spec.SCROLLBAR, 0, row)
-          -- No cascade: every option rides the menu's one long
-          -- fade from the first frame, nothing waits its turn.
           item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap))
           item.TextSize = math.max(10, TEXT.body * scale)
         end
@@ -340,20 +306,20 @@ function Dropdown.install(context)
           end
           local selectedNow = multi and table.find(value, choiceValue(choice)) ~= nil or not multi and choiceValue(choice) == value
           item:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
-          menuMotion.play(border, "feedback", { Transparency = (active or selectedNow) and 0 or 1 })
-          menuMotion.play(item, "feedback", {
+          kit.apply(border, { Transparency = (active or selectedNow) and 0 or 1 })
+          kit.apply(item, {
             BackgroundTransparency = selectedNow and T.Transparency.DropdownSelected or 1,
             BackgroundColor3 = T.DropdownSelected,
             TextColor3 = T.DropdownOptionText,
             TextTransparency = selectedNow and 0 or T.Transparency.SecondaryText,
           })
         end, function()
-          return not selecting and not closing
+          return not selecting
         end)
         optionViews[#optionViews + 1] = refresh
         refresh()
         openScope.connect(item.Activated, function()
-          if selecting or closing then
+          if selecting then
             return
           end
           local requested = choiceValue(choice)
@@ -374,32 +340,14 @@ function Dropdown.install(context)
             return
           end
           selecting = true
-          local owner = openScope
-          owner.delay(Spec.DROPDOWN.selectionDelay, function()
-            if owner.alive and openScope == owner then
-              close(true)
-            end
-          end)
+          close()
         end)
       end
       position()
       if not openScope then
         return
       end
-      if menuEnter then
-        menuEnter.Value = menuUpward and 6 or -6
-        position()
-        menuMotion.play(menuEnter, "surface", { Value = 0 })
-      end
-      menuMotion.group(menu, "surface", { GroupTransparency = 0 })
-      openScope.delay(Spec.MOTION.surface.duration * 2 + 0.3, function()
-        if openScope and menu and not closing then
-          menu.Visible = true
-          menu.GroupTransparency = 0
-        end
-      end)
-
-      handle.motion.play(arrow, "feedback", { Rotation = 180 })
+      arrow.Rotation = 180
       openScope.connect(RunService.Heartbeat, position)
       openScope.connect(UIS.InputBegan, function(input)
         if input.KeyCode == Enum.KeyCode.Escape then
@@ -419,7 +367,7 @@ function Dropdown.install(context)
       end)
     end
     handle.scope.add(function()
-      close(false)
+      close()
     end)
     handle.scope.connect(trigger.Activated, function()
       if openScope then

@@ -136,7 +136,7 @@ function Color.install(context)
       }, row)
       kit.corner(hex)
       kit.stroke(hex)
-      kit.focusable(owner, hex, kit.motion)
+      kit.focusable(owner, hex)
       local previous = inst("Frame", {
         Name = "Previous",
         Position = UDim2.new(0.59, 0, 0, 22),
@@ -160,7 +160,7 @@ function Color.install(context)
         local _, color = current()
         square.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
         cursor.Position = UDim2.new(saturation, (0.5 - saturation) * 12, 1 - brightness, (brightness - 0.5) * 12)
-        kit.motion.play(preview, "feedback", { BackgroundColor3 = color, BackgroundTransparency = 1 - alpha })
+        kit.apply(preview, { BackgroundColor3 = color, BackgroundTransparency = 1 - alpha })
         if game:GetService("UserInputService"):GetFocusedTextBox() ~= hex then
           hex.Text = "#" .. color:ToHex():upper()
         end
@@ -202,7 +202,7 @@ function Color.install(context)
     function handle.setValue(nextValue)
       value = normalized(nextValue)
       local color = Color3.new(value.r, value.g, value.b)
-      handle.motion.play(swatch, "feedback", {
+      kit.apply(swatch, {
         BackgroundColor3 = color,
         TextColor3 = color.R * 0.299 + color.G * 0.587 + color.B * 0.114 > 0.6 and Color3.new(0, 0, 0) or T.Text,
       })

@@ -7,7 +7,7 @@
 -- transparency, never a gray token.
 --
 -- Structure/logic is NOT here: sizes, layout, font, text sizes,
--- layers, dropdown geometry and motion timing are fixed in ui/spec,
+-- layers and dropdown geometry are fixed in ui/spec,
 -- so swapping the theme can only repaint, never move, resize,
 -- re-font or re-time the UI.
 --
@@ -118,7 +118,6 @@ local Exodus = {
 
   MiniPanel = rgb(22, 17, 36),
   MiniHeader = rgb(29, 22, 44),
-  MiniGlow = rgb(143, 113, 247),
   MiniAccentLine = rgb(250, 130, 193),
   MiniButtonOn = rgb(52, 203, 108),
   MiniButtonOff = rgb(245, 87, 87),
@@ -142,16 +141,10 @@ local Exodus = {
     Toggle = rgb(188, 104, 206),
     Hold = rgb(242, 91, 166),
   },
-  ParticleColors = {
-    rgb(109, 99, 146),
-    rgb(133, 105, 156),
-    rgb(156, 105, 138),
-    rgb(106, 139, 171),
-  },
 
-  -- Every resting transparency, surface and text. Animation
-  -- endpoints (0 shown / 1 hidden) and invisible containers stay
-  -- in code; they are states, not material.
+  -- Every resting transparency, surface and text. Shown/hidden
+  -- endpoints (0/1) and invisible containers stay in code; they
+  -- are states, not material.
   Transparency = {
     Panel = 0.03,
     Element = 0.1,
@@ -163,7 +156,6 @@ local Exodus = {
     Readout = 0.2,
     DropdownSelected = 0,
     MiniHeader = 0.05,
-    MiniGlow = 0.92,
     Dialog = 0.02,
     DialogHolder = 0.35,
     -- Notification: the Panel COLOR, its own transparency --
@@ -171,9 +163,6 @@ local Exodus = {
     -- near-opaque 0.03.
     Toast = 0.2,
     Notification = 0.2,
-    NotificationProgressTrack = 0.8,
-    ParticleNear = 0.2,
-    ParticleFar = 0.5,
     DisabledIcon = 0.7,
     Disabled = 0.45,
     Shadow = 0.55,
@@ -224,34 +213,12 @@ local Exodus = {
     PressMinDifference = 0.24,
     MaxBrightness = 0.85,
     GradientRotation = 20,
-    GradientRotationAnimated = 40,
-    GradientDuration = 8,
     HueFallback = 0.69,
     SaturationFallback = 0.32,
     SaturationScale = 0.75,
     SaturationMin = 0.18,
     SaturationMax = 0.45,
     GradientHueShift = 0.025,
-  },
-
-  Effects = {
-    AbilityLerp = 0.65,
-    PressScale = 1,
-    ButtonPressScale = 1,
-    HoverScale = 1,
-    PopScale = 1,
-    Particles = {
-      FarChance = 0.6,
-      NearSizeMin = 4,
-      NearSizeMax = 6,
-      FarSizeMin = 2,
-      FarSizeMax = 3,
-      NearDurationMin = 3,
-      NearDurationMax = 5,
-      FarDurationMin = 5,
-      FarDurationMax = 9,
-      Drift = 0.15,
-    },
   },
 
   Radius = {
@@ -267,12 +234,10 @@ local Exodus = {
     PageButton = 6,
     Readout = 8,
     MiniPanel = 14,
-    MiniGlow = 18,
     MiniButton = 10,
     MiniAccentLine = 1,
     ColorCursor = 6,
     DisplayStripe = 2,
-    NotificationProgress = 2,
     Toast = 8,
     Notification = 14, -- same as Panel
   },
@@ -290,9 +255,7 @@ Theme.COLORS = {}
 Theme.TRANSPARENCY = {}
 Theme.BLUR = {}
 Theme.OUTLINE = {}
-Theme.EFFECTS = {}
 Theme.RADIUS = {}
-Theme.PARTICLE_COLORS = {}
 Theme.SELECTOR_COLORS = {}
 
 local function isPlainTable(value)
@@ -344,13 +307,11 @@ function Theme.setTheme(theme)
   refill(Theme.TRANSPARENCY, resolved.Transparency)
   refill(Theme.BLUR, resolved.Blur)
   refill(Theme.OUTLINE, resolved.Outline)
-  refill(Theme.EFFECTS, resolved.Effects)
   refill(Theme.RADIUS, resolved.Radius)
-  refill(Theme.PARTICLE_COLORS, resolved.ParticleColors)
   refill(Theme.SELECTOR_COLORS, resolved.SelectorColors)
   resolved.Transparency, resolved.Blur, resolved.Outline = Theme.TRANSPARENCY, Theme.BLUR, Theme.OUTLINE
-  resolved.Effects, resolved.Radius = Theme.EFFECTS, Theme.RADIUS
-  resolved.ParticleColors, resolved.SelectorColors = Theme.PARTICLE_COLORS, Theme.SELECTOR_COLORS
+  resolved.Radius = Theme.RADIUS
+  resolved.SelectorColors = Theme.SELECTOR_COLORS
   refill(Theme.current, resolved)
   Theme.currentName = name
   local T = Theme.current

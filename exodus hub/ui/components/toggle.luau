@@ -76,13 +76,13 @@ function Toggle.install(context)
         end
         return
       end
-      handle.motion.play(track, "control", { BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider) })
+      kit.apply(track, { BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider) })
       if checkbox then
-        handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
+        kit.apply(thumb, { GroupTransparency = value and 0 or 1 })
       else
         -- Simple slide, same size the whole way, exact final spot.
         thumb.Size = UDim2.fromOffset(20, 20)
-        handle.motion.play(thumb, "control", { Position = thumbPosition(value) })
+        kit.apply(thumb, { Position = thumbPosition(value) })
       end
     end
     function handle.setColor(color)
@@ -95,7 +95,7 @@ function Toggle.install(context)
         trackOutline.Color = tint
       end
       if value then
-        handle.motion.play(track, "control", { BackgroundColor3 = tint })
+        kit.apply(track, { BackgroundColor3 = tint })
       end
       if handle.ColorButton then
         handle.ColorButton.BackgroundColor3 = tint

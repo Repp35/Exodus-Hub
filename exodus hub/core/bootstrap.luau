@@ -4,7 +4,7 @@
 -- -> pages composed -> window built hidden -> present + welcome.
 -- The api handed to games/universal is permission by construction: only
 -- the fields built here exist, UI internals never leave this module
--- (except the kind="custom" valve, which gets kit/motion/theme/spec).
+-- (except the kind="custom" valve, which gets kit/theme/spec).
 --!optimize 2
 
 local Config = import("core/config")
@@ -298,7 +298,6 @@ function Bootstrap.start(bundle, profile, transport)
       -- GUI themselves (validate enforces the boundary statically).
       api.ui = {
         kit = importModule("ui/kit"),
-        motion = importModule("ui/motion"),
         theme = importModule("ui/theme"),
         spec = importModule("ui/spec"),
         nativeAbility = importModule("ui/native/ability"),
@@ -403,7 +402,6 @@ function Bootstrap.start(bundle, profile, transport)
       if not uiKit then
         uiKit = {
           kit = importModule("ui/kit"),
-          motion = importModule("ui/motion"),
           theme = importModule("ui/theme"),
           spec = importModule("ui/spec"),
         }
@@ -432,7 +430,7 @@ function Bootstrap.start(bundle, profile, transport)
     local readouts, abilityKeys = {}, {}
     local actions, miniVisibility, declaredControls, declaredStates = {}, {}, {}, {}
     local getAbilityAvailability, areAbilitiesEnabled, observeState
-    local inputDefinition, miniOccluder, icon, closeText, effectsEnabled, reducedMotion
+    local inputDefinition, miniOccluder, icon, closeText
     for _, owner in ipairs({ universalOwner, gameOwner }) do
       if owner then
         local declaration = owner.declaration
@@ -492,12 +490,6 @@ function Bootstrap.start(bundle, profile, transport)
         miniOccluder = declaration.miniOccluder or miniOccluder
         icon = declaration.icon or icon
         closeText = declaration.closeText or closeText
-        if declaration.effectsEnabled ~= nil then
-          effectsEnabled = declaration.effectsEnabled
-        end
-        if declaration.reducedMotion ~= nil then
-          reducedMotion = declaration.reducedMotion
-        end
       end
     end
     local controls = {
@@ -559,8 +551,6 @@ function Bootstrap.start(bundle, profile, transport)
       miniOccluder = miniOccluder,
       icon = icon,
       closeText = closeText,
-      effectsEnabled = effectsEnabled,
-      reducedMotion = reducedMotion,
       translationCatalogs = catalogs,
     }, systemApi)
     assert(type(view) == "table", "ui/window.create must return a view table")

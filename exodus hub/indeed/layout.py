@@ -32,7 +32,7 @@ FLAT = {
              "lifetime", "pages", "registry", "scheduler", "services",
              "session"},
     "ui": {"blur", "floating", "header", "icons", "kit", "localization",
-           "logo", "modal", "motion", "notify", "pages", "spec", "state",
+           "logo", "modal", "notify", "pages", "spec", "state",
            "theme", "window"},
     "universal": {"anti_afk", "autojump", "camera", "dumper", "fly", "fov",
                   "fullbright", "gravity", "infinite_zoom", "infinitejump",

@@ -913,8 +913,7 @@ WIRING_OPTIONAL_API = {"desktop", "choices", "states", "miniScale",
                        "miniLocked", "miniAllowed", "capabilities",
                        "beforePresent", "translationCatalogs"}
 WIRING_OPTIONAL_DECLARATIONS = {"defaults", "translations", "icon",
-                                "closeText", "effectsEnabled",
-                                "reducedMotion", "beforePresent",
+                                "closeText", "beforePresent",
                                 "translationCatalogs", "title", "miniBalls"}
 
 

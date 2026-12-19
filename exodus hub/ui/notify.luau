@@ -6,16 +6,14 @@
 -- borderGradient algorithm, outer border a little less bright --
 -- exactly the panel's border, same as a component's outline).
 -- No bubble: no severity-tinted bright outline, no extra
--- translucency, no pill radius, no scale pop. Severity only tints
--- the corner progress line. Corner: newest first, same id
+-- translucency, no pill radius. Corner: newest first, same id
 -- recreates. Toast: oldest first, same id updates in place.
--- Cards are born at their final measured size, transparent, a
--- short offset from rest, and only fade/slide in; size and
--- position never jump mid-entrance. ]]
+-- No animations: cards appear at their final measured size and
+-- position and disappear instantly on expiry/dismiss. ]]
 --!optimize 2
 --
 -- notify.create({ scope, api, state, desktop = fn() -> boolean,
---   reducedMotion }) -> {
+--   }) -> {
 --   show(title, body, opts?) -> handle { id, dismiss(), update(body, kind?) } | false
 --     opts: channel = "corner" (default) | "toast", id, kind
 --     ("info"|"success"|"warning"|"critical"), duration (seconds | false =
@@ -46,7 +44,6 @@
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
-local Motion = import("ui/motion")
 local Blur = import("ui/blur")
 local State = import("ui/state")
 local T = Theme.current
@@ -156,19 +153,9 @@ local function corner(root, radius)
   return inst("UICorner", { CornerRadius = UDim.new(0, radius) }, root)
 end
 
--- Original corner progress tint: explicit color wins, then
--- warning/success, accent otherwise.
-local function cornerTint(opts)
-  if typeof(opts.color) == "Color3" then
-    return opts.color
-  end
-  return opts.kind == "warning" and T.Error or opts.kind == "success" and T.Success or T.Accent
-end
-
 function Notify.create(options)
   local scope = assert(options.scope, "notify scope required")
   local api, state = options.api, options.state
-  local motion = Motion.create(scope, { reduced = options.reducedMotion })
   local cards, order = {}, {} -- id -> card, order = newest first per channel stack
   local sequence = 0
   local gui, layerFrame
@@ -210,9 +197,7 @@ function Notify.create(options)
       local maxWidth = math.max(24, math.min(280, view.X - 24))
       -- Measure with the strong face: rich segments may be bold, and
       -- the plain text at the largest segment size in a bold face is
-      -- the conservative bound. Deterministic from the first frame --
-      -- never re-measure from laid-out TextBounds mid-entrance, which
-      -- made the card jump/grow while it was still fading in.
+      -- the conservative bound, deterministic from the first frame.
       local bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, maxWidth - 20), 100000))
       local width = math.min(maxWidth, math.max(math.min(80, maxWidth), math.ceil(bounds.X) + 22))
       bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, width - 20), 100000))
@@ -232,12 +217,9 @@ function Notify.create(options)
     return UDim2.new(1, -14, 1, -offset)
   end
 
-  -- Reflow. Corner stack: newest first from offset 14; size,
-  -- position and fade share the "panel" preset in one call, so the
-  -- card never resizes on a different clock than it fades. Toast
-  -- stack: oldest first from offset 24, size instant (final from
-  -- birth), position/fade on "surface" only when the target
-  -- actually changes.
+  -- Reflow, instant: corner stack newest first from offset 14,
+  -- toast stack oldest first from offset 24. Size and position
+  -- land on their final values immediately.
   local function reflow()
     local offset = 14
     for _, id in ipairs(order) do
@@ -245,7 +227,10 @@ function Notify.create(options)
       if card and card.channel == "corner" and not card.exiting then
         local width, height = measure(card)
         card.width, card.height = width, height
-        motion.group(card.Root, "panel", { Size = UDim2.fromOffset(width, height), Position = targetPosition(card, offset), GroupTransparency = 0 })
+        card.Root.Size = UDim2.fromOffset(width, height)
+        card.Root.Position = targetPosition(card, offset)
+        card.Root.GroupTransparency = 0
+        card.Root.Visible = true
         offset += height + 8
       end
     end
@@ -256,55 +241,21 @@ function Notify.create(options)
         local width, height = measure(card)
         card.width, card.height = width, height
         card.Root.Size = UDim2.fromOffset(width, height)
-        local target = targetPosition(card, offset)
-        if card.targetPosition ~= target or card.Root.GroupTransparency > 0 then
-          card.targetPosition = target
-          motion.group(card.Root, "surface", { Position = target, GroupTransparency = 0 })
-        end
+        card.Root.Position = targetPosition(card, offset)
+        card.Root.GroupTransparency = 0
+        card.Root.Visible = true
         offset += height + 8
-      end
-    end
-    -- Safety: a card whose entrance spring never lands must
-    -- still appear, not sit at GroupTransparency 1 until expiry.
-    for _, id in ipairs(order) do
-      local card = cards[id]
-      if card and not card.exiting and card.Root.GroupTransparency > 0 then
-        card.snapToken = (card.snapToken or 0) + 1
-        local token = card.snapToken
-        card.scope.delay(Spec.MOTION.panel.duration * 2 + 0.3, function()
-          if cards[card.id] == card and not card.exiting and card.snapToken == token then
-            card.Root.Visible = true
-            card.Root.GroupTransparency = 0
-          end
-        end)
       end
     end
   end
 
   local dismiss
   local function armTimer(card)
-    card.scope.remove("timer")
     card.scope.remove("expiry")
-    if card.line then
-      card.line.Size = UDim2.fromScale(1, 1)
-    end
     if not card.duration then
       return
     end
-    local enter = card.channel == "toast" and Spec.MOTION.surface.duration or Spec.MOTION.panel.duration
-    local timer = task.delay(enter, function()
-      card.scope.forget("timer")
-      if cards[card.id] ~= card or card.exiting then
-        return
-      end
-      if card.line then
-        motion.play(card.line, { duration = card.duration, linear = true }, { Size = UDim2.fromScale(0, 1) })
-      end
-    end)
-    card.scope.add("timer", function()
-      task.cancel(timer)
-    end)
-    local expiry = task.delay(enter + card.duration, function()
+    local expiry = task.delay(card.duration, function()
       card.scope.forget("expiry")
       if cards[card.id] == card then
         dismiss(card.id)
@@ -315,43 +266,19 @@ function Notify.create(options)
     end)
   end
 
-  dismiss = function(id, fadeOnly)
+  dismiss = function(id)
     local card = cards[id]
     if not card or card.exiting then
       return false
     end
     card.exiting = true
-    card.targetPosition = nil
-    if card.channel ~= "toast" or fadeOnly then
-      cards[id] = nil
-    end
+    cards[id] = nil
     local index = table.find(order, id)
     if index then
       table.remove(order, index)
     end
-    card.scope.remove("timer")
-    card.scope.remove("expiry")
-    -- fadeOnly is the global hub close: one fade, same preset/time
-    -- as everything else, no slide of its own.
-    local exitPosition = fadeOnly and card.Root.Position
-      or card.channel == "toast" and card.Root.Position + UDim2.fromOffset(0, 10)
-      or UDim2.new(1, 10, 1, card.Root.Position.Y.Offset)
-    local preset = fadeOnly and "panel" or card.channel == "toast" and "surface" or "panel"
-    local done = false
-    local function complete()
-      if not done and card.exiting then
-        done = true
-        if cards[id] == card then
-          cards[id] = nil
-        end
-        card.scope.destroy()
-      end
-    end
-    motion.group(card.Root, preset, { Position = exitPosition, GroupTransparency = 1 }, complete)
-    card.scope.delay((preset == "surface" and Spec.MOTION.surface.duration or Spec.MOTION.panel.duration) * 1.6 + 0.15, complete)
-    if not fadeOnly then
-      reflow()
-    end
+    card.scope.destroy()
+    reflow()
     return true
   end
 
@@ -363,8 +290,6 @@ function Notify.create(options)
   -- and behavior as a component outline, a little less bright.
   -- (The old bubble derived the gradient from a bright severity
   -- accent, which is why it read as a pale glowing contour.)
-  -- The outline lives inside the card root, so the root fade
-  -- carries it with the text and background.
   local function outline(root, radius)
     local inset = Theme.OUTLINE.Thickness
     local frame = inst("Frame", {
@@ -392,7 +317,6 @@ function Notify.create(options)
       return nil
     end
     local owner = scope.child()
-    local tint = cornerTint(opts)
     local background = T.Panel
     local radius = channel == "toast" and Theme.RADIUS.Toast or Theme.RADIUS.Notification
     local root = inst("CanvasGroup", {
@@ -400,7 +324,7 @@ function Notify.create(options)
       AnchorPoint = channel == "toast" and Vector2.new(0.5, 1) or Vector2.new(1, 1),
       BackgroundColor3 = background,
       BackgroundTransparency = Theme.TRANSPARENCY.Notification,
-      GroupTransparency = 1,
+      GroupTransparency = 0,
       Active = false,
       Visible = false,
       ClipsDescendants = true,
@@ -459,17 +383,6 @@ function Notify.create(options)
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 112,
       }, body)
-      local track = inst("Frame", {
-        Position = UDim2.new(0, 12, 1, -6),
-        Size = UDim2.new(1, -24, 0, 2),
-        BackgroundColor3 = tint,
-        BackgroundTransparency = Theme.TRANSPARENCY.NotificationProgressTrack,
-        ZIndex = 111,
-      }, root)
-      card.line = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = tint, ZIndex = 112 }, track)
-      card.track = track
-      corner(track, Theme.RADIUS.NotificationProgress)
-      corner(card.line, Theme.RADIUS.NotificationProgress)
       card.close = inst("TextButton", {
         Position = UDim2.new(1, -30, 0, 4),
         Size = UDim2.fromOffset(26, 26),
@@ -602,10 +515,6 @@ function Notify.create(options)
     local width, height = measure(card)
     card.width, card.height = width, height
     card.Root.Size = UDim2.fromOffset(width, height)
-    -- Born a short offset from rest at full measured size,
-    -- transparent, then slide + fade in; never born oversized and
-    -- never travelling in from off-screen.
-    card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, -14) or UDim2.new(1, -4, 1, -14)
     card.Root.Visible = true
     cards[id] = card
     table.insert(order, 1, id)
@@ -628,13 +537,6 @@ function Notify.create(options)
         card.bodyLabel.RichText = nextRich
         if nextKind then
           card.kind = nextKind
-          if card.channel ~= "toast" and card.line then
-            local tint = cornerTint({ kind = nextKind })
-            card.line.BackgroundColor3 = tint
-            if card.track then
-              card.track.BackgroundColor3 = tint
-            end
-          end
         end
         reflow()
         return true
@@ -698,17 +600,11 @@ function Notify.create(options)
       end
     end,
     exitAll = function(onComplete)
-      local any = false
       for id in pairs(cards) do
-        local ok, dismissed = pcall(dismiss, id, true)
-        any = ok and dismissed or any
+        pcall(dismiss, id)
       end
       if onComplete then
-        if any and scope.alive then
-          scope.delay(Spec.MOTION.panel.duration * 1.6, onComplete)
-        else
-          pcall(onComplete)
-        end
+        pcall(onComplete)
       end
     end,
     layer = layer,

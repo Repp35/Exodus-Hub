@@ -2,9 +2,8 @@
 -- surface whose resting BackgroundTransparency is between 0 and 1
 -- carries a UIBlur modifier so the transparency always has blur
 -- behind it; the surface transparency itself never changes. The
--- modifier Transparency mirrors the surface transparency (and
--- ui/motion syncs it through group/fade animations), so no blurred
--- patch survives after the surface fades out. Clients without the
+-- modifier Transparency mirrors the surface transparency, so no
+-- blurred patch survives after the surface hides. Clients without the
 -- UIBlur modifier simply get no blur -- there is no scene BlurEffect
 -- fallback here (the modal keeps its own). Strength/color/enabled
 -- are theme definitions (Theme.BLUR). ]]
@@ -26,7 +25,7 @@ function Blur.apply(surface, scope)
     return nil
   end
   -- Resting blur transparency is the surface transparency; under a
-  -- faded CanvasGroup the effective transparency starts higher so
+  -- dimmed CanvasGroup the effective transparency starts higher so
   -- the entrance does not flash a blurred patch.
   local resting = surface.BackgroundTransparency
   local groupAlpha = surface:IsA("CanvasGroup") and surface.GroupTransparency or 0
@@ -43,9 +42,8 @@ function Blur.apply(surface, scope)
     return nil
   end
   -- The blur belongs to the root object: it mirrors the root's own
-  -- transparency and, for a CanvasGroup root, the group fade --
-  -- frame by frame, from this one place, so no blurred patch
-  -- survives the surface and nothing animates the blur separately.
+  -- transparency and, for a CanvasGroup root, group transparency --
+  -- from this one place, so no blurred patch survives the surface.
   local function sync()
     if not modifier.Parent then
       return

@@ -168,9 +168,9 @@ local function create(scope, ability, options)
     state.TextColor3 = T.AbilityText
     image.Image, image.Visible = "", false
     local color = active and T.AbilityOn or T.AbilityOff
-    button.ImageColor3 = button.ImageColor3:Lerp(color, Theme.EFFECTS.AbilityLerp)
+    button.ImageColor3 = color
     if button.BackgroundTransparency < 1 then
-      button.BackgroundColor3 = button.BackgroundColor3:Lerp(color, Theme.EFFECTS.AbilityLerp)
+      button.BackgroundColor3 = color
     end
   end
   function handle.destroy()

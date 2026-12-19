@@ -1,6 +1,6 @@
 -- [[ session ]]
 -- One running hub: identity, config, root scope, diagnostics and the close
--- sequence (UI animation first, teardown after). Bootstrap fills the fields;
+-- sequence (immediate, no animation). Bootstrap fills the fields;
 -- the loader holds the session handle and drives updates through it.
 --!optimize 2
 
@@ -89,7 +89,7 @@ function Session.create(profile, transport)
     end
   end
 
-  -- Close: UI closing animation first, then teardown. reason is "close"
+  -- Close: immediate teardown, no animation. reason is "close"
   -- (user), "restart"/"update"/"reload" (config snapshot survives in
   -- _G.ExodusSessionSettings for the next start in this same server),
   -- or "superseded" (a replacement session is already up: teardown
@@ -106,8 +106,8 @@ function Session.create(profile, transport)
     elseif reason ~= "superseded" then
       session.snapshotSettings()
     end
-    -- User close: closing animation first, teardown only after it ends.
-    -- Restart/update/reload stay synchronous so the next session can start.
+    -- User close runs through the view hook (immediate), then
+    -- teardown. Restart/update/reload stay synchronous.
     if reason == "close" and session.view and session.view.closeAnimated then
       local view = session.view
       local okAnim, errAnim = pcall(view.closeAnimated, function()

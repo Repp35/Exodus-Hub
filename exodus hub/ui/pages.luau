@@ -40,7 +40,7 @@
 -- whose parent is filtered out at mount (mobileOnly/desktopOnly/
 -- capability) renders standalone in its section instead of vanishing.
 -- pages.create(kit, parent, definitions, ctx) -> controller { select(id,
--- animated?, direction?), step(dir), toggle(id), state(), refresh(),
+-- animated?), step(dir), toggle(id), state(), refresh(),
 -- resize(panelWidth, panelHeight), suspend(), snapshot(), restore(s),
 -- getControl(key), getReadout(info), setReadout(info, text), destroy() }.
 -- ctx: api, desktop, touchEnabled, capabilities, compactColumns,
@@ -50,20 +50,9 @@
 -- yieldWork,
 -- onError(name, reason, title), onNavigate(state), abilitiesEnabled(),
 -- initialPage.
--- Directional navigation model (spatial, Fluent-style): normal
--- pages live on a horizontal strip in declaration order; utility
--- pages (config/info) live on a layer above, reached from the
--- header, ordered left-to-right as their header buttons are.
---   normal -> normal: slide horizontally with the order.
---   normal -> utility: the utility drops in from the top (it came
---     from the header), pushing the normal page down and out.
---   utility -> utility: slide horizontally with header order.
---   utility -> normal: the utility sheet dismisses downward and
---     the normal page rises back from below.
--- Page crossfade (long, overlapping) carries the entrance. Row
--- visibility fades on "control"; disclosure children fade long
--- and slide -10y on "surface" while the container height tweens
--- on the same preset, all starting together.
+-- No animations: page switching, row visibility and disclosure
+-- all land on their final state instantly; only the page changes,
+-- the menu around it never moves.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -285,11 +274,10 @@ function Pages.create(kit, parent, definitions, context)
   local origin = UDim2.fromOffset(Spec.PAD - edge, Spec.TITLE_H + Spec.PAD)
   local registry, normal, rows, bindings, readouts = {}, {}, {}, {}, {}
   local readoutRows, sections, blocks = {}, {}, {}
-  local active, returnId, generation = nil, nil, 0
-  local tweens, transitioning, alive = {}, false, true
+  local active, returnId = nil, nil
+  local alive = true
   local controller = {}
   local lifetime = kit.scope.child()
-  local motion = kit.createMotion(lifetime)
   local bleed = Spec.CONTROL_BLEED
   local refreshDisclosure
 
@@ -351,7 +339,7 @@ function Pages.create(kit, parent, definitions, context)
       kit.title(handle, definition, 0, definition.height or Spec.CARD_H)
     end
     local customApi = table.clone(context.api or {})
-    customApi.ui = { kit = kit, motion = kit.motion, theme = Theme, spec = Spec, components = kit.Components }
+    customApi.ui = { kit = kit, theme = Theme, spec = Spec, components = kit.Components }
     local result = definition.create(customApi, handle.Root)
     if type(result) == "function" then
       handle.scope.add(result)
@@ -401,19 +389,7 @@ function Pages.create(kit, parent, definitions, context)
     inst("UIPadding", { PaddingBottom = UDim.new(0, Spec.CARD_GAP) }, scroll)
     list(scroll, Spec.BLOCK_GAP)
     page.scrolls[1] = scroll
-    -- Scrollbar only shows itself while scrolling, then rests faint.
     scroll.ScrollBarImageTransparency = 0.55
-    local scrollRevision = 0
-    lifetime.connect(scroll:GetPropertyChangedSignal("CanvasPosition"), function()
-      scrollRevision += 1
-      local revision = scrollRevision
-      motion.play(scroll, "feedback", { ScrollBarImageTransparency = 0 })
-      lifetime.delay(0.9, function()
-        if revision == scrollRevision then
-          motion.play(scroll, "control", { ScrollBarImageTransparency = 0.55 })
-        end
-      end)
-    end)
     page.empty = kit.typography(root, "Nada por aqui", "description", {
       Name = "EmptyState",
       AnchorPoint = Vector2.new(0.5, 0.5),
@@ -650,35 +626,13 @@ function Pages.create(kit, parent, definitions, context)
     page.keyed = keyed
   end
 
-  local shield = inst("TextButton", {
-    Name = "PageInputShield",
-    Size = UDim2.fromOffset(frameWidth, height),
-    Position = origin,
-    BackgroundTransparency = 1,
-    Text = "",
-    AutoButtonColor = false,
-    Visible = false,
-    ZIndex = 20,
-  }, parent)
-  local function cancel()
-    generation += 1
-    for _, tween in ipairs(tweens) do
-      motion.cancel(tween)
-    end
-    tweens = {}
-  end
   local function settle()
     for id, page in pairs(registry) do
       page.Root.Visible = id == active
       page.Root.Position = origin
       page.Root.ZIndex = 6
-      -- Instant group set through motion so nested outlines/blur
-      -- land at their resting transparency with the page.
-      motion.group(page.Root, 0, { GroupTransparency = id == active and 0 or 1 })
+      page.Root.GroupTransparency = id == active and 0 or 1
     end
-    transitioning = false
-    shield.Visible = false
-    shield.Active = false
   end
   local function notify()
     if context.onNavigate then
@@ -693,7 +647,7 @@ function Pages.create(kit, parent, definitions, context)
       index = index,
       count = #normal,
       utility = index == nil,
-      transitioning = transitioning,
+      transitioning = false,
     }
   end
   local utilityOrder = {}
@@ -708,99 +662,36 @@ function Pages.create(kit, parent, definitions, context)
     end
   end
 
-  -- No row cascade: the page crossfade + directional slide is the
-  -- entrance. Rows fading in behind it made pages read as dry.
   function controller.cascade() end
 
-  function controller.select(id, animated, directionOverride)
+  -- Page switching is instant: only the page changes, the menu
+  -- around it never moves or disappears. animated/direction are
+  -- accepted for call compatibility and ignored.
+  function controller.select(id, animated)
     assert(registry[id], "Unknown UI page: " .. tostring(id))
     if not alive or kit.suspended or (id == active and animated ~= false) then
       return
     end
     kit.dismiss()
-    cancel()
-    local old = active
-    local oldNormal, nextNormal = table.find(normal, old), table.find(normal, id)
-    local oldUtility, nextUtility = table.find(utilityOrder, old), table.find(utilityOrder, id)
-    if oldNormal and nextUtility then
-      returnId = old
-    end
-    -- Spatial vector from the old page to the new one.
-    local enterX, enterY, exitX, exitY = 0, 0, 0, 0
-    if oldNormal and nextNormal then
-      local direction = directionOverride and (directionOverride < 0 and -1 or 1) or (nextNormal < oldNormal and -1 or 1)
-      enterX, exitX = Spec.PAGE_OFFSET * direction, -Spec.PAGE_OFFSET * direction
-    elseif oldUtility and nextUtility then
-      local direction = nextUtility < oldUtility and -1 or 1
-      enterX, exitX = Spec.PAGE_OFFSET * direction, -Spec.PAGE_OFFSET * direction
-    elseif nextUtility then
-      -- From the header: drops in from above, old page pushed down.
-      enterY, exitY = -Spec.PAGE_OFFSET_Y, Spec.PAGE_OFFSET_Y * 0.55
-    elseif oldUtility then
-      -- Sheet dismisses downward; normal page rises from below.
-      enterY, exitY = Spec.PAGE_OFFSET_Y * 0.7, Spec.PAGE_OFFSET_Y
-    end
-    local outgoing = old and registry[old].Root
-    for _, page in pairs(registry) do
-      if page.Root ~= outgoing and page.Root ~= registry[id].Root then
-        page.Root.Visible = false
-      end
+    local oldNormal, nextNormal = table.find(normal, active), table.find(normal, id)
+    if oldNormal and not nextNormal and registry[id].definition.utility then
+      returnId = active
     end
     active = id
-    if not outgoing or animated == false or outgoing == registry[id].Root then
-      settle()
-      notify()
-      return
-    end
-    transitioning = true
-    shield.Visible = true
-    shield.Active = true
+    settle()
     notify()
-    local revision = generation
-    local incoming = registry[active].Root
-    if not incoming.Visible then
-      incoming.Position = UDim2.fromOffset(origin.X.Offset + enterX, origin.Y.Offset + enterY)
-      incoming.GroupTransparency = 1
-    end
-    incoming.Visible = true
-    incoming.ZIndex = 7
-    outgoing.ZIndex = 6
-    local exit = motion.group(outgoing, "page", {
-      GroupTransparency = 1,
-      Position = UDim2.fromOffset(origin.X.Offset + exitX, origin.Y.Offset + exitY),
-    })
-    if exit then
-      tweens[#tweens + 1] = exit
-    end
-    local enter = motion.group(incoming, "page", { GroupTransparency = 0, Position = origin }, function()
-      if alive and revision == generation then
-        tweens = {}
-        settle()
-        notify()
-      end
-    end)
-    if enter then
-      tweens[#tweens + 1] = enter
-    end
-    lifetime.delay(Spec.MOTION.page.duration * 1.6 + 0.25, function()
-      if alive and revision == generation and transitioning then
-        cancel()
-        settle()
-        notify()
-      end
-    end)
   end
   function controller.step(direction)
     local index = table.find(normal, active)
     if index then
       local target = math.clamp(index + direction, 1, #normal)
       if target ~= index then
-        controller.select(normal[target], true, direction)
+        controller.select(normal[target], true)
       end
     end
   end
   -- Idempotent utility toggle: pressing again returns to the page the
-  -- utility was opened from, even mid-transition.
+  -- utility was opened from.
   function controller.toggle(id)
     if active == id then
       controller.select(returnId or normal[1])
@@ -817,12 +708,8 @@ function Pages.create(kit, parent, definitions, context)
     end
     for _, page in pairs(registry) do
       page.Root.Size = UDim2.fromOffset(frameWidth, height)
-      if not transitioning then
-        page.Root.Position = origin
-      end
+      page.Root.Position = origin
     end
-    shield.Size = UDim2.fromOffset(frameWidth, height)
-    shield.Position = origin
     for _, record in ipairs(blocks) do
       record.heading.Size = UDim2.fromOffset(width, 0)
       record.layout()
@@ -854,68 +741,20 @@ function Pages.create(kit, parent, definitions, context)
     return total
   end
 
-  refreshDisclosure = function(owner, immediate)
+  refreshDisclosure = function(owner)
     local expanded = isExpanded(owner)
-    local rotation = expanded and 180 or 0
-    if immediate then
-      owner.disclosureIcon.Rotation = rotation
-    elseif owner.disclosureIcon.Rotation ~= rotation then
-      owner.handle.motion.play(owner.disclosureIcon, "feedback", { Rotation = rotation })
-    end
+    owner.disclosureIcon.Rotation = expanded and 180 or 0
     local targetHeight = expanded and disclosureHeight(owner) or 0
-    if not immediate and owner.expanded == expanded and owner.targetHeight == targetHeight then
+    if owner.expanded == expanded and owner.targetHeight == targetHeight then
       return
     end
     local padding = owner.Root:FindFirstChildOfClass("UIPadding")
     padding.PaddingBottom = UDim.new(0, expanded and 0 or bleed)
     owner.expanded, owner.targetHeight = expanded, targetHeight
-    owner.revision = (owner.revision or 0) + 1
-    local revision = owner.revision
-    if owner.disclosureTween then
-      motion.cancel(owner.disclosureTween)
-      owner.disclosureTween = nil
-    end
-    if owner.disclosureSlide then
-      motion.cancel(owner.disclosureSlide)
-      owner.disclosureSlide = nil
-    end
-    if immediate then
-      owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
-      owner.children.GroupTransparency = expanded and 0 or 1
-      owner.children.Visible = expanded
-      owner.childContent.Position = UDim2.fromOffset(0, 0)
-      return
-    end
-    if expanded then
-      if not owner.children.Visible then
-        owner.childContent.Position = UDim2.fromOffset(0, -10)
-      end
-      owner.children.Visible = true
-    end
-    owner.disclosureSlide = motion.play(owner.childContent, "surface", { Position = UDim2.fromOffset(0, expanded and 0 or -10) })
-    local function finish()
-      if not alive or revision ~= owner.revision then
-        return
-      end
-      owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
-      owner.children.GroupTransparency = expanded and 0 or 1
-      owner.children.Visible = expanded
-      owner.disclosureTween, owner.disclosureSlide = nil, nil
-    end
-    -- Size, slide and a long fade share the surface preset and
-    -- start together: children never pop in/out dry.
-    owner.disclosureTween =
-      motion.group(owner.children, "surface", { Size = UDim2.new(1, -12, 0, targetHeight), GroupTransparency = expanded and 0 or 1 }, finish)
-    if not owner.disclosureTween then
-      finish()
-    else
-      lifetime.delay(Spec.MOTION.surface.duration * 1.6 + 0.25, function()
-        if alive and revision == owner.revision and owner.disclosureTween then
-          motion.cancel(owner.disclosureTween)
-          finish()
-        end
-      end)
-    end
+    owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
+    owner.children.GroupTransparency = expanded and 0 or 1
+    owner.children.Visible = expanded
+    owner.childContent.Position = UDim2.fromOffset(0, 0)
   end
 
   function controller.refresh()
@@ -934,21 +773,8 @@ function Pages.create(kit, parent, definitions, context)
       if entry.shown ~= visible then
         layoutChanged = true
         entry.shown = visible
-        entry.visibilityRevision = (entry.visibilityRevision or 0) + 1
-        local revision = entry.visibilityRevision
-        if visible then
-          entry.Root.Visible = true
-        end
-        motion.fade(
-          entry.Root,
-          visible and "control" or "exit",
-          visible and (entry.handle.enabled and not entry.handle.locked and 0 or Theme.TRANSPARENCY.Disabled) or 1,
-          function()
-            if alive and revision == entry.visibilityRevision then
-              entry.Root.Visible = visible
-            end
-          end
-        )
+        entry.Root.GroupTransparency = visible and (entry.handle.enabled and not entry.handle.locked and 0 or Theme.TRANSPARENCY.Disabled) or 1
+        entry.Root.Visible = visible
       end
     end
     if layoutChanged then
@@ -987,13 +813,10 @@ function Pages.create(kit, parent, definitions, context)
       end
       if page.empty and page.empty.Visible ~= not anyShown then
         page.empty.Visible = not anyShown
-        if not anyShown then
-          page.empty.TextTransparency = 1
-          motion.play(page.empty, "control", { TextTransparency = Theme.TRANSPARENCY.DescriptionText })
-        end
+        page.empty.TextTransparency = Theme.TRANSPARENCY.DescriptionText
       end
       for _, owner in ipairs(page.disclosures) do
-        refreshDisclosure(owner, owner.expanded == nil)
+        refreshDisclosure(owner)
       end
     end
   end
@@ -1045,16 +868,16 @@ function Pages.create(kit, parent, definitions, context)
     end
   end
   function controller.suspend()
-    cancel()
     for _, entry in ipairs(rows) do
       if entry.shown ~= false and entry.handle.enabled and not entry.handle.locked then
-        motion.fade(entry.Root, 0, 0)
+        entry.Root.GroupTransparency = 0
       end
     end
     settle()
     for _, page in pairs(registry) do
       for _, owner in ipairs(page.disclosures) do
-        refreshDisclosure(owner, true)
+        owner.expanded, owner.targetHeight = nil, nil
+        refreshDisclosure(owner)
       end
     end
   end
@@ -1063,7 +886,6 @@ function Pages.create(kit, parent, definitions, context)
       return
     end
     alive = false
-    cancel()
     lifetime.destroy()
     kit.scope.remove(controller.destroy)
     for _, page in pairs(registry) do
@@ -1072,7 +894,6 @@ function Pages.create(kit, parent, definitions, context)
       end
       page.Root:Destroy()
     end
-    shield:Destroy()
   end
   lifetime.add(kit.observe(controller.refresh))
   kit.scope.add(controller.destroy)

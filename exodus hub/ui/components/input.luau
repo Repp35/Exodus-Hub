@@ -55,7 +55,7 @@ function Input.install(context)
     end
     kit.corner(input)
     kit.stroke(input)
-    kit.focusable(handle.scope, input, handle.motion)
+    kit.focusable(handle.scope, input)
     local value
     function handle.setValue(nextValue)
       value = nextValue
@@ -97,14 +97,6 @@ function Input.install(context)
         value = nextValue
       elseif reason then
         kit.notify(tostring(reason), true)
-        -- Invalid input shakes in place, Fluent-style.
-        local home = input.Position
-        local shake = handle.motion
-        shake.play(input, "press", { Position = home + UDim2.fromOffset(-4, 0) }, function()
-          shake.play(input, "press", { Position = home + UDim2.fromOffset(4, 0) }, function()
-            shake.play(input, "feedback", { Position = home })
-          end)
-        end)
       end
       handle.setValue(read(definition.key, value))
       if definition.onSubmit then

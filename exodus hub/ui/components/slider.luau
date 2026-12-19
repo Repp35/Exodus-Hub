@@ -93,9 +93,9 @@ function Slider.install(context)
         fill.Size = UDim2.fromScale(alpha, 1)
         knob.Position = UDim2.new(alpha, 0, 0.5, 0)
       else
-        handle.motion.play(fill, "control", { Size = UDim2.fromScale(alpha, 1) })
-        handle.motion.play(knob, "control", { Position = UDim2.new(alpha, 0, 0.5, 0) })
-        handle.motion.play(label, "feedback", { TextTransparency = 0 })
+        kit.apply(fill, { Size = UDim2.fromScale(alpha, 1) })
+        kit.apply(knob, { Position = UDim2.new(alpha, 0, 0.5, 0) })
+        kit.apply(label, { TextTransparency = 0 })
       end
       label.Text = definition.format and tostring(definition.format(value))
         or tostring(math.floor(value * 1000 + 0.5) / 1000) .. (definition.valueName and " " .. definition.valueName or "")

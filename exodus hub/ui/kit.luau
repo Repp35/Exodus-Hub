@@ -2,12 +2,12 @@
 --!optimize 2
 --
 -- kit.create(options) -> kit. options: scope, parent (window ScreenGui),
--- api, state (ui/state adapter), desktop, inputMode, reducedMotion,
+-- api, state (ui/state adapter), desktop, inputMode,
 -- notify(message, important, event), choices(source), onCapture(active),
 -- miniScale/miniLocked/miniAllowed ({read, observe}), abilitiesEnabled(),
 -- write(key, value) override (ability gate), validateShortcut(key, binding).
 -- Components live in ui/components/* and install into kit.Components;
--- every component handle is { Root, scope, motion, enabled, locked,
+-- every component handle is { Root, scope, enabled, locked,
 -- lockedChildren, setEnabled, setVisible, destroy, isAlive, setValue?,
 -- getValue?, activate?, ... }.
 -- Locked components: declaration locked=true (lockedChildren=true lets the
@@ -37,11 +37,11 @@
 -- `with` parts like `children` (key+default), so a part default registers
 -- its key; Pages.validate and indeed/validate.py mirror this contract.
 -- This is also the api.ui surface handed to kind="custom" components,
--- together with ui/motion, ui/theme (color) and ui/spec (fixed UI).
+-- together with ui/theme (color) and ui/spec (fixed UI). No animations:
+-- every state change applies instantly to its final state.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
-local Motion = import("ui/motion")
 local State = import("ui/state")
 local Icons = import("ui/icons")
 local Blur = import("ui/blur")
@@ -77,6 +77,35 @@ local function equal(left, right)
   return true
 end
 Kit.equal = equal
+
+-- Instant state application: there are no animations. Every state
+-- change lands on its final values immediately, in one place.
+function Kit.apply(object, goals, onComplete)
+  if object then
+    for key, value in pairs(goals) do
+      object[key] = value
+    end
+  end
+  if onComplete then
+    onComplete()
+  end
+end
+-- Instant transparency of a whole root object (CanvasGroup carries
+-- background, outline, text and children together).
+function Kit.applyTransparency(root, alpha, onComplete)
+  if root and root:IsA("CanvasGroup") then
+    root.GroupTransparency = alpha
+  elseif root then
+    for _, field in ipairs({ "BackgroundTransparency", "TextTransparency", "TextStrokeTransparency", "ImageTransparency" }) do
+      pcall(function()
+        root[field] = alpha
+      end)
+    end
+  end
+  if onComplete then
+    onComplete()
+  end
+end
 
 function Kit.choiceValue(choice)
   return type(choice) == "table" and choice.value or choice
@@ -277,8 +306,7 @@ function Kit.drag(scope, target, onChange, canStart)
   return release
 end
 
--- World markers (ESP labels/highlights), animated through ui/motion.
-local markerScopes = setmetatable({}, { __mode = "k" })
+-- World markers (ESP labels/highlights).
 Kit.markers = {}
 function Kit.markers.label(name, parent)
   local label = Instance.new("TextLabel")
@@ -312,49 +340,26 @@ function Kit.markers.highlight(esp, name, adornee, color)
   highlight.Adornee = adornee
   highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
   highlight.FillColor = color
-  highlight.FillTransparency = 1
+  highlight.FillTransparency = esp.FillTransparency
   highlight.OutlineColor = color
-  highlight.OutlineTransparency = 1
+  highlight.OutlineTransparency = esp.OutlineTransparency
   highlight.Parent = adornee
-  local scope = import("core/lifetime").scope()
-  markerScopes[highlight] = scope
-  Motion.create(scope).play(highlight, 0.18, { FillTransparency = esp.FillTransparency, OutlineTransparency = esp.OutlineTransparency })
   return highlight
 end
 function Kit.markers.destroy(marker)
   if not marker then
     return
   end
-  local gui, highlight = marker.Gui, marker.Highlight
-  local scope = import("core/lifetime").scope()
-  local motion = Motion.create(scope)
-  if gui and gui.Parent then
-    for _, label in ipairs(gui:GetDescendants()) do
-      if label:IsA("TextLabel") then
-        motion.play(label, 0.16, { TextTransparency = 1 })
-      end
-    end
+  if marker.Gui then
+    pcall(function()
+      marker.Gui:Destroy()
+    end)
   end
-  if highlight and highlight.Parent then
-    motion.play(highlight, 0.16, { FillTransparency = 1, OutlineTransparency = 1 })
+  if marker.Highlight then
+    pcall(function()
+      marker.Highlight:Destroy()
+    end)
   end
-  scope.delay(0.18, function()
-    if gui then
-      pcall(function()
-        gui:Destroy()
-      end)
-    end
-    if highlight then
-      pcall(function()
-        highlight:Destroy()
-      end)
-    end
-    if highlight and markerScopes[highlight] then
-      markerScopes[highlight].destroy()
-      markerScopes[highlight] = nil
-    end
-    scope.destroy()
-  end)
 end
 
 -- Drag a target by handle(s) with threshold + viewport clamp.
@@ -379,9 +384,6 @@ function Kit.makeDraggable(scope, handles, target, opts)
       end
       activeHandle = handle
       state, wasDragged, dragInput = "Pressed", false, input
-      -- Direct manipulation owns Position from the press on: no
-      -- spring may pull the target back while it is being dragged.
-      Motion.cancelProperty(target, "Position")
       local abs, anchor = target.AbsolutePosition, target.AnchorPoint
       dragOffX, dragOffY = input.Position.X - abs.X - target.AbsoluteSize.X * anchor.X, input.Position.Y - abs.Y - target.AbsoluteSize.Y * anchor.Y
       startX, startY = input.Position.X, input.Position.Y
@@ -479,16 +481,7 @@ function Kit.create(options)
     confirming = false,
     modal = nil, -- { scope, close, root, depth } while a modal is open
   }
-  local motions = {}
-  function kit.createMotion(lifetime)
-    local owned = Motion.create(lifetime, { reduced = options.reducedMotion })
-    motions[owned] = true
-    lifetime.add(function()
-      motions[owned] = nil
-    end)
-    return owned
-  end
-  kit.motion = kit.createMotion(scope)
+  kit.apply, kit.applyTransparency = Kit.apply, Kit.applyTransparency
   kit.icon = Icons.create
   kit.markers = Kit.markers
   kit.drag = Kit.drag
@@ -761,7 +754,7 @@ function Kit.create(options)
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
     if root:IsA("CanvasGroup") then
-      -- Inside the root object: the group fade carries the
+      -- Inside the root object: the group transparency carries the
       -- outline with everything else in the root.
       line.Transparency = 0
     else
@@ -960,7 +953,7 @@ function Kit.create(options)
   end)
 
   -- Focus transition for text inputs: original border hover strength.
-  function kit.focusable(lifetime, input, motion)
+  function kit.focusable(lifetime, input)
     lifetime.connect(input.Focused, function()
       if not kit.isLocked(input) then
         input:SetAttribute("ExodusBorderHover", 2)
@@ -1022,30 +1015,12 @@ function Kit.create(options)
     end
     kit.cancelCapture()
   end
-  -- Cancel every kit-owned tween without pausing: the global
-  -- close/reload fade then owns every transparency it animates.
-  function kit.cancelMotions()
-    for owned in pairs(motions) do
-      pcall(owned.cancelAll)
-    end
-  end
-  -- Suspend/resume never throw: a dismiss/pause/refresh failure must
-  -- not leave kit.suspended stuck with no modal to close it.
   function kit.suspend()
     kit.suspended = true
     pcall(kit.dismiss)
-    for owned in pairs(motions) do
-      pcall(owned.pause)
-    end
-  end
-  function kit.resumeMotions()
-    for owned in pairs(motions) do
-      pcall(owned.resume)
-    end
   end
   function kit.resume()
     kit.suspended = false
-    kit.resumeMotions()
     pcall(kit.refresh)
   end
   function kit.destroy()
@@ -1148,7 +1123,7 @@ function Kit.create(options)
     assert(not definition.desktopOnly or desktop, "Desktop-only UI is unavailable in mobile mode")
     assert(not definition.mobileOnly or not desktop, "Mobile-only UI is unavailable in desktop mode")
     -- One root object containing the whole component (background,
-    -- outline, text, controls): fades animate this root only.
+    -- outline, text, controls): state applies to this root only.
     local root = inst(class or "CanvasGroup", {
       Name = definition.name or definition.key or definition.id or definition.kind or "Control",
       Size = definition.size or UDim2.new(1, -8, 0, height),
@@ -1165,7 +1140,6 @@ function Kit.create(options)
       Root = root,
       Border = border,
       scope = childScope,
-      motion = kit.createMotion(childScope),
       enabled = true,
       locked = locked,
       lockedChildren = locked and definition.lockedChildren == true,
@@ -1255,10 +1229,10 @@ function Kit.create(options)
         end
       end
       -- Disabled/locked reads as one treatment everywhere: the card
-      -- desaturates into transparency, animated, and comes back the
-      -- same way. Label/divider rows are text, not controls.
+      -- dims into transparency instantly. Label/divider rows are
+      -- text, not controls.
       if definition.kind ~= "label" and definition.kind ~= "divider" then
-        handle.motion.fade(root, "feedback", effective and 0 or Theme.TRANSPARENCY.Disabled)
+        kit.applyTransparency(root, effective and 0 or Theme.TRANSPARENCY.Disabled)
       end
     end
     function handle.setVisible(visible)
@@ -1665,7 +1639,6 @@ function Kit.create(options)
       local partHandle = {
         Root = slot,
         scope = partScope,
-        motion = handle.motion,
         enabled = part.enabled ~= false,
         locked = ownLocked or handle.locked == true,
         lockedChildren = false,
@@ -1770,14 +1743,14 @@ function Kit.create(options)
             end
             return
           end
-          handle.motion.play(track, "control", {
+          kit.apply(track, {
             BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider),
             BackgroundTransparency = trackTransparency,
           })
           if checkbox then
-            handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
+            kit.apply(thumb, { GroupTransparency = value and 0 or 1 })
           else
-            handle.motion.play(thumb, "control", { Position = thumbPosition(value), BackgroundColor3 = thumbColor, BackgroundTransparency = thumbTransparency })
+            kit.apply(thumb, { Position = thumbPosition(value), BackgroundColor3 = thumbColor, BackgroundTransparency = thumbTransparency })
           end
         end
         function partHandle.getValue()
@@ -1870,7 +1843,7 @@ function Kit.create(options)
         }, slot)
         kit.corner(input)
         kit.stroke(input)
-        kit.focusable(partScope, input, handle.motion)
+        kit.focusable(partScope, input)
         local value
         local function display(nextValue)
           if part.kind == "number" and not part.format then
@@ -1926,7 +1899,7 @@ function Kit.create(options)
           kit.cancelCapture()
         end
         slot.Active = effective
-        handle.motion.fade(slot, "feedback", effective and 0 or Theme.TRANSPARENCY.Disabled)
+        kit.applyTransparency(slot, effective and 0 or Theme.TRANSPARENCY.Disabled)
         for _, descendant in ipairs(slot:GetDescendants()) do
           if descendant:IsA("GuiButton") then
             descendant.Active, descendant.Selectable = effective, effective

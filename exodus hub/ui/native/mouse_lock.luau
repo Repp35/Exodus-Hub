@@ -4,10 +4,9 @@
 -- { setOptions({ visible, active, locked, scale, x, y, vibration }),
 --   isAlive(), destroy() }
 -- definition: name?, layer?, onActivate() -> false to veto,
--- onMove(xFraction, yFraction). Anchors next to the touch JumpButton,
--- cross-fades the on/off artwork, fades out on destroy.
+-- onMove(xFraction, yFraction). Anchors next to the touch JumpButton.
+-- No animations: on/off artwork and visibility swap instantly.
 
-local Motion = import("ui/motion")
 local State = import("ui/state")
 local Kit = import("ui/kit")
 local Native = {}
@@ -23,7 +22,6 @@ local function instance(kind, properties, parent)
 end
 function Native.create(scope, parent, definition)
   scope = scope.child()
-  local motion = Motion.create(scope)
   local input = game:GetService("UserInputService")
   local options, jump, jumpScope, haptic = {}, nil, nil, nil
   local start, origin, held, dragged, retired
@@ -71,13 +69,8 @@ function Native.create(scope, parent, definition)
     if target == positionTarget then
       return
     end
-    local previous = positionTarget
     positionTarget = target
-    if held or not previous or not button.Visible then
-      button.Position = target
-    else
-      motion.play(button, "feedback", { Position = target })
-    end
+    button.Position = target
   end
   local function layout()
     if not scope.alive then
@@ -92,11 +85,7 @@ function Native.create(scope, parent, definition)
     diameter = math.clamp(nativeSize * (options.scale or 1), 24, math.max(24, math.min(view.X, view.Y)))
     local size = UDim2.fromOffset(diameter, diameter)
     if size ~= sizeTarget then
-      if not sizeTarget then
-        button.Size = size
-      else
-        motion.play(button, "feedback", { Size = size })
-      end
+      button.Size = size
       sizeTarget = size
     end
     if held then
@@ -181,7 +170,6 @@ function Native.create(scope, parent, definition)
       scope.defer(findJump)
     end
   end)
-  local buttonRevision = 0
   local handle = {}
   function handle.setOptions(value)
     if not scope.alive then
@@ -195,8 +183,8 @@ function Native.create(scope, parent, definition)
     button.Active = value.visible == true
     layout()
     if value.active ~= previous.active then
-      motion.play(offImage, "feedback", { ImageTransparency = value.active and 1 or 0 })
-      motion.play(onImage, "feedback", { ImageTransparency = value.active and 0 or 1 })
+      offImage.ImageTransparency = value.active and 1 or 0
+      onImage.ImageTransparency = value.active and 0 or 1
       if previous.active ~= nil and value.visible and value.vibration then
         pcall(function()
           if not haptic then
@@ -207,16 +195,8 @@ function Native.create(scope, parent, definition)
       end
     end
     if value.visible ~= previous.visible then
-      buttonRevision += 1
-      local revision = buttonRevision
-      if value.visible then
-        button.Visible = true
-      end
-      motion.group(art, "feedback", { GroupTransparency = value.visible and 0 or 1 }, function()
-        if buttonRevision == revision then
-          button.Visible = value.visible == true
-        end
-      end)
+      art.GroupTransparency = value.visible and 0 or 1
+      button.Visible = value.visible == true
     end
   end
 
@@ -232,13 +212,7 @@ function Native.create(scope, parent, definition)
         haptic:Stop()
       end)
     end
-    local retirement = import("core/lifetime").scope()
-    local fade = Motion.create(retirement)
-    retirement.add(function()
-      gui:Destroy()
-    end)
-    fade.group(art, "feedback", { GroupTransparency = 1 })
-    retirement.delay(0.2, retirement.destroy)
+    gui:Destroy()
   end
   function handle.isAlive()
     return not retired and scope.alive and gui.Parent ~= nil

@@ -1,6 +1,6 @@
 -- [[ ui/spec: fixed UI structure/logic. Sizes, layout, font, text
--- sizes, layers, dropdown geometry and motion timing live here and
--- never change with the theme. Everything purely visual -- color,
+-- sizes, layers and dropdown geometry live here and never change
+-- with the theme. There are no animations and no timing presets. Everything purely visual -- color,
 -- transparency, blur, outline, effects, radius -- is ui/theme.
 -- Swapping the theme cannot move, resize, re-font or re-time. ]]
 --!optimize 2
@@ -98,36 +98,7 @@ Spec.TYPOGRAPHY = {
   body = { size = Spec.TEXT.body, font = Spec.FONT.body },
   description = { size = 11, font = Spec.FONT.body },
 }
--- Motion system: smoothness is continuity, not duration (see
--- ui/motion: critically damped springs, velocity carries across
--- retargets). A preset duration is the spring characteristic
--- time -- most travel lands inside it, the tail settles just
--- after with a long soft fade, never a dry cut. No stagger, no
--- start delay: the response is visible from the first frame.
-Spec.MOTION = {
-  press = { duration = 0.07 },
-  hover = { duration = 0.11 },
-  feedback = { duration = 0.15 },
-  pop = { duration = 0.18 },
-  control = { duration = 0.18 },
-  exit = { duration = 0.24 },
-  -- One preset for every floating surface entrance/exit (modal,
-  -- dropdown, disclosure, mini, toast): long fade + short travel.
-  surface = { duration = 0.28 },
-  page = { duration = 0.32 },
-  pageExit = { duration = 0.32 },
-  panel = { duration = 0.36 },
-  panelExit = { duration = 0.3 },
-}
--- No stagger and no selection delay: anything that holds the
--- response back after a click reads as lag.
-Spec.MOTION_STAGGER = 0
-Spec.MOTION_STAGGER_MAX = 0
-Spec.DROPDOWN = { gap = 4, margin = 6, rowHeight = 32, rowGap = 2, padding = 4, selectionDelay = 0 }
--- Directional navigation travel: horizontal page order, vertical
--- utility (header) layer. See ui/pages for the spatial model.
-Spec.PAGE_OFFSET = 56
-Spec.PAGE_OFFSET_Y = 46
+Spec.DROPDOWN = { gap = 4, margin = 6, rowHeight = 32, rowGap = 2, padding = 4 }
 Spec.SCROLLBAR = 3
 Spec.LAYERS = { panel = 30, outline = 1000 }
 Spec.CHILD_VERTICAL_PADDING = 6

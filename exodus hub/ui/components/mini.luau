@@ -3,7 +3,7 @@
 -- Definition fields are documented in ui/floating.luau (mini declarations);
 -- this factory also accepts the raw component fields: text/title, value,
 -- color/onColor/offColor, onText/offText, textSize/onTextSize/offTextSize,
--- size, shape, panel, action, pulse, draggable, locked/lockKey (position
+-- size, shape, panel, action, draggable, locked/lockKey (position
 -- lock, not component locked), movable/movableKey, invisibleKey,
 -- scaleKey, squareKey, visible,
 -- position, isBlocked(point), onActivate/onPress/onRelease/onDragEnd/
@@ -13,28 +13,31 @@
 -- setInvisible/getInvisible, setEnabled, setLocked/isLocked,
 -- setMovable/isMovable, setColor, setText,
 -- setSize/setDimensions/setShape/setAppearance/getScale, setPosition,
--- pulse, click, isDragging, destroy.
+-- pulse/click (no-ops, kept for compatibility), isDragging, destroy.
 
 local Mini = {}
 local function surface(context, parent, definition)
   local inst, kit, T = context.inst, context.kit, context.T
   if not definition.panel then
     -- One root object containing the whole mini (button, text,
-    -- outline, blur): animation applies to the root only.
+    -- outline, blur). The button is inset by the outline thickness
+    -- so the border stroke (half outside the button) stays inside
+    -- the CanvasGroup root and is never clipped.
     local size = definition.size or context.Spec.CLASH_SIZE
     local root = inst("CanvasGroup", {
       Name = definition.name or "MiniUI",
       Size = UDim2.fromOffset(size, size),
       Position = UDim2.fromOffset(-size - 40, 0),
       BackgroundTransparency = 1,
-      GroupTransparency = 1,
+      GroupTransparency = 0,
       Active = false,
       Visible = false,
       ZIndex = 8,
     }, parent)
     local button = inst("TextButton", {
       Name = "Button",
-      Size = UDim2.fromScale(1, 1),
+      Size = UDim2.new(1, -2, 1, -2),
+      Position = UDim2.fromOffset(1, 1),
       BackgroundColor3 = T.MiniButtonOff,
       BackgroundTransparency = 0,
       TextTransparency = 0,
@@ -46,7 +49,7 @@ local function surface(context, parent, definition)
       ZIndex = 8,
     }, root)
     local radius = kit.corner(button, T.Radius.Pill)
-    local outline = kit.stroke(root)
+    local outline = kit.stroke(button) -- on the button: follows its shape
     kit.blur(button)
     return root, button, button, radius, outline
   end
@@ -54,22 +57,12 @@ local function surface(context, parent, definition)
     Name = definition.name or "MiniPanel",
     Active = false,
     Visible = false,
-    GroupTransparency = 1,
+    GroupTransparency = 0,
     Size = UDim2.fromOffset(context.Spec.MINI_W, context.Spec.MINI_H),
     BackgroundColor3 = T.MiniPanel,
     ZIndex = 15,
   }, parent)
   local radius = kit.corner(root, T.Radius.MiniPanel)
-  kit.corner(
-    inst("Frame", {
-      Size = UDim2.new(1, 8, 1, 8),
-      Position = UDim2.fromOffset(-4, -4),
-      BackgroundColor3 = T.MiniGlow,
-      BackgroundTransparency = T.Transparency.MiniGlow,
-      ZIndex = 14,
-    }, root),
-    T.Radius.MiniGlow
-  )
   local outline = kit.stroke(root) -- CanvasGroup surface: generic outer outline
   kit.blur(root)
   local header = inst("Frame", {
@@ -128,12 +121,11 @@ function Mini.install(context)
         and definition.offText == nil
       )
     local scope = context.scope()
-    local motion = kit.createMotion(scope)
     local root, button, header, radius, outline = surface(context, parent, definition)
     scope.add(root)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
-    local groupFactor, scaleReady = 1, false
+    local groupFactor = 1
     function handle.getScale()
       return groupFactor
     end
@@ -143,11 +135,7 @@ function Mini.install(context)
       scale = math.clamp(scale or 1, 0.5, 2)
       if groupFactor ~= scale then
         groupFactor = scale
-        if scaleReady then
-          motion.play(groupScale, "control", { Scale = scale })
-        else
-          groupScale.Scale = scale
-        end
+        groupScale.Scale = scale
         if definition.onScaleChanged then
           definition.onScaleChanged()
         end
@@ -158,7 +146,6 @@ function Mini.install(context)
       scope.add(source.observe(refreshScale))
     end
     refreshScale()
-    scaleReady = true
     local current, shown, invisible, revision = nil, false, false, 0
     -- Kept for handle compatibility; minis have no transparency control.
     function handle.setTransparency() end
@@ -170,13 +157,7 @@ function Mini.install(context)
     local width = definition.panel and context.Spec.MINI_W or (definition.size or context.Spec.CLASH_SIZE)
     local height = definition.panel and context.Spec.MINI_H or width
     local target = definition.position or UDim2.fromOffset(14, 160)
-    -- Entrance/exit travel is a short 12px rise/sink with the fade,
-    -- never a flight in from off-screen: the mini is born at its
-    -- final size, transparent, just below its resting place.
-    local function offsetPosition()
-      return UDim2.new(target.X.Scale, target.X.Offset, target.Y.Scale, target.Y.Offset + 12)
-    end
-    root.Position = offsetPosition()
+    root.Position = target
     local tint = definition.color or definition.onColor or T.MiniButtonOn
     local offColor = definition.offColor or (actionButton and definition.color) or T.MiniButtonOff
     local caption = definition.text or definition.title or ""
@@ -232,41 +213,23 @@ function Mini.install(context)
       refreshMovable()
     end
     local sizeScale = 1
-    local function paint(immediate)
+    local function paint()
       button.Text = current and onText or offText
       if not definition.panel then
         button.TextSize = (current and (definition.onTextSize or definition.textSize or 14) or (definition.offTextSize or definition.textSize or 14))
           * sizeScale
       end
-      local color = current and tint or offColor
-      if immediate or not root.Visible then
-        button.BackgroundColor3 = color
-      else
-        motion.play(button, "control", { BackgroundColor3 = color })
-      end
+      button.BackgroundColor3 = current and tint or offColor
     end
-    function handle.pulse()
-      button:SetAttribute("ExodusBorderHover", 2)
-      task.delay(0.14, function()
-        if button.Parent then
-          button:SetAttribute("ExodusBorderHover", 0)
-        end
-      end)
-    end
-    function handle.click()
-      handle.pulse()
-    end
+    function handle.pulse() end -- no animations: nothing to pulse
+    function handle.click() end
     function handle.setValue(value)
       value = value == true
       if current == value then
         return
       end
-      local first = current == nil
       current = value
-      paint(first)
-      if definition.panel and not first then
-        handle.pulse()
-      end
+      paint()
     end
     function handle.getValue()
       return current
@@ -277,7 +240,7 @@ function Mini.install(context)
       if actionButton then
         offColor = value
       end
-      paint(false)
+      paint()
     end
     function handle.setDimensions(x, y)
       assert(type(x) == "number" and x == x and math.abs(x) < math.huge and type(y) == "number" and y == y and math.abs(y) < math.huge, "Invalid Mini UI size")
@@ -287,12 +250,8 @@ function Mini.install(context)
       end
       width, height = x, y
       sizeScale = width / (definition.size or context.Spec.CLASH_SIZE)
-      if root.Visible then
-        motion.play(root, "feedback", { Size = UDim2.fromOffset(width, height) })
-      else
-        root.Size = UDim2.fromOffset(width, height)
-      end
-      paint(false)
+      root.Size = UDim2.fromOffset(width, height)
+      paint()
     end
     function handle.setSize(value)
       assert(type(value) == "number" and value == value and math.abs(value) < math.huge, "Invalid Mini UI size")
@@ -305,11 +264,7 @@ function Mini.install(context)
         return
       end
       shape = value
-      if root.Visible then
-        motion.play(radius, "control", { CornerRadius = shape == "round" and UDim.new(0.5, 0) or UDim.new(0.25, 0) })
-      else
-        radius.CornerRadius = shape == "round" and UDim.new(0.5, 0) or UDim.new(0.25, 0)
-      end
+      radius.CornerRadius = shape == "round" and UDim.new(0.5, 0) or UDim.new(0.25, 0)
     end
     function handle.setAppearance(scale, square)
       scale = math.clamp(tonumber(scale) or 1, 0.5, 2)
@@ -320,10 +275,8 @@ function Mini.install(context)
         handle.setSize((definition.size or context.Spec.CLASH_SIZE) * scale)
       end
     end
-    local function fade(value, instant)
-      local alpha = value and not invisible and 0 or 1
-      local preset = instant and 0 or "surface"
-      return motion.group(root, preset, { GroupTransparency = alpha })
+    local function applyTransparency()
+      root.GroupTransparency = shown and not invisible and 0 or 1
     end
     function handle.setInvisible(value)
       value = value == true
@@ -331,9 +284,7 @@ function Mini.install(context)
         return
       end
       invisible = value
-      if shown then
-        fade(true)
-      end
+      applyTransparency()
     end
     function handle.getInvisible()
       return invisible
@@ -345,71 +296,23 @@ function Mini.install(context)
       context.bind(handle, definition.invisibleKey, refreshInvisible)
       refreshInvisible()
     end
-    -- offscreenX is accepted for call compatibility only: minis no
-    -- longer park off-screen, they fade/rise in place.
+    -- offscreenX is accepted for call compatibility only.
     function handle.setPosition(position, _offscreenX)
-      if target == position then
-        return
-      end
       target = position
-      if shown and not (handle.isDragging and handle.isDragging()) then
-        motion.play(root, "feedback", { Position = target })
-      elseif not root.Visible then
-        root.Position = offsetPosition()
+      if not (handle.isDragging and handle.isDragging()) then
+        root.Position = target
       end
-      -- Mid-exit (visible but not shown): leave the running exit
-      -- alone; the new target applies on the next entrance.
     end
-    function handle.setVisible(value, instant)
+    function handle.setVisible(value)
       requestedVisible = value == true
       local allowed = context.options.miniAllowed
       value = requestedVisible and (not allowed or not allowed.read or allowed.read() ~= false)
-      if shown == value then
-        return
-      end
       shown, revision = value, revision + 1
-      local version = revision
-      if value and not root.Visible then
-        -- Fresh entrance: start transparent at the short offset.
-        -- Interrupting an exit skips this snap, so reversing
-        -- mid-fade never jumps in position, size or opacity.
-        root.Position = offsetPosition()
-        root.GroupTransparency = 1
-        root.Visible = true
+      if value and not (handle.isDragging and handle.isDragging()) then
+        root.Position = target
       end
-      -- Instant is for the global hub fade: snap to the resting
-      -- state so the one global fade is the only animation.
-      -- Position and fade share the surface preset and start
-      -- together, both on the root object.
-      motion.play(root, instant and 0 or "surface", { Position = value and target or offsetPosition() })
-      local tween = fade(value, instant)
-      local function complete()
-        if revision == version and root.Parent then
-          root.Visible = value
-        end
-      end
-      if tween then
-        local connection
-        connection = scope.connect(tween.Completed, function(state)
-          scope.remove(connection)
-          if state == Enum.PlaybackState.Completed then
-            complete()
-          end
-        end)
-        -- Safety: an entrance/exit spring that never lands must
-        -- not leave the mini stuck invisible or half-faded.
-        scope.delay(context.Spec.MOTION.surface.duration * 2 + 0.3, function()
-          if revision == version and root.Parent then
-            root.GroupTransparency = value and not invisible and 0 or 1
-            if value and not (handle.isDragging and handle.isDragging()) then
-              root.Position = target
-            end
-            complete()
-          end
-        end)
-      else
-        complete()
-      end
+      applyTransparency()
+      root.Visible = value
       if not value and held then
         held = nil
         if definition.onRelease then
@@ -420,11 +323,11 @@ function Mini.install(context)
     function handle.setEnabled(value)
       handle.enabled = value == true
       button.Active, button.Selectable = handle.enabled, handle.enabled
-      motion.play(button, "feedback", { TextTransparency = handle.enabled and 0 or 0.45 })
+      button.TextTransparency = handle.enabled and 0 or 0.45
     end
     function handle.setText(value)
       onText, offText = tostring(value), tostring(value)
-      paint(false)
+      paint()
     end
     function handle.isDragging()
       return dragged == true
@@ -441,7 +344,6 @@ function Mini.install(context)
     if definition.draggable ~= false then
       kit.drag(scope, header, function(input)
         if not dragStart then
-          motion.cancelProperty(root, "Position")
           dragStart, initial, dragged = input.Position, root.Position, false
           return
         end

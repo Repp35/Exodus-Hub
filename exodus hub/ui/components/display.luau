@@ -74,7 +74,7 @@ function Display.install(context)
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
       if value.Text ~= content then
-        -- Info updates swap in place, instantly: no fade, no
+        -- Info updates swap in place, instantly: no blink, no
         -- animation on the block -- only the changed characters
         -- change, the rest never blinks.
         value.Text = content
@@ -168,7 +168,7 @@ function Display.install(context)
         return
       end
       value = nextValue
-      handle.motion.play(fill, "control", { Size = UDim2.fromScale(value, 1) })
+      kit.apply(fill, { Size = UDim2.fromScale(value, 1) })
     end
     function handle.getValue()
       return value

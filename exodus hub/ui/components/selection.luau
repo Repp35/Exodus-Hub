@@ -49,9 +49,9 @@ function Selection.install(context)
             or (value ~= nil and definition.colors and definition.colors[value])
             or (value ~= nil and Theme.SELECTOR_COLORS[value])
             or T.SelectionThumb
-          handle.motion.play(thumb, "control", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
+          kit.apply(thumb, { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
         end
-        handle.motion.play(buttons[index], "control", { TextColor3 = T.Text, TextTransparency = selected and 0 or T.Transparency.SecondaryText })
+        kit.apply(buttons[index], { TextColor3 = T.Text, TextTransparency = selected and 0 or T.Transparency.SecondaryText })
       end
     end
     function handle.getValue()
@@ -114,7 +114,7 @@ function Selection.install(context)
     }, handle.Root)
     kit.corner(input)
     kit.stroke(input)
-    kit.focusable(handle.scope, input, handle.motion)
+    kit.focusable(handle.scope, input)
     local function selected()
       local mode = read(modeKey, definition.value or definition.default or choices[1].value)
       for _, choice in ipairs(choices) do
