@@ -167,10 +167,10 @@ local function create(API)
       end
       local parent = isSelf and Player:FindFirstChildOfClass("PlayerGui") or root
       marker = makeMarker("ExodusPlayer", adornee, parent or root, ESP.Colors[category], true, character)
-        if isSelf then
-          marker.Highlight.Parent = Workspace
-          marker.Gui.StudsOffsetWorldSpace = Vector3.new(0, 2, 0)
-        end
+      if isSelf then
+        marker.Highlight.Parent = Workspace
+        marker.Gui.StudsOffsetWorldSpace = Vector3.new(0, 2, 0)
+      end
       marker.Character, marker.Root = character, root
       ESP.PlayerMarkers[target] = marker
     end
