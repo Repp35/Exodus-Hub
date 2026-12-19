@@ -1,11 +1,11 @@
-"""No-op: icon payloads embedded in ui/icons.luau are the source of truth.
+"""Retired no-op: ui/icons.luau draws every icon with shapes (vector).
 
 Kept as an entrypoint because the current workflow calls it (build and
 verify). The old ui/assets/*.png sources are legacy awaiting deletion;
 regenerating from them would make the bundle depend on files outside
 the new structure (indeed/layout.py), so both modes succeed without
-touching the tree. To change an icon, replace its base64 payload (and
-VERSION) in ui/icons.luau directly.
+touching the tree. To change an icon, edit indeed/tools/icons/<name>.svg
+and run indeed/tools/svg_to_icons.py.
 """
 import argparse
 
@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("mode", nargs="?", choices=("verify", "check"))
     parser.parse_args()
-    print("UI icons: embedded payloads are the source of truth, OK")
+    print("UI icons: drawn with shapes in ui/icons.luau, OK")
     return 0
 
 

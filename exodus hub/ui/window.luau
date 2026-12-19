@@ -35,7 +35,7 @@
 -- kit, pages, markers, native { ability, mouseLock }.
 -- closeAnimated animates panel/button/minis/notifications out, then calls
 -- done (session teardown + destroy happen after, never before).
--- System config read here: PanelWidth/PanelHeight (540x380, edge-resizable,
+-- System config read here: PanelWidth/PanelHeight (640x460, edge-resizable,
 -- persisted on resize end), HubToggleKey (RightShift; opens/closes the
 -- panel, mouse/gamepad bindings allowed), HubHideCompletely (closing via
 -- the key also hides button+minis; only the key restores them and reopens
@@ -901,8 +901,8 @@ function Window.create(declarations, api)
       previous.Selectable = previous.Active
       nextPage.Active = navState.index ~= nil and navState.index < navState.count
       nextPage.Selectable = nextPage.Active
-      motion.play(previousIcon, "feedback", { ImageTransparency = navVisible and (previous.Active and 0 or 0.7) or 1 })
-      motion.play(nextIcon, "feedback", { ImageTransparency = navVisible and (nextPage.Active and 0 or 0.7) or 1 })
+      motion.play(previousIcon, "feedback", { GroupTransparency = navVisible and (previous.Active and 0 or 0.7) or 1 })
+      motion.play(nextIcon, "feedback", { GroupTransparency = navVisible and (nextPage.Active and 0 or 0.7) or 1 })
       for _, entry in ipairs(pageButtons) do
         motion.play(entry.button, "feedback", { BackgroundColor3 = navState.id == entry.page and C.accent or C.btnDark })
       end

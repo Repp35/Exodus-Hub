@@ -160,7 +160,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
-    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
+    assert(page.transition == nil or page.transition == "top", 'UI page transition must be "top": ' .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
@@ -695,6 +695,32 @@ function Pages.create(kit, parent, definitions, context)
       end
       owner.childRows[#owner.childRows + 1] = entry
       entry.Root.Parent = owner.childContent
+    end
+    -- Child text column: a parent row's text sits at 14 + 30 (chevron
+    -- reserve, kit.attachDisclosure); a child has no chevron, so its
+    -- text landed at 14 * scale, glued to the card edge and out of the
+    -- parent's text column -- the row read crooked. Shift child
+    -- Title/Description so the text column lines up with the parent's
+    -- (scaled), card indent showing the hierarchy instead. Children
+    -- that own disclosure children already got the chevron shift.
+    for _, entry in ipairs(page.rows) do
+      local relation = entry.hierarchy and entry.hierarchy.relation
+      if (relation == "under" or relation == "disclosure") and not entry.children then
+        local childScale = entry.handle.childScale or 1
+        local visualIndent = relation == "disclosure" and T.HIERARCHY_INDENT or (entry.hierarchy.indent or 0) * T.HIERARCHY_INDENT
+        local shift = math.max(0, 30 * childScale - visualIndent)
+        -- A described child's text block hugs the top while the
+        -- control centers on the card; nudge the block down so the
+        -- two read centered together.
+        local drop = entry.handle.Root:FindFirstChild("Description") and 5 * childScale or 0
+        for _, name in ipairs({ "Title", "Description" }) do
+          local label = entry.handle.Root:FindFirstChild(name)
+          if label then
+            label.Position += UDim2.fromOffset(shift, drop)
+            label.Size -= UDim2.fromOffset(shift, 0)
+          end
+        end
+      end
     end
     page.keyed = keyed
   end

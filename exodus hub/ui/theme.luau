@@ -39,8 +39,8 @@ Theme.MINI_H = 96
 -- Centered single-column content cap; pages also scale it with panel width
 -- (see ui/pages) so components stay narrower than the panel on resize.
 Theme.SINGLE_COLUMN_W = 330
-Theme.PANEL_W = 540
-Theme.PANEL_H = 380
+Theme.PANEL_W = 640
+Theme.PANEL_H = 460
 Theme.PANEL_MIN_W = 420
 Theme.PANEL_MIN_H = 300
 -- Windows-style panel resize: narrow edge zone, bigger corner grab,
@@ -117,7 +117,7 @@ Theme.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 
 -- against the surface is guaranteed by construction: the color walks
 -- toward white/black until it reaches the target, so it can never land
 -- on (or near) the surface color. Hover/focus only raises the target.
-Theme.STROKE = { thickness = 1, contrast = { [0] = 2, [1] = 2.6, [2] = 3.2 } }
+Theme.STROKE = { thickness = 1, contrast = { [0] = 1.45, [1] = 1.8, [2] = 2.2 } }
 -- Independent/disclosure children read a little smaller as a whole:
 -- card, text and inner control scale by the same factor (ui/pages).
 Theme.CHILD_SCALE = { under = 0.88, disclosure = 0.92 }
