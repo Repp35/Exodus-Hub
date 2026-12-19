@@ -17,12 +17,13 @@ local Theme = {}
 -- default: on/selected reads by position and neutral contrast;
 -- saturated color is decoration only (page title, brand, particles),
 -- an explicit definition color, or the tinted Reiniciar/Fechar
--- action identity. Every solid surface carries the one standardized
--- outline (Theme.STROKE) -- no surface ships without it.
+-- action identity. One universal outline (Theme.outline): the
+-- component color one small fixed step away from its own lightness
+-- (dark lightens, light darkens), nothing else.
 -- Restored verbatim from the pre-reform theme (owner-approved):
 -- bg/header/card/border/btn tokens below are the original values,
--- including the light header band.
-local BASE = Color3.fromRGB(14, 7, 18) -- ghost base, pink-shifted
+-- the header since moved to the component base color (owner).
+local BASE = Color3.fromRGB(10, 9, 18) -- near-black, whisper of violet-blue
 local ELEVATION_TOP = Color3.fromRGB(178, 140, 255)
 local function elevate(amount)
   return BASE:Lerp(ELEVATION_TOP, amount)
@@ -31,25 +32,21 @@ end
 local function solid(red, green, blue, alpha)
   return BASE:Lerp(Color3.fromRGB(red, green, blue), alpha)
 end
-local SURFACE = Color3.fromRGB(24, 13, 30)
--- Nav band only: a clearly distinct light elevation over the panel
--- base. At the original header value (14,14,34 over bg 8,8,22) the
--- band read flat/invisible in game even though it exists; the
--- owner's render has it as a visible light strip, so the band sits
--- one clear step above the card instead. The footer has no band.
-local BAND = Color3.fromRGB(44, 24, 52) -- nav band, pink-shifted
-local CARD = Color3.fromRGB(34, 19, 40)
-local RAISED = Color3.fromRGB(50, 30, 56)
-local HOVER = Color3.fromRGB(42, 25, 48)
-local INPUT = Color3.fromRGB(28, 15, 34)
-local OFF = Color3.fromRGB(66, 42, 70)
-local TEXT = Color3.fromRGB(244, 239, 243)
+local SURFACE = Color3.fromRGB(16, 14, 24)
+-- Nav/header uses the same base color as the components (CARD):
+-- no special band color of its own (owner). The footer has no band.
+local CARD = Color3.fromRGB(22, 19, 32)
+local RAISED = Color3.fromRGB(30, 27, 42)
+local HOVER = Color3.fromRGB(27, 24, 38)
+local INPUT = Color3.fromRGB(19, 17, 28)
+local OFF = Color3.fromRGB(40, 37, 54)
+local TEXT = Color3.fromRGB(240, 240, 248)
 -- Colored action buttons (close red, restart navy) are never the pure
--- sampled color: a fifth of the ghost pink/magenta accent is mixed
+-- sampled color: a fifth of the violet accent is mixed
 -- over them so they sit in the ecosystem instead of reading stock,
 -- then pulled toward the dark base so they sit at the same depth as
 -- the glass cards instead of glowing against them.
-local ACTION_TINT = Color3.fromRGB(236, 72, 153)
+local ACTION_TINT = Color3.fromRGB(140, 95, 225)
 local function tintAction(color)
   return color:Lerp(ACTION_TINT, 0.2):Lerp(BASE, 0.32)
 end
@@ -57,14 +54,14 @@ Theme.BASE = BASE
 Theme.ACTION_TINT_AMOUNT = 0.2
 Theme.tintAction = tintAction
 Theme.COLORS = {
-  icon = Color3.fromRGB(246, 226, 238),
+  icon = Color3.fromRGB(232, 234, 250),
   bg = BASE,
   surface = SURFACE,
-  header = BAND,
+  header = CARD,
   card = CARD,
   cardHover = HOVER,
-  accent = Color3.fromRGB(219, 112, 168),
-  accentPink = Color3.fromRGB(236, 72, 153),
+  accent = Color3.fromRGB(150, 138, 218),
+  accentPink = Color3.fromRGB(175, 105, 228),
   autoMode = Color3.fromRGB(16, 154, 201),
   green = Color3.fromRGB(34, 197, 94),
   warning = Color3.fromRGB(234, 179, 8),
@@ -75,12 +72,12 @@ Theme.COLORS = {
   text = TEXT,
   -- Toggle thumb: near-white with just a whisper of the base tint,
   -- only so it is not pure white (owner: lavender was too dark/blue).
-  thumb = Color3.fromRGB(232, 224, 238),
+  thumb = Color3.fromRGB(226, 228, 242),
   subtext = TEXT,
   -- Placeholder/scrollbar have no transparency channel: the text color
   -- pre-blended toward the base at the same visual weight.
   placeholder = TEXT:Lerp(BASE, 0.58),
-  border = Color3.fromRGB(96, 58, 96),
+  border = Color3.fromRGB(72, 70, 105),
   btnBlue = tintAction(Color3.fromRGB(45, 55, 130)),
   btnDark = RAISED,
   -- On/selected fill: solid lavender with visible saturation, never
@@ -88,14 +85,14 @@ Theme.COLORS = {
   -- Clearly lifted from the off track, soft enough that the tinted
   -- near-white thumb/check/text stays on top. State reads by
   -- position + that lift; the tint is the theme, not a hue signal.
-  toggleOn = Color3.fromRGB(176, 128, 164), -- desaturated pink (slider/segmented/progress/mini share it)
+  toggleOn = Color3.fromRGB(145, 140, 192), -- desaturated violet-blue (slider/segmented/progress/mini share it)
   toggleOff = OFF,
-  darkOn = Color3.fromRGB(219, 39, 119),
+  darkOn = Color3.fromRGB(150, 95, 220),
   darkOff = OFF,
   jumpOn = Color3.fromRGB(16, 154, 201),
   jumpOff = OFF,
   upDash = Color3.fromRGB(226, 135, 36),
-  hold = Color3.fromRGB(236, 72, 153),
+  hold = Color3.fromRGB(160, 105, 230),
   inputBg = INPUT,
 }
 -- Transparency tokens. Panel and menu components are solid: every
@@ -142,8 +139,7 @@ function Theme.glassTransparency(color)
   end
   return nil
 end
--- What a translucent surface actually looks like over the hub base:
--- the outline inverts the lightness of this.
+-- What a translucent surface actually looks like over the hub base.
 function Theme.effectiveSurface(color, transparency)
   local alpha = 1 - math.clamp(transparency or Theme.glassTransparency(color) or 0, 0, 1)
   return BASE:Lerp(color, alpha)
@@ -153,7 +149,54 @@ end
 function Theme.opaqueSurface(color)
   return Theme.effectiveSurface(color)
 end
--- Ghost-ecosystem accent: violet -> magenta -> pink. Decoration
+-- The universal outline color: the component color one small fixed
+-- step away from its own lightness -- a dark surface lightens one
+-- step, a light surface darkens one step -- same hue, less
+-- saturated than the component. That is the whole rule. Lightness
+-- is HSL, not HSV value: a light yellow has near-max value but
+-- high lightness, so an HSV step barely darkened it and the
+-- desaturation washed it pale; HSL darkens light colors for real
+-- while dark surfaces step the same as before.
+function Theme.outline(color)
+  local r, g, b = color.R, color.G, color.B
+  local max, min = math.max(r, g, b), math.min(r, g, b)
+  local lightness = (max + min) / 2
+  local delta = max - min
+  local hue, saturation = 0, 0
+  if delta > 0 then
+    saturation = lightness > 0.5 and delta / (2 - max - min) or delta / (max + min)
+    if max == r then
+      hue = ((g - b) / delta) % 6
+    elseif max == g then
+      hue = (b - r) / delta + 2
+    else
+      hue = (r - g) / delta + 4
+    end
+    hue = hue / 6
+  end
+  -- Lightness ceiling: however light the step would land, the outline
+  -- never gets brighter than this (owner: it was reading too light).
+  local stepped = lightness < 0.5 and math.min(0.32, lightness + 0.16) or math.max(0, lightness - 0.16)
+  saturation = saturation * 0.55
+  if saturation == 0 then
+    return Color3.new(stepped, stepped, stepped)
+  end
+  local q = stepped < 0.5 and stepped * (1 + saturation) or stepped + saturation - stepped * saturation
+  local p = 2 * stepped - q
+  local function channel(t)
+    t = t % 1
+    if t < 1 / 6 then
+      return p + (q - p) * 6 * t
+    elseif t < 1 / 2 then
+      return q
+    elseif t < 2 / 3 then
+      return p + (q - p) * (2 / 3 - t) * 6
+    end
+    return p
+  end
+  return Color3.new(channel(hue + 1 / 3), channel(hue), channel(hue - 1 / 3))
+end
+-- Ghost-ecosystem accent: violet -> blue. Decoration
 -- only: page titles (and particles/brand); never function state.
 -- The brand wordmark itself stays white/transparent like
 -- ghost/search. Text
@@ -161,18 +204,23 @@ end
 -- read on the near-black base without glowing.
 Theme.GRADIENT = {
   surface = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(168, 85, 247)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(217, 70, 239)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(236, 72, 153)),
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(139, 92, 246)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(124, 108, 240)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(99, 130, 235)),
   }),
   text = ColorSequence.new({
     ColorSequenceKeypoint.new(0, Color3.fromRGB(196, 182, 238)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(233, 196, 240)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(242, 192, 220)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(190, 196, 245)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(178, 205, 245)),
   }),
 }
-Theme.PARTICLE_COLORS = { Color3.fromRGB(160, 92, 150), Color3.fromRGB(190, 110, 175), Color3.fromRGB(215, 130, 185), Color3.fromRGB(140, 85, 145) }
+Theme.PARTICLE_COLORS = { Color3.fromRGB(125, 115, 175), Color3.fromRGB(140, 132, 195), Color3.fromRGB(155, 155, 210), Color3.fromRGB(115, 115, 168) }
 Theme.ICON = nil
+-- ~7% near-black blue multiply filter over the ghost logo (nav +
+-- floating button): 93% white + 7% near-black blue, desaturated a
+-- little further so the blue barely reads, and the mark stays light
+-- without reading pure white. ImageColor3 multiplies the artwork.
+Theme.LOGO_TINT = Color3.fromRGB(238, 241, 247)
 Theme.BTN_SIZE = 56
 Theme.CLASH_SIZE = 64
 Theme.MINI_W = 112
@@ -298,99 +346,14 @@ Theme.DROPDOWN = { gap = 6, rowHeight = 34, padding = 4, selectionDelay = 0.18 }
 Theme.PAGE_OFFSET = 70
 Theme.PAGE_TOP_OFFSET = 56
 Theme.SCROLLBAR = 3
-Theme.LAYERS = { panel = 30, outline = 1000 }
+Theme.LAYERS = { panel = 30 }
 Theme.CHILD_VERTICAL_PADDING = 6
 Theme.CONTROL_BLEED = 2
 Theme.DISPLAY_ORDER = 2147483647
 Theme.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 4, modal = 5 }
 
--- The one outline of the hub: same algorithm, same weight everywhere
--- (kit.stroke and notify both draw exactly this; no per-surface light
--- flag or hand-tuned thickness). Owner rule: the outline INVERTS the
--- component color's lightness completely -- HSL L -> 1 - L -- keeping
--- hue and saturation. No subtle contrast target: a dark card gets a
--- light outline, a light thumb gets a dark one, by construction.
--- Near-neutral surfaces borrow the base hue and keep a saturation
--- floor, so the inverted outline stays tinted with the theme instead
--- of landing on dry white/black/gray. Hover/pressed never change
--- this rule (strength is accepted for call-site compatibility only).
-Theme.STROKE = { thickness = 1, transparency = 0.45 } -- inverted lightness, weaker
 -- Independent/disclosure children read a little smaller as a whole:
 -- card, text and inner control scale by the same factor (ui/pages).
 Theme.CHILD_SCALE = { under = 0.88, disclosure = 0.92 }
-
--- RGB -> HSL (Color3 only exposes HSV; lightness is what inverts).
-local function toHSL(color)
-  local maxChannel = math.max(color.R, color.G, color.B)
-  local minChannel = math.min(color.R, color.G, color.B)
-  local lightness = (maxChannel + minChannel) / 2
-  local delta = maxChannel - minChannel
-  if delta == 0 then
-    return 0, 0, lightness
-  end
-  local saturation = delta / (1 - math.abs(2 * lightness - 1))
-  local hue
-  if maxChannel == color.R then
-    hue = ((color.G - color.B) / delta) % 6
-  elseif maxChannel == color.G then
-    hue = (color.B - color.R) / delta + 2
-  else
-    hue = (color.R - color.G) / delta + 4
-  end
-  return hue / 6, saturation, lightness
-end
-
-local function fromHSL(hue, saturation, lightness)
-  local chroma = (1 - math.abs(2 * lightness - 1)) * saturation
-  local x = chroma * (1 - math.abs((hue * 6) % 2 - 1))
-  local m = lightness - chroma / 2
-  local sector = math.floor(hue * 6) % 6
-  local r, g, b
-  if sector == 0 then
-    r, g, b = chroma, x, 0
-  elseif sector == 1 then
-    r, g, b = x, chroma, 0
-  elseif sector == 2 then
-    r, g, b = 0, chroma, x
-  elseif sector == 3 then
-    r, g, b = 0, x, chroma
-  elseif sector == 4 then
-    r, g, b = x, 0, chroma
-  else
-    r, g, b = chroma, 0, x
-  end
-  return Color3.new(r + m, g + m, b + m)
-end
-
-function Theme.lightness(color)
-  local _, _, lightness = toHSL(color)
-  return lightness
-end
-
-function Theme.borderColor(background, _strength, transparency)
-  if transparency and transparency > 0 then
-    background = Theme.effectiveSurface(background, transparency)
-  end
-  local hue, saturation, lightness = toHSL(background)
-  -- Near-neutral surfaces borrow the base hue and every surface keeps
-  -- a saturation floor: the outline is always tinted, never dry
-  -- white/black/gray. Lightness itself inverts completely.
-  if saturation < 0.25 then
-    local baseHue = toHSL(BASE)
-    if saturation < 0.08 then
-      hue = baseHue
-    else
-      local delta = ((baseHue - hue + 0.5) % 1) - 0.5
-      hue = (hue + delta * (0.25 - saturation) / 0.25) % 1
-    end
-    saturation = math.max(saturation, 0.22)
-  end
-  return fromHSL(hue, saturation, 1 - lightness)
-end
-
-function Theme.borderGradient(background, strength, transparency)
-  local inverted = Theme.borderColor(background, strength, transparency)
-  return ColorSequence.new(inverted, inverted)
-end
 
 return Theme

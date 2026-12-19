@@ -3,7 +3,7 @@
 --
 -- motion.create(scope, { reduced = boolean }) -> motion with:
 --   play(object, preset, goals, onComplete?)   preset = theme name | seconds | {duration, style?, direction?}
---   group(canvasGroup, preset, goals, onComplete?)  like play, plus syncs EVERY descendant UIStroke
+--   group(canvasGroup, preset, goals, onComplete?)  like play, for CanvasGroup roots
 --   fade(root, preset, alpha, onComplete?)     per-descendant transparency fade (non-CanvasGroup roots)
 --   enter(root, preset?, goals?, onComplete?)  Visible=true, then group/fade to opaque
 --   exit(root, preset?, goals?, onComplete?)   group/fade to transparent, then Visible=false
@@ -16,7 +16,7 @@
 --     action?(direction), duration? (action-only node completion delay) }.
 --     options = { direction = "in"|"out", preset?, stagger?, maxStagger?,
 --     settleOnCancel?, onComplete? }. Visible flips only at node ends,
---     CanvasGroups go through group() so outlines stay in sync, reduced
+--     CanvasGroups go through group(), reduced
 --     motion removes stagger and duration, cancel() drops pending delays
 --     and tweens without firing onComplete (settleOnCancel snaps endpoints).
 --   cancel(tween) cancelAll(preserve?) pause() resume()
@@ -33,7 +33,6 @@ local tweenInfos = {}
 -- the baseline for the next entrance, and state is never stored in attributes.
 local faded = setmetatable({}, { __mode = "k" }) -- object -> { field = baseline }
 local fadeAlpha = setmetatable({}, { __mode = "k" }) -- root -> alpha 0..1
-local strokeBase = setmetatable({}, { __mode = "k" }) -- UIStroke -> baseline Transparency
 local fadeFields = setmetatable({}, { __mode = "k" })
 -- Shared across motion instances: baselines above are global, so the
 -- "this goal came from a fade" flag must be too, or another instance's
@@ -55,11 +54,14 @@ local function fieldsFor(object)
   if object:IsA("ImageLabel") or object:IsA("ImageButton") then
     fields[#fields + 1] = "ImageTransparency"
   end
-  if object:IsA("UIStroke") then
-    fields[#fields + 1] = "Transparency"
-  end
   if object:IsA("ScrollingFrame") then
     fields[#fields + 1] = "ScrollBarImageTransparency"
+  end
+  -- The outline fades with everything else, same preset, same time:
+  -- a stroke left at full strength while its surface fades is the
+  -- one part that would still read as present.
+  if object:IsA("UIStroke") then
+    fields[#fields + 1] = "Transparency"
   end
   fadeFields[object] = fields
   return fields
@@ -79,7 +81,7 @@ function Motion.create(scope, options)
   local reduced = options.reduced == true
   local owners = setmetatable({}, { __mode = "k" }) -- object -> { property = tween }
   local active = {} -- tween -> { object, goals, connection }
-  local linked = {} -- tween -> { child tweens } (fade descendants, group strokes)
+  local linked = {} -- tween -> { child tweens } (fade descendants)
   local cascades = {} -- cascade handle -> true
   local paused = false
   local motion = { reduced = reduced }
@@ -149,7 +151,7 @@ function Motion.create(scope, options)
     paused = false
   end
 
-  function motion.play(object, preset, goals, onComplete)
+  local function playImpl(object, preset, goals, onComplete)
     if not object then
       if onComplete then
         onComplete()
@@ -163,9 +165,6 @@ function Motion.create(scope, options)
           faded[object][key] = value
         end
       end
-    end
-    if object:IsA("UIStroke") and goals.Transparency ~= nil and not applyingFade then
-      strokeBase[object] = goals.Transparency
     end
     local profile = profileOf(preset)
     local duration = reduced and 0 or (type(preset) == "number" and preset or profile.duration or 0.32)
@@ -216,45 +215,60 @@ function Motion.create(scope, options)
     return tween
   end
 
-  -- CanvasGroup fade. GroupTransparency does not fade UIStroke, so every
-  -- descendant stroke (not just direct children: kit.stroke nests its stroke
-  -- inside an Outline frame) is tweened with the same preset. This is the
-  -- fix for the notification outline appearing before / leaving after its card.
+  -- A tween that cannot even start (destroyed object, bad goal) must
+  -- never take the caller's completion down with it: close/reload
+  -- sequencing hangs on onComplete, so it fires exactly once either
+  -- way. Paused/dead-scope plays keep their no-complete semantics.
+  function motion.play(object, preset, goals, onComplete)
+    local fired = false
+    local function complete()
+      if not fired then
+        fired = true
+        if onComplete then
+          onComplete()
+        end
+      end
+    end
+    local ok, tween = pcall(playImpl, object, preset, goals, onComplete and complete or nil)
+    if not ok then
+      pcall(complete)
+      return nil
+    end
+    return tween
+  end
+
+  -- CanvasGroup fade: GroupTransparency carries every descendant,
+  -- but NOT the stroke on the group root itself -- left alone it
+  -- stays at full strength while the contents fade and only vanishes
+  -- when Visible flips at the end (owner: outline disappears after
+  -- the rest). Sync the root stroke in the same call, same preset,
+  -- same start/end, linked so cancelling the group tween cancels it.
+  local strokeBase = setmetatable({}, { __mode = "k" })
   function motion.group(object, preset, goals, onComplete)
-    local strokes = {}
-    if goals.GroupTransparency ~= nil then
-      local from, to = object.GroupTransparency, goals.GroupTransparency
-      for _, descendant in ipairs(object:GetDescendants()) do
-        if descendant:IsA("UIStroke") then
-          if strokeBase[descendant] == nil then
-            -- A stroke first seen mid-fade (page exit interrupted by
-            -- returning from config) must not capture the faded value
-            -- as its baseline, or the outline never comes back.
-            local savedFade = faded[descendant]
-            if savedFade and savedFade.Transparency ~= nil then
-              strokeBase[descendant] = savedFade.Transparency
-            elseif from > 0 and from < 1 then
-              strokeBase[descendant] = math.clamp((descendant.Transparency - from) / (1 - from), 0, 1)
-            elseif from >= 1 then
-              strokeBase[descendant] = Theme.STROKE.transparency
-            else
-              strokeBase[descendant] = descendant.Transparency
-            end
+    local alpha = goals and goals.GroupTransparency
+    local strokeTweens = {}
+    if alpha ~= nil and object and object:IsA("CanvasGroup") then
+      local current = object.GroupTransparency
+      for _, child in ipairs(object:GetChildren()) do
+        if child:IsA("UIStroke") then
+          local base = strokeBase[child]
+          if base == nil then
+            -- Recover the resting transparency from the current
+            -- value at the current group alpha; a stroke created
+            -- under a fully faded group rests at the universal 0.25.
+            base = current < 1 and math.clamp((child.Transparency - current) / (1 - current), 0, 1) or 0.25
+            strokeBase[child] = base
           end
-          local base = strokeBase[descendant]
-          descendant.Transparency = base + (1 - base) * from
-          applyingFade = true
-          local strokeTween = motion.play(descendant, preset, { Transparency = base + (1 - base) * to })
-          applyingFade = false
-          if strokeTween then
-            strokes[#strokes + 1] = strokeTween
+          local tween = motion.play(child, preset, { Transparency = base + (1 - base) * alpha })
+          if tween then
+            strokeTweens[#strokeTweens + 1] = tween
           end
         end
       end
     end
     local tween = motion.play(object, preset, goals, onComplete)
-    if tween and #strokes > 0 then
-      linked[tween] = strokes
+    if tween and #strokeTweens > 0 then
+      linked[tween] = strokeTweens
     end
     return tween
   end
@@ -262,23 +276,36 @@ function Motion.create(scope, options)
   -- Transparency fade for roots that are not CanvasGroups. Nested fade roots
   -- compose: effective opacity is the product of ancestor alphas.
   function motion.fade(root, preset, alpha, onComplete)
+    -- Baselines are inferred from the opacity BEFORE this fade: using
+    -- the target alpha here made a first fade-out (present() snaps to
+    -- alpha 1, then fades in) read every resting transparency as
+    -- already faded and save 0 -- white-transparent text like the
+    -- "hub" in the brand came back fully opaque.
+    local previousAlpha = fadeAlpha[root] or 0
     fadeAlpha[root] = alpha
     local objects = root:GetDescendants()
     table.insert(objects, 1, root)
-    local opacityCache = {}
-    local function opacityOf(object)
+    local opacityCache, previousCache = {}, {}
+    local function opacityOf(object, previous)
       if not object then
         return 1
       end
-      if opacityCache[object] == nil then
-        opacityCache[object] = opacityOf(object.Parent) * (1 - (fadeAlpha[object] or 0))
+      local cache = previous and previousCache or opacityCache
+      if cache[object] == nil then
+        local own = object == root and previous and previousAlpha or fadeAlpha[object] or 0
+        cache[object] = opacityOf(object.Parent, previous) * (1 - own)
       end
-      return opacityCache[object]
+      return cache[object]
     end
     local rootTween, descendants = nil, {}
+    -- Completion rides the root when it fades itself, else the first
+    -- fading descendant: firing it before the descendants finish (or
+    -- never) breaks close sequencing built on the fade.
+    local completionObject = #fieldsFor(root) > 0 and root or nil
     for _, object in ipairs(objects) do
       local fields = fieldsFor(object)
       if #fields > 0 then
+        completionObject = completionObject or object
         local saved = faded[object] or {}
         faded[object] = saved
         local goals = {}
@@ -288,24 +315,25 @@ function Motion.create(scope, options)
             -- First seen under an already-faded ancestor: the current
             -- value is the faded one, not the baseline. Invert it so
             -- restoring opacity brings the original back.
-            local ancestorOpacity = opacityOf(object.Parent)
+            local ancestorOpacity = opacityOf(object.Parent, true)
             if ancestorOpacity > 0 and ancestorOpacity < 1 then
               saved[field] = math.clamp((object[field] - (1 - ancestorOpacity)) / ancestorOpacity, 0, 1)
             elseif ancestorOpacity == 0 then
-              saved[field] = field == "BackgroundTransparency" and object[field] or 0
+              -- Created under a fully faded ancestor: a resting value
+              -- below 1 is the creator's baseline (white-transparent
+              -- text must stay transparent); only a fully transparent
+              -- field is an entrance state resting at opaque.
+              saved[field] = object[field] < 1 and object[field] or field == "BackgroundTransparency" and object[field] or 0
             else
               saved[field] = object[field]
             end
           end
-          if field == "Transparency" and object:IsA("UIStroke") then
-            strokeBase[object] = saved[field]
-          end
           goals[field] = saved[field] + (1 - saved[field]) * (1 - opacity)
         end
         applyingFade = true
-        local tween = motion.play(object, preset, goals, object == root and onComplete or nil)
+        local tween = motion.play(object, preset, goals, object == completionObject and onComplete or nil)
         applyingFade = false
-        if object == root then
+        if object == completionObject then
           rootTween = tween
         elseif tween then
           descendants[#descendants + 1] = tween
@@ -315,7 +343,7 @@ function Motion.create(scope, options)
     if rootTween and #descendants > 0 then
       linked[rootTween] = descendants
     end
-    if not rootTween and onComplete and #fieldsFor(root) == 0 then
+    if not completionObject and onComplete then
       onComplete()
     end
     return rootTween
@@ -421,7 +449,7 @@ function Motion.create(scope, options)
       end
       if options.settleOnCancel then
         for _, node in ipairs(order) do
-          settleNode(node)
+          pcall(settleNode, node)
         end
       end
     end
@@ -434,7 +462,7 @@ function Motion.create(scope, options)
         finished = true
         cascades[handle] = nil
         if options.onComplete then
-          options.onComplete()
+          pcall(options.onComplete)
         end
       end
     end
@@ -450,7 +478,7 @@ function Motion.create(scope, options)
         end
       end
       if node.action then
-        node.action(entering and "in" or "out")
+        pcall(node.action, entering and "in" or "out")
       end
       local root = node.root
       if not root then
@@ -485,8 +513,12 @@ function Motion.create(scope, options)
       end
       local nodePreset = node.preset or preset
       local function finishVisible()
-        if not entering and node.hide ~= false and root:IsA("GuiObject") and root.Parent then
-          root.Visible = false
+        if not entering and node.hide ~= false and root.Parent then
+          pcall(function()
+            if root:IsA("GuiObject") then
+              root.Visible = false
+            end
+          end)
         end
         complete()
       end
