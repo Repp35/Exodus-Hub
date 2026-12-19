@@ -1,11 +1,14 @@
 -- [[ services ]]
 --!optimize 2
 
+-- state
 local Env = import("core/env")
 local Character = import("core/character")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local Services = {}
+
+-- helpers
 local function text(value)
   if value == nil then
     return nil

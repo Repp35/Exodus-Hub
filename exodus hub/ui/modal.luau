@@ -1,12 +1,15 @@
--- [[ ui/modal ]]
+-- [[ modal ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
 local Locale = import("ui/localization")
 local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
 local Modal = {}
+
+-- helpers
 local function finite(value)
   local number = tonumber(value)
   return number and number == number and number > -math.huge and number < math.huge and number or nil

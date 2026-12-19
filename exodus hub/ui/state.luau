@@ -1,11 +1,14 @@
--- [[ ui/state ]]
+-- [[ state ]]
 --!optimize 2
 
+-- state
 local Spec = import("ui/spec")
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local State = {}
+
+-- helpers
 function State.inputMode(service)
   service = service or UIS
   local ok, preferred = pcall(function()

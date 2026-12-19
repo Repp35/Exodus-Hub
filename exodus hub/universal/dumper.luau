@@ -1,12 +1,11 @@
 -- [[ dumper ]]
 --!optimize 2
 
+-- state
 local Dumper = {}
 local api
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
-local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10 }
-
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 local REMOTE_CLASSES = {
   RemoteEvent = true,
@@ -491,6 +490,17 @@ local ASSET_PROPERTIES = {
   WalkAnimation = "animation",
   MoodAnimation = "animation",
 }
+
+-- config
+local config = {
+  -- string
+  PREFIX = "SrcDump",
+
+  -- number
+  API_TIMEOUT = 10,
+}
+
+-- helpers
 local function emit(callbacks, name, ...)
   local callback = callbacks and callbacks[name]
   if type(callback) == "function" then
@@ -598,7 +608,7 @@ local function timedCall(token, fn, ...)
     done = true
   end)
   token.workers[worker] = true
-  local deadline = os.clock() + CONFIG.API_TIMEOUT
+  local deadline = os.clock() + config.API_TIMEOUT
   while not done and not token.cancelled and os.clock() < deadline do
     task.wait(0.01)
   end
@@ -927,7 +937,7 @@ local function makeStream(token, save, appendFile, path)
 end
 local function nextFolder(name)
   local isfolder = environment()("isfolder")
-  local base = CONFIG.PREFIX .. "_" .. filename(name)
+  local base = config.PREFIX .. "_" .. filename(name)
   if type(isfolder) ~= "function" then
     return base .. "_" .. tostring(os.time()) .. "_" .. tostring(math.floor(os.clock() * 1000))
   end
@@ -943,7 +953,7 @@ local function originalGameName(token, lookup)
     local request = lookup("request") or lookup("http_request")
     local body
     if request then
-      local received, response = pcall(request, { Url = url, Method = "GET", Timeout = CONFIG.API_TIMEOUT })
+      local received, response = pcall(request, { Url = url, Method = "GET", Timeout = config.API_TIMEOUT })
       if received and type(response) == "table" and response.StatusCode == 200 and type(response.Body) == "string" then
         body = response.Body
       end

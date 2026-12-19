@@ -1,10 +1,13 @@
 -- [[ character ]]
 --!optimize 2
 
+-- state
 local Players = game:GetService("Players")
 local Character = {}
 local player, rootScope, lifeScope, current, generation = nil, nil, nil, nil, 0
 local spawnCallbacks, deathCallbacks = {}, {}
+
+-- helpers
 local function parts(character)
   if not character then
     return nil, nil

@@ -1,12 +1,15 @@
--- [[ ui/markers ]]
+-- [[ markers ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
 local UIS = game:GetService("UserInputService")
 local Markers = {}
 local T = Theme.current
+
+-- helpers
 function Markers.drag(scope, target, onChange, canStart)
   local owner
   local function release()

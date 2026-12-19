@@ -1,8 +1,11 @@
--- [[ ui/blur ]]
+-- [[ blur ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Blur = {}
+
+-- helpers
 function Blur.apply(surface, scope)
   if not surface or not surface:IsA("GuiObject") or Theme.BLUR.Enabled == false then
     return nil

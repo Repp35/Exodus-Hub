@@ -1,6 +1,7 @@
--- [[ shared MM2 round state ]]
+-- [[ match ]]
 --!optimize 2
 
+-- helpers
 local function create(API)
   local services, player, runtime = API.Roblox, API.Player, API.Runtime
   local Match = { Data = nil, DataAt = 0, DataMap = nil, RoundEnded = false }

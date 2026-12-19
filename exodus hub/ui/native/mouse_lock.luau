@@ -1,11 +1,14 @@
--- [[ ui/native/mouse_lock ]]
+-- [[ mouse_lock ]]
 --!optimize 2
 
+-- state
 local State = import("ui/state")
 local Kit = import("ui/kit")
 local Native = {}
 local OFF = "rbxasset://textures/ui/mouseLock_off@2x.png"
 local ON = "rbxasset://textures/ui/mouseLock_on@2x.png"
+
+-- helpers
 local function instance(kind, properties, parent)
   local object = Instance.new(kind)
   for key, value in pairs(properties) do

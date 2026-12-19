@@ -1,8 +1,11 @@
--- [[ ui/components/selection ]]
+-- [[ selection ]]
 --!optimize 2
 
+-- state
 local Selection = {}
 local UIS = game:GetService("UserInputService")
+
+-- helpers
 function Selection.install(context)
   local kit, components, Theme, Spec, T, FONT, TEXT = context.kit, context.components, context.Theme, context.Spec, context.T, context.FONT, context.TEXT
   local inst, control, title, button = context.inst, context.control, context.title, context.button

@@ -1,18 +1,26 @@
 # Como criar uma integração
 
 Declarativo: você declara, o Exodus constrói a UI, liga o clique e salva a
-config. Modulado ou não, o formato é o mesmo. Jogo simples é um arquivo
-retornando a declaração; jogo grande é pasta com `init.luau` declarando e
-módulos ao lado, importados por id dentro do namespace do jogo. O universal
-segue exatamente as mesmas regras: é o jogo que roda em todo lugar.
+config. Todo jogo é pasta flat `games/<jogo>/`, sem agrupamento
+intermediário, igual core/ui/universal. O universal segue exatamente as
+mesmas regras: é o jogo que roda em todo lugar.
 
-A declaração diz quem o jogo é (`title`, `places`/`universes`), o que ele
-mostra (`pages` → seções → componentes, cada um com `key` + `default` quando
-tem valor) e os hooks opcionais que ele usa: `defaults`, `fingerprint`,
-`access`, `updateBlocked` (a atualização baixa mesmo bloqueada e aplica
-quando liberar), `onLoad`/`onUnload`, `minis`, `translations`,
-`migrateConfig`. Registre o jogo no registry e rode a validação — módulo
-novo entra só criando o arquivo, sem lista pra editar.
+Todo jogo tem o mesmo esqueleto, de responsabilidade e não de quantidade:
+
+- `init.luau` declara: quem o jogo é (`title`, `places`/`universes`), o
+  que ele mostra (`pages` → seções → componentes, cada um com `key` +
+  `default` quando tem valor), `defaults`, `translations`, `fingerprint`.
+- `wiring.luau` liga: handlers, `onLoad`/`onUnload`, `updateBlocked`,
+  `abilities`, observe de config. `attach(declaration)` no rodapé do
+  init, sem side effect.
+- `deps.luau` só build e estado compartilhado, quando precisa. Jogo
+  pequeno tem o esqueleto enxuto, sem arquivo vazio por formalidade.
+- Módulo de feature é uma responsabilidade, nome `snake_case` dizendo o
+  que é. Mesmo papel, mesmo nome em todo jogo: `remote`, `native`,
+  `match`, `input`, `clock`...
+- Import por id dentro do namespace do jogo e do universal; módulo novo
+  entra criando o arquivo, sem lista pra editar. Registre o jogo no
+  registry e rode a validação.
 
 ## Contrato
 
@@ -26,6 +34,8 @@ novo entra só criando o arquivo, sem lista pra editar.
 - Mini UI começa sempre oculta e só aparece se o jogador habilitar
   manualmente; toda mini tem o conjunto completo de configs (mostrar,
   tamanho, formato, invisível, transparência, mover, travar).
+- Sem explicação no código, sem código sem seção, config no início e
+  por tipo: o formatter impõe, quem escreve não decide formato.
 
 ## Hierarquia
 

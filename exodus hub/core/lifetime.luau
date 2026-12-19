@@ -1,7 +1,10 @@
 -- [[ lifetime ]]
 --!optimize 2
 
+-- state
 local Lifetime = {}
+
+-- helpers
 function Lifetime.scope()
   local scope = { alive = true }
   local entries, byResource, count, deadCount = {}, {}, 0, 0

@@ -1,7 +1,10 @@
--- [[ universal runtime helpers ]]
+-- [[ runtime ]]
 --!optimize 2
 
+-- state
 local Runtime = {}
+
+-- helpers
 local function disconnect(value)
   if type(value) == "function" then
     value()

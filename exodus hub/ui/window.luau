@@ -1,6 +1,7 @@
--- [[ ui/window ]]
+-- [[ window ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
@@ -18,6 +19,8 @@ local GuiService = game:GetService("GuiService")
 local TextService = game:GetService("TextService")
 local RunService = game:GetService("RunService")
 local Window = {}
+
+-- helpers
 function Window.create(declarations, api)
   declarations = declarations or {}
   assert(api and api.config and api.scope, "window.create(declarations, api) requires api.config and api.scope")

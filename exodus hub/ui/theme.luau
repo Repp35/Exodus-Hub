@@ -1,10 +1,15 @@
--- [[ ui/theme ]]
+-- [[ theme ]]
 --!optimize 2
 
+-- state
 local Theme = {}
+
+-- helpers
 local function rgb(r, g, b)
   return Color3.fromRGB(r, g, b)
 end
+
+-- state
 local Exodus = {
   Name = "Exodus",
   Accent = rgb(143, 113, 247),
@@ -195,6 +200,8 @@ local Exodus = {
     Notification = 14,
   },
 }
+
+-- code
 Theme.themes = { Exodus = Exodus }
 Theme.defaultName = "Exodus"
 Theme.current = {}
@@ -207,6 +214,8 @@ Theme.RADIUS = {}
 Theme.EFFECTS = {}
 Theme.PARTICLE_COLORS = {}
 Theme.SELECTOR_COLORS = {}
+
+-- helpers
 local function isPlainTable(value)
   return type(value) == "table" and getmetatable(value) == nil
 end

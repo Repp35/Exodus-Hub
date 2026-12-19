@@ -1,8 +1,11 @@
--- [[ ui/components/input ]]
+-- [[ input ]]
 --!optimize 2
 
+-- state
 local Input = {}
 local UIS = game:GetService("UserInputService")
+
+-- helpers
 function Input.install(context)
   local kit, components, Spec, T, FONT, TEXT = context.kit, context.components, context.Spec, context.T, context.FONT, context.TEXT
   local inst, control, title = context.inst, context.control, context.title

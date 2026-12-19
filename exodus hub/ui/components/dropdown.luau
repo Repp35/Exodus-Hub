@@ -1,9 +1,12 @@
--- [[ ui/components/dropdown ]]
+-- [[ dropdown ]]
 --!optimize 2
 
+-- state
 local Dropdown = {}
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+
+-- helpers
 function Dropdown.install(context)
   local kit, components, Spec, T, TEXT = context.kit, context.components, context.Spec, context.T, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button

@@ -1,6 +1,7 @@
--- [[ ui/nav ]]
+-- [[ nav ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
@@ -8,6 +9,8 @@ local T = Theme.current
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local Nav = {}
+
+-- helpers
 function Nav.create(ctx)
   local kit, scope, api = ctx.kit, ctx.scope, ctx.api
   local panel, screenGui = ctx.panel, ctx.screenGui

@@ -1,6 +1,7 @@
--- [[ ui/kit ]]
+-- [[ kit ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
@@ -12,11 +13,17 @@ local Markers = import("ui/markers")
 local UIS = game:GetService("UserInputService")
 local Kit = {}
 local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
+
+-- helpers
 local function finite(value)
   local number = tonumber(value)
   return number and number == number and number > -math.huge and number < math.huge and number or nil
 end
+
+-- code
 Kit.finite = finite
+
+-- helpers
 local function equal(left, right)
   if left == right then
     return true

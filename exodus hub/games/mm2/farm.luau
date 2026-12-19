@@ -1,6 +1,7 @@
--- [[ autofarm ]]
+-- [[ farm ]]
 --!optimize 2
 
+-- helpers
 local function create(API)
   local Services, Player, Runtime, Util = API.Roblox, API.Player, API.Runtime, API.Util
   local Match, Map, Coin = API.Services.Match, API.Services.Map, API.Services.Coin

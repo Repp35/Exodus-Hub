@@ -1,6 +1,7 @@
--- [[ autogunpickup ]]
+-- [[ pickup ]]
 --!optimize 2
 
+-- helpers
 local function create(API)
   local Services, Player, Runtime, Util = API.Roblox, API.Player, API.Runtime, API.Util
   local Match, Drops = API.Services.Match, API.Services.Drops

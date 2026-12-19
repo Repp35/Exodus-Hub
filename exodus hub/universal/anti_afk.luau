@@ -1,8 +1,11 @@
--- [[ anti afk ]]
+-- [[ anti_afk ]]
 --!optimize 2
 
+-- state
 local AntiAFK = {}
 local controller
+
+-- helpers
 function AntiAFK.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -90,6 +93,8 @@ function AntiAFK.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 AntiAFK.defaults = { AntiAFK = true, AntiAFKKeybind = Enum.KeyCode.Unknown }
 AntiAFK.components = {
   {
@@ -102,4 +107,5 @@ AntiAFK.components = {
   },
 }
 
+-- module
 return AntiAFK

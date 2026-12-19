@@ -1,8 +1,11 @@
--- [[ ui/components/slider ]]
+-- [[ slider ]]
 --!optimize 2
 
+-- state
 local Slider = {}
 local UIS = game:GetService("UserInputService")
+
+-- helpers
 function Slider.install(context)
   local kit, components, Spec, T, TEXT = context.kit, context.components, context.Spec, context.T, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
@@ -139,4 +142,5 @@ function Slider.install(context)
   end
 end
 
+-- module
 return Slider

@@ -1,8 +1,11 @@
--- [[ core/compose ]]
+-- [[ compose ]]
 --!optimize 2
 
+-- state
 local SystemPages = import("core/system_pages")
 local Compose = {}
+
+-- helpers
 local function copy(value)
   if type(value) ~= "table" then
     return value

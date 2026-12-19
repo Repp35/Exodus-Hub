@@ -1,8 +1,11 @@
--- [[ ui/components/display ]]
+-- [[ display ]]
 --!optimize 2
 
+-- state
 local Display = {}
 local TextService = game:GetService("TextService")
+
+-- helpers
 function Display.install(context)
   local kit, components, T, TEXT, inst, text = context.kit, context.components, context.T, context.TEXT, context.inst, context.text
   local control, bind, read, finite = context.control, context.bind, context.read, context.finite

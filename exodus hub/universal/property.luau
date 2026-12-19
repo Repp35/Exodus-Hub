@@ -1,9 +1,12 @@
--- [[ universal property binding ]]
+-- [[ property ]]
 --!optimize 2
 
+-- state
 local Binding = {}
 local targets = setmetatable({}, { __mode = "k" })
 local sequence = 0
+
+-- helpers
 function Binding.getOriginal(target, key)
   local properties = targets[target]
   local entry = properties and properties[key]

@@ -1,7 +1,10 @@
--- [[ ui/components/toggle ]]
+-- [[ toggle ]]
 --!optimize 2
 
+-- state
 local Toggle = {}
+
+-- helpers
 function Toggle.install(context)
   local kit, components, T, inst = context.kit, context.components, context.T, context.inst
   local Spec, control, title = context.Spec, context.control, context.title
@@ -162,4 +165,5 @@ function Toggle.install(context)
   end
 end
 
+-- module
 return Toggle

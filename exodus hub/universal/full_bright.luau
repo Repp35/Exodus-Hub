@@ -1,9 +1,12 @@
--- [[ universal/full_bright ]]
+-- [[ full_bright ]]
 --!optimize 2
 
+-- state
 local Fullbright = {}
 local controller, binding
 local Lighting = game:GetService("Lighting")
+
+-- helpers
 function Fullbright.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -48,9 +51,12 @@ function Fullbright.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 Fullbright.defaults = { UniversalFullbright = false }
 Fullbright.components = {
   { kind = "toggle", title = "Iluminar cenário (Fullbright)", description = "Clareia áreas escuras.", key = "UniversalFullbright", default = false },
 }
 
+-- module
 return Fullbright

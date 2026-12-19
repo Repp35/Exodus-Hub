@@ -1,6 +1,7 @@
--- [[ ui/notify ]]
+-- [[ notify ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local Blur = import("ui/blur")
@@ -8,6 +9,8 @@ local State = import("ui/state")
 local T = Theme.current
 local TextService = game:GetService("TextService")
 local Notify = {}
+
+-- helpers
 local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")

@@ -10,13 +10,25 @@ o ponto.
 
 ## Código
 
-- Sem explicação no código. Comentário só de título (`-- [[ nome ]]`),
-  seção (`-- nome-da-seção`) e diretiva (`--!`). O formatter remove o
-  resto, põe título e diretiva, indenta e organiza; código direto e
-  organizado por construção, não por disciplina de quem escreve.
-- Linha em branco só abaixo do título, abaixo da config, acima de seção
-  e acima do último return do módulo. Fora disso, nenhuma: quem mantém
-  legível é minificação e indentação, não linha em branco.
+- Sem explicação no código, em Luau e em Python. Título é
+  `-- [[ nome do arquivo ]]`, seção é `-- seção`, diretiva é `--!`, e
+  só. Banner decorativo e frase explicativa não existem. O formatter
+  remove o resto e impõe o resto: quem escreve não decide formato.
+- Título e `--!` colados, sem linha entre eles; a linha em branco fica
+  abaixo do bloco título+diretiva. Linha em branco só abaixo desse
+  bloco, abaixo da config, acima de seção e acima do último return do
+  módulo. Fora disso, nenhuma: quem mantém legível é minificação e
+  indentação, não linha em branco.
+- Sem código sem seção: todo bloco vive sob uma seção, várias seções
+  por parte. Config de módulo é `local config`, minúsculo, organizado
+  em partes por tipo, seção pra cada parte. Código minúsculo, a não
+  ser que seja proposital (texto etc.).
+- Formatter não se muda: ninguém além do Repp35 toca numa linha dele
+  sem revisão ou permissão explícita dele. Ele nunca deve mudar, não
+  tem motivo pra mudar, é universal e não se prende a estrutura
+  nenhuma. Detalhe em `exodus hub/indeed/formatter.md`. Corrigir
+  formato é corrigir a regra no formatter e rodar ele; nunca arquivo
+  por arquivo na mão.
 
 ## Entrega
 
@@ -40,6 +52,14 @@ o ponto.
   regra é público.
 - **Um módulo = um arquivo**, retorna uma tabela, id = caminho sem extensão.
   Módulo novo entra criando o arquivo na estrutura; nenhuma lista pra editar.
+- **Jogo é pasta flat** `games/<jogo>/`, sem agrupamento intermediário,
+  igual core/ui/universal. Todo jogo tem o mesmo esqueleto: `init`
+  declara páginas/opções, `wiring` liga handlers, `deps` só build e
+  estado quando precisa. Mesmo papel, mesmo nome em todo jogo
+  (`remote`, `native`, `match`, `input`...). Módulo é uma
+  responsabilidade; tamanho coerente com o resto do hub. Jogo pequeno
+  tem o esqueleto enxuto, sem arquivo vazio por formalidade: o padrão
+  é de responsabilidade, não de quantidade.
 - **Bundle único.** Um arquivo contra rate limit; atualização baixa uma vez,
   agenda se o jogo bloquear (`updateBlocked`) e aplica quando liberar.
   Loader da raiz é gerado do loader interno — uma fonte só.
@@ -91,7 +111,6 @@ aparece ou some conforme partida ou cargo.
 ```
 loader -> core/bootstrap -> core/* -> ui/* -> (declarações de games/universal)
 games/*     -> api pública + import do próprio namespace + universal/* + core/env
-               (+ games/ball/shared/ só pros jogos de bola)
 universal/* -> api pública + import de universal/*
 ui/*        -> core (env/config/state); NUNCA games/universal
 core/*      -> NUNCA ui/games/universal (bootstrap é a única ponte)
@@ -109,8 +128,8 @@ cria deps.
 - Arquivo/pasta `snake_case`; pasta de jogo `kebab-case`; gênero só com 2+
   jogos do gênero. Função `camelCase`; constante `UPPER_SNAKE`; key de
   config `PascalCase`, com prefixo do dono quando ambígua.
-- Cabeçalho de módulo: `-- [[ caminho/id: uma linha do que é ]]`,
-  `--!optimize 2`, e o porquê/contrato em poucas linhas.
+- Cabeçalho de módulo: `-- [[ nome do arquivo ]]`, `--!optimize 2`, e
+  só. Sem explicação no código.
 - Declaração de componente: ordem de campos `kind, title, description?, key,
   default, min/max/step ou options, parentKey/sectionChild, onChange/action`.
 - Gerado tem cabeçalho de gerado e não se edita na mão.

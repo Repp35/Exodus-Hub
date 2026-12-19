@@ -1,6 +1,7 @@
--- [[ universal/infinite_jump ]]
+-- [[ infinite_jump ]]
 --!optimize 2
 
+-- state
 local InfiniteJump = {}
 local api
 local controller
@@ -8,6 +9,8 @@ local requested = false
 local UIS = game:GetService("UserInputService")
 local states = { InfiniteJump = false }
 local connectionPool
+
+-- helpers
 local function disconnect(name)
   if connectionPool then
     connectionPool.disconnect(name)
@@ -16,8 +19,12 @@ end
 local function connect(name, signal, callback)
   return connectionPool.connect(name, signal, callback)
 end
+
+-- state
 local jumpButton
 local lastJump = 0
+
+-- helpers
 local function jumpInAir()
   if not api or not states.InfiniteJump or UIS:GetFocusedTextBox() then
     requested = false
@@ -162,6 +169,8 @@ function InfiniteJump.setup(gameApi)
   })
   return controller.sync()
 end
+
+-- code
 InfiniteJump.defaults = { UniversalInfiniteJump = false, InfiniteJumpKeybind = Enum.KeyCode.Unknown }
 InfiniteJump.components = {
   {
@@ -174,4 +183,5 @@ InfiniteJump.components = {
   },
 }
 
+-- module
 return InfiniteJump

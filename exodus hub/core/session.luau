@@ -1,13 +1,18 @@
 -- [[ session ]]
 --!optimize 2
 
+-- state
 local Lifetime = import("core/lifetime")
 local Diagnostics = import("core/diagnostics")
 local Session = {}
+
+-- code
 Session.NAME = "Exodus Hub"
 Session.VERSION = "3.0.0"
 Session.API_VERSION = 2
 Session.AUTHOR = "deltapolinha_2915"
+
+-- helpers
 function Session.create(profile, transport)
   local session = {
     name = Session.NAME,
@@ -148,4 +153,5 @@ function Session.create(profile, transport)
   return session
 end
 
+-- module
 return Session

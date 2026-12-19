@@ -1,7 +1,10 @@
--- [[ core/system_pages ]]
+-- [[ system_pages ]]
 --!optimize 2
 
+-- state
 local SystemPages = {}
+
+-- helpers
 local function readout(info)
   return {
     kind = "readout",
@@ -11,6 +14,8 @@ local function readout(info)
     end,
   }
 end
+
+-- code
 SystemPages.system = {
   title = "Exodus Hub",
   sessionOnly = { "AutoExecuteOnJoin", "AutoExecuteAllGames" },
@@ -301,6 +306,8 @@ SystemPages.headerButtons = {
   { id = "information", page = "information", icon = "information" },
   { id = "config", page = "config", icon = "settings" },
 }
+
+-- helpers
 function SystemPages.migrate(data)
   local changed = false
   for _, key in ipairs({ "PanelWidth", "PanelHeight", "MenuTransparency", "HubToggleKey", "HubHideCompletely", "AllowOffscreenUI", "ShowHierarchyLines" }) do

@@ -1,11 +1,14 @@
--- [[ ui/floating ]]
+-- [[ floating ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
 local Locale = import("ui/localization")
 local Floating = {}
+
+-- helpers
 function Floating.create(ctx)
   local kit, api, state, scope = ctx.kit, ctx.api, ctx.state, ctx.scope
   local entries, order, automatic = {}, {}, {}

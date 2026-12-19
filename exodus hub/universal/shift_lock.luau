@@ -1,6 +1,7 @@
--- [[ universal/shift_lock ]]
+-- [[ shift_lock ]]
 --!optimize 2
 
+-- state
 local ShiftLock = {}
 local api, Binding, Runtime, root, enabledScope, activation, view
 local cameraModule, cameraSource
@@ -21,6 +22,8 @@ local KEYS = {
   "ShiftLockButtonY",
   "ForcePCUI",
 }
+
+-- helpers
 local function setting(key)
   return api.config.get(key)
 end
@@ -142,6 +145,8 @@ local function discover()
     end
   end
 end
+
+-- code
 updateView = function()
   if view then
     local mobile = touch()
@@ -156,6 +161,8 @@ updateView = function()
     })
   end
 end
+
+-- helpers
 local function startActive(scope)
   local amount = 0
   local settings
@@ -292,6 +299,8 @@ local function startActive(scope)
   Runtime.connectPhysics(scope, step)
   step()
 end
+
+-- code
 step = function() end
 refresh = function()
   if not root or not root.alive then
@@ -333,6 +342,8 @@ refresh = function()
     end
   end
 end
+
+-- helpers
 function ShiftLock.teardown()
   if root then
     root.destroy()
@@ -357,6 +368,8 @@ function ShiftLock.setup(gameApi)
   refresh()
   return true
 end
+
+-- code
 ShiftLock.defaults = {
   UniversalShiftLockEnabled = false,
   UniversalShiftLockActive = false,
@@ -417,4 +430,5 @@ ShiftLock.components = {
   },
 }
 
+-- module
 return ShiftLock

@@ -1,41 +1,6 @@
-"""Build dist/runtime.json + dist/index.json from the source tree.
+# [[ build_hub_catalog ]]
 
-Bundle format (SPEC):
-  index.json:   {"version": 1, "revision": "<sha256>", "generated": "..."}
-  runtime.json: {"version": 1, "revision": "<sha256>",
-                 "modules": {"core/config": "<minified source>", ...},
-                 "games": [{"id", "module", "title", "places",
-                            "universes", "access"?}, ...]}
-
-Module id = path relative to the hub root without ".luau" (loader.luau is
-module "loader", so an update can re-execute the new loader from the
-pending bundle). Only the new structure is bundled (indeed/layout.py):
-legacy files still in the repo are ignored.
-
-Game entries are games/*.luau and games/**/init.luau, plus
-universal/init.luau: universal is a game like the others, except it is
-always present -- it enters the manifest with id "universal" and
-"always": true, first in the list, and never takes part in
-place/universe selection (declaring places/universes/access there is an
-error). Its absence is an error too. Their manifest
-fields (title/places/universes/access) are extracted by parsing the
-declaration table with luau-ast -- the declaration is never executed, so
-generation has no side effects and needs no stub environment. The
-returned table may be a literal or a local assigned a literal earlier in
-the file; title/places/universes/access must be literals when present
-(places/universes default to []). Game order follows core/registry.luau
-when it exists (string literals matching game ids, in order), otherwise
-sorted by id. "module" is the full module id of the declaration; "id" is
-the short game id (path under games/, without "/init").
-
-Deterministic: same sources -> byte-identical files. revision is the
-sha256 of the canonical {"modules", "games"} payload; "generated" is a
-fixed producer tag, never a clock, so --check is stable.
-
---check compares without writing. Minification reuses minify.py and
-needs luau-ast (LUAU_AST_BIN or PATH); without it this fails loudly
-instead of emitting an unminified bundle CI would reject.
-"""
+# imports
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import argparse
@@ -46,15 +11,19 @@ import shutil
 import subprocess
 import sys
 
+# code
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# imports
 from layout import module_files  # noqa: E402
 from minify import minify  # noqa: E402
 
+# state
 ROOT = Path(__file__).resolve().parents[2]
 GENERATED_TAG = "indeed/tools/build_hub_catalog.py"
 
-
+# helpers
 def ast_of(path):
     binary = os.environ.get("LUAU_AST_BIN") or shutil.which("luau-ast")
     if not binary:
@@ -66,10 +35,7 @@ def ast_of(path):
     if result.returncode:
         raise SystemExit(f"{path}: luau-ast failed:\n{result.stderr or result.stdout}")
     return json.loads(result.stdout)["root"]
-
-
 def literal(node):
-    """Python value of a literal AST node, or raise ValueError."""
     kind = node.get("type") if node else None
     if kind in ("AstExprConstantString", "AstExprConstantNumber", "AstExprConstantBool"):
         return node["value"]
@@ -91,10 +57,7 @@ def literal(node):
             table[key["value"]] = literal(item["value"])
         return table
     raise ValueError(f"not a literal ({kind})")
-
-
 def declaration_table(tree, path):
-    """The table a game module returns: literal, or local = literal."""
     locals_ = {}
     returned = None
     for stat in tree.get("body", []):
@@ -103,8 +66,6 @@ def declaration_table(tree, path):
                 if value.get("type") == "AstExprTable":
                     locals_[var["name"]] = value
         elif stat.get("type") == "AstStatAssign":
-            # Forward-declared local assigned a literal table later:
-            # local declaration; declaration = { ... }; return declaration
             for var, value in zip(stat.get("vars", []), stat.get("values", [])):
                 if var.get("type") == "AstExprLocal" and value.get("type") == "AstExprTable":
                     locals_[var["local"]["name"]] = value
@@ -120,8 +81,6 @@ def declaration_table(tree, path):
     if returned.get("type") != "AstExprTable":
         raise SystemExit(f"{path}: game declaration must return a literal table")
     return returned
-
-
 def game_manifest(root, modules):
     games = []
     for module_id, path in modules.items():
@@ -135,7 +94,7 @@ def game_manifest(root, modules):
         elif parts[-1] == "init" and len(parts) >= 3:
             game_id = parts[-2]
         else:
-            continue  # submodule of a game, not a declaration
+            continue
         table = declaration_table(ast_of(path), path)
         fields = {}
         for item in table.get("items", []):
@@ -179,12 +138,10 @@ def game_manifest(root, modules):
         raise SystemExit(
             "universal/init.luau is missing: universal is a declarative "
             "integration like the games, always present (id 'universal')")
-    # Registry order wins when present; unknown ids keep sorted order last.
     order = []
     registry = root / "core" / "registry.luau"
     if registry.exists():
         known = set(ids)
-
         def collect(node):
             if isinstance(node, dict):
                 if node.get("type") == "AstExprConstantString" and node["value"] in known:
@@ -195,17 +152,12 @@ def game_manifest(root, modules):
             elif isinstance(node, list):
                 for value in node:
                     collect(value)
-
         collect(ast_of(registry))
     rank = {game_id: index for index, game_id in enumerate(order)}
-    # Universal first (always loaded), then registry order, then by id.
     games.sort(key=lambda game: (game["id"] != "universal",
                                  rank.get(game["id"], len(order)), game["id"]))
     return games
-
-
 def build(root):
-    """Return {relative path: text} for dist/index.json + dist/runtime.json."""
     modules = module_files(root)
     if not modules:
         raise SystemExit(f"{root}: no .luau modules found")
@@ -221,8 +173,6 @@ def build(root):
     index = {"version": 1, "revision": revision, "generated": GENERATED_TAG}
     dump = lambda data: json.dumps(data, ensure_ascii=False, sort_keys=True,
                                    separators=(",", ":")) + "\n"
-    # The repo-root loader.luau is the public entry point and is
-    # GENERATED from the hub loader: one source, no silent divergence.
     root_loader = (
         "-- GENERATED by exodus hub/indeed/tools/build_hub_catalog.py from\n"
         "-- exodus hub/loader.luau -- do not edit by hand.\n"
@@ -230,8 +180,6 @@ def build(root):
     )
     return {"dist/runtime.json": dump(runtime), "dist/index.json": dump(index),
             "../loader.luau": root_loader}
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true",
@@ -261,6 +209,6 @@ def main():
     print(f"Bundle {action}; revision {revision[:12]}")
     return 0
 
-
+# code
 if __name__ == "__main__":
     raise SystemExit(main())

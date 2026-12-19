@@ -1,8 +1,11 @@
--- [[ infinite zoom ]]
+-- [[ infinite_zoom ]]
 --!optimize 2
 
+-- state
 local InfiniteZoom = {}
 local controller, binding, player, originalMin, originalMax
+
+-- helpers
 local function restore()
   if player and originalMin ~= nil and originalMax ~= nil then
     if player.CameraMinZoomDistance > originalMax then
@@ -54,9 +57,12 @@ function InfiniteZoom.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 InfiniteZoom.defaults = { UniversalInfiniteZoom = false }
 InfiniteZoom.components = {
   { kind = "toggle", title = "Zoom sem limite", description = "Libera a distância máxima do zoom.", key = "UniversalInfiniteZoom", default = false },
 }
 
+-- module
 return InfiniteZoom

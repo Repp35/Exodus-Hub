@@ -1,6 +1,7 @@
--- [[ ui/icon_paths ]]
+-- [[ icon_paths ]]
 --!optimize 2
 
+-- module
 return {
   assists = {
     bars = {

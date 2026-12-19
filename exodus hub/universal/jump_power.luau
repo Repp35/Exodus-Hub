@@ -1,8 +1,11 @@
--- [[ jump power ]]
+-- [[ jump_power ]]
 --!optimize 2
 
+-- state
 local JumpPower = {}
 local controller, binding
+
+-- helpers
 function JumpPower.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -58,6 +61,8 @@ function JumpPower.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 JumpPower.defaults = { UniversalJumpPowerEnabled = false, UniversalJumpPower = 50, JumpPowerKeybind = Enum.KeyCode.Unknown }
 JumpPower.resolveDefaults = function(player)
   local character = player and player.Character
@@ -94,4 +99,5 @@ JumpPower.components = {
   },
 }
 
+-- module
 return JumpPower

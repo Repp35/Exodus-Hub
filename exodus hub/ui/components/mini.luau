@@ -1,7 +1,10 @@
--- [[ ui/components/mini ]]
+-- [[ mini ]]
 --!optimize 2
 
+-- state
 local Mini = {}
+
+-- helpers
 local function surface(context, parent, definition)
   local inst, kit, T = context.inst, context.kit, context.T
   if not definition.panel then
@@ -444,4 +447,5 @@ function Mini.install(context)
   end
 end
 
+-- module
 return Mini

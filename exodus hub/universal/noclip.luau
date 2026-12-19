@@ -1,10 +1,13 @@
 -- [[ noclip ]]
 --!optimize 2
 
+-- state
 local Noclip = {}
 local controller, rootScope, physicsScope, bindingScope
 local api, Runtime, player, character
 local owners, parts = {}, {}
+
+-- helpers
 local function restorePart(part)
   local entry = parts[part]
   if not entry then

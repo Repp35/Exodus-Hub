@@ -1,8 +1,11 @@
 -- [[ diagnostics ]]
 --!optimize 2
 
+-- state
 local Diagnostics = {}
 local HISTORY_LIMIT = 32
+
+-- helpers
 function Diagnostics.create()
   local errors, transitions = {}, {}
   local diagnostics = {}

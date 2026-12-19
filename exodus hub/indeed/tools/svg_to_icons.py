@@ -1,48 +1,26 @@
 #!/usr/bin/env python3
-"""Convert SVG icons to vector drawing data for ui/icons.luau.
+# [[ svg_to_icons ]]
 
-Drop a .svg into indeed/tools/icons/ (Lucide/Feather style, stroke or
-fill, any viewBox) and run:
-
-    python3 "exodus hub/indeed/tools/svg_to_icons.py"
-
-It regenerates ui/icon_paths.luau: per icon, normalized (0-1)
-segments / rings / dots / fill bars that ui/icons.luau draws with
-rotated Frames, UICorner and UIStroke at runtime, scaled to the icon
-size. No image assets anywhere.
-
-Supported: path (M/L/H/V/C/S/Q/T/A/Z, absolute and relative), rect,
-circle, ellipse, line, polyline, polygon, g; stroke/fill (inherited),
-stroke-width, viewBox, transform translate/scale/rotate/matrix.
-Curves flatten to polylines (adaptive, smooth at 14-18px, target
-< ~60 instances per icon). Filled paths approximate by scanline bars;
-filled circles/rects stay exact. Limitation: gradients, masks, text
-and multi-color art collapse to the single theme icon color.
-"""
+# imports
 import math
 import pathlib
 import re
 import sys
 import xml.etree.ElementTree as ET
 
+# state
 HERE = pathlib.Path(__file__).resolve().parent
 ICONS_DIR = HERE / "icons"
 OUT = HERE.parent.parent / "ui" / "icon_paths.luau"
 
-# --- affine transforms (a, b, c, d, e, f): x' = a x + c y + e --------
-
-
+# helpers
 def compose(m, n):
     a, b, c, d, e, f = m
     g, h, i, j, k, l = n
     return (a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f)
-
-
 def apply(m, x, y):
     a, b, c, d, e, f = m
     return (a * x + c * y + e, b * x + d * y + f)
-
-
 def parse_transform(text):
     m = (1, 0, 0, 1, 0, 0)
     for name, args in re.findall(r"(\w+)\(([^)]*)\)", text or ""):
@@ -63,12 +41,10 @@ def parse_transform(text):
         m = compose(m, t)
     return m
 
-
-# --- path flattening ---------------------------------------------------
-
+# state
 TOKEN = re.compile(r"([MLHVCSQTAZmlhvcsqtaz])|(-?\d*\.?\d+(?:e[-+]?\d+)?)")
 
-
+# helpers
 def flatten_cubic(p0, p1, p2, p3, out, depth=0):
     def dist(p, a, b):
         ax, ay = a
@@ -78,7 +54,6 @@ def flatten_cubic(p0, p1, p2, p3, out, depth=0):
         if dx == dy == 0:
             return math.hypot(px - ax, py - ay)
         return abs(dy * px - dx * py + bx * ay - by * ax) / math.hypot(dx, dy)
-
     if depth > 6 or max(dist(p1, p0, p3), dist(p2, p0, p3)) < 0.15:
         out.append(p3)
         return
@@ -88,8 +63,6 @@ def flatten_cubic(p0, p1, p2, p3, out, depth=0):
     f = mid(d, e)
     flatten_cubic(p0, a, d, f, out, depth + 1)
     flatten_cubic(f, e, c, p3, out, depth + 1)
-
-
 def arc_points(p0, rx, ry, rot, large, sweep, p1):
     if rx == 0 or ry == 0 or p0 == p1:
         return [p1]
@@ -108,12 +81,10 @@ def arc_points(p0, rx, ry, rot, large, sweep, p1):
     cx1, cy1 = co * rx * y1 / ry, -co * ry * x1 / rx
     cx = cos_p * cx1 - sin_p * cy1 + (p0[0] + p1[0]) / 2
     cy = sin_p * cx1 + cos_p * cy1 + (p0[1] + p1[1]) / 2
-
     def angle(ux, uy, vx, vy):
         d = math.hypot(ux, uy) * math.hypot(vx, vy)
         a = math.acos(max(-1, min(1, (ux * vx + uy * vy) / d))) if d else 0
         return -a if ux * vy - uy * vx < 0 else a
-
     theta = angle(1, 0, (x1 - cx1) / rx, (y1 - cy1) / ry)
     delta = angle((x1 - cx1) / rx, (y1 - cy1) / ry, (-x1 - cx1) / rx, (-y1 - cy1) / ry)
     if not sweep and delta > 0:
@@ -127,15 +98,11 @@ def arc_points(p0, rx, ry, rot, large, sweep, p1):
         x, y = rx * math.cos(t), ry * math.sin(t)
         pts.append((cos_p * x - sin_p * y + cx, sin_p * x + cos_p * y + cy))
     return pts
-
-
 def parse_path(d):
-    """Return list of subpaths, each a list of points (closed flag last)."""
     tokens = [(m.group(1), m.group(2)) for m in TOKEN.finditer(d.replace(",", " "))]
     subs, pts, cmd, i = [], [], None, 0
     cur = start = (0.0, 0.0)
     prev_cubic = prev_quad = None
-
     def nums(n):
         nonlocal i
         vals = []
@@ -143,13 +110,11 @@ def parse_path(d):
             vals.append(float(tokens[i][1]))
             i += 1
         return vals
-
     def flush(closed=False):
         nonlocal pts
         if len(pts) > 1:
             subs.append((pts, closed))
         pts = []
-
     while i < len(tokens):
         if tokens[i][0]:
             cmd = tokens[i][0]
@@ -223,11 +188,6 @@ def parse_path(d):
             break
     flush()
     return subs
-
-
-# --- element walk ------------------------------------------------------
-
-
 def style_of(el, inherited):
     style = dict(inherited)
     for key in ("fill", "stroke", "stroke-width"):
@@ -239,8 +199,6 @@ def style_of(el, inherited):
             if k.strip() in ("fill", "stroke", "stroke-width"):
                 style[k.strip()] = v.strip()
     return style
-
-
 def convert(svg_path):
     root = ET.parse(svg_path).getroot()
     vb = [float(t) for t in re.split(r"[\s,]+", root.get("viewBox", "0 0 24 24").strip())]
@@ -248,14 +206,11 @@ def convert(svg_path):
     size = max(w, h)
     base = compose((1 / size, 0, 0, 1 / size, -min_x / size, -min_y / size), (1, 0, 0, 1, (size - w) / 2, (size - h) / 2))
     icon = {"segments": [], "rings": [], "dots": [], "bars": []}
-
     def norm(m, x, y):
         return apply(compose(base, m), x, y)
-
     def width_of(style, m):
         scale = math.hypot(m[0], m[1]) / size
         return float(style.get("stroke-width", 2)) * scale
-
     def add_polyline(pts, closed, style, m):
         pts = [norm(m, x, y) for x, y in pts]
         if style.get("fill", "black") != "none" and closed:
@@ -265,7 +220,6 @@ def convert(svg_path):
             for a, b in zip(pts, pts[1:]):
                 if math.hypot(b[0] - a[0], b[1] - a[1]) > 0.004:
                     icon["segments"].append((a[0], a[1], b[0], b[1], sw))
-
     def walk(el, m, style):
         m = compose(m, parse_transform(el.get("transform")))
         style = style_of(el, style)
@@ -305,12 +259,9 @@ def convert(svg_path):
             add_polyline([(x, y), (x + rw, y), (x + rw, y + rh), (x, y + rh), (x, y)], True, {**style, "fill": "none"}, m)
         for child in el:
             walk(child, m, style)
-
     walk(root, (1, 0, 0, 1, 0, 0), {"fill": "black", "stroke": "none", "stroke-width": "2"})
     icon["segments"] = merge_collinear(icon["segments"])
     return icon
-
-
 def scanline_fill(pts, icon):
     ys = [p[1] for p in pts]
     y0, y1 = min(ys), max(ys)
@@ -326,8 +277,6 @@ def scanline_fill(pts, icon):
             if b - a > 0.004:
                 icon["bars"].append((a, y - step / 2, b - a, step * 1.15))
         y += step
-
-
 def merge_collinear(segments):
     merged = []
     for seg in segments:
@@ -342,18 +291,14 @@ def merge_collinear(segments):
                     continue
         merged.append(seg)
     return merged
-
-
 def fmt(values):
     return "{ " + ", ".join(f"{v:.4f}".rstrip("0").rstrip(".") for v in values) + " }"
-
-
 def main():
     icons = {}
     for svg in sorted(ICONS_DIR.glob("*.svg")):
         icons[svg.stem] = convert(svg)
     lines = [
-        "-- [[ ui/icon_paths ]]",
+        "-- [[ icon_paths ]]",
         "--!optimize 2",
         "",
         "return {",
@@ -373,6 +318,6 @@ def main():
     print(f"wrote {OUT} ({len(icons)} icons)")
     return 0
 
-
+# code
 if __name__ == "__main__":
     sys.exit(main())

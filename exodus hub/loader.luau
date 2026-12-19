@@ -1,13 +1,23 @@
 -- [[ loader ]]
 --!optimize 2
 
-local CONFIG = {
+-- state
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local chunkEnv = type(getfenv) == "function" and getfenv(1) or _G
+local roots = {}
+
+-- config
+local config = {
+  -- string
   REPOSITORY = "Repp35/Exodus-Hub",
   BRANCH = "main",
   PROJECT_PATH = "exodus%20hub/",
   INDEX_PATH = "dist/index.json",
   BUNDLE_PATH = "dist/runtime.json",
   ENTRY_POINT = "loader.luau",
+
+  -- number
   PLAYER_TIMEOUT = 10,
   REQUEST_TIMEOUT = 5,
   MAX_START_RETRIES = 2,
@@ -15,10 +25,7 @@ local CONFIG = {
   BLOCKER_SECONDS = 1,
 }
 
-local HttpService = game:GetService("HttpService")
-local Players = game:GetService("Players")
-local chunkEnv = type(getfenv) == "function" and getfenv(1) or _G
-local roots = {}
+-- code
 if type(chunkEnv) == "table" and type(chunkEnv.getgenv) == "function" then
   local ok, root = pcall(chunkEnv.getgenv)
   if ok and type(root) == "table" then
@@ -27,6 +34,8 @@ if type(chunkEnv) == "table" and type(chunkEnv.getgenv) == "function" then
 end
 roots[#roots + 1] = chunkEnv
 roots[#roots + 1] = _G
+
+-- helpers
 local function envGet(name)
   for _, root in ipairs(roots) do
     if type(root) == "table" then
@@ -160,7 +169,7 @@ local function httpGet(url, extraHeaders)
     headers[key] = value
   end
   local first = preferred[host] or 1
-  local limit = os.clock() + CONFIG.REQUEST_TIMEOUT
+  local limit = os.clock() + config.REQUEST_TIMEOUT
   local reason, lastCode
   for offset = 0, #requestCandidates - 1 do
     if os.clock() >= limit then
@@ -208,7 +217,7 @@ local function httpGet(url, extraHeaders)
   return nil, reason or ("HTTP " .. tostring(lastCode or "sem status"))
 end
 local function resolveLatestCommit()
-  local url = "https://api.github.com/repos/" .. CONFIG.REPOSITORY .. "/commits/" .. CONFIG.BRANCH .. "?exodus_version=" .. HttpService:GenerateGUID(false)
+  local url = "https://api.github.com/repos/" .. config.REPOSITORY .. "/commits/" .. config.BRANCH .. "?exodus_version=" .. HttpService:GenerateGUID(false)
   local body = httpGet(url, { ["User-Agent"] = "Exodus-Hub", Accept = "application/vnd.github+json" })
   if not body then
     return nil
@@ -223,13 +232,13 @@ local function distURLs(path, commit)
   local query = "?exodus_version=" .. HttpService:GenerateGUID(false)
   if commit then
     return {
-      "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY .. "/" .. commit .. "/" .. CONFIG.PROJECT_PATH .. path,
-      "https://cdn.jsdelivr.net/gh/" .. CONFIG.REPOSITORY .. "@" .. commit .. "/" .. CONFIG.PROJECT_PATH .. path,
+      "https://raw.githubusercontent.com/" .. config.REPOSITORY .. "/" .. commit .. "/" .. config.PROJECT_PATH .. path,
+      "https://cdn.jsdelivr.net/gh/" .. config.REPOSITORY .. "@" .. commit .. "/" .. config.PROJECT_PATH .. path,
     }
   end
   return {
-    "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY .. "/" .. CONFIG.BRANCH .. "/" .. CONFIG.PROJECT_PATH .. path .. query,
-    "https://cdn.jsdelivr.net/gh/" .. CONFIG.REPOSITORY .. "@" .. CONFIG.BRANCH .. "/" .. CONFIG.PROJECT_PATH .. path,
+    "https://raw.githubusercontent.com/" .. config.REPOSITORY .. "/" .. config.BRANCH .. "/" .. config.PROJECT_PATH .. path .. query,
+    "https://cdn.jsdelivr.net/gh/" .. config.REPOSITORY .. "@" .. config.BRANCH .. "/" .. config.PROJECT_PATH .. path,
   }
 end
 local function fetchJSON(path, expectedRevision, commit)
@@ -252,14 +261,14 @@ local function fetchJSON(path, expectedRevision, commit)
   return nil, reason, retryAfter
 end
 local function fetchIndex(commit)
-  local index, reason, retry = fetchJSON(CONFIG.INDEX_PATH, nil, commit)
+  local index, reason, retry = fetchJSON(config.INDEX_PATH, nil, commit)
   if index and type(index.revision) ~= "string" then
     return nil, "Índice do runtime inválido", retry
   end
   return index, reason, retry
 end
 local function fetchBundle(revision, commit)
-  local bundle, reason, retry = fetchJSON(CONFIG.BUNDLE_PATH, revision, commit)
+  local bundle, reason, retry = fetchJSON(config.BUNDLE_PATH, revision, commit)
   if bundle and type(bundle.modules) ~= "table" then
     return nil, "Runtime inválido", retry
   end
@@ -320,7 +329,7 @@ local failedRevision = nil
 local checkImmediately = false
 local handedOff = false
 local function entryURL()
-  return "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY .. "/" .. CONFIG.BRANCH .. "/" .. CONFIG.PROJECT_PATH .. CONFIG.ENTRY_POINT
+  return "https://raw.githubusercontent.com/" .. config.REPOSITORY .. "/" .. config.BRANCH .. "/" .. config.PROJECT_PATH .. config.ENTRY_POINT
 end
 local function liveSession()
   if session and session.active then
@@ -493,7 +502,7 @@ end
 pollLoop = function(mine, immediate)
   local pending, notifiedPending = nil, false
   while mine == generation and session and session.active do
-    task.wait(immediate and 0 or CONFIG.POLL_SECONDS)
+    task.wait(immediate and 0 or config.POLL_SECONDS)
     immediate = false
     if mine ~= generation or not session or not session.active then
       return
@@ -503,27 +512,27 @@ pollLoop = function(mine, immediate)
     end)
     if autoOk and autoExecute ~= true then
       pending = nil
-      session.updateState = { phase = "disabled", interval = CONFIG.POLL_SECONDS }
+      session.updateState = { phase = "disabled", interval = config.POLL_SECONDS }
       continue
     end
     if not pending then
       local index = fetchIndex()
       if index and index.revision ~= session.transport.revision and index.revision ~= failedRevision then
-        session.updateState = { phase = "downloading", revision = index.revision, interval = CONFIG.POLL_SECONDS }
+        session.updateState = { phase = "downloading", revision = index.revision, interval = config.POLL_SECONDS }
         local bundle = fetchBundle(index.revision)
         if bundle then
           pending = bundle
         else
-          session.updateState = { phase = "error", revision = index.revision, interval = CONFIG.POLL_SECONDS }
+          session.updateState = { phase = "error", revision = index.revision, interval = config.POLL_SECONDS }
         end
       elseif index and index.revision == failedRevision then
-        session.updateState = { phase = "error", revision = index.revision, interval = CONFIG.POLL_SECONDS }
+        session.updateState = { phase = "error", revision = index.revision, interval = config.POLL_SECONDS }
       elseif index then
-        session.updateState = { phase = "current", interval = CONFIG.POLL_SECONDS }
+        session.updateState = { phase = "current", interval = config.POLL_SECONDS }
       end
     end
     if pending and mine == generation and session and session.active then
-      session.updateState = { phase = "pending", revision = pending.revision, interval = CONFIG.POLL_SECONDS }
+      session.updateState = { phase = "pending", revision = pending.revision, interval = config.POLL_SECONDS }
       while mine == generation and session and session.active and session.updateBlocked do
         local blockedOk, blocked = pcall(session.updateBlocked)
         if not blockedOk or not blocked then
@@ -535,7 +544,7 @@ pollLoop = function(mine, immediate)
             pcall(session.notify, "Atualização agendada", "Baixada. Aplica quando sair da partida.", { duration = 4 })
           end
         end
-        task.wait(CONFIG.BLOCKER_SECONDS)
+        task.wait(config.BLOCKER_SECONDS)
       end
       notifiedPending = false
       if mine ~= generation or not session or not session.active then
@@ -556,7 +565,7 @@ pollLoop = function(mine, immediate)
         return
       end
       if newSession == applyingSession and session.active then
-        session.updateState = { phase = "error", revision = bundle.revision, interval = CONFIG.POLL_SECONDS }
+        session.updateState = { phase = "error", revision = bundle.revision, interval = config.POLL_SECONDS }
         continue
       end
       return
@@ -621,7 +630,7 @@ local function waitForLocalPlayer()
   if Players.LocalPlayer then
     return true
   end
-  local deadline = os.clock() + CONFIG.PLAYER_TIMEOUT
+  local deadline = os.clock() + config.PLAYER_TIMEOUT
   repeat
     task.wait()
   until Players.LocalPlayer or os.clock() >= deadline
@@ -713,7 +722,7 @@ function Loader.start()
     return false
   end
   retryCount += 1
-  if retryCount > CONFIG.MAX_START_RETRIES then
+  if retryCount > config.MAX_START_RETRIES then
     errorToast("Falha ao carregar: " .. tostring(reason):match("[^\n]+"))
     return false
   end

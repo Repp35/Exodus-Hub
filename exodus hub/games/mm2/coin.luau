@@ -1,6 +1,7 @@
--- [[ coin service ]]
+-- [[ coin ]]
 --!optimize 2
 
+-- helpers
 local function create(API)
   local Coin = {}
   function Coin:NormalizeKind(value)

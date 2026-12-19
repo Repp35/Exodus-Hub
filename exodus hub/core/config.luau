@@ -1,9 +1,12 @@
 -- [[ config ]]
 --!optimize 2
 
+-- state
 local Env = import("core/env")
 local HttpService = game:GetService("HttpService")
 local Config = {}
+
+-- helpers
 local function finite(value)
   return type(value) == "number" and value == value and value < math.huge and value > -math.huge
 end
@@ -16,6 +19,8 @@ local function isKeyCode(value)
       or value == Enum.UserInputType.MouseButton3
     )
 end
+
+-- state
 local validators = {
   boolean = function(value)
     return type(value) == "boolean"

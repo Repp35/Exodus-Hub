@@ -1,6 +1,7 @@
--- [[ shared dropped gun index ]]
+-- [[ drops ]]
 --!optimize 2
 
+-- helpers
 local function create(API)
   local workspace, collection = API.Roblox.Workspace, API.Roblox.CollectionService
   local runtime, players = API.Runtime, API.Roblox.Players

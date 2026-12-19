@@ -1,9 +1,12 @@
 -- [[ gravity ]]
 --!optimize 2
 
+-- state
 local Gravity = {}
 local controller, binding
 local Workspace = game:GetService("Workspace")
+
+-- helpers
 function Gravity.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -51,6 +54,8 @@ function Gravity.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 Gravity.defaults = { UniversalGravityEnabled = false, UniversalGravity = 196.2, GravityKeybind = Enum.KeyCode.Unknown }
 Gravity.resolveDefaults = function()
   return { UniversalGravity = Workspace.Gravity or 196.2 }
@@ -76,4 +81,5 @@ Gravity.components = {
   },
 }
 
+-- module
 return Gravity

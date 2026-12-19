@@ -1,8 +1,11 @@
--- [[ universal/invisi_cam ]]
+-- [[ invisi_cam ]]
 --!optimize 2
 
+-- state
 local Invisicam = {}
 local controller, assist
+
+-- helpers
 local function create(api, connectPhysics)
   local Player = api.player
   local Workspace = game:GetService("Workspace")

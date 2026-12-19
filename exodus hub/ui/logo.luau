@@ -1,6 +1,7 @@
--- [[ ui/logo ]]
+-- [[ logo ]]
 --!optimize 2
 
+-- state
 local env = import("core/env")
 local Logo = {}
 local VERSION = "cfac4fbf2f5c"
@@ -642,6 +643,8 @@ local PNG = table.concat({
 local cache
 local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local digits = {}
+
+-- code
 for index = 1, #alphabet do
   digits[string.byte(alphabet, index)] = index - 1
 end

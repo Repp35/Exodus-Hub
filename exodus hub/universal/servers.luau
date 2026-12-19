@@ -1,6 +1,7 @@
--- [[ server navigation ]]
+-- [[ servers ]]
 --!optimize 2
 
+-- state
 local Servers = {}
 local api
 local failureConnection
@@ -11,7 +12,7 @@ local reporter = nil
 local pendingServerId
 
 -- configuration
-local CONFIG = {
+local config = {
   MAX_PING_MS = 100,
   MAX_PAGES = 3,
   PAGE_SIZE = 100,
@@ -51,7 +52,7 @@ local function teleport(serverId, token)
     busy = false
     return false, "Jogador indisponível"
   end
-  busyUntil, pendingServerId = os.clock() + CONFIG.TELEPORT_TIMEOUT, serverId
+  busyUntil, pendingServerId = os.clock() + config.TELEPORT_TIMEOUT, serverId
   local ok, err = pcall(function()
     game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, serverId, player)
   end)
@@ -62,7 +63,7 @@ local function teleport(serverId, token)
     busy, pendingServerId = false, nil
     return false, tostring(err)
   end
-  task.delay(CONFIG.TELEPORT_TIMEOUT, function()
+  task.delay(config.TELEPORT_TIMEOUT, function()
     if token ~= generation or not busy or not api then
       return
     end
@@ -93,14 +94,14 @@ function Servers.hop(callback)
   local http = game:GetService("HttpService")
   local best, cursor
   local seenCursors = {}
-  report("Buscando servidores com ping informado de até " .. CONFIG.MAX_PING_MS .. " ms...")
-  for page = 1, CONFIG.MAX_PAGES do
+  report("Buscando servidores com ping informado de até " .. config.MAX_PING_MS .. " ms...")
+  for page = 1, config.MAX_PAGES do
     if token ~= generation or not api or not api.isActive() then
       return false, "Operação cancelada"
     end
     local url = ("https://games.roblox.com/v1/games/%s/servers/Public?sortOrder=Asc&limit=%d&excludeFullGames=true"):format(
       tostring(game.PlaceId),
-      CONFIG.PAGE_SIZE
+      config.PAGE_SIZE
     )
     if cursor then
       url = url .. "&cursor=" .. http:UrlEncode(cursor)
@@ -128,7 +129,7 @@ function Servers.hop(callback)
         and server.playing < server.maxPlayers
         and finite(server.ping)
         and server.ping > 0
-        and server.ping <= CONFIG.MAX_PING_MS
+        and server.ping <= config.MAX_PING_MS
       then
         if not best or server.ping < best.ping or (server.ping == best.ping and server.playing < best.playing) then
           best = server
@@ -140,8 +141,8 @@ function Servers.hop(callback)
       break
     end
     seenCursors[cursor] = true
-    if page < CONFIG.MAX_PAGES then
-      task.wait(CONFIG.PAGE_DELAY)
+    if page < config.MAX_PAGES then
+      task.wait(config.PAGE_DELAY)
     end
   end
   if token ~= generation or not api or not api.isActive() then
@@ -149,7 +150,7 @@ function Servers.hop(callback)
   end
   if not best then
     busy = false
-    return false, "Nenhum outro servidor com vaga e ping informado de até " .. CONFIG.MAX_PING_MS .. " ms foi encontrado"
+    return false, "Nenhum outro servidor com vaga e ping informado de até " .. config.MAX_PING_MS .. " ms foi encontrado"
   end
   report(("Entrando no servidor com menor ping informado: %.0f ms..."):format(best.ping))
   return teleport(best.id, token)

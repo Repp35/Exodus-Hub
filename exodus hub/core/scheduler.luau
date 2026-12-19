@@ -1,6 +1,7 @@
 -- [[ scheduler ]]
 --!optimize 2
 
+-- state
 local Scheduler = {}
 local RunService = game:GetService("RunService")
 local RENDER_BINDING = "ExodusBeforeRender"
@@ -8,6 +9,8 @@ local channels = {
   render = { entries = {}, bound = false },
   physics = { entries = {}, bound = false },
 }
+
+-- helpers
 local function compact(channel)
   local write = 1
   for read = 1, #channel.entries do

@@ -1,10 +1,13 @@
--- [[ murdercombat ]]
+-- [[ combat ]]
 --!optimize 2
 
+-- state
 local MELEE_RANGE = 7
 local THROW_MAX_RANGE = 240
 local KNIFE_SPEED = 96
 local STAB_COOLDOWN = 0.85
+
+-- helpers
 local function create(API)
   local Players, Workspace = API.Roblox.Players, API.Roblox.Workspace
   local Player, Runtime, Match = API.Player, API.Runtime, API.Services.Match

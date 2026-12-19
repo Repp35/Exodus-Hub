@@ -1,13 +1,17 @@
--- [[ ui/icons ]]
+-- [[ icons ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local env = import("core/env")
 local Icons = {}
 
 -- configuration
-local CONFIG = {
+local config = {
+  -- string
   VERSION = "c8bd572c814d",
+
+  -- table
   IMAGES = {
     assists = {
       png = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAADaElEQVR42u2ZS2gUQRCGMzMbVzEuig8UcxAJ4gO8qDEKohcPweDFg+Sgt1w8avBqPAR8n2URBYUo3jQnAyaIBMSbYhBF8BAUHyBqUNDM7vg3VmHR9EzPZqd3Z3EbPvbB7E79VdXV1T0dURR1tDJ5NcwHXisLaNkI+PS6G2yg916zBHhp00AQ0Os4OEnvC60SARa7FPwAD7SoNEwA37APHNM8m0SBftsf/R1fwVr6zm+kAA55Gbwlz/oJXg+E8eq7G9G/wQ7o1K5xJoDzXqXBOzJipzDUlv/7wCdQJR6DLY1MIfb+oPBiOSaNlDdXgQPgPHgemcdv8AicAjtASRYHF/mvmKKbKy9+BqtFdDilVoDT4INmcDXmvRovwFFKKS9rAZyfPWCebj5PNz6eUBKXgUPgGpgVhjMz4BzoNf3eRfqcISOU8SEZ8TCmJOrrhIrKayHitiH1PBcCODWWgDdkQEUYosRsSxChjCzS5wsidfrpuyJd47mKAHtpQDM+Eml02bKysoG76Pr3lF6JK3rW+T9ONw8NE1EZ1GUxyCOBqpTeSbMIZpX7io3gp5h8crCgQRJbjBHB0bkqJr4TAZ4hJ89qKWMSMGUw2DNM0PVguYtu1Dd4ZDu4COZivB9ppfEWOKj9T5CyX1qQAPa2rB4lCvGElu+2IcU9A8Og23CvIIsdmcnbm8GIWHBkpammFBFq134H18EeQ1Xys4jAInAY3AO/NEPCGgzXR8UwX6bBEFhTTwpxGFU9vgJeWTxY76ga/lP1R2O0kC2udR3gWjxAXaDuNVcC9LmkeqATtsUsTZg2Ud7PGCIR1mF4xfD7WWq/+7KoQvpWrkDl7yb4ZkkB2yQOtQIwQVWtZEjluiexqRp102SbriMCL6lz3WqoPkHk4FzIi/nzvRT2OUoL20J2n6pa0bKyOz3YMt1wxNJKKOMnF1LrXTdznWRIT8KCFoqdWVIz17SjRZ7wkzHttGlvnKuzUf00IjRsaMo1HHI1XAB7tYs2LrJxqxC9aUtjs06nOQqXtE29Gk9sR4R5EBCIo/GK1qwNpzlpzsPzAfbyUzF51fqwLs3uKg8C2MNDYhKPuZi8rg93V4KPJGB/KwmQht4FX2p5YJcnAcrgI2DUpfddP2IKqM34L58T50aA145AW0BbQFtAIn8AralreVll6l8AAAAASUVORK5CYII=",
@@ -32,6 +36,8 @@ local CONFIG = {
 local cache = {}
 local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local digits = {}
+
+-- code
 for index = 1, #alphabet do
   digits[string.byte(alphabet, index)] = index - 1
 end
@@ -51,7 +57,7 @@ local function decode(payload)
   return table.concat(bytes)
 end
 local function resolve(name)
-  local definition = assert(CONFIG.IMAGES[name], "Unknown UI icon: " .. tostring(name))
+  local definition = assert(config.IMAGES[name], "Unknown UI icon: " .. tostring(name))
   if cache[name] then
     return cache[name]
   end
@@ -65,7 +71,7 @@ local function resolve(name)
       if type(makefolder) == "function" and (type(isfolder) ~= "function" or not isfolder(folder)) then
         pcall(makefolder, folder)
       end
-      local path = folder .. "/ui_" .. name .. "_" .. CONFIG.VERSION .. ".png"
+      local path = folder .. "/ui_" .. name .. "_" .. config.VERSION .. ".png"
       if type(isfile) ~= "function" or not isfile(path) then
         writefile(path, decode(definition.png))
       end

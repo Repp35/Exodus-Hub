@@ -1,9 +1,12 @@
--- [[ ui/header ]]
+-- [[ header ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local Header = {}
+
+-- helpers
 function Header.create(kit, parent, brand, scope)
   local T, inst = Theme.current, kit.instance
   local context = { brand = brand, scope = scope }

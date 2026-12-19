@@ -1,16 +1,21 @@
 -- [[ registry ]]
 --!optimize 2
 
+-- state
 local Registry = {}
+
+-- code
 Registry.games = {
-  { id = "blitz-ball", title = "Blitz Ball", module = "games/ball/blitz-ball/init", fingerprint = true },
-  { id = "phantom-ball", title = "Phantom Ball", module = "games/ball/phantom-ball/init" },
+  { id = "blitz-ball", title = "Blitz Ball", module = "games/blitz-ball/init", fingerprint = true },
+  { id = "phantom-ball", title = "Phantom Ball", module = "games/phantom-ball/init" },
   { id = "mm2", title = "Murder Mystery", module = "games/mm2/init", fingerprint = true },
-  { id = "prison-life", title = "Prison Life", module = "games/prison-life" },
-  { id = "mcpvp", title = "Kit PvP", module = "games/pvp/mcpvp/init" },
-  { id = "upgrade-per-kill", title = "+1 Upgrade per Kill", module = "games/pvp/upgrade-per-kill/init" },
+  { id = "prison-life", title = "Prison Life", module = "games/prison-life/init" },
+  { id = "mcpvp", title = "Kit PvP", module = "games/mcpvp/init" },
+  { id = "upgrade-per-kill", title = "+1 Upgrade per Kill", module = "games/upgrade-per-kill/init" },
 }
 Registry.universal = { id = "universal", title = "Universal", author = "deltapolinha_2915", notification = "Universal carregado." }
+
+-- helpers
 local function matches(ids, names, identity)
   if identity.userId and table.find(ids or {}, identity.userId) then
     return true

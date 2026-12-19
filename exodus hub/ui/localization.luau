@@ -1,11 +1,14 @@
--- [[ ui/localization ]]
+-- [[ localization ]]
 --!optimize 2
 
+-- state
 local Locale = {}
 local locale = "mixed"
 local dictionaries = {}
 local listeners = {}
 local fields = { title = true, description = true, text = true, placeholder = true, label = true, onText = true, offText = true }
+
+-- helpers
 function Locale.resolve(preference, systemLocale)
   local value = tostring(preference or "auto"):lower():gsub("_", "-")
   if value == "mixed" then

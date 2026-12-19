@@ -1,6 +1,7 @@
--- [[ startup harness ]]
+-- [[ startup_harness ]]
 --!optimize 2
 
+-- helpers
 local function jsonDecode(_, text)
   local pos, len = 1, #text
   local parseValue

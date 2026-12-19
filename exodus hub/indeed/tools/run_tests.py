@@ -1,17 +1,15 @@
-"""Thin shell over indeed/validate.py (the one holistic check).
+# [[ run_tests ]]
 
-Accepts the workflow's historical arguments: --hub is a compatibility
-selector (validation always covers the whole tree) and --require-tools
-is forwarded, making missing Luau tools a hard error.
-"""
+# imports
 from pathlib import Path
 import argparse
 import subprocess
 import sys
 
+# state
 VALIDATE = Path(__file__).resolve().parents[1] / "validate.py"
 
-
+# helpers
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hub", default="all",
@@ -23,6 +21,6 @@ def main():
         command.append("--require-tools")
     return subprocess.run(command).returncode
 
-
+# code
 if __name__ == "__main__":
     raise SystemExit(main())

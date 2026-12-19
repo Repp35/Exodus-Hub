@@ -1,14 +1,21 @@
--- [[ executor environment lookup ]]
+-- [[ env ]]
 --!optimize 2
 
+-- state
 local Env = {}
 local roots = {}
+
+-- helpers
 local function addRoot(value)
   if type(value) == "table" and not table.find(roots, value) then
     roots[#roots + 1] = value
   end
 end
+
+-- state
 local chunkEnv = type(getfenv) == "function" and getfenv(1) or nil
+
+-- code
 if type(chunkEnv) == "table" and type(chunkEnv.getgenv) == "function" then
   local ok, root = pcall(chunkEnv.getgenv)
   if ok then
@@ -17,6 +24,8 @@ if type(chunkEnv) == "table" and type(chunkEnv.getgenv) == "function" then
 end
 addRoot(chunkEnv)
 addRoot(_G)
+
+-- helpers
 function Env.root()
   return roots[1]
 end

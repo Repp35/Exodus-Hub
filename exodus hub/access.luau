@@ -1,10 +1,12 @@
 -- [[ access ]]
 --!optimize 2
 
+-- helpers
 local function public()
   return { mode = "public", userIds = {}, usernames = {}, blockedUserIds = {}, blockedUsernames = {} }
 end
 
+-- module
 return {
   version = 1,
   exodus = public(),

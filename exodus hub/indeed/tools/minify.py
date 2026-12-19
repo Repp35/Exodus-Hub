@@ -1,4 +1,6 @@
-"""Minify Luau using binding locations from its own parser, then verify its AST."""
+# [[ minify ]]
+
+# imports
 from pathlib import Path
 import json
 import os
@@ -7,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
+# state
 IDENT = re.compile(rb'[A-Za-z_][A-Za-z_0-9]*')
 NUMBER = re.compile(rb'(?:0[xX][0-9a-fA-F_]+(?:\.[0-9a-fA-F_]*)?(?:[pP][+-]?[0-9_]+)?|0[bB][01_]+|(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9_]+)?)')
 LONG = re.compile(rb'\[(=*)\[')
@@ -15,6 +18,7 @@ KEYWORDS = set('and break continue do else elseif end export false for function 
 _CACHE = {}
 _AST_CACHE = {}
 
+# helpers
 def ast(source):
     cached = _AST_CACHE.get(source)
     if cached is not None:
@@ -32,7 +36,6 @@ def ast(source):
     if len(_AST_CACHE) < 512:
         _AST_CACHE[source] = tree
     return tree
-
 def walk(value):
     if isinstance(value, dict):
         yield value
@@ -41,14 +44,11 @@ def walk(value):
     elif isinstance(value, list):
         for item in value:
             yield from walk(item)
-
 def position(location):
     return tuple(map(int, re.findall(r'\d+', location)))
-
 def locals_of(tree):
     keys = {(v['location'], v['name']) for v in walk(tree) if v.get('type') == 'AstLocal'}
     return {key: index for index, key in enumerate(sorted(keys, key=lambda k: (position(k[0]), k[1])))}
-
 def normalized(tree):
     symbols = locals_of(tree)
     def convert(value):
@@ -58,7 +58,6 @@ def normalized(tree):
             return {'type': 'AstLocal', 'symbol': symbols[(value['location'], value['name'])], 'luauType': convert(value.get('luauType')), 'isConst': value.get('isConst')}
         return {key: convert(item) for key, item in value.items() if key != 'location' and not key.endswith('Location') and key not in ('debugname', 'commentLocations')}
     return convert(tree)
-
 def tokens(data):
     index, length = 0, len(data)
     while index < length:
@@ -95,14 +94,10 @@ def tokens(data):
         op = next((op for op in OPS if data.startswith(op, index)), data[index:index+1])
         index += len(op)
         yield start, index, 'op', op
-
 def minify(source):
     if source in _CACHE: return _CACHE[source]
     tree = ast(source)
     data = source.encode('utf-8')
-    # Interpolation nests full Luau expressions (and other interpolated strings).
-    # Preserve it until the lexer models nested expression boundaries. Never
-    # rename only some references to a binding inside an interpolated token.
     if any(node.get('type') == 'AstExprInterpString' for node in walk(tree)):
         _CACHE[source] = source
         return source
@@ -123,7 +118,7 @@ def minify(source):
             if index < 0: return name
     for (location, name), _ in sorted(locals_of(tree).items(), key=lambda item: item[1]):
         start,end = span(location)
-        if data[start:end] != name.encode(): continue # implicit self has no declaration token
+        if data[start:end] != name.encode(): continue
         while short(serial) in reserved: serial += 1
         candidate = short(serial); serial += 1
         symbols[(location,name)] = candidate.encode()

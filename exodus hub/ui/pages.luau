@@ -1,11 +1,14 @@
--- [[ ui/pages ]]
+-- [[ pages ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local Locale = import("ui/localization")
 local Kit = import("ui/kit")
 local Pages = {}
+
+-- helpers
 local function actionKey(action)
   return "action:" .. action
 end

@@ -1,7 +1,10 @@
--- [[ ui/components/keybind ]]
+-- [[ keybind ]]
 --!optimize 2
 
+-- state
 local Keybind = {}
+
+-- helpers
 function Keybind.install(context)
   local kit, components, Spec = context.kit, context.components, context.Spec
   local control, title, shortcut = context.control, context.title, context.shortcut
@@ -32,4 +35,5 @@ function Keybind.install(context)
   end
 end
 
+-- module
 return Keybind

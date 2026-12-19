@@ -1,9 +1,12 @@
 -- [[ fov ]]
 --!optimize 2
 
+-- state
 local FOV = {}
 local controller, binding, initialFOV
 local Workspace = game:GetService("Workspace")
+
+-- helpers
 function FOV.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -84,6 +87,8 @@ function FOV.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 FOV.defaults = { UniversalFOVEnabled = false, UniversalFOV = 70, UniversalFOVCustomized = false }
 FOV.resolveDefaults = function()
   local camera = Workspace.CurrentCamera
@@ -104,4 +109,5 @@ FOV.components = {
   },
 }
 
+-- module
 return FOV

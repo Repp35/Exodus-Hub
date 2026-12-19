@@ -1,7 +1,10 @@
--- [[ shootmurder ]]
+-- [[ shoot ]]
 --!optimize 2
 
+-- state
 local AIM_PARTS = { "UpperTorso", "Head", "HumanoidRootPart" }
+
+-- helpers
 local function create(API)
   local Players, Player, Runtime, Match = API.Roblox.Players, API.Player, API.Runtime, API.Services.Match
   local random = Random.new()

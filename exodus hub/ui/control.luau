@@ -1,15 +1,20 @@
--- [[ ui/control ]]
+-- [[ control ]]
 --!optimize 2
 
+-- state
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local Locale = import("ui/localization")
 local UIS = game:GetService("UserInputService")
 local Control = {}
 local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
+
+-- helpers
 function Control.isLockedDefinition(definition)
   return type(definition) == "table" and definition.locked == true
 end
+
+-- code
 Control.WITH_PART_KINDS = {
   color = true,
   colorPicker = true,
@@ -47,6 +52,8 @@ Control.WITH_HOST_KINDS = {
   color = true,
   colorPicker = true,
 }
+
+-- helpers
 function Control.install(context)
   local kit, api, desktop = context.kit, context.api, context.desktop
   local controlOwners = context.controlOwners

@@ -1,9 +1,12 @@
--- [[ no fog ]]
+-- [[ no_fog ]]
 --!optimize 2
 
+-- state
 local NoFog = {}
 local controller, binding
 local Lighting = game:GetService("Lighting")
+
+-- helpers
 function NoFog.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"

@@ -1,6 +1,7 @@
--- [[ map service ]]
+-- [[ map ]]
 --!optimize 2
 
+-- helpers
 local function create(API)
   local coinService = API.Services.Coin
   local Map = {}

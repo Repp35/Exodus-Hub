@@ -1,7 +1,10 @@
--- [[ ui/components/color ]]
+-- [[ color ]]
 --!optimize 2
 
+-- state
 local Color = {}
+
+-- helpers
 function Color.install(context)
   local kit, components, T, inst = context.kit, context.components, context.T, context.inst
   local normalized = context.colorValue

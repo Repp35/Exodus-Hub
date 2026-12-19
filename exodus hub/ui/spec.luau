@@ -1,7 +1,10 @@
--- [[ ui/spec ]]
+-- [[ spec ]]
 --!optimize 2
 
+-- state
 local Spec = {}
+
+-- code
 Spec.BTN_SIZE = 56
 Spec.CLASH_SIZE = 64
 Spec.MINI_W = 112
@@ -30,9 +33,13 @@ Spec.SECTION_TEXT_SIZE = 11
 Spec.HUB_TEXT_SIZE = 14
 Spec.AUTHOR_TEXT_SIZE = 14
 Spec.FONT_FAMILY = "Gotham"
+
+-- state
 local fontFaceNew = FontFace and FontFace.new or function(family, weight)
   return rawget(_G, "FontFace").new(family, weight)
 end
+
+-- helpers
 local function fontFaceFamily(family)
   return {
     body = fontFaceNew(family, Enum.FontWeight.Regular),
@@ -42,6 +49,8 @@ local function fontFaceFamily(family)
     black = fontFaceNew(family, Enum.FontWeight.Heavy),
   }
 end
+
+-- state
 local FONT_FAMILIES = {
   Gotham = function()
     return {
@@ -62,7 +71,11 @@ local FONT_FAMILIES = {
     return fontFaceFamily("rbxasset://fonts/families/BuilderSans.json")
   end,
 }
+
+-- code
 Spec.FONT = FONT_FAMILIES[Spec.FONT_FAMILY]()
+
+-- helpers
 function Spec.measureFont(role)
   local font = Spec.FONT[role]
   if typeof(font) == "EnumItem" then
@@ -78,6 +91,8 @@ function Spec.applyFont(object, role)
     object.Font = font
   end
 end
+
+-- code
 Spec.TEXT = { body = 12, caption = 10, control = 13, title = 16 }
 Spec.HEADING_OUTDENT = 20
 Spec.TYPOGRAPHY = {
@@ -95,4 +110,5 @@ Spec.CONTROL_BLEED = 2
 Spec.DISPLAY_ORDER = 2147483647
 Spec.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 4, modal = 5 }
 
+-- module
 return Spec

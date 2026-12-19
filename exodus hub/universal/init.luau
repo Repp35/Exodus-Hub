@@ -1,6 +1,7 @@
--- [[ Universal ]]
+-- [[ init ]]
 --!optimize 2
 
+-- state
 local speed = import("universal/speed")
 local fly = import("universal/fly")
 local noclip = import("universal/noclip")
@@ -38,6 +39,8 @@ local features = {
   servers,
 }
 local defaults = {}
+
+-- code
 for _, feature in ipairs(features) do
   for key, value in pairs(feature.defaults or {}) do
     defaults[key] = value

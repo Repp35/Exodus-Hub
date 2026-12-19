@@ -1,6 +1,7 @@
 -- [[ bootstrap ]]
 --!optimize 2
 
+-- state
 local Config = import("core/config")
 local Session = import("core/session")
 local SystemPages = import("core/system_pages")
@@ -19,6 +20,8 @@ local CORE_PUBLIC = {
   ["core/diagnostics"] = true,
   ["core/registry"] = true,
 }
+
+-- helpers
 local function isDeclaration(value)
   return type(value) == "table"
     and (value.pages ~= nil or value.sections ~= nil or value.defaults ~= nil or value.onLoad ~= nil or value.minis ~= nil or value.miniBalls ~= nil)

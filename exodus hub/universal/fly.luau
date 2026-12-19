@@ -1,6 +1,7 @@
 -- [[ fly ]]
 --!optimize 2
 
+-- state
 local Fly = {}
 local api, controller, activation
 local Workspace = game:GetService("Workspace")
@@ -21,6 +22,8 @@ local bindings = {
   [Enum.KeyCode.Space] = { "Up", 1 },
   [Enum.KeyCode.LeftControl] = { "Down", -1 },
 }
+
+-- helpers
 local function clearControls()
   table.clear(pressed)
   for key in pairs(directionKeys) do

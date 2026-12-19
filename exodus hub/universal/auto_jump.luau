@@ -1,8 +1,11 @@
--- [[ universal/auto_jump ]]
+-- [[ auto_jump ]]
 --!optimize 2
 
+-- state
 local AutoJump = {}
 local controller
+
+-- helpers
 function AutoJump.sync()
   return controller and controller.sync() or false
 end
@@ -39,6 +42,8 @@ function AutoJump.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 AutoJump.defaults = {
   AutoJump = false,
   JumpKeybind = Enum.KeyCode.J,
@@ -85,4 +90,5 @@ AutoJump.components = {
   },
 }
 
+-- module
 return AutoJump

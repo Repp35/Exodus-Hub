@@ -1,8 +1,11 @@
 -- [[ speed ]]
 --!optimize 2
 
+-- state
 local Speed = {}
 local controller, binding
+
+-- helpers
 function Speed.setEnabled(value)
   if not controller then
     return false, "recurso indisponível"
@@ -47,6 +50,8 @@ function Speed.setup(api)
   })
   return controller.sync()
 end
+
+-- code
 Speed.defaults = { UniversalSpeedEnabled = false, UniversalSpeed = 16, SpeedKeybind = Enum.KeyCode.Unknown }
 Speed.resolveDefaults = function(player)
   local character = player and player.Character
@@ -75,4 +80,5 @@ Speed.components = {
   },
 }
 
+-- module
 return Speed

@@ -1,6 +1,7 @@
 -- [[ camera ]]
 --!optimize 2
 
+-- state
 local Camera = {}
 local api
 local cameraEpoch = 0
@@ -9,15 +10,18 @@ local cameraOriginal
 local cameraWrapped
 local cameraThread
 local sensitivity = 1
-local CONFIG = {
+
+-- config
+local config = {
   DEFAULT_SENSITIVITY = 1,
   MODULE_SEARCH_RETRY = 0.5,
 }
 
+-- helpers
 local function normalizeSensitivity(value)
   value = tonumber(value)
   if not value or value ~= value or value < 0 or value == math.huge then
-    return CONFIG.DEFAULT_SENSITIVITY
+    return config.DEFAULT_SENSITIVITY
   end
   return value
 end
@@ -67,7 +71,7 @@ local function startCamera()
           return
         end
       end
-      task.wait(CONFIG.MODULE_SEARCH_RETRY)
+      task.wait(config.MODULE_SEARCH_RETRY)
     end
   end)
 end
@@ -75,13 +79,13 @@ function Camera.setup(gameApi)
   Camera.teardown()
   api = gameApi
   sensitivity = normalizeSensitivity(api.config.get("CameraSensitivity"))
-  if sensitivity ~= CONFIG.DEFAULT_SENSITIVITY then
+  if sensitivity ~= config.DEFAULT_SENSITIVITY then
     startCamera()
   end
   local Runtime = api.import("universal/runtime")
   Runtime.observe(api, { "CameraSensitivity" }, function(changes)
     sensitivity = normalizeSensitivity(changes.CameraSensitivity)
-    if sensitivity == CONFIG.DEFAULT_SENSITIVITY then
+    if sensitivity == config.DEFAULT_SENSITIVITY then
       stopCamera()
     elseif not cameraWrapped then
       startCamera()

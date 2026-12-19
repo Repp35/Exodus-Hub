@@ -1,52 +1,7 @@
--- [[ MM2 ]]
+-- [[ init ]]
 --!optimize 2
 
-local apiRef, owner, features, matchService
-local function feature(name)
-  return features and features[name]
-end
-local function shoot()
-  local shootFeature = feature("ShootMurder")
-  return apiRef ~= nil and apiRef.config.get("ManualShootMurder") == true and shootFeature ~= nil and shootFeature:TryShoot(false) == true
-end
-local function throwKnife()
-  local combat = feature("MurderCombat")
-  return apiRef ~= nil and apiRef.config.get("ManualKnifeThrow") == true and combat ~= nil and combat:ThrowManual() == true
-end
-local function mapCall(method, ...)
-  local map = feature("MapTools")
-  if map then
-    return map[method](map, ...)
-  end
-end
-local function selectedPlayer()
-  return game:GetService("Players"):FindFirstChild(apiRef and apiRef.config.get("MapTargetPlayer") or "")
-end
-local actions = {
-  mm2Shoot = shoot,
-  mm2Throw = throwKnife,
-  mm2Map = function()
-    return mapCall("TeleportToMap")
-  end,
-  mm2Lobby = function()
-    return mapCall("TeleportToLobby")
-  end,
-  mm2Murderer = function()
-    return mapCall("TeleportToRole", "Murderer")
-  end,
-  mm2Gun = function()
-    return mapCall("TeleportToGun")
-  end,
-  mm2GunHolder = function()
-    return mapCall("TeleportToRole", "GunHolder")
-  end,
-  mm2Player = function()
-    return mapCall("TeleportToPlayer", selectedPlayer())
-  end,
-  mm2Walk = function()
-    return mapCall("WalkToPlayer", selectedPlayer())
-  end,
-}
+-- state
 local definition = {
   pages = {
     {
@@ -304,7 +259,7 @@ local definition = {
               title = "Teleportar para o mapa",
               shortcutKey = "MM2mm2MapKeybind",
               action = function()
-                return actions.mm2Map()
+                return import("games/mm2/wiring").actions.mm2Map()
               end,
             },
             {
@@ -312,7 +267,7 @@ local definition = {
               title = "Teleportar para o lobby",
               shortcutKey = "MM2mm2LobbyKeybind",
               action = function()
-                return actions.mm2Lobby()
+                return import("games/mm2/wiring").actions.mm2Lobby()
               end,
             },
             {
@@ -320,7 +275,7 @@ local definition = {
               title = "Teleportar para o Murderer",
               shortcutKey = "MM2mm2MurdererKeybind",
               action = function()
-                return actions.mm2Murderer()
+                return import("games/mm2/wiring").actions.mm2Murderer()
               end,
             },
             {
@@ -328,7 +283,7 @@ local definition = {
               title = "Teleportar para a arma caída",
               shortcutKey = "MM2mm2GunKeybind",
               action = function()
-                return actions.mm2Gun()
+                return import("games/mm2/wiring").actions.mm2Gun()
               end,
             },
             {
@@ -336,7 +291,7 @@ local definition = {
               title = "Teleportar para quem está com a arma",
               shortcutKey = "MM2mm2GunHolderKeybind",
               action = function()
-                return actions.mm2GunHolder()
+                return import("games/mm2/wiring").actions.mm2GunHolder()
               end,
             },
             {
@@ -364,7 +319,7 @@ local definition = {
               sectionChild = true,
               shortcutKey = "MM2mm2PlayerKeybind",
               action = function()
-                return actions.mm2Player()
+                return import("games/mm2/wiring").actions.mm2Player()
               end,
             },
             {
@@ -373,7 +328,7 @@ local definition = {
               sectionChild = true,
               shortcutKey = "MM2mm2WalkKeybind",
               action = function()
-                return actions.mm2Walk()
+                return import("games/mm2/wiring").actions.mm2Walk()
               end,
               description = "Vai andando, sem teleportar.",
             },
@@ -401,7 +356,7 @@ local definition = {
       mobileOnly = true,
       title = "Shoot\nMurder",
       action = function()
-        return shoot()
+        return import("games/mm2/wiring").shoot()
       end,
       visibleKey = "ManualShootMurder",
       invisibleKey = "ManualShootMurderInvisible",
@@ -430,7 +385,7 @@ local definition = {
       mobileOnly = true,
       title = "Lançar\nFaca",
       action = function()
-        return throwKnife()
+        return import("games/mm2/wiring").throwKnife()
       end,
       visibleKey = "ManualKnifeThrow",
       invisibleKey = "ManualKnifeInvisible",
@@ -499,6 +454,8 @@ local defaults = {
   KnifeMiniSquare = true,
   KnifeMiniScale = 1,
 }
+
+-- code
 for _, page in ipairs(definition.pages) do
   for _, section in ipairs(page.sections) do
     for _, component in ipairs(section.components) do
@@ -507,19 +464,19 @@ for _, page in ipairs(definition.pages) do
       end
       if component.choiceSource == "mm2Players" then
         component.choices = function()
-          local map = feature("MapTools")
+          local map = import("games/mm2/wiring").feature("MapTools")
           return map and map:GetPlayerOptions() or { "None" }
         end
       elseif component.choiceSource == "mm2Maps" then
         component.choices = function()
-          local map = feature("MapTools")
+          local map = import("games/mm2/wiring").feature("MapTools")
           return map and map:GetFavoriteMapOptions() or { "None" }
         end
       end
       if
         not component.mobileOnly
-        and component.action ~= actions.mm2Shoot
-        and component.action ~= actions.mm2Throw
+        and component.action ~= "mm2Shoot"
+        and component.action ~= "mm2Throw"
         and (component.kind == "toggle" or component.kind == "checkbox" or component.kind == "button")
       then
         component.shortcutKey = component.shortcutKey or ("MM2" .. (component.key or "Action") .. "Keybind")
@@ -652,278 +609,7 @@ local function fingerprint()
     or probe("Workspace", { { "RegularLobby" } }, "Model")
     or probe("ReplicatedStorage", { { "Modules", "ItemID" } }, "ModuleScript")
 end
-local function onLoad(api)
-  apiRef = api
-  owner = { ShuttingDown = false }
-  function owner:Track(connection)
-    if connection then
-      api.scope.add(connection)
-    end
-    return connection
-  end
-  function owner:TrackTask(thread)
-    if thread then
-      api.scope.add(function()
-        if coroutine.status(thread) ~= "dead" then
-          pcall(task.cancel, thread)
-        end
-      end)
-    end
-    return thread
-  end
-  function owner:OnShutdown(callback)
-    api.scope.add(callback)
-  end
-  api.scope.add(function()
-    owner.ShuttingDown = true
-  end)
-  local services = {}
-  for _, name in ipairs({
-    "Players",
-    "RunService",
-    "UserInputService",
-    "Workspace",
-    "TweenService",
-    "PathfindingService",
-    "ReplicatedStorage",
-    "CollectionService",
-    "HttpService",
-  }) do
-    services[name] = game:GetService(name)
-  end
-  local noclip = api.import("universal/noclip")
-  local invisicam = api.import("universal/invisi_cam")
-  local internal = {
-    Roblox = services,
-    UI = (function()
-      local markers = api.ui and api.ui.kit and api.ui.kit.markers
-      if not markers then
-        return {}
-      end
-      return {
-        createWorldLabel = markers.label or markers.createWorldLabel,
-        createWorldBillboard = markers.billboard or markers.createWorldBillboard,
-        createWorldHighlight = markers.highlight or markers.createWorldHighlight,
-        destroyWorldMarker = markers.destroy or markers.destroyWorldMarker,
-      }
-    end)(),
-    Player = api.player,
-    Runtime = owner,
-    Features = {
-      Noclip = {
-        Acquire = function(_, lease)
-          return noclip.acquire(lease)
-        end,
-        Release = function(_, lease)
-          return noclip.release(lease)
-        end,
-      },
-      Invisicam = {
-        SetSource = function(_, source, value)
-          return invisicam.setSource(source, value)
-        end,
-      },
-    },
-    Services = {},
-    Notify = function(title, message, options)
-      return api.notify(title, message, options or { duration = 5 })
-    end,
-    IsActive = api.isActive,
-    Get = api.config.get,
-    envGet = api.env.get,
-    Util = {
-      FormatError = function(message)
-        return debug.traceback(tostring(message), 2)
-      end,
-      DestroySafely = function(instance)
-        if instance then
-          pcall(function()
-            instance:Destroy()
-          end)
-        end
-      end,
-      IsFiniteVector3 = function(v)
-        return typeof(v) == "Vector3" and v.X == v.X and v.Y == v.Y and v.Z == v.Z and math.abs(v.X) < 1e6 and math.abs(v.Y) < 1e6 and math.abs(v.Z) < 1e6
-      end,
-    },
-  }
-  for _, entry in ipairs({ { "Coin", "coin" }, { "Match", "match" }, { "Drops", "drops" }, { "Map", "map" } }) do
-    internal.Services[entry[1]] = api.import("games/mm2/" .. entry[2]).create(internal)
-  end
-  matchService = internal.Services.Match
-  features = internal.Features
-  for _, entry in ipairs({
-    { "ESP", "esp" },
-    { "AutoFarm", "farm" },
-    { "AutoGunPickup", "pickup" },
-    { "MapTools", "maptools" },
-    { "MurderCombat", "combat" },
-    { "ShootMurder", "shoot" },
-    { "Alerts", "alerts" },
-  }) do
-    features[entry[1]] = api.import("games/mm2/" .. entry[2]).create(internal)
-  end
-  local f = features
-  local function toggle(target, value)
-    if value then
-      target:Start()
-    else
-      target:Stop()
-    end
-  end
-  local bindings = {
-    AutoFarm = function(v)
-      if v then
-        f.AutoFarm:Start()
-      else
-        f.AutoFarm:Stop(true)
-      end
-    end,
-    AvoidMurdererCoins = function(v)
-      f.AutoFarm.AvoidMurderer = v == true
-    end,
-    ResetWhenBagFull = function(v)
-      f.AutoFarm:SetResetWhenBagFull(v)
-    end,
-    FarmSpeed = function(v)
-      f.AutoFarm.Speed = math.clamp(tonumber(v) or 40, 5, 100)
-    end,
-    ManualShootMurder = function(v)
-      f.ShootMurder:SetManualEnabled(v)
-    end,
-    ManualShootMurderAccuracy = function(v)
-      f.ShootMurder:SetManualAccuracy(v)
-    end,
-    AutoShootMurder = function(v)
-      f.ShootMurder:SetAutoEnabled(v)
-    end,
-    AutoShootMurderAccuracy = function(v)
-      f.ShootMurder:SetAutoAccuracy(v)
-    end,
-    LegitSheriff = function(v)
-      f.ShootMurder:SetWaitForKnife(v)
-    end,
-    AutoKnifeAttack = function(v)
-      f.MurderCombat:SetAutoAttack(v)
-    end,
-    AutoKnifeAttackTargets = function(v)
-      f.MurderCombat:SetAttackTargets(v)
-    end,
-    AutoKnifeThrow = function(v)
-      f.MurderCombat:SetAutoThrow(v)
-    end,
-    AutoKnifeThrowTargets = function(v)
-      f.MurderCombat:SetThrowTargets(v)
-    end,
-    AutoGunPickup = function(v)
-      toggle(f.AutoGunPickup, v)
-    end,
-    GunPickupSafety = function(v)
-      f.AutoGunPickup:SetSafetyEnabled(v)
-    end,
-    AutoTeleportToGun = function(v)
-      f.MapTools:SetAutoGunTeleport(v)
-    end,
-    FavoriteMap = function(v)
-      f.MapTools:SetFavoriteMaps(v)
-    end,
-    ESPEnabled = function(v)
-      toggle(f.ESP, v)
-    end,
-    ESPShowIdentity = function(v)
-      f.ESP.ShowIdentity = v == true
-    end,
-    ESPShowUsername = function(v)
-      f.ESP.ShowUsername = v == true
-    end,
-    ESPShowSelf = function(v)
-      f.ESP:SetShowSelf(v)
-    end,
-    ESPShowSelfColor = function(v)
-      if v then
-        f.ESP.Colors.Self = Color3.new(v.r, v.g, v.b)
-      end
-    end,
-    ESPShowDistance = function(v)
-      f.ESP.ShowDistance = v == true
-    end,
-    AlertRoleAndMurderer = function(v)
-      f.Alerts:SetRoleAndMurdererEnabled(v)
-    end,
-    AlertGunDropped = function(v)
-      f.Alerts:SetGunDroppedEnabled(v)
-    end,
-  }
-  for _, filter in ipairs({ "Murderer", "Sheriff", "Innocent", "Player", "CandyCoin", "Gun" }) do
-    bindings["ESP" .. filter] = function(value)
-      f.ESP:SetFilter(filter, value)
-    end
-    bindings["ESP" .. filter .. "Color"] = function(value)
-      if value then
-        f.ESP.Colors[filter] = Color3.new(value.r, value.g, value.b)
-      end
-    end
-  end
-  local function apply(key, value)
-    if not bindings[key] then
-      return
-    end
-    local ok, err = pcall(bindings[key], value)
-    if not ok then
-      api.log("MM2." .. key, tostring(err))
-    end
-  end
-  for key in pairs(bindings) do
-    if key ~= "AutoFarm" and key ~= "ESPEnabled" and key ~= "AutoGunPickup" then
-      apply(key, api.config.get(key))
-    end
-  end
-  for _, key in ipairs({ "ESPEnabled", "AutoGunPickup", "AutoFarm" }) do
-    apply(key, api.config.get(key))
-  end
-  for key in pairs(bindings) do
-    local disconnect = api.config.observe(key, function(changes)
-      local value = changes[key]
-      apply(key, value)
-      if value == true and key == "ManualShootMurder" then
-        internal.Notify(
-          "Atirar no Murderer (manual)",
-          "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.",
-          {
-            id = "mm2.manual-shoot-role",
-            duration = 5,
-            color = Color3.fromRGB(70, 155, 255),
-          }
-        )
-      elseif value == true and key == "ManualKnifeThrow" then
-        internal.Notify(
-          "Lançar a faca (manual)",
-          "Ativado: use o botão de toque ou configure um atalho de teclado/controle. O envio é tentado sem checar seu cargo.",
-          {
-            id = "mm2.manual-knife-role",
-            duration = 5,
-            color = Color3.fromRGB(255, 65, 65),
-          }
-        )
-      end
-    end)
-    api.scope.add(function()
-      if type(disconnect) == "function" then
-        disconnect()
-      elseif disconnect and disconnect.Disconnect then
-        disconnect:Disconnect()
-      end
-    end)
-  end
-end
-local function onUnload()
-  if owner then
-    owner.ShuttingDown = true
-  end
-  apiRef, features, matchService = nil, nil, nil
-end
-
-return {
+local declaration = {
   title = "Murder Mystery",
   places = { 142823291, 115744583613781, 89259651049585, 131563127340874, 137173049886119, 127066479584274, 12928877533, 107863754821263 },
   universes = { 66654135, 7330597503 },
@@ -932,32 +618,7 @@ return {
   pages = definition.pages,
   minis = definition.minis,
   translations = translations,
-  actions = actions,
-  abilities = {
-    mm2Shoot = {
-      available = function()
-        return apiRef ~= nil and apiRef.config.get("ManualShootMurder") == true
-      end,
-      action = shoot,
-    },
-    mm2Throw = {
-      available = function()
-        return apiRef ~= nil and apiRef.config.get("ManualKnifeThrow") == true
-      end,
-      action = throwKnife,
-    },
-  },
-  updateBlocked = function()
-    local farm, pickup = feature("AutoFarm"), feature("AutoGunPickup")
-    if (farm and farm.Farming) or (pickup and pickup.Busy) then
-      return true
-    end
-    if not matchService then
-      return false
-    end
-    local ok, inRound = pcall(matchService.GetContext, matchService)
-    return ok and inRound == true
-  end,
-  onLoad = onLoad,
-  onUnload = onUnload,
 }
+import("games/mm2/wiring").attach(declaration)
+
+return declaration

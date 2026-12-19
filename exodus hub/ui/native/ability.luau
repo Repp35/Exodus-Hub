@@ -1,10 +1,13 @@
--- [[ ui/native/ability ]]
+-- [[ ability ]]
 --!optimize 2
 
+-- state
 local Spec = import("ui/spec")
 local Theme = import("ui/theme")
 local T = Theme.current
 local Ability = {}
+
+-- helpers
 local function create(scope, ability, options)
   options = options or {}
   local interface = ability and ability.Interface
