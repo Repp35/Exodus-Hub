@@ -17,9 +17,15 @@
 --   clicks but never drags. AllowOffscreenUI (config) lets minis be
 --   dragged/kept partly or fully offscreen; off clamps inside.
 --   ability (availability gate), visible }
--- floating.create(ctx) -> { add(definition) -> mini handle, sync(),
+-- floating.create(ctx) -> { add(definition) -> mini handle, sync(instant?),
 -- layout(), applyVisibility(rules), refreshAbilities(),
--- setPrimaryActive(v), showPrimary(v), hideAll(), refs }
+-- setPrimaryActive(v), showPrimary(v), hideAll(), suspend(), resume(instant?),
+-- refs }
+-- suspend() gates every automatic re-show (assists poll, state observe,
+-- sync) while a global hub fade owns the minis' visibility: without it
+-- the 0.1s assists poll re-showed minis mid-close and their entrance
+-- animation re-ran over the closing fade (owner). resume() lifts the
+-- gate and syncs once.
 -- ctx: kit, api, state, scope, screenGui, playerGui, responsiveScale,
 -- viewport(), desktop(), initializing(), minis, miniOccluder
 -- ({screen, panel} game GUI that must cover minis), inputDefinition,
@@ -35,6 +41,8 @@ local Floating = {}
 function Floating.create(ctx)
   local kit, api, state, scope = ctx.kit, ctx.api, ctx.state, ctx.scope
   local entries, order, automatic = {}, {}, {}
+  local suspended = false
+  local assists -- forward: resume() recomputes visibility rules
   local controller = { refs = {} }
   local miniParent = ctx.screenGui
   local occludingPanel, occludingScreen
@@ -182,7 +190,7 @@ function Floating.create(ctx)
   end
   controller.allowOffscreen = allowOffscreen
 
-  local function refresh(entry)
+  local function refresh(entry, instant)
     local d, handle = entry.definition, entry.handle
     if d.read then
       local readFn = type(d.read) == "function" and d.read or api.controls and api.controls[d.read]
@@ -202,8 +210,8 @@ function Floating.create(ctx)
     if d.ability and ctx.availability then
       visible = visible and ctx.availability(d.ability) == true
     end
-    if not ctx.initializing() then
-      handle.setVisible(visible)
+    if not ctx.initializing() and not suspended then
+      handle.setVisible(visible, instant)
     end
     handle.setInvisible(readKey(d.invisibleKey, false, d.invisibleDerived) == true)
     handle.setMovable(readKey(d.movableKey, true, d.movableDerived) ~= false)
@@ -388,13 +396,19 @@ function Floating.create(ctx)
     controller.add(definition)
   end
 
-  function controller.sync()
+  function controller.sync(instant)
+    if suspended then
+      return
+    end
     for _, entry in ipairs(order) do
-      refresh(entry)
+      refresh(entry, instant)
       entry.layout()
     end
   end
   function controller.layout()
+    if suspended then
+      return
+    end
     for _, entry in ipairs(order) do
       entry.layout()
     end
@@ -403,17 +417,31 @@ function Floating.create(ctx)
     automatic = rules or {}
     controller.sync()
   end
-  function controller.refreshAbilities()
+  function controller.refreshAbilities(instant)
     for _, entry in ipairs(order) do
       if entry.definition.ability then
-        refresh(entry)
+        refresh(entry, instant)
       end
     end
   end
   function controller.hideAll()
+    suspended = true
     for _, entry in ipairs(order) do
       entry.handle.setVisible(false)
     end
+  end
+  -- Global hub fade owns the minis: gate every automatic re-show
+  -- without touching their shown state or position, so the one
+  -- global fade is the only animation that runs.
+  function controller.suspend()
+    suspended = true
+  end
+  function controller.resume(instant)
+    suspended = false
+    if assists then
+      assists(instant)
+    end
+    controller.sync(instant)
   end
   function controller.setPrimaryActive(value)
     local primary = ctx.inputDefinition and ctx.inputDefinition.primary
@@ -428,8 +456,11 @@ function Floating.create(ctx)
   end
 
   -- Assists: automatic floating visibility + read-binding polling.
-  local function assists()
-    controller.refreshAbilities()
+  assists = function(instant)
+    if suspended then
+      return
+    end
+    controller.refreshAbilities(instant)
     local rules = not ctx.desktop() and ctx.visibility and ctx.visibility() or {}
     local changed = false
     for key, visible in pairs(rules) do
@@ -448,12 +479,15 @@ function Floating.create(ctx)
     end
     for _, entry in ipairs(order) do
       if entry.definition.read then
-        refresh(entry)
+        refresh(entry, instant)
       end
     end
   end
   State.every(scope, 0.1, assists)
   scope.add(state.observe(function()
+    if suspended then
+      return
+    end
     automatic = {}
     assists()
     controller.sync()

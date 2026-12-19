@@ -33,8 +33,11 @@
 -- createMini(definition), getControl(key), setReadout(info, text),
 -- snapshot(), restore(snapshot), isInputCaptured(), destroy(),
 -- kit, pages, markers, native { ability, mouseLock }.
--- closeAnimated animates panel/button/minis/notifications out, then calls
--- done (session teardown + destroy happen after, never before).
+-- closeAnimated is one global fade out (panel/button/minis/readouts/
+-- modal/notifications, outlines included as part of each object), then
+-- calls done (session teardown + destroy happen after, never before).
+-- Present/restore/hide use the same single global fade; minimize is
+-- the panel fade alone, mirrored.
 -- System config read here: PanelWidth/PanelHeight (640x460, edge-resizable,
 -- persisted on resize end), HubToggleKey (RightShift; opens/closes the
 -- panel, mouse/gamepad bindings allowed), HubHideCompletely (closing via
@@ -425,24 +428,19 @@ function Window.create(declarations, api)
       particles[travel] = true
     end
 
-    local panelTween, btnTween, hubCascade, buttonRestPos
-    local function cancelHubCascade()
-      if hubCascade then
-        hubCascade.cancel()
-        hubCascade = nil
-      end
-    end
-    -- Panel open/close are exact mirrors: same size/transparency path in
-    -- reverse, no offset in only one direction. Interrupting mid-flight
-    -- reverses from the current state along the same path.
+    local panelTween, btnTween, buttonRestPos
+    local hubFading = false -- a global hub fade owns the whole UI
+    -- Panel open/close (minimize) is one fade, mirrored: the panel
+    -- (outline included, it is part of the object) and the floating
+    -- button state share the same preset and time. No size/position
+    -- animation of its own.
     local function setPanel(open)
-      if closing or instance.initializing or not refs.configPanel.Parent or not refs.floatingButton.Parent then
+      if closing or hubFading or instance.initializing or not refs.configPanel.Parent or not refs.floatingButton.Parent then
         return false
       end
       if endResize then
         endResize(true)
       end
-      cancelHubCascade()
       instance.panelOpen = open
       motion.cancel(panelTween)
       motion.cancel(btnTween)
@@ -453,42 +451,40 @@ function Window.create(declarations, api)
       if open then
         if not refs.configPanel.Visible then
           refs.configPanel.GroupTransparency = 1
-          refs.configPanel.Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97)
         end
         refs.configPanel.Visible = true
         updateResponsiveScale()
-        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW, panelH), GroupTransparency = 0 })
-        btnTween = motion.play(refs.floatingButton, "control", {
+        panelTween = motion.group(refs.configPanel, "panel", { GroupTransparency = 0 })
+        btnTween = motion.play(refs.floatingButton, "panel", {
           BackgroundTransparency = 0.6,
           TextTransparency = 0.6,
           Size = UDim2.fromOffset(44, 44),
         })
         if refs.floatingIcon then
-          motion.play(refs.floatingIcon, "control", { ImageTransparency = 0.6 })
+          motion.play(refs.floatingIcon, "panel", { ImageTransparency = 0.6 })
         end
         if refs.floatingOutline then
-          motion.play(refs.floatingOutline, "control", { Transparency = 0.6 })
+          motion.play(refs.floatingOutline, "panel", { Transparency = 0.6 })
         end
       else
         local done = false
-        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97), GroupTransparency = 1 }, function()
+        panelTween = motion.group(refs.configPanel, "panel", { GroupTransparency = 1 }, function()
           if not done and not instance.panelOpen then
             done = true
             refs.configPanel.Visible = false
-            refs.configPanel.Size = UDim2.fromOffset(panelW, panelH)
             refs.configPanel.GroupTransparency = 0
           end
         end)
-        btnTween = motion.play(refs.floatingButton, "control", {
+        btnTween = motion.play(refs.floatingButton, "panel", {
           BackgroundTransparency = Theme.GLASS.outside,
           TextTransparency = 0,
           Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
         })
         if refs.floatingIcon then
-          motion.play(refs.floatingIcon, "control", { ImageTransparency = 0 })
+          motion.play(refs.floatingIcon, "panel", { ImageTransparency = 0 })
         end
         if refs.floatingOutline then
-          motion.play(refs.floatingOutline, "control", { Transparency = 0.25 })
+          motion.play(refs.floatingOutline, "panel", { Transparency = 0.25 })
         end
       end
       if refreshParticles then
@@ -1534,130 +1530,76 @@ function Window.create(declarations, api)
     setIcon(iconOverride and configuredIcon or declarations.icon or Theme.ICON or kit.logo())
 
     -- Hub hide/restore + present/close --------------------------------------
-    -- Entrance order is button -> minis (panel opens on top of that); exit
-    -- is the exact reverse: minis -> panel -> button, same paths reversed.
-    local function buttonExitGoals()
-      local rest = buttonRestPos or refs.floatingButton.Position
-      return {
-        Position = rest + UDim2.fromOffset(0, 12),
-        Size = UDim2.fromOffset(Theme.BTN_SIZE * 0.7, Theme.BTN_SIZE * 0.7),
-        BackgroundTransparency = 1,
-        TextTransparency = 1,
-      }
-    end
-    local function buttonNode(delay, goals, exitGoals)
-      return {
-        root = refs.floatingButton,
-        delay = delay,
-        fade = false,
-        hide = false,
-        goals = goals,
-        from = exitGoals,
-        children = {
-          {
-            root = floatingIcon,
-            delay = delay,
-            fade = false,
-            hide = false,
-            goals = { ImageTransparency = goals.TextTransparency },
-            from = { ImageTransparency = exitGoals.TextTransparency },
-          },
-          {
-            -- Outline rests at the universal subtle transparency,
-            -- fades out with the button (exit goal 1).
-            root = refs.floatingOutline,
-            delay = delay,
-            fade = false,
-            hide = false,
-            goals = { Transparency = math.max(0.25, goals.TextTransparency or 0) },
-            from = { Transparency = math.max(0.25, exitGoals.TextTransparency or 0) },
-          },
-        },
-      }
-    end
-    local function panelNode(delay)
-      return {
-        root = refs.configPanel,
-        delay = delay,
-        preset = "panel",
-        from = { Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97), GroupTransparency = 1 },
-        goals = { Size = UDim2.fromOffset(panelW, panelH), GroupTransparency = 0 },
-      }
-    end
-    local function miniNode(delay, show)
-      return {
-        delay = delay,
-        duration = Theme.MOTION.panel.duration,
-        action = function()
-          if show then
-            instance.floating.sync()
-            if instance.hiddenMiniRoots then
-              for root in pairs(instance.hiddenMiniRoots) do
-                if root.Parent then
-                  root.Visible = true
-                end
-              end
-              instance.hiddenMiniRoots = nil
-            end
-          else
-            instance.floating.hideAll()
-          end
-        end,
-      }
-    end
-    local function infoNodes(delay)
-      local nodes = {}
+    -- One global fade, nothing else: present, restore, hide, close and
+    -- reload all fade the whole UI (panel, floating button, minis,
+    -- readouts, modal, outlines -- an outline is part of its object and
+    -- has no animation of its own) together, same preset, same time.
+    -- No cascade, no stagger, no size/position path, and the floating
+    -- controller is suspended for the whole transition so its assists
+    -- poll can never re-show a mini mid-fade and re-run an entrance
+    -- over the closing animation (owner).
+    local globalFadeTweens = {}
+    local function fadeRoots()
+      local roots = { refs.screenGui }
       if refs.informationGui then
-        for _, label in ipairs(refs.informationGui:GetChildren()) do
-          if label:IsA("TextLabel") and label.Visible then
-            nodes[#nodes + 1] = {
-              root = label,
-              delay = delay,
-              fade = false,
-              hide = false,
-              goals = {},
-              from = { TextTransparency = 1, BackgroundTransparency = 1 },
-            }
+        roots[#roots + 1] = refs.informationGui
+      end
+      if kit.modal and kit.modal.root and kit.modal.root.Parent then
+        roots[#roots + 1] = kit.modal.root.Parent
+      end
+      if instance.floating then
+        for _, root in pairs(instance.floating.refs) do
+          -- Minis normally live in the screenGui and fade with it;
+          -- only a separate mini layer needs its own roots.
+          if root.Parent and not root:IsDescendantOf(refs.screenGui) then
+            roots[#roots + 1] = root
           end
         end
       end
-      return nodes
+      return roots
     end
-    local function exitCascade(done)
-      -- Closing is everything together, one preset, no stagger:
-      -- minis, panel, info and button leave at the same time.
-      local nodes = { miniNode(0, false) }
-      if refs.configPanel.Visible then
-        nodes[#nodes + 1] = panelNode(0)
+    local function globalFade(alpha, done, instant)
+      for _, tween in ipairs(globalFadeTweens) do
+        motion.cancel(tween)
       end
-      for _, node in ipairs(infoNodes(0)) do
-        nodes[#nodes + 1] = node
-      end
-      nodes[#nodes + 1] = buttonNode(0, {}, buttonExitGoals())
-      local finished, cascade = false, nil
+      table.clear(globalFadeTweens)
+      hubFading = not instant
+      local roots = fadeRoots()
+      local pending, finished = #roots, false
       local function finish()
-        if not finished then
-          finished = true
-          if hubCascade == cascade then
-            hubCascade = nil
-          end
-          if done then
-            pcall(done)
-          end
+        if finished then
+          return
+        end
+        finished = true
+        hubFading = false
+        if done then
+          pcall(done)
         end
       end
-      local okCascade, result = pcall(motion.cascade, nodes, { direction = "out", preset = "panel", onComplete = finish })
-      if okCascade then
-        cascade = result
-        hubCascade = cascade
+      local function step()
+        pending -= 1
+        if pending <= 0 then
+          finish()
+        end
+      end
+      if not instant then
         buildScope.delay(Theme.MOTION.panel.duration + 0.25, finish)
-      else
+      end
+      for _, root in ipairs(roots) do
+        local ok, tween = pcall(motion.fade, root, instant and 0 or "panel", alpha, step)
+        if ok and tween then
+          globalFadeTweens[#globalFadeTweens + 1] = tween
+        elseif not ok then
+          step()
+        end
+      end
+      if instant then
         finish()
       end
     end
 
     local function hideHub()
-      if hubHidden or closing or instance.initializing then
+      if hubHidden or hubFading or closing or instance.initializing then
         return
       end
       hubHidden = true
@@ -1665,7 +1607,6 @@ function Window.create(declarations, api)
       if endResize then
         endResize(true)
       end
-      cancelHubCascade()
       motion.cancel(panelTween)
       motion.cancel(btnTween)
       kit.dismiss()
@@ -1674,16 +1615,8 @@ function Window.create(declarations, api)
         instance.pages.suspend()
       end
       buttonRestPos = buttonRestPos or refs.floatingButton.Position
-      instance.hiddenMiniRoots = {}
-      for _, root in pairs(instance.floating.refs) do
-        if root.Visible then
-          instance.hiddenMiniRoots[root] = true
-        end
-      end
-      if instance.refreshReadouts then
-        instance.refreshReadouts()
-      end
-      exitCascade(function()
+      instance.floating.suspend()
+      globalFade(1, function()
         if hubHidden and not closing then
           -- Notifications live on their own layer and stay; everything
           -- else (panel, button, minis) is gone until the hub key.
@@ -1693,54 +1626,39 @@ function Window.create(declarations, api)
     end
 
     local function restoreHub()
-      if not hubHidden or closing or instance.initializing then
+      if not hubHidden or hubFading or closing or instance.initializing then
         return
       end
       hubHidden = false
       instance.panelOpen = true
-      cancelHubCascade()
       motion.cancel(panelTween)
       motion.cancel(btnTween)
       kit.dismiss()
       if instance.pages then
         instance.pages.suspend()
       end
-      if not refs.screenGui.Enabled and instance.hiddenMiniRoots then
-        for root in pairs(instance.hiddenMiniRoots) do
-          root.Visible = false
-        end
-      end
       refs.screenGui.Enabled = true
       refs.floatingButton.Visible = true
       refs.configPanel.Visible = true
-      refs.configPanel.GroupTransparency = 1
-      refs.configPanel.Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97)
+      refs.configPanel.GroupTransparency = 0
       updateResponsiveScale()
-      local rest = buttonRestPos or refs.floatingButton.Position
-      hubCascade = motion.cascade({
-        buttonNode(0, {
-          Position = rest,
-          Size = UDim2.fromOffset(44, 44),
-          BackgroundTransparency = 0.6,
-          TextTransparency = 0.6,
-        }, buttonExitGoals()),
-        panelNode(0.08),
-        miniNode(0.16, true),
-      }, {
-        direction = "in",
-        preset = "panel",
-        onComplete = function()
-          hubCascade = nil
-        end,
-      })
-      if instance.refreshReadouts then
-        instance.refreshReadouts()
-      end
+      -- Settle mini visibility instantly under the still-faded UI,
+      -- gate the assists poll again, then one global fade in.
+      instance.floating.resume(true)
+      instance.floating.suspend()
+      globalFade(0, function()
+        if not hubHidden and not closing then
+          instance.floating.resume()
+          if instance.refreshReadouts then
+            instance.refreshReadouts()
+          end
+        end
+      end)
       refreshParticles()
     end
 
     hubToggle = function()
-      if closing or destroyed or instance.initializing then
+      if closing or destroyed or hubFading or instance.initializing then
         return
       end
       if hubHidden then
@@ -1764,65 +1682,54 @@ function Window.create(declarations, api)
         beforePresent()
       end
       local button = refs.floatingButton
+      -- Resting state first, while the layer is still disabled: the
+      -- global fade captures these as its baselines. Rebuilt while
+      -- hidden restores with the panel open, so it rests in the
+      -- open-panel button state.
       if hubHidden then
-        -- Rebuilt while completely hidden: stay hidden, the key restores.
+        button.Size = UDim2.fromOffset(44, 44)
+        button.BackgroundTransparency, button.TextTransparency = 0.6, 0.6
+        floatingIcon.ImageTransparency = 0.6
+        refs.floatingOutline.Transparency = 0.6
+      else
         button.Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE)
-        button.Visible = true
         button.BackgroundTransparency, button.TextTransparency = Theme.GLASS.outside, 0
         floatingIcon.ImageTransparency = 0
         refs.floatingOutline.Transparency = 0.25
-        buttonRestPos = button.Position
-        instance.initializing = false
-        instance.floating.sync()
-        instance.hiddenMiniRoots = {}
-        for _, root in pairs(instance.floating.refs) do
-          if root.Visible then
-            instance.hiddenMiniRoots[root] = true
-          end
-        end
+      end
+      button.Visible = true
+      buttonRestPos = button.Position
+      instance.initializing = false
+      instance.floating.resume(true)
+      instance.floating.suspend()
+      globalFade(1, nil, true)
+      if hubHidden then
+        -- Rebuilt while completely hidden: stay faded out and
+        -- disabled; the hub key restores with the same global fade.
         return true
       end
-      button.Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE)
-      button.Visible = true
       RunService.Heartbeat:Wait()
       if not buildScope.alive then
         return false
       end
       updateResponsiveScale()
-      buttonRestPos = button.Position
-      local exitGoals = buttonExitGoals()
-      button.Position, button.Size = exitGoals.Position, exitGoals.Size
-      button.BackgroundTransparency, button.TextTransparency = 1, 1
-      floatingIcon.ImageTransparency = 1
-      refs.floatingOutline.Transparency = 1
       refs.screenGui.Enabled = true
-      instance.initializing = false
       local finished = false
-      hubCascade = motion.cascade({
-        buttonNode(0, {
-          Position = buttonRestPos,
-          Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
-          BackgroundTransparency = Theme.GLASS.outside,
-          TextTransparency = 0,
-        }, exitGoals),
-        miniNode(0.14, true),
-      }, {
-        direction = "in",
-        preset = "panel",
-        onComplete = function()
-          hubCascade = nil
-          finished = true
-        end,
-      })
+      globalFade(0, function()
+        finished = true
+        if not hubHidden and not closing then
+          instance.floating.resume()
+          if instance.refreshReadouts then
+            instance.refreshReadouts()
+          end
+        end
+      end)
       refreshParticles()
-      while not finished and hubCascade and buildScope.alive and not closing do
+      while not finished and buildScope.alive and not closing do
         RunService.Heartbeat:Wait()
       end
       if not buildScope.alive then
         return false
-      end
-      if not hubHidden then
-        instance.floating.sync()
       end
       refreshParticles()
       return true
@@ -1830,13 +1737,10 @@ function Window.create(declarations, api)
 
     function instance.closeAnimated(done)
       done = done or function() end
-      -- Animation first, over everything: an open modal closes and
-      -- suspended motions resume so the exit actually plays instead
-      -- of snapping or hanging; every step is guarded and done
-      -- always fires.
-      if kit.modal then
-        pcall(kit.modal.close, false)
-      end
+      -- Animation first, over everything: suspended motions resume so
+      -- the one global fade actually plays instead of snapping or
+      -- hanging; the modal fades with everything else (teardown after
+      -- the fade destroys it). Every step is guarded, done always fires.
       pcall(kit.resumeMotions)
       if instance.initializing or not refs.screenGui.Enabled then
         pcall(done)
@@ -1847,12 +1751,14 @@ function Window.create(declarations, api)
       if endResize then
         pcall(endResize, true)
       end
-      pcall(cancelHubCascade)
       pcall(motion.cancel, panelTween)
       pcall(motion.cancel, btnTween)
       instance.panelOpen = false
       buttonRestPos = buttonRestPos or refs.floatingButton.Position
-      exitCascade(done)
+      if instance.floating then
+        instance.floating.suspend()
+      end
+      globalFade(1, done)
     end
 
     if preview and preview.snapshot then

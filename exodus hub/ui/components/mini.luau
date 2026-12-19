@@ -347,18 +347,19 @@ function Mini.install(context)
         handle.setSize((definition.size or context.Theme.CLASH_SIZE) * scale)
       end
     end
-    local function fade(value)
+    local function fade(value, instant)
       local alpha = value and not invisible and 0 or 1
+      local preset = instant and 0 or "panel"
       if definition.panel then
-        return motion.group(root, "panel", { GroupTransparency = alpha })
+        return motion.group(root, preset, { GroupTransparency = alpha })
       end
       if icon then
-        motion.play(icon, "panel", { ImageTransparency = alpha })
+        motion.play(icon, preset, { ImageTransparency = alpha })
       end
-      -- The outline fades with everything else, same preset/time;
-      -- shown it rests at the universal subtle transparency.
-      motion.play(buttonOutline, "panel", { Transparency = alpha == 0 and 0.25 or 1 })
-      return motion.play(button, "panel", {
+      -- The outline is part of the object: it fades with everything
+      -- else, same preset/time, never on its own schedule.
+      motion.play(buttonOutline, preset, { Transparency = alpha == 0 and 0.25 or 1 })
+      return motion.play(button, preset, {
         TextTransparency = alpha,
         BackgroundTransparency = value and not invisible and transparency or 1,
       })
@@ -401,7 +402,7 @@ function Mini.install(context)
         root.Position = UDim2.fromOffset(hiddenX, target.Y.Offset)
       end
     end
-    function handle.setVisible(value)
+    function handle.setVisible(value, instant)
       requestedVisible = value == true
       local allowed = context.options.miniAllowed
       value = requestedVisible and (not allowed or not allowed.read or allowed.read() ~= false)
@@ -413,8 +414,10 @@ function Mini.install(context)
       if value then
         root.Visible = true
       end
-      motion.play(root, "panel", { Position = value and target or UDim2.fromOffset(hiddenX, target.Y.Offset) })
-      local tween = fade(value)
+      -- Instant is for the global hub fade: snap to the resting
+      -- state so the one global fade is the only animation.
+      motion.play(root, instant and 0 or "panel", { Position = value and target or UDim2.fromOffset(hiddenX, target.Y.Offset) })
+      local tween = fade(value, instant)
       local function complete()
         if revision == version and root.Parent then
           root.Visible = value

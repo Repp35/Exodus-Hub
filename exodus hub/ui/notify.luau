@@ -278,7 +278,7 @@ function Notify.create(options)
     end)
   end
 
-  dismiss = function(id)
+  dismiss = function(id, fadeOnly)
     local card = cards[id]
     if not card or card.exiting then
       return false
@@ -291,8 +291,12 @@ function Notify.create(options)
     end
     card.scope.remove("timer")
     card.scope.remove("expiry")
-    local exitPosition = card.channel == "toast" and card.Root.Position + UDim2.fromOffset(0, 12)
+    -- fadeOnly is the global hub close: one fade, same preset/time
+    -- as everything else, no slide of its own.
+    local exitPosition = fadeOnly and card.Root.Position
+      or card.channel == "toast" and card.Root.Position + UDim2.fromOffset(0, 12)
       or UDim2.new(1, card.width + 16, 1, card.Root.Position.Y.Offset)
+    local preset = fadeOnly and "panel" or card.channel == "toast" and "control" or "panel"
     local done = false
     local function complete()
       if not done then
@@ -300,9 +304,11 @@ function Notify.create(options)
         card.scope.destroy()
       end
     end
-    motion.group(card.Root, card.channel == "toast" and "control" or "panel", { Position = exitPosition, GroupTransparency = 1 }, complete)
-    card.scope.delay((card.channel == "toast" and Theme.MOTION.control.duration or Theme.MOTION.panel.duration) + 0.1, complete)
-    reflow()
+    motion.group(card.Root, preset, { Position = exitPosition, GroupTransparency = 1 }, complete)
+    card.scope.delay((preset == "control" and Theme.MOTION.control.duration or Theme.MOTION.panel.duration) + 0.1, complete)
+    if not fadeOnly then
+      reflow()
+    end
     return true
   end
 
@@ -620,7 +626,7 @@ function Notify.create(options)
     exitAll = function(onComplete)
       local any = false
       for id in pairs(cards) do
-        local ok, dismissed = pcall(dismiss, id)
+        local ok, dismissed = pcall(dismiss, id, true)
         any = ok and dismissed or any
       end
       if onComplete then
