@@ -280,11 +280,7 @@ function Notify.create(options)
         return
       end
       if card.line then
-        motion.play(
-          card.line,
-          { duration = card.duration, style = Enum.EasingStyle.Linear, direction = Enum.EasingDirection.Out },
-          { Size = UDim2.fromScale(0, 1) }
-        )
+        motion.play(card.line, { duration = card.duration, linear = true }, { Size = UDim2.fromScale(0, 1) })
       end
     end)
     card.scope.add("timer", function()
@@ -334,7 +330,7 @@ function Notify.create(options)
       end
     end
     motion.group(card.Root, preset, { Position = exitPosition, GroupTransparency = 1 }, complete)
-    card.scope.delay((preset == "surface" and Spec.MOTION.surface.duration or Spec.MOTION.panel.duration) + 0.1, complete)
+    card.scope.delay((preset == "surface" and Spec.MOTION.surface.duration or Spec.MOTION.panel.duration) * 1.6 + 0.15, complete)
     if not fadeOnly then
       reflow()
     end
@@ -385,7 +381,7 @@ function Notify.create(options)
       Name = "Notice",
       AnchorPoint = channel == "toast" and Vector2.new(0.5, 1) or Vector2.new(1, 1),
       BackgroundColor3 = background,
-      BackgroundTransparency = Theme.TRANSPARENCY.Panel,
+      BackgroundTransparency = Theme.TRANSPARENCY.Notification,
       GroupTransparency = 1,
       Visible = false,
       ClipsDescendants = true,
@@ -513,7 +509,7 @@ function Notify.create(options)
     card.bodyLabel.Text = text
     card.bodyLabel.RichText = rich
     card.Root.BackgroundColor3 = T.Panel
-    card.Root.BackgroundTransparency = Theme.TRANSPARENCY.Panel
+    card.Root.BackgroundTransparency = Theme.TRANSPARENCY.Notification
     card.Root.Visible = true
     card.duration = durationOf(opts.duration, 2.5)
     card.manual = card.duration == false
@@ -690,7 +686,7 @@ function Notify.create(options)
       end
       if onComplete then
         if any and scope.alive then
-          scope.delay(Spec.MOTION.panel.duration, onComplete)
+          scope.delay(Spec.MOTION.panel.duration * 1.6, onComplete)
         else
           pcall(onComplete)
         end

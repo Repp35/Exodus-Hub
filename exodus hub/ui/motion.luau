@@ -1,4 +1,4 @@
--- [[ ui/motion: the ONE animation system. TweenService lives only here.
+-- [[ ui/motion: the ONE animation system. All animation lives only here.
 --
 -- ARCHITECTURE (Renan): every animatable surface is ONE root object
 -- (a CanvasGroup) that CONTAINS everything -- background, outline,
@@ -23,10 +23,40 @@
 -- animation is instant (reduced motion, no change, dead scope) it fires now.
 
 local Spec = import("ui/spec")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 local Motion = {}
-local tweenInfos = {}
+-- One RenderStepped for every motion instance: instances register
+-- their stepper while they have live jobs, never one connection
+-- per component.
+local steppers = {}
+local stepperConnection = nil
+local lastRenderStep = 0
+local function stepSteppers(dt)
+  for fn in pairs(steppers) do
+    fn(dt)
+  end
+end
+local function registerStepper(step)
+  steppers[step] = true
+  if not stepperConnection then
+    stepperConnection = RunService.RenderStepped:Connect(function(dt)
+      lastRenderStep = os.clock()
+      stepSteppers(dt)
+    end)
+    -- Watchdog: environments where RenderStepped never fires
+    -- (headless validation) still animate via task.wait; in a
+    -- live client RenderStepped always wins and this stays idle.
+    task.spawn(function()
+      while true do
+        task.wait(1 / 60)
+        if os.clock() - lastRenderStep > 0.05 then
+          stepSteppers(1 / 60)
+        end
+      end
+    end)
+  end
+end
 -- Resting transparency of a non-CanvasGroup root faded directly
 -- (a lone label/button whose text is the object itself).
 local ownBase = setmetatable({}, { __mode = "k" })
@@ -40,49 +70,108 @@ local function profileOf(preset)
   return profile
 end
 
+-- SMOOTHNESS IS CONTINUITY, NOT DURATION. The old engine handed
+-- every play() to a fresh TweenService tween: retargeting mid-flight
+-- (interrupt a page swap, toggle back, hover off) cancelled the
+-- tween and restarted the easing curve from rest, so velocity
+-- snapped to zero and built up again -- that restart is the hard,
+-- dry feel, and making the tween longer only made it slower.
+-- This engine integrates a critically damped spring per property
+-- on RenderStepped instead: value AND velocity carry across
+-- retargets, so reversing or redirecting mid-animation continues
+-- from the current speed with no jerk, starts moving on the first
+-- frame, and lands asymptotically with a long soft tail instead of
+-- a dry cut at the end. One omega per play() call keeps every
+-- property of the object (fade, position, size) on the same curve.
+-- A preset duration is the spring's characteristic time: most of
+-- the travel lands inside it, the tail settles just after.
+local function componentsOf(value)
+  local kind = typeof(value)
+  if kind == "number" then
+    return { value }, { 0.0006 }
+  elseif kind == "Color3" then
+    return { value.R, value.G, value.B }, { 0.0015, 0.0015, 0.0015 }
+  elseif kind == "UDim2" then
+    return { value.X.Scale, value.X.Offset, value.Y.Scale, value.Y.Offset }, { 0.0006, 0.06, 0.0006, 0.06 }
+  elseif kind == "UDim" then
+    return { value.Scale, value.Offset }, { 0.0006, 0.06 }
+  elseif kind == "Vector2" then
+    return { value.X, value.Y }, { 0.06, 0.06 }
+  elseif kind == "Vector3" then
+    return { value.X, value.Y, value.Z }, { 0.06, 0.06, 0.06 }
+  end
+  return nil
+end
+
+local function valueOf(kind, c)
+  if kind == "number" then
+    return c[1]
+  elseif kind == "Color3" then
+    return Color3.new(math.clamp(c[1], 0, 1), math.clamp(c[2], 0, 1), math.clamp(c[3], 0, 1))
+  elseif kind == "UDim2" then
+    return UDim2.new(c[1], c[2], c[3], c[4])
+  elseif kind == "UDim" then
+    return UDim.new(c[1], c[2])
+  elseif kind == "Vector2" then
+    return Vector2.new(c[1], c[2])
+  elseif kind == "Vector3" then
+    return Vector3.new(c[1], c[2], c[3])
+  end
+  return nil
+end
+
 function Motion.create(scope, options)
   options = options or {}
   local reduced = options.reduced == true
-  local owners = setmetatable({}, { __mode = "k" }) -- object -> { property = tween }
-  local active = {} -- tween -> { object, goals, connection }
+  local states = setmetatable({}, { __mode = "k" }) -- object -> { property = spring state }
+  local jobs = {} -- job -> true
   local paused = false
   local motion = { reduced = reduced }
+  local stepping = false
 
-  local function release(tween)
-    local entry = active[tween]
-    if not entry then
+  local function finishJob(job, completed)
+    if job.done then
       return
     end
-    active[tween] = nil
-    if entry.connection then
-      scope.remove(entry.connection)
-    end
-    local properties = owners[entry.object]
-    if properties then
-      for key in pairs(entry.goals) do
-        if properties[key] == tween then
-          properties[key] = nil
+    job.done = true
+    jobs[job] = nil
+    for key in pairs(job.goals) do
+      local props = states[job.object]
+      if props and props[key] and props[key].job == job then
+        props[key].job = nil
+        if completed then
+          props[key].velocity = table.create(#props[key].velocity, 0)
         end
       end
     end
+    local state = completed and Enum.PlaybackState.Completed or Enum.PlaybackState.Cancelled
+    for _, callback in ipairs(job.listeners) do
+      task.spawn(callback, state)
+    end
+    for _, thread in ipairs(job.waiters) do
+      task.spawn(thread, state)
+    end
+    job.listeners, job.waiters = {}, {}
+    if completed and job.onComplete then
+      job.onComplete()
+    end
   end
 
-  function motion.cancel(tween)
-    if tween and active[tween] then
-      release(tween)
-      tween:Cancel()
+  function motion.cancel(job)
+    if job and jobs[job] then
+      finishJob(job, false)
     end
   end
 
   function motion.cancelAll(preserve)
     local pending = {}
-    for tween, entry in pairs(active) do
-      if not preserve or not preserve(entry.object) then
-        pending[#pending + 1] = tween
+    for job in pairs(jobs) do
+      if not preserve or not preserve(job.object) then
+        pending[#pending + 1] = job
       end
     end
-    for _, tween in ipairs(pending) do
-      motion.cancel(tween)
+    for _, job in ipairs(pending) do
+      motion.cancel(job)
     end
   end
 
@@ -95,6 +184,112 @@ function Motion.create(scope, options)
     paused = false
   end
 
+  local function step(dt)
+    dt = math.clamp(dt, 1 / 480, 1 / 20)
+    local finished = {}
+    for job in pairs(jobs) do
+      if job.paused then
+        continue
+      end
+      if job.delay > 0 then
+        job.delay -= dt
+        continue
+      end
+      local object = job.object
+      if not object.Parent then
+        finished[#finished + 1] = job
+        continue
+      end
+      local props = states[object]
+      local settled = true
+      for key in pairs(job.goals) do
+        local state = props and props[key]
+        if not state or state.job ~= job then
+          continue
+        end
+        -- Adopt external writes (drag, layout) instead of fighting
+        -- them: if the live value moved away from what the spring
+        -- last wrote, the outside world owns it now.
+        local live = componentsOf(object[key])
+        if live then
+          for i = 1, #live do
+            if math.abs(live[i] - state.written[i]) > state.epsilon[i] * 8 then
+              state.value[i] = live[i]
+              state.velocity[i] = 0
+            end
+          end
+        end
+        local omega = state.omega
+        if state.linear then
+          for i = 1, #state.value do
+            local remaining = state.target[i] - state.value[i]
+            local stepSize = state.linear[i] * dt
+            if math.abs(stepSize) >= math.abs(remaining) then
+              state.value[i] = state.target[i]
+            else
+              state.value[i] += stepSize
+              settled = false
+            end
+            state.velocity[i] = state.linear[i]
+          end
+        else
+          local decay = math.exp(-omega * dt)
+          for i = 1, #state.value do
+            local distance = state.value[i] - state.target[i]
+            local temp = (state.velocity[i] + omega * distance) * dt
+            state.value[i] = state.target[i] + (distance + temp) * decay
+            state.velocity[i] = (state.velocity[i] - omega * temp) * decay
+            if math.abs(state.value[i] - state.target[i]) > state.epsilon[i] or math.abs(state.velocity[i]) > state.epsilon[i] * omega then
+              settled = false
+            end
+          end
+        end
+        state.written = table.clone(state.value)
+        object[key] = valueOf(state.kind, state.value)
+      end
+      if settled then
+        for key, goal in pairs(job.goals) do
+          object[key] = goal
+          local state = props and props[key]
+          if state then
+            state.value = componentsOf(goal)
+            state.written = table.clone(state.value)
+          end
+        end
+        finished[#finished + 1] = job
+      end
+    end
+    for _, job in ipairs(finished) do
+      finishJob(job, true)
+    end
+  end
+
+  local function ensureStepping()
+    if stepping then
+      return
+    end
+    stepping = true
+    registerStepper(function(dt)
+      if next(jobs) ~= nil then
+        step(dt)
+      end
+    end)
+  end
+
+  local jobMeta = {
+    __index = {
+      Play = function(job)
+        job.paused = false
+      end,
+      Pause = function(job)
+        job.paused = true
+      end,
+      Cancel = function(job)
+        motion.cancel(job)
+      end,
+    },
+  }
+
   local function playImpl(object, preset, goals, onComplete)
     if not object then
       if onComplete then
@@ -104,19 +299,17 @@ function Motion.create(scope, options)
     end
     local profile = profileOf(preset)
     local duration = reduced and 0 or (type(preset) == "number" and preset or profile.duration or 0.32)
-    local properties = owners[object] or {}
-    owners[object] = properties
-    local changed = false
-    for key, value in pairs(goals) do
-      motion.cancel(properties[key])
-      if object[key] ~= value then
-        changed = true
-      end
-    end
-    if paused or not scope.alive or not object.Parent or duration <= 0 or (not changed and not onComplete) then
+    if paused or not scope.alive or not object.Parent or duration <= 0 then
       if scope.alive and not paused then
         for key, value in pairs(goals) do
           object[key] = value
+          local props = states[object]
+          if props and props[key] then
+            props[key].value = componentsOf(value) or props[key].value
+            props[key].written = table.clone(props[key].value)
+            props[key].velocity = table.create(#props[key].value, 0)
+            props[key].job = nil
+          end
         end
         if onComplete then
           onComplete()
@@ -124,43 +317,98 @@ function Motion.create(scope, options)
       end
       return nil
     end
-    local delay = reduced and 0 or profile.delay or 0
-    local cacheKey = tostring(profile.style) .. "/" .. tostring(profile.direction) .. "/" .. tostring(profile.repeatCount) .. "/" .. tostring(profile.reverses)
-    local infos = tweenInfos[cacheKey]
-    if not infos then
-      infos = {}
-      tweenInfos[cacheKey] = infos
+    local props = states[object]
+    if not props then
+      props = {}
+      states[object] = props
     end
-    local infoKey = duration .. "/" .. delay
-    local info = infos[infoKey]
-    if not info then
-      info = TweenInfo.new(
-        duration,
-        profile.style or Enum.EasingStyle.Cubic,
-        profile.direction or Enum.EasingDirection.Out,
-        profile.repeatCount or 0,
-        profile.reverses == true,
-        delay
-      )
-      infos[infoKey] = info
-    end
-    local tween = TweenService:Create(object, info, goals)
-    local entry = { object = object, goals = goals }
-    active[tween] = entry
-    for key in pairs(goals) do
-      properties[key] = tween
-    end
-    entry.connection = scope.connect(tween.Completed, function(state)
-      release(tween)
-      if state == Enum.PlaybackState.Completed and onComplete then
-        onComplete()
+    local job = setmetatable({
+      object = object,
+      goals = goals,
+      onComplete = onComplete,
+      delay = reduced and 0 or profile.delay or 0,
+      paused = false,
+      done = false,
+      listeners = {},
+      waiters = {},
+    }, jobMeta)
+    -- Tween-shaped completion signal (Connect/Wait), fired once.
+    job.Completed = {
+      Connect = function(_, callback)
+        if job.done then
+          task.spawn(callback, Enum.PlaybackState.Completed)
+        else
+          job.listeners[#job.listeners + 1] = callback
+        end
+        return {
+          Disconnect = function()
+            local index = table.find(job.listeners, callback)
+            if index then
+              table.remove(job.listeners, index)
+            end
+          end,
+        }
+      end,
+      Wait = function()
+        if job.done then
+          return Enum.PlaybackState.Completed
+        end
+        if not coroutine.isyieldable() or lastRenderStep == 0 then
+          -- Non-yieldable caller (headless validation): step the
+          -- springs synchronously until this job lands.
+          local guard = 0
+          while not job.done and guard < 3600 do
+            guard += 1
+            stepSteppers(1 / 60)
+          end
+          return Enum.PlaybackState.Completed
+        end
+        job.waiters[#job.waiters + 1] = coroutine.running()
+        return coroutine.yield()
+      end,
+    }
+    local omega = 5.2 / duration
+    for key, goal in pairs(goals) do
+      local target, epsilon = componentsOf(goal)
+      assert(target, "Unsupported motion goal type: " .. typeof(goal))
+      local state = props[key]
+      if state and state.job and state.job ~= job then
+        -- Steal the property: the previous job loses this key but
+        -- keeps its other properties; velocity carries over.
+        state.job.goals[key] = nil
+        if next(state.job.goals) == nil then
+          finishJob(state.job, false)
+        end
       end
-    end)
-    tween:Play()
-    return tween
+      if not state or state.kind ~= typeof(goal) then
+        state = { kind = typeof(goal), velocity = table.create(#target, 0) }
+        props[key] = state
+      end
+      -- Start from the live value, keep the live velocity: this is
+      -- what makes interruption continuous instead of a restart.
+      state.value = componentsOf(object[key]) or table.clone(target)
+      state.written = table.clone(state.value)
+      state.target = target
+      state.epsilon = epsilon
+      state.omega = omega
+      state.linear = nil
+      if profile.linear then
+        state.linear = {}
+        for i = 1, #target do
+          state.linear[i] = (target[i] - state.value[i]) / duration
+        end
+      end
+      state.job = job
+      if #state.velocity ~= #target then
+        state.velocity = table.create(#target, 0)
+      end
+    end
+    jobs[job] = true
+    ensureStepping()
+    return job
   end
 
-  -- A tween that cannot even start (destroyed object, bad goal) must
+  -- A play that cannot even start (destroyed object, bad goal) must
   -- never take the caller's completion down with it: close/reload
   -- sequencing hangs on onComplete, so it fires exactly once either
   -- way. Paused/dead-scope plays keep their no-complete semantics.
@@ -174,12 +422,12 @@ function Motion.create(scope, options)
         end
       end
     end
-    local ok, tween = pcall(playImpl, object, preset, goals, onComplete and complete or nil)
+    local ok, job = pcall(playImpl, object, preset, goals, onComplete and complete or nil)
     if not ok then
       pcall(complete)
       return nil
     end
-    return tween
+    return job
   end
 
   -- Animate the root object, only the root. Everything the

@@ -19,6 +19,7 @@ function Header.create(kit, parent, brand, scope)
     Position = UDim2.fromOffset(Spec.PAD, (Spec.TITLE_H - 28) / 2),
     Size = UDim2.fromOffset(28, 28),
     BackgroundTransparency = 1,
+    BorderSizePixel = 0, -- logo image: no outline, ever
     ImageColor3 = Color3.new(1, 1, 1),
     ScaleType = Enum.ScaleType.Fit,
     Visible = false,

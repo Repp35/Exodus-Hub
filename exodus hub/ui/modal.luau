@@ -173,7 +173,7 @@ function Modal.open(kit, definition, renderBody)
     end
     modalMotion.group(panel, "surface", { GroupTransparency = 1 })
     modalMotion.play(backdrop, "surface", { BackgroundTransparency = 1 }, finish)
-    owner.delay(Spec.MOTION.surface.duration + 0.2, finish)
+    owner.delay(Spec.MOTION.surface.duration * 1.6 + 0.2, finish)
   end
   handle.close = closeModal
   kit.modal = { scope = owner, close = closeModal, root = nil, depth = depth, presented = false }
@@ -391,7 +391,10 @@ function Modal.open(kit, definition, renderBody)
           definition.minHeight or 170,
           math.max(definition.minHeight or 170, math.min(520, view.Y - 32))
         )
-        panel.Size = UDim2.fromOffset(width, height)
+        local size = UDim2.fromOffset(width, height)
+        if panel.Size ~= size then
+          panel.Size = size
+        end
       end
       panelScale.Scale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height)) * entrance.Value
     end

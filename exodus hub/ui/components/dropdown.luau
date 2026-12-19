@@ -82,7 +82,7 @@ function Dropdown.install(context)
         menuMotion.group(menu, "surface", { GroupTransparency = 1 }, function()
           finishClose(owner)
         end)
-        owner.delay(Spec.MOTION.surface.duration + 0.2, function()
+        owner.delay(Spec.MOTION.surface.duration * 1.6 + 0.2, function()
           if openScope == owner and closing then
             finishClose(owner)
           end
@@ -118,13 +118,8 @@ function Dropdown.install(context)
         end
         label = #labels > 0 and table.concat(labels, ", ") or definition.placeholder or "Selecionar"
       end
-      if selectedLabel.Text ~= label and selectedLabel.Text ~= "" then
-        selectedLabel.TextTransparency = 1
-        selectedLabel.Text = label
-        handle.motion.play(selectedLabel, "feedback", { TextTransparency = 0 })
-      else
-        selectedLabel.Text = label
-      end
+      -- Value display swaps instantly, no fade/blink.
+      selectedLabel.Text = label
       for _, refresh in ipairs(optionViews) do
         refresh()
       end
@@ -207,7 +202,7 @@ function Dropdown.install(context)
         kit.focusable(openScope, search, kit.motion)
       end
       local ensureRoom = true
-      local lastGeometry
+      local lastGeometry, menuBaseY
       local items = {}
       local function position()
         if closing then
@@ -243,7 +238,10 @@ function Dropdown.install(context)
             break
           end
         end
-        if unchanged and not ensureRoom and (not menuOpenedAt or os.clock() - menuOpenedAt > 0.5) and (not menuEnter or math.abs(menuEnter.Value) < 0.01) then
+        if unchanged and not ensureRoom then
+          if menuBaseY and menuEnter and math.abs(menuEnter.Value) >= 0.01 then
+            menu.Position = UDim2.fromOffset(menu.Position.X.Offset, menuBaseY + menuEnter.Value)
+          end
           return
         end
         lastGeometry = geometry
@@ -287,6 +285,7 @@ function Dropdown.install(context)
         menu.Size = UDim2.fromOffset(width, height)
         local menuX = math.clamp(pos.X, margin, math.max(margin, view.X - width - margin)) + width / 2
         local menuY = upward and pos.Y - spacing or bottom + spacing
+        menuBaseY = menuY
         menu.Position = UDim2.fromOffset(menuX, menuY + (menuEnter and menuEnter.Value or 0))
         list.Position, list.Size = UDim2.fromOffset(0, searchHeight), UDim2.new(1, 0, 1, -searchHeight)
         local shown = 0

@@ -32,7 +32,7 @@ end
 -- little): HSV saturation x0.90 and value +0.025, hue untouched.
 -- Component surfaces then went a little darker again (Renan), the
 -- outline a little less saturated; every base equality survives:
--- Panel = Notification, TitleBar (nav) = Element (component).
+-- Panel color = Notification color (own transparency), TitleBar (nav) = Element (component).
 local Exodus = {
   Name = "Exodus",
 
@@ -70,7 +70,7 @@ local Exodus = {
   FocusRing = rgb(182, 154, 247),
   ActiveIndicator = rgb(242, 135, 191),
   Pressed = rgb(29, 22, 44),
-  InputFocused = rgb(19, 19, 40),
+  InputFocused = rgb(27, 20, 42),
   SectionAccent = rgb(188, 104, 206),
   Shadow = Color3.new(0, 0, 0),
 
@@ -81,7 +81,7 @@ local Exodus = {
   CheckboxOn = rgb(208, 108, 226),
   Checkmark = rgb(224, 232, 255),
 
-  SliderRail = rgb(19, 19, 40),
+  SliderRail = rgb(27, 20, 42),
   SliderFill = rgb(173, 110, 252),
   SliderThumb = rgb(242, 242, 255),
   SelectionTrack = rgb(22, 17, 36),
@@ -92,13 +92,13 @@ local Exodus = {
   DropdownOption = rgb(29, 22, 44),
   DropdownOptionText = rgb(242, 242, 255),
   DropdownSelected = rgb(61, 52, 114),
-  DropdownSearch = rgb(19, 19, 40),
+  DropdownSearch = rgb(27, 20, 42),
 
-  Input = rgb(19, 19, 40),
+  Input = rgb(27, 20, 42),
   InputText = rgb(242, 242, 255),
   InputPlaceholder = rgb(242, 242, 255),
   InputIndicator = rgb(242, 135, 191),
-  Keybind = rgb(19, 19, 40),
+  Keybind = rgb(27, 20, 42),
 
   Dialog = rgb(29, 22, 44),
   DialogHolder = Color3.new(0, 0, 0),
@@ -166,7 +166,11 @@ local Exodus = {
     MiniGlow = 0.92,
     Dialog = 0.02,
     DialogHolder = 0.35,
-    Toast = 0.03, -- same material as Panel; kept as a named alias
+    -- Notification: the Panel COLOR, its own transparency --
+    -- visibly translucent with blur behind, never the panel's
+    -- near-opaque 0.03.
+    Toast = 0.2,
+    Notification = 0.2,
     NotificationProgressTrack = 0.8,
     ParticleNear = 0.2,
     ParticleFar = 0.5,
@@ -198,26 +202,35 @@ local Exodus = {
   },
 
   Outline = {
-    -- ONE outline for everything (borderGradient below): same
-    -- thickness and behavior on a component and on the outer
-    -- border of a surface (panel, notification, modal, dropdown,
-    -- mini). The outer border is only a little less bright
-    -- (OuterBrightnessFactor); there is no separate edge kind.
+    -- ONE outline for everything (borderGradient below), Renan's
+    -- algorithm: the outline is DARK by default -- half the
+    -- surface luminosity (V/2). Only when that cannot separate
+    -- enough (surface too dark, V/2 would sit almost on top of V)
+    -- does it go light instead, at double the luminosity (Vx2).
+    -- Either way an absolute minimum luminosity difference is
+    -- guaranteed, so the outline always reads as an outline.
+    -- Same thickness everywhere; the outer border of a surface
+    -- runs the same algorithm a little weaker. Hover/press raise
+    -- the factor/difference (stronger outline), never the fill.
     Thickness = 1,
-    OuterBrightnessFactor = 0.88,
+    DarkFactor = 0.5,
+    LightFactor = 2,
+    MinDifference = 0.16,
+    OuterLightFactor = 1.8,
+    OuterMinDifference = 0.13,
+    HoverFactor = 2.3,
+    HoverMinDifference = 0.2,
+    PressFactor = 2.6,
+    PressMinDifference = 0.24,
+    MaxBrightness = 0.85,
     GradientRotation = 20,
     GradientRotationAnimated = 40,
     GradientDuration = 8,
     HueFallback = 0.69,
-    SaturationFallback = 0.42,
-    SaturationMin = 0.32,
-    SaturationMax = 0.58,
-    BrightnessLift = 0.14,
-    BrightnessMin = 0.25,
-    BrightnessMax = 0.55,
-    BrightnessDarkenAbove = 0.72,
-    BrightnessDarkenFactor = 0.7,
-    InteractionBrightnessMax = 0.72,
+    SaturationFallback = 0.32,
+    SaturationScale = 0.75,
+    SaturationMin = 0.18,
+    SaturationMax = 0.45,
     GradientHueShift = 0.025,
   },
 
@@ -380,33 +393,42 @@ function Theme.setTheme(theme)
   return Theme.current
 end
 
--- Outline/interaction color logic (original appearance math,
--- ui-audit/appearance.luau), parameterized by Theme.OUTLINE and
--- the HoverChange/PressChange deltas above.
--- outer = the border of a whole surface: same algorithm, same
--- thickness, only a little less bright than a component outline.
-function Theme.borderColor(background, outer)
+-- Outline logic (Renan): dark first at half the surface
+-- luminosity; light at double only when dark cannot reach the
+-- minimum absolute difference. strength: 0 rest, 1 hover,
+-- 2 press/focus -- stronger factor and difference, same side.
+-- outer = border of a whole surface: same algorithm, weaker.
+function Theme.borderColor(background, outer, strength)
   local O = Theme.OUTLINE
   local hue, saturation, value = background:ToHSV()
   if saturation < 0.1 then
     hue, saturation = O.HueFallback, O.SaturationFallback
   end
-  saturation = math.clamp(saturation, O.SaturationMin, O.SaturationMax)
-  local brightness = value > O.BrightnessDarkenAbove and value * O.BrightnessDarkenFactor
-    or math.clamp(value + O.BrightnessLift, O.BrightnessMin, O.BrightnessMax)
+  saturation = math.clamp(saturation * O.SaturationScale, O.SaturationMin, O.SaturationMax)
+  local factor, minDifference = O.LightFactor, O.MinDifference
   if outer then
-    brightness *= O.OuterBrightnessFactor
+    factor, minDifference = O.OuterLightFactor, O.OuterMinDifference
+  end
+  if strength == 1 then
+    factor, minDifference = O.HoverFactor, O.HoverMinDifference
+  elseif strength and strength > 1 then
+    factor, minDifference = O.PressFactor, O.PressMinDifference
+  end
+  local dark = value / factor
+  local brightness
+  if value - dark >= minDifference then
+    brightness = dark
+  else
+    brightness = math.min(O.MaxBrightness, math.max(value * factor, value + minDifference))
   end
   return Color3.fromHSV(hue, saturation, brightness)
 end
 function Theme.interactionColor(background, pressed, outer)
-  local hue, saturation, value = Theme.borderColor(background, outer):ToHSV()
-  local delta = pressed and Theme.current.PressChange or Theme.current.HoverChange
-  return Color3.fromHSV(hue, saturation, math.min(Theme.OUTLINE.InteractionBrightnessMax, value + delta))
+  return Theme.borderColor(background, outer, pressed and 2 or 1)
 end
 function Theme.borderGradient(background, strength, outer)
   local hue, saturation = background:ToHSV()
-  local color = strength and strength > 0 and Theme.interactionColor(background, strength > 1, outer) or Theme.borderColor(background, outer)
+  local color = Theme.borderColor(background, outer, strength or 0)
   local _, tint, value = color:ToHSV()
   if saturation < 0.1 then
     hue = Theme.OUTLINE.HueFallback

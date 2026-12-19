@@ -276,13 +276,36 @@ function Window.create(declarations, api)
     -- Saved positions (hub config): panel and floating button restore
     -- where they were left, clamped into the current viewport so a
     -- resolution change never loses them offscreen.
+    -- Floating button appearance (Configurações): size, shape and
+    -- transparency are the user's, applied live; the outline and
+    -- blur follow the chosen shape/transparency because they live
+    -- on the button object itself.
+    local function floatingSize()
+      return math.clamp(tonumber(state.get("FloatingButtonSize")) or Spec.BTN_SIZE, 36, 72)
+    end
+    local function floatingOpenSize()
+      return floatingSize() * 44 / Spec.BTN_SIZE
+    end
+    local function floatingTransparency()
+      return math.clamp(tonumber(state.get("FloatingButtonTransparency")) or Theme.TRANSPARENCY.FloatingButton, 0, 0.85)
+    end
+    local function floatingRadius()
+      local shape = state.get("FloatingButtonShape")
+      if shape == "square" then
+        return 4
+      elseif shape == "rounded" then
+        return math.floor(floatingSize() * 0.28 + 0.5)
+      end
+      return Theme.RADIUS.Pill
+    end
     local function btnPos()
+      local size = floatingSize()
       local x, y = state.get("BtnX"), state.get("BtnY")
       if type(x) == "number" and type(y) == "number" then
         local view = viewport()
-        return UDim2.new(0, math.clamp(x, 0, math.max(0, view.X - Spec.BTN_SIZE)), 0, math.clamp(y, 0, math.max(0, view.Y - Spec.BTN_SIZE)))
+        return UDim2.new(0, math.clamp(x, 0, math.max(0, view.X - size)), 0, math.clamp(y, 0, math.max(0, view.Y - size)))
       end
-      return UDim2.new(1, -70, 0.5, -28)
+      return UDim2.new(1, -(size + 14), 0.5, -size / 2)
     end
     local function panelPos()
       local x, y = state.get("PanelX"), state.get("PanelY")
@@ -362,30 +385,36 @@ function Window.create(declarations, api)
           panelHome = refs.configPanel.Position
           local offset = panelOriginOffset()
           refs.configPanel.GroupTransparency = 1
-          refs.configPanel.Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97)
-          refs.configPanel.Position = UDim2.fromOffset(panelHome.X.Offset + offset.X, panelHome.Y.Offset + offset.Y)
+          refs.panelScale.Scale = 0.97
+          refs.configPanel.Position = UDim2.fromOffset(panelHome.X.Offset + offset.X + panelW * 0.015, panelHome.Y.Offset + offset.Y + panelH * 0.015)
         end
         refs.configPanel.Visible = true
         updateResponsiveScale()
+        -- Scale, not Size: resizing the panel root reflows every
+        -- descendant layout each frame, which is what made the
+        -- opening read hard. UIScale transforms the whole object.
+        motion.play(refs.panelScale, "panel", { Scale = 1 })
         panelTween = motion.group(refs.configPanel, "panel", {
-          Size = UDim2.fromOffset(panelW, panelH),
           Position = panelHome or refs.configPanel.Position,
           GroupTransparency = 0,
         })
-        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(44, 44) })
-        motion.play(refs.floatingButton, "control", { BackgroundTransparency = Theme.TRANSPARENCY.FloatingButtonOpen })
+        local openSize = floatingOpenSize()
+        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(openSize, openSize) })
+        motion.play(refs.floatingButton, "control", {
+          BackgroundTransparency = math.min(0.85, floatingTransparency() + 0.5),
+        })
       else
         panelHome = panelHome or refs.configPanel.Position
         local offset = panelOriginOffset()
         local home = panelHome
+        motion.play(refs.panelScale, "panelExit", { Scale = 0.97 })
         panelTween = motion.group(refs.configPanel, "panelExit", {
-          Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97),
-          Position = UDim2.fromOffset(home.X.Offset + offset.X, home.Y.Offset + offset.Y),
+          Position = UDim2.fromOffset(home.X.Offset + offset.X + panelW * 0.015, home.Y.Offset + offset.Y + panelH * 0.015),
           GroupTransparency = 1,
         }, function()
           if not instance.panelOpen then
             refs.configPanel.Visible = false
-            refs.configPanel.Size = UDim2.fromOffset(panelW, panelH)
+            refs.panelScale.Scale = 1
             refs.configPanel.Position = home
             refs.configPanel.GroupTransparency = 0
             if refreshParticles then
@@ -393,8 +422,9 @@ function Window.create(declarations, api)
             end
           end
         end)
-        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE) })
-        motion.play(refs.floatingButton, "control", { BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton })
+        local size = floatingSize()
+        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(size, size) })
+        motion.play(refs.floatingButton, "control", { BackgroundTransparency = floatingTransparency() })
       end
       if refreshParticles then
         refreshParticles()
@@ -414,7 +444,7 @@ function Window.create(declarations, api)
     refs.floatingRoot = inst("CanvasGroup", {
       Name = "ExodusFloatingButton",
       Visible = false,
-      Size = UDim2.fromOffset(Spec.BTN_SIZE * 0.7, Spec.BTN_SIZE * 0.7),
+      Size = UDim2.fromOffset(floatingSize() * 0.7, floatingSize() * 0.7),
       Position = btnPos(),
       BackgroundTransparency = 1,
       GroupTransparency = 1,
@@ -424,7 +454,7 @@ function Window.create(declarations, api)
       Name = "Button",
       Size = UDim2.fromScale(1, 1),
       BackgroundColor3 = T.FloatingButton,
-      BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton,
+      BackgroundTransparency = floatingTransparency(),
       Text = brand.name:sub(1, 1),
       TextColor3 = T.Text,
       TextTransparency = 0,
@@ -433,9 +463,12 @@ function Window.create(declarations, api)
       Active = true,
       ZIndex = 10,
     }, refs.floatingRoot)
-    kit.corner(refs.floatingButton, Theme.RADIUS.Pill)
+    refs.floatingCorner = kit.corner(refs.floatingButton, floatingRadius())
     kit.blur(refs.floatingButton)
-    refs.floatingOutline = kit.stroke(refs.floatingRoot)
+    -- Outline on the button object itself, so it follows the
+    -- button's shape (circle/rounded/square). Stroking the square
+    -- root drew a square outline around the circular button.
+    refs.floatingOutline = kit.stroke(refs.floatingButton, nil, nil, nil, "edge")
     kit.feedback(buildScope, refs.floatingButton, function(active, pressed)
       refs.floatingButton:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end, function()
@@ -468,6 +501,7 @@ function Window.create(declarations, api)
       ZIndex = Spec.LAYERS.panel,
       ClipsDescendants = true,
     }, refs.screenGui)
+    refs.panelScale = inst("UIScale", { Scale = 1 }, refs.configPanel)
     kit.corner(refs.configPanel, Theme.RADIUS.Panel)
     kit.blur(refs.configPanel)
     kit.stroke(refs.configPanel) -- CanvasGroup surface: generic outer outline
@@ -1166,6 +1200,27 @@ function Window.create(declarations, api)
       end
     end))
     buildScope.add(state.observe(function(changes)
+      if
+        changes
+        and (changes.FloatingButtonSize ~= nil or changes.FloatingButtonShape ~= nil or changes.FloatingButtonTransparency ~= nil)
+        and refs.floatingRoot
+        and refs.floatingRoot.Visible
+      then
+        local size = instance.panelOpen and floatingOpenSize() or floatingSize()
+        local current = refs.floatingRoot.Size.X.Offset
+        if current ~= size then
+          local delta = (current - size) / 2
+          local pos = refs.floatingRoot.Position
+          refs.floatingRoot.Position = UDim2.fromOffset(pos.X.Offset + delta, pos.Y.Offset + delta)
+          write("BtnX", refs.floatingRoot.Position.X.Offset)
+          write("BtnY", refs.floatingRoot.Position.Y.Offset)
+          motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(size, size) })
+        end
+        refs.floatingCorner.CornerRadius = UDim.new(0, floatingRadius())
+        motion.play(refs.floatingButton, "control", {
+          BackgroundTransparency = instance.panelOpen and math.min(0.85, floatingTransparency() + 0.5) or floatingTransparency(),
+        })
+      end
       if not changes or changes.InterfaceLanguage ~= nil then
         Locale.configure(state.get("InterfaceLanguage", "mixed"), catalogs)
       end
@@ -1211,6 +1266,7 @@ function Window.create(declarations, api)
       Position = UDim2.fromScale(0.5, 0.5),
       Size = UDim2.fromScale(0.68, 0.68),
       BackgroundTransparency = 1,
+      BorderSizePixel = 0,
       ImageColor3 = Color3.new(1, 1, 1),
       ScaleType = Enum.ScaleType.Fit,
       Visible = false,
@@ -1312,7 +1368,8 @@ function Window.create(declarations, api)
         beforePresent()
       end
       local button = refs.floatingRoot
-      button.Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE)
+      local size = floatingSize()
+      button.Size = UDim2.fromOffset(size, size)
       button.Visible = true
       RunService.Heartbeat:Wait()
       if not buildScope.alive then
@@ -1321,13 +1378,13 @@ function Window.create(declarations, api)
       updateResponsiveScale()
       local position = button.Position
       button.Position = position + UDim2.fromOffset(0, 12)
-      button.Size = UDim2.fromOffset(Spec.BTN_SIZE * 0.85, Spec.BTN_SIZE * 0.85)
+      button.Size = UDim2.fromOffset(size * 0.85, size * 0.85)
       button.GroupTransparency = 1
       refs.screenGui.Enabled = true
       refreshParticles()
       btnTween = motion.group(button, "panel", {
         Position = position,
-        Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE),
+        Size = UDim2.fromOffset(size, size),
         GroupTransparency = 0,
       })
       if btnTween then
@@ -1456,7 +1513,7 @@ function Window.create(declarations, api)
         end
       end
       -- Safety: a tween that never completes must not hang teardown.
-      task.delay(Spec.MOTION.panel.duration + 0.25, finish)
+      task.delay(Spec.MOTION.panel.duration * 1.6 + 0.25, finish)
     end
 
     if preview and preview.snapshot then

@@ -763,7 +763,7 @@ function Pages.create(kit, parent, definitions, context)
     incoming.Visible = true
     incoming.ZIndex = 7
     outgoing.ZIndex = 6
-    local exit = motion.group(outgoing, "pageExit", {
+    local exit = motion.group(outgoing, "page", {
       GroupTransparency = 1,
       Position = UDim2.fromOffset(origin.X.Offset + exitX, origin.Y.Offset + exitY),
     })
@@ -780,7 +780,7 @@ function Pages.create(kit, parent, definitions, context)
     if enter then
       tweens[#tweens + 1] = enter
     end
-    lifetime.delay(Spec.MOTION.page.duration + 0.25, function()
+    lifetime.delay(Spec.MOTION.page.duration * 1.6 + 0.25, function()
       if alive and revision == generation and transitioning then
         cancel()
         settle()
@@ -907,7 +907,7 @@ function Pages.create(kit, parent, definitions, context)
     if not owner.disclosureTween then
       finish()
     else
-      lifetime.delay(Spec.MOTION.surface.duration + 0.25, function()
+      lifetime.delay(Spec.MOTION.surface.duration * 1.6 + 0.25, function()
         if alive and revision == owner.revision and owner.disclosureTween then
           motion.cancel(owner.disclosureTween)
           finish()

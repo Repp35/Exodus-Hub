@@ -74,13 +74,11 @@ function Display.install(context)
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
       if value.Text ~= content then
-        local first = value.Text == ""
+        -- Info updates swap in place, instantly: no fade, no
+        -- animation on the block -- only the changed characters
+        -- change, the rest never blinks.
         value.Text = content
         resize()
-        if not first then
-          value.TextTransparency = 0.6
-          handle.motion.play(value, "feedback", { TextTransparency = 0 })
-        end
       end
     end
     function handle.getValue()
@@ -125,13 +123,8 @@ function Display.install(context)
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
       if body.Text ~= content then
-        local first = body.Text == ""
         body.Text = content
         resize()
-        if not first then
-          body.TextTransparency = 0.6
-          handle.motion.play(body, "feedback", { TextTransparency = T.Transparency.DescriptionText })
-        end
       end
     end
     function handle.setText(nextValue)

@@ -98,30 +98,26 @@ Spec.TYPOGRAPHY = {
   body = { size = Spec.TEXT.body, font = Spec.FONT.body },
   description = { size = 11, font = Spec.FONT.body },
 }
--- Motion system: long, smooth, dynamic -- nothing dry, no dead
--- start. Every preset is Cubic InOut (slow-fast-slow with a
--- visible first frame; Quint InOut started almost still, which
--- read as click delay, then ended dry) and every fade spans the
--- whole duration, overlapping its counterpart: page crossfade,
--- panel, modal/dropdown/disclosure/mini/toast surfaces all fade
--- long. Exits are a little faster than entrances, never a cut.
--- Small controls (toggle, thumb, hover, press) are gentler and
--- shorter, still eased both ways. No stagger, no start delay:
--- the response is visible from the first frame after the click.
+-- Motion system: smoothness is continuity, not duration (see
+-- ui/motion: critically damped springs, velocity carries across
+-- retargets). A preset duration is the spring characteristic
+-- time -- most travel lands inside it, the tail settles just
+-- after with a long soft fade, never a dry cut. No stagger, no
+-- start delay: the response is visible from the first frame.
 Spec.MOTION = {
-  press = { duration = 0.1, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  hover = { duration = 0.18, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  feedback = { duration = 0.24, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  pop = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  control = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  exit = { duration = 0.38, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  press = { duration = 0.09 },
+  hover = { duration = 0.15 },
+  feedback = { duration = 0.2 },
+  pop = { duration = 0.25 },
+  control = { duration = 0.25 },
+  exit = { duration = 0.32 },
   -- One preset for every floating surface entrance/exit (modal,
   -- dropdown, disclosure, mini, toast): long fade + short travel.
-  surface = { duration = 0.45, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  page = { duration = 0.55, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  pageExit = { duration = 0.48, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  panel = { duration = 0.6, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  panelExit = { duration = 0.5, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  surface = { duration = 0.38 },
+  page = { duration = 0.45 },
+  pageExit = { duration = 0.45 },
+  panel = { duration = 0.5 },
+  panelExit = { duration = 0.42 },
 }
 -- No stagger and no selection delay: anything that holds the
 -- response back after a click reads as lag.
