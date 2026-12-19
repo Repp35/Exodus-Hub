@@ -228,7 +228,7 @@ function Window.create(declarations, api)
       end
       refs.responsiveScale.Scale = math.min(1, math.max(0.1, math.min((size.X - 20) / panelW, (size.Y - 20) / panelH)))
       local scale = refs.responsiveScale.Scale
-      local objects = { refs.configPanel, refs.floatingButton }
+      local objects = { refs.configPanel, refs.floatingRoot }
       if instance.floating then
         for _, root in pairs(instance.floating.refs) do
           objects[#objects + 1] = root
@@ -237,7 +237,7 @@ function Window.create(declarations, api)
       for _, object in ipairs(objects) do
         if object and object.Parent and object.Visible then
           local pos, dimensions = object.AbsolutePosition, object.AbsoluteSize
-          if object == refs.configPanel or object == refs.floatingButton or pos.X + dimensions.X > 0 then
+          if object == refs.configPanel or object == refs.floatingRoot or pos.X + dimensions.X > 0 then
             local x = math.clamp(pos.X, 0, math.max(0, size.X - dimensions.X))
             local y = math.clamp(pos.Y, 0, math.max(0, size.Y - dimensions.Y))
             if x ~= pos.X or y ~= pos.Y then
@@ -372,11 +372,8 @@ function Window.create(declarations, api)
           Position = panelHome or refs.configPanel.Position,
           GroupTransparency = 0,
         })
-        btnTween = motion.play(
-          refs.floatingButton,
-          "control",
-          { BackgroundTransparency = Theme.TRANSPARENCY.FloatingButtonOpen, TextTransparency = 0, Size = UDim2.fromOffset(44, 44) }
-        )
+        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(44, 44) })
+        motion.play(refs.floatingButton, "control", { BackgroundTransparency = Theme.TRANSPARENCY.FloatingButtonOpen })
       else
         panelHome = panelHome or refs.configPanel.Position
         local offset = panelOriginOffset()
@@ -396,11 +393,8 @@ function Window.create(declarations, api)
             end
           end
         end)
-        btnTween = motion.play(refs.floatingButton, "control", {
-          BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton,
-          TextTransparency = 0,
-          Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE),
-        })
+        btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE) })
+        motion.play(refs.floatingButton, "control", { BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton })
       end
       if refreshParticles then
         refreshParticles()
@@ -414,37 +408,43 @@ function Window.create(declarations, api)
     end
     instance.toggle = togglePanel
 
-    refs.floatingButton = inst("TextButton", {
+    -- One root object containing the whole floating button
+    -- (background, outline, text, icon): animation applies to
+    -- the root only, never to pieces of it.
+    refs.floatingRoot = inst("CanvasGroup", {
       Name = "ExodusFloatingButton",
       Visible = false,
       Size = UDim2.fromOffset(Spec.BTN_SIZE * 0.7, Spec.BTN_SIZE * 0.7),
       Position = btnPos(),
-      BackgroundColor3 = T.FloatingButton,
       BackgroundTransparency = 1,
+      GroupTransparency = 1,
+      ZIndex = 10,
+    }, refs.screenGui)
+    refs.floatingButton = inst("TextButton", {
+      Name = "Button",
+      Size = UDim2.fromScale(1, 1),
+      BackgroundColor3 = T.FloatingButton,
+      BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton,
       Text = brand.name:sub(1, 1),
       TextColor3 = T.Text,
-      TextTransparency = 1,
+      TextTransparency = 0,
       TextSize = 26,
       Font = Enum.Font.GothamBold,
       Active = true,
       ZIndex = 10,
-    }, refs.screenGui)
+    }, refs.floatingRoot)
     kit.corner(refs.floatingButton, Theme.RADIUS.Pill)
     kit.blur(refs.floatingButton)
-    refs.floatingOutline = kit.stroke(refs.floatingButton, nil, nil, true, "edge")
-    refs.floatingOutline.Transparency = 1
-    buildScope.connect(refs.floatingButton:GetPropertyChangedSignal("BackgroundTransparency"), function()
-      refs.floatingOutline.Transparency = refs.floatingButton.BackgroundTransparency
-    end)
+    refs.floatingOutline = kit.stroke(refs.floatingRoot)
     kit.feedback(buildScope, refs.floatingButton, function(active, pressed)
       refs.floatingButton:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end, function()
       return not closing
     end)
-    local btnDragging = makeDrag(refs.floatingButton, refs.floatingButton, {
+    local btnDragging = makeDrag(refs.floatingButton, refs.floatingRoot, {
       onDragEnd = function()
-        write("BtnX", refs.floatingButton.Position.X.Offset)
-        write("BtnY", refs.floatingButton.Position.Y.Offset)
+        write("BtnX", refs.floatingRoot.Position.X.Offset)
+        write("BtnY", refs.floatingRoot.Position.Y.Offset)
       end,
       canDrag = function()
         return not closing
@@ -470,7 +470,7 @@ function Window.create(declarations, api)
     }, refs.screenGui)
     kit.corner(refs.configPanel, Theme.RADIUS.Panel)
     kit.blur(refs.configPanel)
-    kit.stroke(refs.configPanel) -- CanvasGroup surface: generic edge border
+    kit.stroke(refs.configPanel) -- CanvasGroup surface: generic outer outline
     refs.particleLayer = inst("Frame", {
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
@@ -615,7 +615,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(kill, Theme.RADIUS.CloseButton)
     kit.blur(kill)
-    kit.stroke(kill) -- component: generic inner outline, same as Reload
+    kit.stroke(kill) -- generic outline
     kit.feedback(buildScope, kill, function(active, pressed)
       kill:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)
@@ -643,7 +643,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(reload, Theme.RADIUS.ReloadButton)
     kit.blur(reload)
-    kit.stroke(reload) -- component: generic inner outline, same as Close
+    kit.stroke(reload) -- generic outline
     kit.feedback(buildScope, reload, function(active, pressed)
       reload:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)
@@ -826,7 +826,7 @@ function Window.create(declarations, api)
         DisplayOrder = Spec.DISPLAY_ORDER,
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
-        ZIndexBehavior = Enum.ZIndexBehavior.Global,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
       }, playerGui)
       buildScope.add(gui)
       buildScope.add(State.mountLayer(buildScope, gui, playerGui, Spec.SCREEN_LAYERS.information))
@@ -1217,9 +1217,6 @@ function Window.create(declarations, api)
       ZIndex = 11,
     }, refs.floatingButton)
     refs.floatingIcon = floatingIcon
-    buildScope.connect(refs.floatingButton:GetPropertyChangedSignal("TextTransparency"), function()
-      floatingIcon.ImageTransparency = refs.floatingButton.TextTransparency
-    end)
     local iconGeneration, iconPending = 0, false
     local function setIcon(image)
       if type(image) == "number" or type(image) == "string" and image:match("^%d+$") then
@@ -1234,7 +1231,7 @@ function Window.create(declarations, api)
       local function apply(value, tint)
         floatingIcon.Image, floatingIcon.Visible = value or "", value ~= nil
         floatingIcon.ImageColor3 = tint or Color3.new(1, 1, 1)
-        floatingIcon.ImageTransparency = refs.floatingButton.TextTransparency
+        floatingIcon.ImageTransparency = 0
         refs.floatingButton.Text = value and "" or brand.name:sub(1, 1)
         header.setIcon(value, tint)
       end
@@ -1262,7 +1259,7 @@ function Window.create(declarations, api)
           return
         end
         floatingIcon.ImageTransparency, header.icon.ImageTransparency = 1, 1
-        motion.play(floatingIcon, "control", { ImageTransparency = refs.floatingButton.TextTransparency })
+        motion.play(floatingIcon, "control", { ImageTransparency = 0 })
         motion.play(header.icon, "control", { ImageTransparency = 0 })
       end
       local function failure()
@@ -1314,7 +1311,7 @@ function Window.create(declarations, api)
       if beforePresent then
         beforePresent()
       end
-      local button = refs.floatingButton
+      local button = refs.floatingRoot
       button.Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE)
       button.Visible = true
       RunService.Heartbeat:Wait()
@@ -1325,14 +1322,13 @@ function Window.create(declarations, api)
       local position = button.Position
       button.Position = position + UDim2.fromOffset(0, 12)
       button.Size = UDim2.fromOffset(Spec.BTN_SIZE * 0.85, Spec.BTN_SIZE * 0.85)
-      button.BackgroundTransparency, button.TextTransparency = 1, 1
+      button.GroupTransparency = 1
       refs.screenGui.Enabled = true
       refreshParticles()
-      btnTween = motion.play(button, "panel", {
+      btnTween = motion.group(button, "panel", {
         Position = position,
         Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE),
-        BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton,
-        TextTransparency = 0,
+        GroupTransparency = 0,
       })
       if btnTween then
         btnTween.Completed:Wait()

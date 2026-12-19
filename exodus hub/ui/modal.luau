@@ -173,7 +173,7 @@ function Modal.open(kit, definition, renderBody)
     end
     modalMotion.group(panel, "surface", { GroupTransparency = 1 })
     modalMotion.play(backdrop, "surface", { BackgroundTransparency = 1 }, finish)
-    owner.delay(0.45, finish)
+    owner.delay(Spec.MOTION.surface.duration + 0.2, finish)
   end
   handle.close = closeModal
   kit.modal = { scope = owner, close = closeModal, root = nil, depth = depth, presented = false }
@@ -246,7 +246,7 @@ function Modal.open(kit, definition, renderBody)
       end
     end)
     kit.corner(panel, Theme.RADIUS.Panel)
-    kit.stroke(panel) -- CanvasGroup surface: generic edge border
+    kit.stroke(panel) -- CanvasGroup surface: generic outer outline
     kit.typography(panel, Locale.translate(definition.title or "Modal"), "page", {
       Name = "Title",
       Position = UDim2.fromOffset(18, 14),

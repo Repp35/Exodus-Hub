@@ -42,18 +42,30 @@ function Blur.apply(surface, scope)
     modifier:Destroy()
     return nil
   end
-  -- Direct BackgroundTransparency animation (floating button, readout,
-  -- header buttons) carries the blur with it frame by frame.
-  local connection = surface:GetPropertyChangedSignal("BackgroundTransparency"):Connect(function()
-    if modifier.Parent then
-      modifier.Transparency = surface.BackgroundTransparency
+  -- The blur belongs to the root object: it mirrors the root's own
+  -- transparency and, for a CanvasGroup root, the group fade --
+  -- frame by frame, from this one place, so no blurred patch
+  -- survives the surface and nothing animates the blur separately.
+  local function sync()
+    if not modifier.Parent then
+      return
     end
-  end)
+    local alpha = surface:IsA("CanvasGroup") and surface.GroupTransparency or 0
+    modifier.Transparency = 1 - (1 - surface.BackgroundTransparency) * (1 - alpha)
+  end
+  local connections = { surface:GetPropertyChangedSignal("BackgroundTransparency"):Connect(sync) }
+  if surface:IsA("CanvasGroup") then
+    connections[#connections + 1] = surface:GetPropertyChangedSignal("GroupTransparency"):Connect(sync)
+  end
   if scope then
-    scope.add(connection)
+    for _, connection in ipairs(connections) do
+      scope.add(connection)
+    end
   else
     surface.Destroying:Connect(function()
-      connection:Disconnect()
+      for _, connection in ipairs(connections) do
+        connection:Disconnect()
+      end
     end)
   end
   return modifier

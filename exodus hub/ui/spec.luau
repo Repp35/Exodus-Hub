@@ -98,33 +98,36 @@ Spec.TYPOGRAPHY = {
   body = { size = Spec.TEXT.body, font = Spec.FONT.body },
   description = { size = 11, font = Spec.FONT.body },
 }
--- Motion system: two families, nothing dry, nothing dragged.
--- Large movement (page, panel, modal/dropdown/disclosure/mini/toast
--- surfaces) is genuinely dynamic: Quint InOut -- slow start, fast
--- middle, slow landing -- at the same fast durations as before, so
--- the fade is real from the first frame to the last instead of
--- spending itself up front (Quart/Quint Out) or holding opaque
--- until it vanishes (In). Small controls (toggle, thumb, hover,
--- press) stay agile: short Cubic Out, immediate response, soft end.
+-- Motion system: long, smooth, dynamic -- nothing dry, no dead
+-- start. Every preset is Cubic InOut (slow-fast-slow with a
+-- visible first frame; Quint InOut started almost still, which
+-- read as click delay, then ended dry) and every fade spans the
+-- whole duration, overlapping its counterpart: page crossfade,
+-- panel, modal/dropdown/disclosure/mini/toast surfaces all fade
+-- long. Exits are a little faster than entrances, never a cut.
+-- Small controls (toggle, thumb, hover, press) are gentler and
+-- shorter, still eased both ways. No stagger, no start delay:
+-- the response is visible from the first frame after the click.
 Spec.MOTION = {
-  press = { duration = 0.06, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  hover = { duration = 0.12, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  feedback = { duration = 0.14, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  pop = { duration = 0.18, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  control = { duration = 0.22, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  exit = { duration = 0.2, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.InOut },
+  press = { duration = 0.1, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  hover = { duration = 0.18, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  feedback = { duration = 0.24, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  pop = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  control = { duration = 0.3, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  exit = { duration = 0.38, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
   -- One preset for every floating surface entrance/exit (modal,
-  -- dropdown, disclosure, mini, toast): fade + short travel.
-  surface = { duration = 0.3, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
-  page = { duration = 0.32, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
-  pageExit = { duration = 0.26, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
-  panel = { duration = 0.36, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
-  panelExit = { duration = 0.28, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
+  -- dropdown, disclosure, mini, toast): long fade + short travel.
+  surface = { duration = 0.45, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  page = { duration = 0.55, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  pageExit = { duration = 0.48, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  panel = { duration = 0.6, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  panelExit = { duration = 0.5, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
 }
--- Small cascade cap for the few places that still stagger.
-Spec.MOTION_STAGGER = 0.012
-Spec.MOTION_STAGGER_MAX = 0.08
-Spec.DROPDOWN = { gap = 4, margin = 6, rowHeight = 32, rowGap = 2, padding = 4, selectionDelay = 0.18 }
+-- No stagger and no selection delay: anything that holds the
+-- response back after a click reads as lag.
+Spec.MOTION_STAGGER = 0
+Spec.MOTION_STAGGER_MAX = 0
+Spec.DROPDOWN = { gap = 4, margin = 6, rowHeight = 32, rowGap = 2, padding = 4, selectionDelay = 0 }
 -- Directional navigation travel: horizontal page order, vertical
 -- utility (header) layer. See ui/pages for the spatial model.
 Spec.PAGE_OFFSET = 56

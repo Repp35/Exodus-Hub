@@ -29,9 +29,9 @@ end
 -- The default (and currently only) theme. Tokens are named by where
 -- they are used, Fluent-style, not by raw palette names. Palette
 -- pass (Renan: a little more pastel, a little less dark -- a
--- little): every color below is the previous value with HSV
--- saturation x0.90 and value +0.025, hue untouched, so the
--- pink/purple identity and every base equality survive exactly:
+-- little): HSV saturation x0.90 and value +0.025, hue untouched.
+-- Component surfaces then went a little darker again (Renan), the
+-- outline a little less saturated; every base equality survives:
 -- Panel = Notification, TitleBar (nav) = Element (component).
 local Exodus = {
   Name = "Exodus",
@@ -45,63 +45,64 @@ local Exodus = {
   Error = rgb(245, 87, 87),
 
   Panel = rgb(17, 12, 28),
-  TitleBar = rgb(34, 26, 50),
-  TitleBarLine = rgb(70, 63, 106),
-  HeaderButton = rgb(49, 37, 71),
+  TitleBar = rgb(29, 22, 44),
+  TitleBarLine = rgb(63, 57, 96),
+  HeaderButton = rgb(43, 32, 63),
   HeaderButtonActive = rgb(143, 113, 247),
-  PageButton = rgb(49, 37, 71),
-  -- Close and Reload are the same component: identical base,
-  -- transparency, radius and text; only the label differs.
-  CloseButton = rgb(72, 59, 136),
+  PageButton = rgb(43, 32, 63),
+  -- Close and Reload share component type, size and outline, not
+  -- color: red vs purple at the same value (max channel 138), so
+  -- neither reads lighter than the other.
+  CloseButton = rgb(138, 38, 55),
   CloseButtonText = rgb(242, 242, 255),
-  ReloadButton = rgb(72, 59, 136),
-  FloatingButton = rgb(25, 19, 40),
-  Readout = rgb(25, 19, 40),
+  ReloadButton = rgb(76, 58, 138),
+  FloatingButton = rgb(22, 17, 36),
+  Readout = rgb(22, 17, 36),
   Scrollbar = rgb(143, 113, 247),
 
-  Element = rgb(34, 26, 50),
-  ElementHover = rgb(34, 26, 50),
-  Hover = rgb(34, 26, 50),
+  Element = rgb(29, 22, 44),
+  ElementHover = rgb(29, 22, 44),
+  Hover = rgb(29, 22, 44),
   HoverChange = 0.05,
   PressChange = 0.09,
   -- Interaction states shared by every component: one focus ring,
   -- one active indicator, one pressed fill, one section accent.
   FocusRing = rgb(182, 154, 247),
   ActiveIndicator = rgb(242, 135, 191),
-  Pressed = rgb(34, 26, 50),
-  InputFocused = rgb(21, 21, 44),
+  Pressed = rgb(29, 22, 44),
+  InputFocused = rgb(19, 19, 40),
   SectionAccent = rgb(188, 104, 206),
   Shadow = Color3.new(0, 0, 0),
 
-  ToggleSlider = rgb(65, 52, 86),
+  ToggleSlider = rgb(58, 46, 77),
   ToggleToggled = rgb(154, 110, 252),
   ToggleThumb = rgb(242, 242, 255),
-  CheckboxOff = rgb(65, 52, 86),
+  CheckboxOff = rgb(58, 46, 77),
   CheckboxOn = rgb(208, 108, 226),
   Checkmark = rgb(224, 232, 255),
 
-  SliderRail = rgb(21, 21, 44),
+  SliderRail = rgb(19, 19, 40),
   SliderFill = rgb(173, 110, 252),
   SliderThumb = rgb(242, 242, 255),
-  SelectionTrack = rgb(25, 19, 40),
+  SelectionTrack = rgb(22, 17, 36),
   SelectionThumb = rgb(143, 113, 247),
 
-  DropdownFrame = rgb(34, 26, 50),
-  DropdownHolder = rgb(34, 26, 50),
-  DropdownOption = rgb(34, 26, 50),
+  DropdownFrame = rgb(29, 22, 44),
+  DropdownHolder = rgb(29, 22, 44),
+  DropdownOption = rgb(29, 22, 44),
   DropdownOptionText = rgb(242, 242, 255),
-  DropdownSelected = rgb(68, 58, 126),
-  DropdownSearch = rgb(21, 21, 44),
+  DropdownSelected = rgb(61, 52, 114),
+  DropdownSearch = rgb(19, 19, 40),
 
-  Input = rgb(21, 21, 44),
+  Input = rgb(19, 19, 40),
   InputText = rgb(242, 242, 255),
   InputPlaceholder = rgb(242, 242, 255),
   InputIndicator = rgb(242, 135, 191),
-  Keybind = rgb(21, 21, 44),
+  Keybind = rgb(19, 19, 40),
 
-  Dialog = rgb(34, 26, 50),
+  Dialog = rgb(29, 22, 44),
   DialogHolder = Color3.new(0, 0, 0),
-  DialogButton = rgb(49, 37, 71),
+  DialogButton = rgb(43, 32, 63),
   DialogButtonPrimary = rgb(143, 113, 247),
   DialogScrollbar = rgb(143, 113, 247),
 
@@ -115,8 +116,8 @@ local Exodus = {
   ToastText = Color3.new(1, 1, 1),
   NotificationScrollbar = Color3.new(1, 1, 1),
 
-  MiniPanel = rgb(25, 19, 40),
-  MiniHeader = rgb(34, 26, 50),
+  MiniPanel = rgb(22, 17, 36),
+  MiniHeader = rgb(29, 22, 44),
   MiniGlow = rgb(143, 113, 247),
   MiniAccentLine = rgb(250, 130, 193),
   MiniButtonOn = rgb(52, 203, 108),
@@ -124,7 +125,7 @@ local Exodus = {
   MiniText = Color3.new(1, 1, 1),
 
   ProgressFill = rgb(242, 135, 191),
-  Divider = rgb(70, 63, 106),
+  Divider = rgb(63, 57, 96),
   ColorCursor = rgb(242, 242, 255),
 
   AbilityOn = rgb(39, 163, 85),
@@ -197,23 +198,20 @@ local Exodus = {
   },
 
   Outline = {
-    -- Two generic kinds, one algorithm (borderGradient below):
-    -- EdgeThickness is the outer border of a surface (a CanvasGroup
-    -- root, or a floating surface declared "edge" in kit.stroke);
-    -- InnerThickness is a component's own outline. A surface never
-    -- borrows the inner kind and a component never borrows the edge.
-    EdgeThickness = 2,
-    InnerThickness = 1,
-    Thickness = 1, -- legacy alias of InnerThickness
-    ThicknessEmphasis = 1.5, -- legacy emphasis (icons)
-    ThicknessStrong = 2, -- legacy alias of EdgeThickness
+    -- ONE outline for everything (borderGradient below): same
+    -- thickness and behavior on a component and on the outer
+    -- border of a surface (panel, notification, modal, dropdown,
+    -- mini). The outer border is only a little less bright
+    -- (OuterBrightnessFactor); there is no separate edge kind.
+    Thickness = 1,
+    OuterBrightnessFactor = 0.88,
     GradientRotation = 20,
     GradientRotationAnimated = 40,
     GradientDuration = 8,
     HueFallback = 0.69,
-    SaturationFallback = 0.5,
-    SaturationMin = 0.4,
-    SaturationMax = 0.72,
+    SaturationFallback = 0.42,
+    SaturationMin = 0.32,
+    SaturationMax = 0.58,
     BrightnessLift = 0.14,
     BrightnessMin = 0.25,
     BrightnessMax = 0.55,
@@ -385,7 +383,9 @@ end
 -- Outline/interaction color logic (original appearance math,
 -- ui-audit/appearance.luau), parameterized by Theme.OUTLINE and
 -- the HoverChange/PressChange deltas above.
-function Theme.borderColor(background)
+-- outer = the border of a whole surface: same algorithm, same
+-- thickness, only a little less bright than a component outline.
+function Theme.borderColor(background, outer)
   local O = Theme.OUTLINE
   local hue, saturation, value = background:ToHSV()
   if saturation < 0.1 then
@@ -394,16 +394,19 @@ function Theme.borderColor(background)
   saturation = math.clamp(saturation, O.SaturationMin, O.SaturationMax)
   local brightness = value > O.BrightnessDarkenAbove and value * O.BrightnessDarkenFactor
     or math.clamp(value + O.BrightnessLift, O.BrightnessMin, O.BrightnessMax)
+  if outer then
+    brightness *= O.OuterBrightnessFactor
+  end
   return Color3.fromHSV(hue, saturation, brightness)
 end
-function Theme.interactionColor(background, pressed)
-  local hue, saturation, value = Theme.borderColor(background):ToHSV()
+function Theme.interactionColor(background, pressed, outer)
+  local hue, saturation, value = Theme.borderColor(background, outer):ToHSV()
   local delta = pressed and Theme.current.PressChange or Theme.current.HoverChange
   return Color3.fromHSV(hue, saturation, math.min(Theme.OUTLINE.InteractionBrightnessMax, value + delta))
 end
-function Theme.borderGradient(background, strength)
+function Theme.borderGradient(background, strength, outer)
   local hue, saturation = background:ToHSV()
-  local color = strength and strength > 0 and Theme.interactionColor(background, strength > 1) or Theme.borderColor(background)
+  local color = strength and strength > 0 and Theme.interactionColor(background, strength > 1, outer) or Theme.borderColor(background, outer)
   local _, tint, value = color:ToHSV()
   if saturation < 0.1 then
     hue = Theme.OUTLINE.HueFallback

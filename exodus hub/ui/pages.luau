@@ -60,9 +60,10 @@
 --   utility -> utility: slide horizontally with header order.
 --   utility -> normal: the utility sheet dismisses downward and
 --     the normal page rises back from below.
--- Page crossfade carries the entrance. Row visibility fades
--- on "control"; disclosure children slide -10y on "surface" while
--- the container height tweens on the same preset.
+-- Page crossfade (long, overlapping) carries the entrance. Row
+-- visibility fades on "control"; disclosure children fade long
+-- and slide -10y on "surface" while the container height tweens
+-- on the same preset, all starting together.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -625,10 +626,11 @@ function Pages.create(kit, parent, definitions, context)
         end, owner.definition)
         owner.childRows = {}
         page.disclosures[#page.disclosures + 1] = owner
-        owner.children = inst("Frame", {
+        owner.children = inst("CanvasGroup", {
           Name = "Children",
           Size = UDim2.new(1, -12, 0, 0),
           BackgroundTransparency = 1,
+          GroupTransparency = 1,
           Visible = false,
           ClipsDescendants = true,
           LayoutOrder = 1,
@@ -778,7 +780,7 @@ function Pages.create(kit, parent, definitions, context)
     if enter then
       tweens[#tweens + 1] = enter
     end
-    lifetime.delay(0.8, function()
+    lifetime.delay(Spec.MOTION.page.duration + 0.25, function()
       if alive and revision == generation and transitioning then
         cancel()
         settle()
@@ -877,6 +879,7 @@ function Pages.create(kit, parent, definitions, context)
     end
     if immediate then
       owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
+      owner.children.GroupTransparency = expanded and 0 or 1
       owner.children.Visible = expanded
       owner.childContent.Position = UDim2.fromOffset(0, 0)
       return
@@ -893,14 +896,18 @@ function Pages.create(kit, parent, definitions, context)
         return
       end
       owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
+      owner.children.GroupTransparency = expanded and 0 or 1
       owner.children.Visible = expanded
       owner.disclosureTween, owner.disclosureSlide = nil, nil
     end
-    owner.disclosureTween = motion.play(owner.children, "surface", { Size = UDim2.new(1, -12, 0, targetHeight) }, finish)
+    -- Size, slide and a long fade share the surface preset and
+    -- start together: children never pop in/out dry.
+    owner.disclosureTween =
+      motion.group(owner.children, "surface", { Size = UDim2.new(1, -12, 0, targetHeight), GroupTransparency = expanded and 0 or 1 }, finish)
     if not owner.disclosureTween then
       finish()
     else
-      lifetime.delay(0.8, function()
+      lifetime.delay(Spec.MOTION.surface.duration + 0.25, function()
         if alive and revision == owner.revision and owner.disclosureTween then
           motion.cancel(owner.disclosureTween)
           finish()

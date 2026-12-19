@@ -19,27 +19,35 @@ local Mini = {}
 local function surface(context, parent, definition)
   local inst, kit, T = context.inst, context.kit, context.T
   if not definition.panel then
+    -- One root object containing the whole mini (button, text,
+    -- outline, blur): animation applies to the root only.
     local size = definition.size or context.Spec.CLASH_SIZE
-    local button = inst("TextButton", {
+    local root = inst("CanvasGroup", {
       Name = definition.name or "MiniUI",
       Size = UDim2.fromOffset(size, size),
       Position = UDim2.fromOffset(-size - 40, 0),
-      BackgroundColor3 = T.MiniButtonOff,
       BackgroundTransparency = 1,
-      TextTransparency = 1,
+      GroupTransparency = 1,
+      Visible = false,
+      ZIndex = 8,
+    }, parent)
+    local button = inst("TextButton", {
+      Name = "Button",
+      Size = UDim2.fromScale(1, 1),
+      BackgroundColor3 = T.MiniButtonOff,
+      BackgroundTransparency = 0,
+      TextTransparency = 0,
       Text = "",
       TextColor3 = T.MiniText,
       TextSize = definition.textSize or 14,
       Font = context.Spec.FONT.strong,
       Active = true,
-      Visible = false,
       ZIndex = 8,
-    }, parent)
+    }, root)
     local radius = kit.corner(button, T.Radius.Pill)
-    local outline = kit.stroke(button, nil, nil, nil, "edge")
+    local outline = kit.stroke(root)
     kit.blur(button)
-    outline.Transparency = 1
-    return button, button, button, radius, outline
+    return root, button, button, radius, outline
   end
   local root = inst("CanvasGroup", {
     Name = definition.name or "MiniPanel",
@@ -60,7 +68,7 @@ local function surface(context, parent, definition)
     }, root),
     T.Radius.MiniGlow
   )
-  local outline = kit.stroke(root) -- CanvasGroup surface: generic edge border
+  local outline = kit.stroke(root) -- CanvasGroup surface: generic outer outline
   kit.blur(root)
   local header = inst("Frame", {
     Size = UDim2.new(1, 0, 0.22, 0),
@@ -313,11 +321,7 @@ function Mini.install(context)
     local function fade(value, instant)
       local alpha = value and not invisible and 0 or 1
       local preset = instant and 0 or "surface"
-      if definition.panel then
-        return motion.group(root, preset, { GroupTransparency = alpha })
-      end
-      motion.play(outline, preset, { Transparency = alpha })
-      return motion.play(button, preset, { TextTransparency = alpha, BackgroundTransparency = alpha })
+      return motion.group(root, preset, { GroupTransparency = alpha })
     end
     function handle.setInvisible(value)
       value = value == true
@@ -368,18 +372,13 @@ function Mini.install(context)
         -- Interrupting an exit skips this snap, so reversing
         -- mid-fade never jumps in position, size or opacity.
         root.Position = offsetPosition()
-        if definition.panel then
-          root.GroupTransparency = 1
-        else
-          button.BackgroundTransparency, button.TextTransparency, outline.Transparency = 1, 1, 1
-        end
+        root.GroupTransparency = 1
         root.Visible = true
       end
       -- Instant is for the global hub fade: snap to the resting
       -- state so the one global fade is the only animation.
       -- Position and fade share the surface preset and start
-      -- together; the outline and backdrop blur are synced to the
-      -- same fade by ui/motion (group) / ui/blur (ball).
+      -- together, both on the root object.
       motion.play(root, instant and 0 or "surface", { Position = value and target or offsetPosition() })
       local tween = fade(value, instant)
       local function complete()

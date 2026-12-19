@@ -212,7 +212,7 @@ function Native.create(scope, parent, definition)
       if value.visible then
         button.Visible = true
       end
-      motion.play(art, "feedback", { GroupTransparency = value.visible and 0 or 1 }, function()
+      motion.group(art, "feedback", { GroupTransparency = value.visible and 0 or 1 }, function()
         if buttonRevision == revision then
           button.Visible = value.visible == true
         end
@@ -237,7 +237,7 @@ function Native.create(scope, parent, definition)
     retirement.add(function()
       gui:Destroy()
     end)
-    fade.play(art, "feedback", { GroupTransparency = 1 })
+    fade.group(art, "feedback", { GroupTransparency = 1 })
     retirement.delay(0.2, retirement.destroy)
   end
   function handle.isAlive()

@@ -683,16 +683,13 @@ function Kit.create(options)
   local inst = kit.instance
   kit.inst = inst
 
-  -- One outline system, two generic kinds (theme Outline): the
-  -- EDGE border of a surface and the INNER outline of a component.
-  -- A CanvasGroup root is a surface, so it gets the edge kind by
-  -- construction; anything else is a component and gets the inner
-  -- kind. A floating surface that is not a CanvasGroup declares
-  -- kind = "edge" explicitly. The system never needs to know what
-  -- the surface or component is. Both kinds share the same
-  -- gradient algorithm derived from the surface's own background;
-  -- they differ in thickness (and the edge frame inset that comes
-  -- with it), never in luminosity logic. Interaction (hover/press)
+  -- ONE outline system (theme Outline): the same thickness,
+  -- gradient algorithm and behavior on a component and on the
+  -- outer border of a surface. A CanvasGroup root is a surface by
+  -- construction; a floating surface that is not a CanvasGroup
+  -- passes kind = "edge". The only difference: the outer border
+  -- is a little less bright. The system never needs to know what
+  -- the surface or component is. Interaction (hover/press)
   -- brightens only this outline, never the fill.
   local function observeVisibility(object, callback)
     local function visible()
@@ -732,8 +729,8 @@ function Kit.create(options)
     return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.Control) }, root)
   end
   function kit.stroke(root, color, thickness, light, kind)
-    local edge = kind == "edge" or (kind == nil and root:IsA("CanvasGroup"))
-    local width = thickness or (edge and Theme.OUTLINE.EdgeThickness or Theme.OUTLINE.InnerThickness)
+    local outer = kind == "edge" or (kind == nil and root:IsA("CanvasGroup"))
+    local width = thickness or Theme.OUTLINE.Thickness
     local surface = root
     if root:IsA("CanvasGroup") then
       local inset = width
@@ -750,16 +747,14 @@ function Kit.create(options)
     end
     local automatic = true -- one generic algorithm; color arg kept for API compatibility and ignored
     local line = inst("UIStroke", {
-      Color = automatic and Theme.borderColor(root.BackgroundColor3) or color,
+      Color = automatic and Theme.borderColor(root.BackgroundColor3, outer) or color,
       Thickness = width,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
     if root:IsA("CanvasGroup") then
-      -- Nested inside the group: ui/motion syncs marked outlines
-      -- with the group fade; start at the group's current alpha so
-      -- the outline never flashes over a still-faded surface.
-      line:SetAttribute("ExodusGroupOutline", true)
-      line.Transparency = root.GroupTransparency
+      -- Inside the root object: the group fade carries the
+      -- outline with everything else in the root.
+      line.Transparency = 0
     else
       line.Transparency = 0
     end
@@ -768,7 +763,7 @@ function Kit.create(options)
       local gradient = inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation }, line)
       local lifetime = scope.child()
       local function updateOutline()
-        gradient.Color = Theme.borderGradient(root.BackgroundColor3, root:GetAttribute("ExodusBorderHover") or 0)
+        gradient.Color = Theme.borderGradient(root.BackgroundColor3, root:GetAttribute("ExodusBorderHover") or 0, outer)
       end
       updateOutline()
       lifetime.connect(root:GetPropertyChangedSignal("BackgroundColor3"), updateOutline)
@@ -1143,7 +1138,9 @@ function Kit.create(options)
     definition = definition or {}
     assert(not definition.desktopOnly or desktop, "Desktop-only UI is unavailable in mobile mode")
     assert(not definition.mobileOnly or not desktop, "Mobile-only UI is unavailable in desktop mode")
-    local root = inst(class or "Frame", {
+    -- One root object containing the whole component (background,
+    -- outline, text, controls): fades animate this root only.
+    local root = inst(class or "CanvasGroup", {
       Name = definition.name or definition.key or definition.id or definition.kind or "Control",
       Size = definition.size or UDim2.new(1, -8, 0, height),
       BackgroundColor3 = T.Element,
@@ -1645,7 +1642,7 @@ function Kit.create(options)
       local part = table.clone(partDefinition)
       assert(Kit.WITH_PART_KINDS[part.kind], "Invalid joined `with` part kind: " .. tostring(part.kind))
       local width = partWidth(part)
-      local slot = inst("Frame", {
+      local slot = inst("CanvasGroup", {
         Name = "WithPart_" .. part.kind,
         Size = UDim2.fromOffset(width, 28),
         Position = UDim2.fromOffset(x, 0),

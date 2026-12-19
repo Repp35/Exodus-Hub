@@ -1,9 +1,10 @@
 -- [[ ui/notify: corner card + toast/persistent surface.
 -- Both channels are the same material as the menu panel: Panel
 -- base color, Panel transparency with backdrop blur behind it,
--- and the generic EDGE border (theme Outline EdgeThickness, inset
--- by that thickness, gradient derived from the Panel base by the
--- one borderGradient algorithm -- exactly the panel's border).
+-- and the one generic outline (theme Outline Thickness, inset by
+-- that thickness, gradient derived from the Panel base by the
+-- borderGradient algorithm, outer border a little less bright --
+-- exactly the panel's border, same as a component's outline).
 -- No bubble: no severity-tinted bright outline, no extra
 -- translucency, no pill radius, no scale pop. Severity only tints
 -- the corner progress line. Corner: newest first, same id
@@ -191,11 +192,11 @@ function Notify.create(options)
       ResetOnSpawn = false,
       IgnoreGuiInset = true,
       DisplayOrder = Spec.DISPLAY_ORDER,
-      ZIndexBehavior = Enum.ZIndexBehavior.Global,
+      ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     }, parent)
     scope.add(gui)
     scope.add(State.mountLayer(scope, gui, parent, Spec.SCREEN_LAYERS.notifications))
-    layerFrame = inst("Frame", { Name = "NotificationLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 110 }, gui)
+    layerFrame = inst("CanvasGroup", { Name = "NotificationLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 110 }, gui)
     return layerFrame
   end
 
@@ -340,19 +341,18 @@ function Notify.create(options)
     return true
   end
 
-  -- The generic EDGE border, built exactly as kit.stroke builds it
-  -- for any surface: an inset frame (inset = edge thickness) whose
-  -- stroke gradient comes from borderGradient over the surface's
-  -- own background -- here the Panel base, so the notification
-  -- border is the menu border, same thickness, same gradient,
-  -- same luminosity. (The old bubble derived the gradient from a
-  -- bright severity accent at inner-outline thickness/inset, which
-  -- is why it read as a pale glowing contour.) The stroke is
-  -- marked so ui/motion syncs it with the card group fade (a
-  -- nested UIStroke does not follow GroupTransparency on its own:
-  -- unsynced it stayed at full strength, then vanished at the end).
+  -- The one generic outline, built exactly as kit.stroke builds
+  -- it for any surface: an inset frame (inset = outline
+  -- thickness) whose stroke gradient comes from borderGradient
+  -- over the surface's own background -- here the Panel base, so
+  -- the notification border is the menu border: same thickness
+  -- and behavior as a component outline, a little less bright.
+  -- (The old bubble derived the gradient from a bright severity
+  -- accent, which is why it read as a pale glowing contour.)
+  -- The outline lives inside the card root, so the root fade
+  -- carries it with the text and background.
   local function outline(root, radius)
-    local inset = Theme.OUTLINE.EdgeThickness
+    local inset = Theme.OUTLINE.Thickness
     local frame = inst("Frame", {
       Name = "Outline",
       Size = UDim2.new(1, -inset * 2, 1, -inset * 2),
@@ -364,12 +364,11 @@ function Notify.create(options)
     corner(frame, math.max(0, radius - inset))
     local line = inst("UIStroke", {
       Color = Color3.new(1, 1, 1),
-      Thickness = Theme.OUTLINE.EdgeThickness,
-      Transparency = root.GroupTransparency,
+      Thickness = Theme.OUTLINE.Thickness,
+      Transparency = 0,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, frame)
-    inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation, Color = Theme.borderGradient(root.BackgroundColor3) }, line)
-    line:SetAttribute("ExodusGroupOutline", true)
+    inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation, Color = Theme.borderGradient(root.BackgroundColor3, 0, true) }, line)
     return line
   end
 

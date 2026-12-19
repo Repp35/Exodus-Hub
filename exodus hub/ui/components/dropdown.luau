@@ -82,7 +82,7 @@ function Dropdown.install(context)
         menuMotion.group(menu, "surface", { GroupTransparency = 1 }, function()
           finishClose(owner)
         end)
-        owner.delay(0.5, function()
+        owner.delay(Spec.MOTION.surface.duration + 0.2, function()
           if openScope == owner and closing then
             finishClose(owner)
           end
@@ -167,7 +167,7 @@ function Dropdown.install(context)
       popup.root = menu
       kit.corner(menu)
       kit.blur(menu)
-      kit.stroke(menu) -- CanvasGroup surface: generic edge border
+      kit.stroke(menu) -- CanvasGroup surface: generic outer outline
       menuScale = inst("UIScale", { Scale = 1 }, menu)
       menuEnter = inst("NumberValue", { Name = "MenuEnter", Value = -6 }, menu)
       menuOpenedAt = os.clock()
@@ -290,7 +290,6 @@ function Dropdown.install(context)
         menu.Position = UDim2.fromOffset(menuX, menuY + (menuEnter and menuEnter.Value or 0))
         list.Position, list.Size = UDim2.fromOffset(0, searchHeight), UDim2.new(1, 0, 1, -searchHeight)
         local shown = 0
-        local elapsed = menuOpenedAt and os.clock() - menuOpenedAt or 1
         for index, item in ipairs(items) do
           local matches = not search or item.Text:lower():find(search.Text:lower(), 1, true) ~= nil
           item.Visible = matches
@@ -298,10 +297,9 @@ function Dropdown.install(context)
             shown += 1
           end
           item.Size = UDim2.new(1, -pad * 2 - Spec.SCROLLBAR, 0, row)
-          -- Options cascade away from the trigger edge.
-          local stagger = math.clamp((elapsed - (shown - 1) * Spec.MOTION_STAGGER) / 0.18, 0, 1)
-          local staggerOffset = (1 - stagger) * (1 - stagger) * 8 * (upward and -1 or 1)
-          item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap) + staggerOffset)
+          -- No cascade: every option rides the menu's one long
+          -- fade from the first frame, nothing waits its turn.
+          item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap))
           item.TextSize = math.max(10, TEXT.body * scale)
         end
         list.CanvasSize = UDim2.fromOffset(0, shown * (row + gap) + pad * 2)
