@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/settings ]]
 --!optimize 2
 -- Shared Blitz configuration snapshot; changes have one application route.
 local Settings = {}

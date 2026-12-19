@@ -1,3 +1,4 @@
+-- [[ universal/shift_lock ]]
 --!optimize 2
 
 local ShiftLock = {}
@@ -369,17 +370,17 @@ ShiftLock.components = {
   {
     kind = "toggle",
     title = "Shift Lock universal",
-    description = "Adiciona um Shift Lock independente do jogo.",
+    description = "Shift Lock próprio, independente do jogo.",
     key = "UniversalShiftLockEnabled",
   },
   {
     kind = "toggle",
-    title = "Ativado",
+    title = "Shift Lock ativo",
+    description = "Liga e desliga o Shift Lock agora, igual à tecla.",
     key = "UniversalShiftLockActive",
     sectionChild = true,
     desktopOnly = true,
   },
-  { kind = "label", title = "Controles", parentKey = "UniversalShiftLockEnabled", desktopOnly = true },
   {
     kind = "keybind",
     title = "Tecla do Shift Lock",
@@ -388,7 +389,6 @@ ShiftLock.components = {
     parentKey = "UniversalShiftLockEnabled",
     desktopOnly = true,
   },
-  { kind = "label", title = "Botão no mobile", parentKey = "UniversalShiftLockEnabled", mobileOnly = true },
   {
     kind = "slider",
     title = "Tamanho do botão",
@@ -402,7 +402,7 @@ ShiftLock.components = {
   },
   {
     kind = "toggle",
-    title = "Travar posição",
+    title = "Travar posição do botão",
     description = "Fixa a posição sem desativar o botão.",
     key = "ShiftLockButtonLocked",
     parentKey = "UniversalShiftLockEnabled",
@@ -411,7 +411,7 @@ ShiftLock.components = {
   {
     kind = "toggle",
     title = "Vibração",
-    description = "Vibra ao ligar e desligar, se o aparelho oferecer suporte.",
+    description = "Vibra ao ligar e desligar, se o aparelho suportar.",
     key = "ShiftLockVibration",
     parentKey = "UniversalShiftLockEnabled",
     mobileOnly = true,

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/apple ]]
 --!optimize 2
 local Apple = {}
 local native, inventory, geometry, target, utils

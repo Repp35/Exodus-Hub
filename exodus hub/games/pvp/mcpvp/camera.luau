@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/camera ]]
 --!optimize 2
 local Camera = {}
 local scope, utils, player, input, gui, token

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/attackclock ]]
 --!optimize 2
 -- VoxelCombatClient.performAttack (dump 0176.lua:520-546): equipment changes
 -- preserve the previous weapon's charge for 0.05s; item-use animations do not attack.

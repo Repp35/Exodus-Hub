@@ -45,7 +45,7 @@
 -- getControl(key), getReadout(info), setReadout(info, text), destroy() }.
 -- ctx: api, desktop, touchEnabled, capabilities, compactColumns,
 -- utilityOrder (utility page ids left-to-right as in the header),
--- panelWidth/panelHeight (initial panel size), tree (core/pages
+-- panelWidth/panelHeight (initial panel size), tree (compose
 -- organization tree; declarations carry its `hierarchy` annotation),
 -- yieldWork,
 -- onError(name, reason, title), onNavigate(state), abilitiesEnabled(),
@@ -112,7 +112,7 @@ local function pageBlocks(page)
   return result
 end
 
--- Locked / joined-component contract, mirrored from ui/kit
+-- Locked / joined-component contract, mirrored from the shell contract
 -- (Kit.WITH_PART_KINDS / Kit.WITH_HOST_KINDS): 1-3 parts of compatible
 -- kinds on a compatible host; parts inherit the host's restrictions, so
 -- they declare no children/with/parent*/mobileOnly/desktopOnly/

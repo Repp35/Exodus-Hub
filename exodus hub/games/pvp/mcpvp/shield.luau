@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/shield ]]
 --!optimize 2
 local Shield = {}
 local native, geometry, target, mace, inventory, utils

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/motion ]]
 --!optimize 2
 local Motion = {}
 local units, collision, surface

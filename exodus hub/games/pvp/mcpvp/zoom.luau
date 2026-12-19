@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/zoom ]]
 --!optimize 2
 local Zoom = {}
 local scope, player, options, bridge, utils, cameraModule

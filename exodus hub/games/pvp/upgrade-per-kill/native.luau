@@ -1,3 +1,4 @@
+-- [[ games/pvp/upgrade-per-kill/native ]]
 --!optimize 2
 local Native = {}
 local utils, inputMode, player, run, input, watcher

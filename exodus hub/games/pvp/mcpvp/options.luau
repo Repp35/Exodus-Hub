@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/options ]]
 --!optimize 2
 local Options = {}
 Options.tuning = {

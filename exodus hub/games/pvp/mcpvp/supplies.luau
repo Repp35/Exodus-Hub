@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/supplies ]]
 --!optimize 2
 local Supplies = {}
 local inventory, native, utils, cycle, geometry

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/target ]]
 --!optimize 2
 local Target = {}
 local geometry, native, units, tuning, players, aim

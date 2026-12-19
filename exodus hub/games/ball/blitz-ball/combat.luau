@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/combat ]]
 --!optimize 2
 -- Blitz composition only: owns resources and connects the game modules.
 local Combat = {}

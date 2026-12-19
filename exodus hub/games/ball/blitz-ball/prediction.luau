@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/prediction ]]
 --!optimize 2
 local BlitzPrediction = {}
 function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)

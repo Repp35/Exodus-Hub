@@ -92,6 +92,13 @@ function AntiAFK.setup(api)
 end
 AntiAFK.defaults = { AntiAFK = true, AntiAFKKeybind = Enum.KeyCode.Unknown }
 AntiAFK.components = {
-  { kind = "toggle", title = "Anti AFK", description = "Evita desconexão por inatividade.", key = "AntiAFK", default = true, shortcutKey = "AntiAFKKeybind" },
+  {
+    kind = "toggle",
+    title = "Manter sessão ativa (Anti AFK)",
+    description = "Evita desconexão por inatividade.",
+    key = "AntiAFK",
+    default = true,
+    shortcutKey = "AntiAFKKeybind",
+  },
 }
 return AntiAFK

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/geometry ]]
 --!optimize 2
 local Geometry = {}
 local units, world, players, weapons, boxes, shields, rules, gameConfig, collision

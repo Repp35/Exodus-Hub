@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/input ]]
 --!optimize 2
 local Input = {}
 local modules, scope, mace, apple, bridge, mining, spear

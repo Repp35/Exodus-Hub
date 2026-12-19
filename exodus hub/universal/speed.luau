@@ -57,8 +57,7 @@ end
 Speed.components = {
   {
     kind = "toggle",
-    title = "Speed",
-    description = "Define a velocidade ao andar.",
+    title = "Velocidade ao andar",
     key = "UniversalSpeedEnabled",
     default = false,
     desktopExpanded = true,
@@ -66,7 +65,7 @@ Speed.components = {
   },
   {
     kind = "scroll",
-    title = "Speed",
+    title = "Velocidade (studs/s)",
     key = "UniversalSpeed",
     parentKey = "UniversalSpeedEnabled",
     min = 0,

@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/loop ]]
 --!optimize 2
 -- Centralized evaluation priority: manual > Dynamic > Auto Spam > AP.
 local Loop = {}

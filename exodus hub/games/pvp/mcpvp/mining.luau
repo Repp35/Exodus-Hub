@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/mining ]]
 --!optimize 2
 local Mining = {}
 local native, bridge, inventory, actions, cycle, utils

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/organizer ]]
 --!optimize 2
 local Organizer = {}
 local inventory, supplies, options, utils, layouts, scope

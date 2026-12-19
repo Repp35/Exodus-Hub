@@ -178,6 +178,13 @@ function Noclip.setup(gameApi)
 end
 Noclip.defaults = { UniversalNoclip = false, NoclipKeybind = Enum.KeyCode.Unknown }
 Noclip.components = {
-  { kind = "toggle", title = "Noclip", description = "Atravessa paredes e objetos.", key = "UniversalNoclip", default = false, shortcutKey = "NoclipKeybind" },
+  {
+    kind = "toggle",
+    title = "Atravessar objetos",
+    description = "Passa por paredes e partes sólidas.",
+    key = "UniversalNoclip",
+    default = false,
+    shortcutKey = "NoclipKeybind",
+  },
 }
 return Noclip

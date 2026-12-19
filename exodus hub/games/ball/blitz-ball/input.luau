@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/input ]]
 --!optimize 2
 local BlitzInput = {}
 function BlitzInput.create(player, Preferences, T, envGet)

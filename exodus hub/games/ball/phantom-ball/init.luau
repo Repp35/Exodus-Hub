@@ -1,26 +1,8 @@
--- [[ Phantom Ball ]]
+-- [[ games/ball/phantom-ball/init: declaração do Phantom Ball ]]
 --!optimize 2
--- Declarative game definition + wiring. The combat/game modules beside
--- this init keep their logic; each setup(api) builds its dependencies
--- from sibling imports (see deps.luau). This init declares
--- pages/minis/input/defaults, sets the modules up in dependency order
--- and binds BallSync, exactly as game_ui + game_runtime did.
-
-local apiRef
-local function sibling(name)
-  return import("games/ball/phantom-ball/" .. name)
-end
-local gameInfo = sibling("game_info")
-local inputState = sibling("input_state")
-local autoDark = sibling("auto_dark")
-local movement = sibling("movement")
-local autoSpam = sibling("auto_spam")
-local spam = sibling("spam")
-local playerRegistry = sibling("player_registry")
-local inventoryActions = sibling("inventory_actions")
-local telemetry = sibling("telemetry")
-local combatLoop = sibling("combat_loop")
-
+-- Páginas, seções, componentes, Mini UIs, input, defaults e traduções.
+-- Handlers, onLoad/onUnload e updateBlocked moram em wiring.luau,
+-- ligados ao final; a lógica de combate fica nos módulos ao lado.
 local definition = {
   input = {
     primary = { visibleKey = "MiniSpamVisible", bindingKey = "SpamKeybind", modeKey = "ManualSpamMode", read = "isManualSpamActive", write = "setManualSpam" },
@@ -37,6 +19,16 @@ local definition = {
       textSize = 14,
       defaultX = 14,
       offsetY = -104,
+      groupTitle = "Ajustes da Mini UI",
+      groupDescription = false,
+      controlDescriptions = {
+        invisible = "Some da tela, mas continua clicável no mesmo lugar.",
+        scale = false,
+        square = false,
+        transparency = false,
+        movable = false,
+        lock = false,
+      },
     },
     {
       id = "clash",
@@ -51,6 +43,16 @@ local definition = {
       pulse = true,
       defaultX = 14,
       offsetY = -32,
+      groupTitle = "Ajustes da Mini UI",
+      groupDescription = false,
+      controlDescriptions = {
+        invisible = "Some da tela, mas continua clicável no mesmo lugar.",
+        scale = false,
+        square = false,
+        transparency = false,
+        movable = false,
+        lock = false,
+      },
     },
     {
       id = "dark",
@@ -68,6 +70,16 @@ local definition = {
       pulse = true,
       defaultX = 14,
       offsetY = 40,
+      groupTitle = "Ajustes da Mini UI",
+      groupDescription = false,
+      controlDescriptions = {
+        invisible = "Some da tela, mas continua clicável no mesmo lugar.",
+        scale = false,
+        square = false,
+        transparency = false,
+        movable = false,
+        lock = false,
+      },
     },
     {
       id = "dash",
@@ -82,10 +94,21 @@ local definition = {
       pulse = true,
       defaultX = 86,
       offsetY = 40,
+      groupTitle = "Ajustes da Mini UI",
+      groupDescription = false,
+      controlDescriptions = {
+        invisible = "Some da tela, mas continua clicável no mesmo lugar.",
+        scale = false,
+        square = false,
+        transparency = false,
+        movable = false,
+        lock = false,
+      },
     },
     {
       id = "manual",
       panel = true,
+      absorbDeclared = true,
       title = "Spam",
       onText = "ON",
       offText = "OFF",
@@ -99,6 +122,18 @@ local definition = {
       yKey = "MiniY",
       scaleKey = "MiniSpamScale",
       invisibleKey = "MiniSpamInvisible",
+      groupTitle = "Ajustes do painel",
+      groupDescription = false,
+      controlTitles = { visible = "Mostrar painel de spam", scale = "Tamanho", invisible = "Invisível", transparency = "Transparência" },
+      controlDescriptions = {
+        invisible = "Some da tela, mas continua clicável no mesmo lugar.",
+        visible = false,
+        scale = false,
+        square = false,
+        transparency = false,
+        movable = false,
+        lock = false,
+      },
     },
   },
   combatUI = true,
@@ -106,7 +141,7 @@ local definition = {
   pages = {
     {
       id = "main",
-      title = "Main",
+      title = "Combate",
       columns = 2,
       sections = {
         {
@@ -114,31 +149,36 @@ local definition = {
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "AutoParry", shortcutKey = "ParryKeybind" },
+            { kind = "toggle", title = "Mini UI do Auto Parry", key = "ParryBallVisible", mobileOnly = true, sectionChild = true },
             {
               kind = "toggle",
-              title = "Mini Parry UI",
-              description = "Mostra o botão de parry.",
-              key = "ParryBallVisible",
-              mobileOnly = true,
-              sectionChild = true,
-            },
-            {
-              kind = "toggle",
-              title = "Religar AP ao morrer",
-              description = "Religa o Auto Parry ao morrer.",
+              title = "Religar Auto Parry ao morrer",
+              description = "Se o Auto Parry estiver desligado quando você morrer, ele religa sozinho.",
               key = "ParryOnDeath",
-              sectionChild = true,
+              parentKey = "AutoParry",
             },
-            { kind = "toggle", title = "Dynamic Parry", key = "DynamicParry" },
+            {
+              kind = "toggle",
+              title = "Dynamic Parry",
+              description = "Ao apertar a tecla ou o botão de deflect, vira spam de parry contínuo até você desativar.",
+              key = "DynamicParry",
+            },
             {
               kind = "segmented",
-              title = "Activation Mode",
+              title = "Modo de ativação",
+              description = "Toggle liga/desliga no aperto; Hold só enquanto segurar.",
               key = "DynamicParryMode",
               options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
               parentKey = "DynamicParry",
             },
-            { kind = "toggle", title = "Dynamic Deactivation", key = "DynamicParryDeactivation", parentKey = "DynamicParry" },
-            { kind = "keybind", title = "PC / Controller Button", key = "DynamicParryKey", desktopOnly = true, parentKey = "DynamicParry" },
+            {
+              kind = "toggle",
+              title = "Desativação automática",
+              description = "Para sozinho quando o cooldown do deflect acaba.",
+              key = "DynamicParryDeactivation",
+              parentKey = "DynamicParry",
+            },
+            { kind = "keybind", title = "Tecla / botão do controle", key = "DynamicParryKey", desktopOnly = true, parentKey = "DynamicParry" },
           },
         },
         {
@@ -146,25 +186,25 @@ local definition = {
           column = 2,
           components = {
             { kind = "toggle", title = "Auto Spam", key = "AutoSpam", shortcutKey = "ClashKeybind" },
+            { kind = "toggle", title = "Mini UI do Auto Spam", key = "ClashBallVisible", mobileOnly = true, sectionChild = true },
             {
               kind = "toggle",
-              title = "Mini Clash UI",
-              description = "Mostra o botão de spam.",
-              key = "ClashBallVisible",
-              mobileOnly = true,
-              sectionChild = true,
+              title = "Manual Spam",
+              description = "No PC ativa o spam; no celular mostra o painel de spam.",
+              action = "manualSpam",
+              shortcutKey = "SpamKeybind",
             },
-            { kind = "toggle", title = "Manual Spam", action = "manualSpam", shortcutKey = "SpamKeybind" },
             {
               kind = "segmented",
-              title = "Spam activation",
+              title = "Modo de ativação",
+              description = "Toggle liga/desliga no aperto; Hold só enquanto segurar.",
               key = "ManualSpamMode",
               parentAction = "manualSpam",
               options = { { value = "Toggle", label = "Toggle" }, { value = "Hold", label = "Hold" } },
             },
             {
               kind = "slider",
-              title = "Manual Spam Size",
+              title = "Tamanho",
               key = "MiniSpamScale",
               parentAction = "manualSpam",
               compact = true,
@@ -176,7 +216,7 @@ local definition = {
             },
             {
               kind = "slider",
-              title = "Manual Spam Width",
+              title = "Largura",
               key = "MiniSpamWidth",
               parentAction = "manualSpam",
               compact = true,
@@ -188,7 +228,7 @@ local definition = {
             },
             {
               kind = "slider",
-              title = "Manual Spam Height",
+              title = "Altura",
               key = "MiniSpamHeight",
               parentAction = "manualSpam",
               compact = true,
@@ -207,15 +247,16 @@ local definition = {
             },
             {
               kind = "toggle",
-              title = "Mostrar GUI de spam no x1",
-              description = "Mostra o painel de spam no x1. Não ativa o spam.",
+              title = "Mostrar painel de spam no x1",
+              description = "Mostra o painel no x1. Não ativa o spam.",
               key = "ManualSpamUIOnDuel",
               parentAction = "manualSpam",
               mobileOnly = true,
             },
             {
               kind = "rate_selector",
-              title = "Spam Rate",
+              title = "Velocidade do spam",
+              description = "CPS, CPF ou MS fixos, ou Auto seguindo o ritmo do jogo. Vale pro Auto, Manual e Dynamic.",
               key = "SpamRateMode",
               sectionChild = true,
               options = {
@@ -227,13 +268,14 @@ local definition = {
             },
             {
               kind = "dropdown",
-              title = "Click Method",
+              title = "Método de clique",
+              description = "Como o parry é enviado: Padrão (habilidade do jogo), Remote direto ou Entrada de tecla.",
               key = "ClickMethod",
               sectionChild = true,
               options = {
-                { value = "Deflect", label = "Standard" },
-                { value = "Direct", label = "Direct remote" },
-                { value = "Input", label = "Key input" },
+                { value = "Deflect", label = "Padrão" },
+                { value = "Direct", label = "Remote direto" },
+                { value = "Input", label = "Entrada de tecla" },
               },
             },
           },
@@ -242,42 +284,55 @@ local definition = {
     },
     {
       id = "automatic",
-      title = "Automatic",
+      title = "Habilidades",
       columns = 2,
       sections = {
         {
           title = "Habilidades automáticas",
           column = 1,
           components = {
-            { kind = "toggle", title = "Auto Dark", key = "AutoDark", shortcutKey = "DarkKeybind" },
             {
               kind = "toggle",
-              title = "Mini Dark UI",
-              description = "Mostra o botão de Auto Dark.",
-              key = "DarkBallVisible",
-              mobileOnly = true,
-              sectionChild = true,
+              title = "Auto Dark",
+              description = "Usa o Dark Seal automaticamente sempre que estiver disponível.",
+              key = "AutoDark",
+              shortcutKey = "DarkKeybind",
             },
-            { kind = "toggle", title = "Auto Fierce", key = "AutoFierce", shortcutKey = "FierceKeybind" },
-            { kind = "toggle", title = "Auto Dash (clash)", key = "AutoClashUpDash", shortcutKey = "AutoDashKeybind" },
+            { kind = "toggle", title = "Mini UI do Auto Dark", key = "DarkBallVisible", mobileOnly = true, sectionChild = true },
+            {
+              kind = "toggle",
+              title = "Auto Fierce",
+              description = "Resgate: se você errar o parry e a bola continuar vindo, usa o Fierce pra se salvar.",
+              key = "AutoFierce",
+              shortcutKey = "FierceKeybind",
+            },
+            {
+              kind = "toggle",
+              title = "Auto Dash no clash",
+              description = "Dá dash pra cima sozinho durante o clash.",
+              key = "AutoClashUpDash",
+              shortcutKey = "AutoDashKeybind",
+            },
           },
         },
         {
-          title = "Quick Controls",
+          title = "Ações rápidas",
           column = 2,
           components = {
-            { kind = "keybind", title = "Up Dash", action = "upDash", key = "UpDashKeybind", shortcutKey = "UpDashKeybind", desktopOnly = true },
-            {
-              kind = "toggle",
-              title = "Mini Up Dash",
-              description = "Mostra o botão de Up Dash.",
-              key = "UpDashBallVisible",
-              mobileOnly = true,
-              sectionChild = true,
-            },
             {
               kind = "keybind",
-              title = "Stop Functions",
+              title = "Up Dash",
+              description = "Dash pra cima na tecla escolhida.",
+              action = "upDash",
+              key = "UpDashKeybind",
+              shortcutKey = "UpDashKeybind",
+              desktopOnly = true,
+            },
+            { kind = "toggle", title = "Mini UI do Up Dash", key = "UpDashBallVisible", mobileOnly = true, sectionChild = true },
+            {
+              kind = "keybind",
+              title = "Parar parry e spam",
+              description = "Desliga Auto Parry e Auto Spam e para o spam manual na hora.",
               action = "panic",
               key = "Keybind",
               shortcutPriority = 0,
@@ -290,34 +345,64 @@ local definition = {
     },
     {
       id = "settings",
-      title = "Settings",
+      title = "Informações",
       columns = 1,
       sections = {
         {
-          title = "Indicators",
+          title = "Indicadores",
           column = 1,
           components = {
-            { kind = "toggle", title = "Clash Distance", key = "ClashDistanceVisible", shortcutKey = "DistanceInfoKeybind" },
-            { kind = "toggle", title = "Ball travel time", key = "ClashTravelTimeVisible", shortcutKey = "TravelInfoKeybind" },
-            { kind = "toggle", title = "AutoSpam Gates", key = "ClashGateInfoVisible", shortcutKey = "GateInfoKeybind" },
-            { kind = "toggle", title = "AP Max CPS", key = "APMaxCpsVisible" },
+            {
+              kind = "toggle",
+              title = "Distância do clash",
+              description = "Distância, velocidade da bola e CPS do clash.",
+              key = "ClashDistanceVisible",
+              shortcutKey = "DistanceInfoKeybind",
+            },
+            {
+              kind = "toggle",
+              title = "Tempo de viagem da bola",
+              description = "Quanto a bola levou pra chegar em você e no oponente.",
+              key = "ClashTravelTimeVisible",
+              shortcutKey = "TravelInfoKeybind",
+            },
+            { kind = "toggle", title = "CPS máximo do Auto Parry", key = "APMaxCpsVisible" },
+            {
+              kind = "toggle",
+              title = "Diagnóstico do Auto Spam",
+              description = "Motivos de ativar/desativar do Auto Spam e do Dynamic Parry.",
+              key = "ClashGateInfoVisible",
+              shortcutKey = "GateInfoKeybind",
+            },
+          },
+        },
+        {
+          title = "Áudio",
+          column = 1,
+          components = {
+            { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" },
           },
         },
       },
     },
     {
       id = "utilities",
-      title = "Utilities",
+      title = "Roletas",
       columns = 1,
       sections = {
         {
-          title = "Utilities",
+          title = "Roletas automáticas",
           column = 1,
           components = {
-            { kind = "toggle", title = "Sword", action = "spinSword", shortcutKey = "SwordKeybind" },
-            { kind = "toggle", title = "Emote", action = "spinEmote", shortcutKey = "EmoteKeybind" },
-            { kind = "toggle", title = "Explosion", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
-            { kind = "toggle", title = "Remover som da espada", key = "PhantomRemoveSwordSounds" },
+            {
+              kind = "toggle",
+              title = "Roleta de espadas",
+              description = "Gira a roleta de espadas sem parar. Só uma roleta por vez.",
+              action = "spinSword",
+              shortcutKey = "SwordKeybind",
+            },
+            { kind = "toggle", title = "Roleta de emotes", action = "spinEmote", shortcutKey = "EmoteKeybind" },
+            { kind = "toggle", title = "Roleta de explosões", action = "spinExplosion", shortcutKey = "ExplosionKeybind" },
           },
         },
       },
@@ -368,8 +453,9 @@ local defaults = {
   DarkKeybind = Enum.KeyCode.D,
   UpDashKeybind = Enum.KeyCode.U,
 }
--- Same normalization the old game_ui ran at load: shortcut defaults and
--- mini scale/square keys + inserted mini size/shape components.
+-- Normalização da declaração: defaults de atalho e
+-- mini scale/square keys (the size/shape controls are generated by core
+-- into each mini's adjustments group).
 for _, page in ipairs(definition.pages) do
   for _, section in ipairs(page.sections) do
     for _, component in ipairs(section.components or {}) do
@@ -395,140 +481,70 @@ for _, mini in ipairs(definition.minis) do
   end
   defaults[mini.squareKey] = true
 end
-for _, mini in ipairs(definition.minis) do
-  if not mini.panel then
-    for _, page in ipairs(definition.pages) do
-      for _, section in ipairs(page.sections) do
-        for index, component in ipairs(section.components) do
-          if component.key == mini.visibleKey then
-            table.insert(section.components, index + 1, {
-              kind = "slider",
-              title = "Tamanho da Mini UI",
-              key = mini.scaleKey,
-              parentKey = mini.visibleKey,
-              min = 0.5,
-              max = 2,
-              increment = 0.05,
-              valueName = "x",
-              mobileOnly = true,
-            })
-            table.insert(section.components, index + 2, {
-              kind = "toggle",
-              title = "Formato quadrado",
-              key = mini.squareKey,
-              parentKey = mini.visibleKey,
-              mobileOnly = true,
-            })
-            break
-          end
-        end
-      end
-    end
-  end
-end
-
 local translations = {
   ["en-US"] = {
-    ["Ações de movimento"] = "Movement actions",
+    ["Ações rápidas"] = "Quick actions",
+    ["Altura"] = "Height",
+    ["Ao apertar a tecla ou o botão de deflect, vira spam de parry contínuo até você desativar."] = "Pressing the deflect key or button turns into continuous parry spam until you turn it off.",
+    ["Áudio"] = "Audio",
+    ["Auto Dash no clash"] = "Auto Dash in clash",
     ["Combate"] = "Combat",
+    ["Como o parry é enviado: Padrão (habilidade do jogo), Remote direto ou Entrada de tecla."] = "How parry is sent: Standard (game ability), Direct remote or Key input.",
+    ["CPS máximo do Auto Parry"] = "Auto Parry maximum CPS",
+    ["CPS, CPF ou MS fixos, ou Auto seguindo o ritmo do jogo. Vale pro Auto, Manual e Dynamic."] = "Fixed CPS, CPF or MS, or Auto following the game pace. Applies to Auto, Manual and Dynamic.",
+    ["Dá dash pra cima sozinho durante o clash."] = "Dashes up on its own during the clash.",
+    ["Dash pra cima na tecla escolhida."] = "Dash up on the chosen key.",
     ["Defesa"] = "Defense",
-    ["Configurações do spam"] = "Spam settings",
-    ["Habilidades automáticas"] = "Automatic abilities",
-    ["Controle rápido"] = "Quick controls",
     ["Desativação automática"] = "Automatic deactivation",
-    ["Espadas"] = "Swords",
-    ["Explosões"] = "Explosions",
+    ["Desliga Auto Parry e Auto Spam e para o spam manual na hora."] = "Turns off Auto Parry and Auto Spam and stops manual spam right away.",
+    ["Diagnóstico do Auto Spam"] = "Auto Spam diagnostics",
+    ["Distância do clash"] = "Clash distance",
+    ["Distância, velocidade da bola e CPS do clash."] = "Clash distance, ball speed and CPS.",
+    ["Entrada de tecla"] = "Key input",
     ["Formato quadrado"] = "Square shape",
+    ["Gira a roleta de espadas sem parar. Só uma roleta por vez."] = "Spins the sword crate nonstop. Only one crate at a time.",
     ["Habilidades"] = "Abilities",
+    ["Habilidades automáticas"] = "Automatic abilities",
+    ["Indicadores"] = "Indicators",
     ["Informações"] = "Information",
+    ["Largura"] = "Width",
+    ["Método de clique"] = "Click method",
     ["Mini UI do Auto Dark"] = "Auto Dark Mini UI",
-    ["Mini UI do Auto Jump"] = "Auto Jump Mini UI",
+    ["Mini UI do Auto Parry"] = "Auto Parry Mini UI",
     ["Mini UI do Auto Spam"] = "Auto Spam Mini UI",
-    ["Mini UI do Parry"] = "Parry Mini UI",
     ["Mini UI do Up Dash"] = "Up Dash Mini UI",
     ["Modo de ativação"] = "Activation mode",
-    ["Mostra o botão de Auto Dark."] = "Show the Auto Dark button.",
-    ["Mostra o botão de Auto Jump."] = "Show the Auto Jump button.",
-    ["Mostra o botão de Up Dash."] = "Show the Up Dash button.",
-    ["Mostra o botão de parry."] = "Show the parry button.",
-    ["Mostra o botão de spam."] = "Show the spam button.",
-    ["Mostra o painel de spam no x1. Não ativa o spam."] = "Show the spam panel in duels. Does not start spam.",
-    ["Mostrar GUI de spam no x1"] = "Show spam panel in duels",
-    ["Parar funções"] = "Stop functions",
-    ["Religa o Auto Parry ao morrer."] = "Re-enable Auto Parry on death.",
-    ["Religar AP ao morrer"] = "Re-enable AP on death",
+    ["Mostra o painel no x1. Não ativa o spam."] = "Show the panel in duels. Does not start spam.",
+    ["Mostrar painel de spam"] = "Show spam panel",
+    ["Mostrar painel de spam no x1"] = "Show spam panel in duels",
+    ["Motivos de ativar/desativar do Auto Spam e do Dynamic Parry."] = "Reasons Auto Spam and Dynamic Parry turn on/off.",
+    ["No PC ativa o spam; no celular mostra o painel de spam."] = "On PC it starts spam; on mobile it shows the spam panel.",
+    ["Padrão"] = "Standard",
+    ["Para sozinho quando o cooldown do deflect acaba."] = "Stops on its own when the deflect cooldown ends.",
+    ["Parar parry e spam"] = "Stop parry and spam",
+    ["Quanto a bola levou pra chegar em você e no oponente."] = "How long the ball took to reach you and your opponent.",
+    ["Religar Auto Parry ao morrer"] = "Re-enable Auto Parry on death",
+    ["Remote direto"] = "Direct remote",
     ["Remover som da espada"] = "Remove sword sound",
-    ["Áudio"] = "Audio",
+    ["Resgate: se você errar o parry e a bola continuar vindo, usa o Fierce pra se salvar."] = "Rescue: if you miss the parry and the ball keeps coming, uses Fierce to save you.",
+    ["Roleta de emotes"] = "Emote crate",
+    ["Roleta de espadas"] = "Sword crate",
+    ["Roleta de explosões"] = "Explosion crate",
     ["Roletas"] = "Crates",
     ["Roletas automáticas"] = "Auto crates",
-    ["Spam e clash"] = "Spam and clash",
+    ["Se o Auto Parry estiver desligado quando você morrer, ele religa sozinho."] = "If Auto Parry is off when you die, it turns itself back on.",
+    ["Tamanho"] = "Size",
     ["Tamanho da Mini UI"] = "Mini UI size",
     ["Tecla / botão do controle"] = "Keyboard / controller button",
+    ["Tempo de viagem da bola"] = "Ball travel time",
+    ["Toggle liga/desliga no aperto; Hold só enquanto segurar."] = "Toggle switches on press; Hold only while held.",
+    ["Transparência"] = "Transparency",
+    ["Usa o Dark Seal automaticamente sempre que estiver disponível."] = "Uses Dark Seal automatically whenever it is available.",
+    ["Velocidade do spam"] = "Spam speed",
   },
+  ["pt-BR"] = {},
 }
-translations["pt-BR"] = {
-  ["Activation Mode"] = "Modo de ativação",
-  ["Automatic"] = "Habilidades",
-  ["Clash Indicators"] = "Spam e clash",
-  ["Dynamic Deactivation"] = "Desativação automática",
-  ["Emote"] = "Emotes",
-  ["Explosion"] = "Explosões",
-  ["Main"] = "Combate",
-  ["Mini Auto Jump"] = "Mini UI do Auto Jump",
-  ["Mini Clash UI"] = "Mini UI do Auto Spam",
-  ["Mini Dark UI"] = "Mini UI do Auto Dark",
-  ["Mini Parry UI"] = "Mini UI do Parry",
-  ["Mini Up Dash"] = "Mini UI do Up Dash",
-  ["PC / Controller Button"] = "Tecla / botão do controle",
-  ["Quick Controls"] = "Ações de movimento",
-  ["Indicators"] = "Indicadores",
-  ["Settings"] = "Informações",
-  ["Shortcuts"] = "Controle rápido",
-  ["Spam"] = "Configurações do spam",
-  ["Stop Functions"] = "Parar funções",
-  ["Sword"] = "Espadas",
-  ["Utilities"] = "Roletas automáticas",
-}
-local SETUP_ORDER = {
-  "rules",
-  "targeting",
-  "trajectory",
-  "ball_projection",
-  "presence",
-  "ball_sync",
-  "snapshots",
-  "native_api",
-  "abilities",
-  "player_registry",
-  "input_state",
-  "network_latency",
-  "player_motion",
-  "match_state",
-  "training",
-  "ball_observer",
-  "game_info",
-  "remote",
-  "movement",
-  "inventory_actions",
-  "ability_guard",
-  "cooldown",
-  "ball_physics",
-  "deflect_geometry",
-  "clash_stats",
-  "dash",
-  "auto_spam",
-  "dynamic_parry",
-  "spam",
-  "auto_parry",
-  "auto_dark",
-  "auto_dash",
-  "auto_fierce",
-  "combat_loop",
-  "sword_audio",
-}
-
-local declaration
-declaration = {
+local declaration = {
   title = "Phantom Ball",
   author = "deltapolinha_2915",
   developers = { "deltapolinha_2915" },
@@ -555,356 +571,6 @@ declaration = {
   combatUI = definition.combatUI,
   abilityKeys = definition.abilityKeys,
   translations = translations,
-  controls = {
-    setManualSpam = inputState.setManualSpamActive,
-    isManualSpamActive = inputState.isManualSpamActive,
-    onAutoDarkChanged = autoDark.sync,
-    onUpDash = function()
-      local ok, result = pcall(movement.upDash)
-      if not ok and apiRef then
-        apiRef.log("UpDash", result)
-      end
-    end,
-    onPanic = function()
-      if apiRef then
-        apiRef.config.set("AutoParry", false)
-        apiRef.config.set("AutoSpam", false)
-      end
-      inputState.stopAllSpam()
-      autoSpam.stopSpam()
-    end,
-  },
-  actions = {
-    panic = {
-      onToggle = function(api, enabled, context)
-        if context and context.setPrimaryActive then
-          context.setPrimaryActive(false)
-        end
-        declaration.controls.onPanic()
-      end,
-    },
-    upDash = {
-      onToggle = function(api, enabled, context)
-        local ok, reason = gameInfo.getAbilityAvailability("dash")
-        if ok then
-          declaration.controls.onUpDash()
-        elseif context and context.notify then
-          context.notify(reason)
-        end
-      end,
-      resolve = function(component)
-        component.silentShortcut = true
-      end,
-    },
-    manualSpam = {
-      onToggle = function(api, enabled, context)
-        if context and context.desktop then
-          if api.config.get("ManualSpamMode") == "Hold" then
-            return false
-          end
-          context.setPrimaryActive(enabled)
-        elseif context then
-          context.showPrimary(enabled)
-        end
-        return true
-      end,
-      state = function(api, context)
-        if context and context.desktop then
-          return inputState.isManualSpamActive()
-        end
-        return api.config.get("MiniSpamVisible") == true
-      end,
-      resolve = function(component, context)
-        if not (context and context.desktop) then
-          component.key = "MiniSpamVisible"
-        end
-        component.silentShortcut = true
-      end,
-    },
-    spinSword = {
-      create = function(api, context)
-        return inventoryActions.create(nil, context)
-      end,
-    },
-    spinEmote = {
-      create = function(api, context)
-        return inventoryActions.create(nil, context)
-      end,
-    },
-    spinExplosion = {
-      create = function(api, context)
-        return inventoryActions.create(nil, context)
-      end,
-    },
-  },
-  createActions = function(context)
-    return inventoryActions.create(nil, context)
-  end,
-  observeState = inputState.observeSpam,
-  getGameContext = gameInfo.getGameContext,
-  areAbilitiesEnabled = gameInfo.areAbilitiesEnabled,
-  getAbilityAvailability = gameInfo.getAbilityAvailability,
-  observeAbilityMode = gameInfo.observeAbilityMode,
-  hasClashPrediction = autoSpam.hasClashPrediction,
-  resetState = spam.resetState,
-  getJumpButton = function()
-    local player = apiRef and apiRef.player
-    local gui = player and player:FindFirstChildOfClass("PlayerGui")
-    for _, name in ipairs({ "Interface", "MobileUI", "Buttons", "Jump", "Button" }) do
-      gui = gui and gui:FindFirstChild(name)
-    end
-    return gui
-  end,
-  miniVisibility = {
-    MiniSpamVisible = function(api)
-      if api.config.get("ManualSpamUIOnDuel") ~= true then
-        return false
-      end
-      local match = gameInfo.getGameContext()
-      if not match.inMatch or not match.alive or not match.roundActive then
-        return false
-      end
-      return playerRegistry.getLivingCount() == 2
-    end,
-  },
-  -- Whole match, not just clash/spam: inMatch already means inside the
-  -- round, alive, with lives left. pcall-guarded: an error here would
-  -- count as blocked forever, and getGameContext only throws when the
-  -- module is not set up (then he is not in a match anyway).
-  updateBlocked = function()
-    local ok, match = pcall(gameInfo.getGameContext)
-    return ok and match ~= nil and match.inMatch == true
-  end,
-  migrateConfig = function(data)
-    local changed = false
-    if data.AutoSpam == nil and type(data.AutoClash) == "boolean" then
-      data.AutoSpam = data.AutoClash
-      changed = true
-    end
-    if data.AutoParryFactor08Applied ~= true then
-      data.AutoParryWindowFactor, data.AutoParryFactor08Applied, changed = 0.25, true, true
-    elseif tonumber(data.AutoParryWindowFactor) == 0.8 then
-      data.AutoParryWindowFactor, changed = 0.25, true
-    end
-    if data.AutoParryFactor03Applied ~= true then
-      if tonumber(data.AutoParryWindowFactor) == 0.25 then
-        data.AutoParryWindowFactor = 0.3
-      end
-      data.AutoParryFactor03Applied, changed = true, true
-    end
-    if data.ClickMethod == "Game" then
-      data.ClickMethod, changed = "Deflect", true
-    end
-    if data.AutoParryLabFactorApplied ~= true then
-      if data.AutoParryWindowFactor == nil or data.AutoParryWindowFactor == 0.3 or data.AutoParryWindowFactor == 0.45 then
-        data.AutoParryWindowFactor = 0.4
-      end
-      data.AutoParryLabFactorApplied, changed = true, true
-    end
-    for _, key in ipairs({
-      "AutoClash",
-      "AutoClashActivationMs",
-      "AutoClashDeactivationMs",
-      "ClashMaxDistance",
-      "AutoSpamClashPrediction",
-      "AutoSpamPredictionMargin",
-      "ClashGrace",
-      "ClashMaxAge",
-    }) do
-      if data[key] ~= nil then
-        data[key], changed = nil, true
-      end
-    end
-    return changed
-  end,
-  onLoad = function(api)
-    apiRef = api
-    local Runtime = api.import("universal/runtime")
-    for _, name in ipairs(SETUP_ORDER) do
-      local module = sibling(name)
-      if module.setup then
-        module.setup(api)
-      end
-    end
-    -- Parry on death (old game_runtime bind).
-    local player = api.player
-    local assistScope = Runtime.childScope(api.scope)
-    local characterScope
-    local function watch(character)
-      if characterScope then
-        characterScope.destroy()
-      end
-      characterScope = assistScope.child()
-      local humanoids = {}
-      local function bind(humanoid)
-        if not humanoid:IsA("Humanoid") or humanoids[humanoid] then
-          return
-        end
-        humanoids[humanoid] = true
-        characterScope.connect(humanoid.Died, function()
-          if player.Character == character and api.isActive() and api.config.get("ParryOnDeath") == true and api.config.get("AutoParry") ~= true then
-            api.config.set("AutoParry", true)
-          end
-        end)
-      end
-      characterScope.connect(character.ChildAdded, bind)
-      for _, child in ipairs(character:GetChildren()) do
-        bind(child)
-      end
-    end
-    assistScope.connect(player.CharacterAdded, watch)
-    assistScope.connect(player.CharacterRemoving, function()
-      if characterScope then
-        characterScope.destroy()
-        characterScope = nil
-      end
-    end)
-    if player.Character then
-      watch(player.Character)
-    end
-    -- BallSync dispatch (old game_runtime bind): combat_loop is the only
-    -- subscriber; it fans out to auto spam/parry/dash internally.
-    local syncErrors = {}
-    local function dispatchBallSync(decodedData)
-      if not api.isActive() or type(decodedData) ~= "table" then
-        return
-      end
-      local ok, result, detail = pcall(combatLoop.onBallSync, decodedData)
-      if not ok or result == false then
-        local message = not ok and debug.traceback(tostring(result), 2) or tostring(detail or "handler retornou false")
-        local time = os.clock()
-        if not syncErrors.combatloop or time - syncErrors.combatloop >= 1 then
-          syncErrors.combatloop = time
-          api.log("combatloop.onBallSync", message)
-        end
-      end
-    end
-    local pendingAttributeRefresh = false
-    local function notifyBallSync(data)
-      if type(data) ~= "table" then
-        return
-      end
-      if data.Source == "clash" or (data.Source == "target" and data.TargetPlayerID == nil) then
-        if pendingAttributeRefresh then
-          return
-        end
-        pendingAttributeRefresh = true
-        task.defer(function()
-          pendingAttributeRefresh = false
-          if api.isActive() then
-            dispatchBallSync({ Source = "clash" })
-          end
-        end)
-      else
-        dispatchBallSync(data)
-      end
-    end
-    local pendingSyncRefresh = false
-    local function scheduleSyncRefresh()
-      if pendingSyncRefresh then
-        return
-      end
-      pendingSyncRefresh = true
-      task.defer(function()
-        pendingSyncRefresh = false
-        if not api.isActive() then
-          return
-        end
-        local refreshed = gameInfo.applySync(nil)
-        if type(refreshed) == "table" then
-          refreshed = table.clone(refreshed)
-          refreshed.Source = "replicator"
-          notifyBallSync(refreshed)
-        end
-      end)
-    end
-    local HttpService = game:GetService("HttpService")
-    local function onBallSync(...)
-      if not api.isActive() then
-        return
-      end
-      local argCount = select("#", ...)
-      local data
-      for index = 1, argCount do
-        local value = select(index, ...)
-        if typeof(value) == "buffer" then
-          if type(gameInfo.decodeBallPacket) == "function" then
-            local packet = gameInfo.decodeBallPacket(value)
-            if type(packet) == "table" and type(packet.Sequence) == "number" then
-              packet.Source = "packet"
-              if gameInfo.applyPacket(packet) then
-                notifyBallSync(packet)
-              end
-            end
-          end
-          scheduleSyncRefresh()
-          return
-        end
-        if type(value) == "table" then
-          data = value
-          break
-        end
-        if type(value) == "string" then
-          local decodedOk, decoded = pcall(HttpService.JSONDecode, HttpService, value)
-          if decodedOk and type(decoded) == "table" then
-            data = decoded
-            break
-          end
-        end
-      end
-      local decodedData = gameInfo.applySync(data)
-      if type(decodedData) ~= "table" then
-        scheduleSyncRefresh()
-        return
-      end
-      decodedData = table.clone(decodedData)
-      decodedData.Source = "packet"
-      notifyBallSync(decodedData)
-    end
-    local watcherReady = gameInfo.installBallWatcher(function(connection)
-      return api.scope.add(connection)
-    end, notifyBallSync)
-    if watcherReady ~= true then
-      error("GameInfo.installBallWatcher falhou", 2)
-    end
-    gameInfo.bindBallSync(onBallSync)
-    local maintenanceReady = gameInfo.startMaintenance({
-      isActive = api.isActive,
-      onBallSync = onBallSync,
-    })
-    if maintenanceReady ~= true then
-      error("GameInfo.startMaintenance falhou", 2)
-    end
-    -- Readouts need the status providers; built here, read by core after
-    -- onLoad when composing the model.
-    local providers = {
-      autoparry = sibling("auto_parry"),
-      autospam = autoSpam,
-      dynamicparry = sibling("dynamic_parry"),
-    }
-    declaration.readouts = telemetry.create({
-      utils = { getConfigValue = api.config.get },
-      status = {
-        get = function(name)
-          local provider = providers[name]
-          if not provider or type(provider.getStatus) ~= "function" then
-            return nil
-          end
-          local ok, value = pcall(provider.getStatus)
-          return ok and type(value) == "table" and value or nil
-        end,
-      },
-    })
-  end,
-  onUnload = function()
-    for index = #SETUP_ORDER, 1, -1 do
-      local module = sibling(SETUP_ORDER[index])
-      if module.teardown then
-        pcall(module.teardown)
-      end
-    end
-    apiRef = nil
-  end,
 }
-
+import("games/ball/phantom-ball/wiring").attach(declaration)
 return declaration

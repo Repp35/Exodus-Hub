@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/remotes ]]
 --!optimize 2
 -- RallyClient's native network endpoints; subscription and sync live here.
 local Remotes = {}

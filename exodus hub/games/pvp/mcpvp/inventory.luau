@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/inventory ]]
 --!optimize 2
 local Inventory = {}
 local utils, bridge, cachedFn, values, lease, pending

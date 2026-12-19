@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/mace ]]
 --!optimize 2
 local Mace = {}
 local native, geometry, target, inventory, units, utils

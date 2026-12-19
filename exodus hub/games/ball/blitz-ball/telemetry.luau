@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/telemetry ]]
 --!optimize 2
 -- Blitz readouts are UI data, not part of the combat engine.
 local Telemetry = {}

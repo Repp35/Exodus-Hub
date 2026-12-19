@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/respawn ]]
 --!optimize 2
 local Respawn = {}
 local root

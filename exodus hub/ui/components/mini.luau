@@ -147,10 +147,22 @@ function Mini.install(context)
     end
     refreshScale()
     local current, shown, invisible, revision = nil, false, false, 0
-    -- Kept for handle compatibility; minis have no transparency control.
-    function handle.setTransparency() end
+    -- Background transparency (the "Transparência da Mini UI" slider):
+    -- only the fundo lets the game show through; text and outline stay.
+    -- Blur mirrors BackgroundTransparency on its own. Base values are
+    -- captured so panel header keeps its resting transparency under it.
+    local baseButton, baseRoot, baseHeader = button.BackgroundTransparency, root.BackgroundTransparency, header.BackgroundTransparency
+    local transparency = 0
+    function handle.setTransparency(value)
+      transparency = math.clamp(tonumber(value) or 0, 0, 0.9)
+      button.BackgroundTransparency = 1 - (1 - baseButton) * (1 - transparency)
+      if definition.panel then
+        root.BackgroundTransparency = 1 - (1 - baseRoot) * (1 - transparency)
+        header.BackgroundTransparency = 1 - (1 - baseHeader) * (1 - transparency)
+      end
+    end
     function handle.getTransparency()
-      return 0
+      return transparency
     end
     local requestedVisible = false
     local shape

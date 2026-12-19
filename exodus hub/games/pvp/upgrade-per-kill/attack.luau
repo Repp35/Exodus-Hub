@@ -1,3 +1,4 @@
+-- [[ games/pvp/upgrade-per-kill/attack ]]
 --!optimize 2
 local Attack = {}
 local native, utils, lifetime

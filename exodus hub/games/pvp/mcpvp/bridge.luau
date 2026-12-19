@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/bridge ]]
 --!optimize 2
 local Bridge = {}
 local envGet

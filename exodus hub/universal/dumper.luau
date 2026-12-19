@@ -2344,48 +2344,57 @@ Dumper.components = {
   {
     kind = "group",
     id = "dumper",
-    title = "Dumper",
-    description = "Scripts, remotes, animações, assets e estrutura do jogo. Extras pesados são configuráveis.",
+    title = "Exportar scripts (Dumper)",
+    description = "Salva scripts, remotes, animações, assets e a estrutura do jogo.",
+  },
+  {
+    kind = "click",
+    title = "Iniciar exportação",
+    description = "Usa as opções abaixo.",
+    action = function(api)
+      return Dumper.runWithNotifications(api)
+    end,
+    sectionChild = true,
   },
   {
     kind = "toggle",
     title = "Decompilar pelo executor",
-    description = "Ativado: salva apenas código decompilado, sem bytecode.",
+    description = "Salva só o código decompilado, sem bytecode.",
     key = "DumperDecompileLocal",
     parentId = "dumper",
   },
   {
     kind = "toggle",
     title = "Otimização extrema",
-    description = "Máximo desempenho: desliga a renderização 3D, sombras, luzes, partículas e sons durante o dump e restaura tudo no fim. A tela 3D fica apagada enquanto coleta.",
+    description = "Apaga a tela 3D e desliga sombras, luzes, partículas e sons durante a coleta. Restaura no fim.",
     key = "DumperExtremeOptimization",
     parentId = "dumper",
   },
   {
     kind = "toggle",
-    title = "Salvar UIs",
-    description = "Serializa cada Gui em ui/. Desligar acelera em jogos com muita interface.",
+    title = "Salvar interfaces (UIs)",
+    description = "Salva cada Gui em ui/. Desligar acelera em jogo com muita interface.",
     key = "DumperSaveUI",
     parentId = "dumper",
   },
   {
     kind = "toggle",
     title = "Salvar modelos 3D",
-    description = "Serializa cada Model/Tool em models/. Pode demorar muito em mapa grande; a estrutura já vai no índice.",
+    description = "Salva cada Model/Tool em models/. Pode demorar em mapa grande.",
     key = "DumperSaveModels",
     parentId = "dumper",
   },
   {
     kind = "toggle",
-    title = "Salvar keyframes",
-    description = "Serializa KeyframeSequences em animations/keyframes/.",
+    title = "Salvar animações (keyframes)",
+    description = "Salva as KeyframeSequences em animations/keyframes/.",
     key = "DumperSaveKeyframes",
     parentId = "dumper",
   },
   {
     kind = "toggle",
     title = "Propriedades das instâncias",
-    description = "Salva propriedades e atributos no índice. Desligar acelera muito e mantém assets, remotes e scripts.",
+    description = "Salva propriedades e atributos no índice. Desligar acelera muito.",
     key = "DumperSaveProperties",
     parentId = "dumper",
   },
@@ -2398,18 +2407,9 @@ Dumper.components = {
   },
   {
     kind = "toggle",
-    title = "Coletar views do executor",
-    description = "Usa getinstances/getnilinstances e afins. Desligar acelera, mas perde nil instances.",
+    title = "Coletar instâncias do executor",
+    description = "Inclui nil instances. Desligar acelera, mas perde essas instâncias.",
     key = "DumperCollectExecutorViews",
-    parentId = "dumper",
-  },
-  {
-    kind = "click",
-    title = "Iniciar dump",
-    description = "Inicia com as opções acima.",
-    action = function(api)
-      return Dumper.runWithNotifications(api)
-    end,
     parentId = "dumper",
   },
 }

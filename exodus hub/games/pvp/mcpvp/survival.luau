@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/survival ]]
 --!optimize 2
 local Survival = {}
 local native, geometry, target, pearl, units, utils

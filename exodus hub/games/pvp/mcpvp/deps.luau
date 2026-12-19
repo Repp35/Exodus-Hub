@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/deps ]]
 --!optimize 2
 -- Monta, a partir da api pública, o objeto de dependências que os módulos do
 -- MCPvP esperam (nomes antigos). Utils/Lifetime/Options são adaptadores

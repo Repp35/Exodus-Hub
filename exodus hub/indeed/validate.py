@@ -1,74 +1,19 @@
 """Holistic validation of the whole hub in one command.
 
-    python3 indeed/validate.py [--require-tools] [--skip-generated]
+Grouped report, never stops at the first error; exit != 0 on any error.
+The check knows contracts, not modules: modules, games, scopes and
+declarations are discovered from the structure, and every rule is a
+generic boundary or behavior contract. Named exemptions exist only
+where the contract itself puts code outside the module environment
+(the loader runs in the executor; env is the executor-global bridge;
+the bridge module builds the public api). TweenService is an error
+everywhere: the UI has no animations.
 
-Grouped report, never stops at the first error; exit != 0 on any error
-(warnings do not fail). Runs from any cwd: the hub root is derived from
-this file's location (indeed/ sits directly under the root).
-
-Groups:
-  SINTAXE        luau-compile --null over every module in one batch
-  GLOBAL ROBLOX  unknown bare global; GetService with an invalid name
-  GLOBAL EXECUTOR bare executor global (must go through env.get)
-  API INTERNA    import(id) exists; api.* stays inside the SPEC set
-  CONFIG/UI      config keys unique, default matches kind, page ids
-                 unique, parentKey/minis reference existing keys (or the
-                 core-generated <id>MiniInvisible/<id>MiniMovable and
-                 <scaleKey>Locked mini keys), locked/lockedChildren are
-                 booleans with lockedChildren only under locked, a
-                 page/section/component transition is only "top", and
-                 joined `with` parts follow the ui/kit contract (host/
-                 part kinds, 1-3 parts, no host-restriction fields on a
-                 part, part keys unique and defaulted like components)
-  FRONTEIRA UI   GUI/Drawing creation outside ui/; TweenService outside
-                 ui/motion.luau
-  FIAÇÃO         every api.*/declarations.* field the UI reads is
-                 delivered by core/bootstrap in the place it is read
-                 (the reload button was invisible: controls.onReload
-                 delivered, api.onReload read); delivered-but-unread
-                 declaration fields warn
-  GERADOS        dist/runtime.json + dist/index.json match the sources
-  STARTUP        every module returns a table, top-level import graph is
-                 acyclic, game declarations are well-formed, place/
-                 universe ids are not claimed by two games, and the real
-                 loader actually boots: a generated harness runs
-                 loader.luau under the luau binary with a stubbed
-                 executor/Roblox environment, serving dist/index.json
-                 and dist/runtime.json from disk (no network), through
-                 fetch, profile selection, bootstrap, onLoad, window
-                 creation and present -- the whole hub coming up as in
-                 game, loader included, with only the Roblox/executor
-                 environment stubbed (indeed/startup_harness.luau).
-                 It also covers loader self-update: an old cached
-                 loader hands off to the bundle loader exactly once,
-                 and a missing/uncompilable bundle loader falls back
-                 with a warning. Any code error on that path is a
-                 STARTUP error. This exists because a loader bug
-                 (table.concat on a nil import stack, evaluated eagerly
-                 by assert) passed every static check and only failed
-                 in game.
-
-Allowlists are data in indeed/checks/ (roblox-globals.txt,
-executor-globals.txt, roblox-services.txt), kept separate so origin is
-never ambiguous. Luau tools come from LUAU_COMPILE_BIN / LUAU_AST_BIN
-(or LUAU_BIN's directory) or PATH. Without them the AST-based groups
-are reported as skipped warnings; with --require-tools their absence is
-a hard error. That is the only degraded mode: CI always has the tools.
-
-Deliberate exemptions, each because the SPEC itself puts the code
-outside the module environment: loader.luau and core/env.luau may name
-executor globals bare (loader runs in the executor; env is the bridge),
-loader.luau may create its tiny error toast GUI, and core/services.luau
-may name TweenService (it is the service directory motion reads from).
-api.* is not checked inside ui/ or core/bootstrap.luau (bootstrap is
-what builds api). Universal is a game like the others
-(universal/init.luau, always present, id "universal") and is validated
-by the same declaration rules; because it loads with every game, its
-config scope conflicts with everything, like shared code
-(core/ui/access). Config-key uniqueness is scoped: shared code and
-universal conflict with everything, a game conflicts
-with itself and with its category's shared/ folder, but two different
-games may reuse a key since they never load together.
+Groups: syntax, bare globals (Roblox/executor), public api surface,
+config/UI declaration contracts, UI boundary, bridge wiring, generated
+files matching sources, and startup: the real loader boots every game
+in a stubbed environment, so a code error on that path fails here, not
+in game. Allowlists are data files beside this script.
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -104,7 +49,7 @@ COMPONENT_KINDS = {"toggle", "checkbox", "slider", "scroll", "number",
 KEYED_KINDS = {"toggle", "checkbox", "slider", "scroll", "number",
                "dropdown", "selection", "keybind", "color", "colorPicker",
                "input", "textInput", "segmented", "rate_selector"}
-# Joined-component contract, mirrored from ui/kit.luau
+# Joined-component contract, mirrored from the UI shell contract
 # (Kit.WITH_PART_KINDS / Kit.WITH_HOST_KINDS and its header comment).
 WITH_PART_KINDS = {"color", "colorPicker", "toggle", "checkbox", "keybind",
                    "button", "click", "input", "textInput", "number"}
@@ -344,10 +289,9 @@ def check_globals_and_boundary(report, facts, roblox, executor, services):
                     report.error("GLOBAL ROBLOX",
                                  f"{rel}:{line_of(node)}: unknown global '{name}'")
             elif kind == "AstExprIndexName" and node["index"] == "TweenService":
-                if rel not in ("ui/motion.luau", "core/services.luau"):
-                    report.error("FRONTEIRA UI",
-                                 f"{rel}:{line_of(node)}: TweenService outside "
-                                 "ui/motion.luau")
+                report.error("FRONTEIRA UI",
+                             f"{rel}:{line_of(node)}: TweenService; "
+                             "the UI has no animations")
             elif kind == "AstExprCall":
                 func = node.get("func") or {}
                 if func.get("type") != "AstExprIndexName":
@@ -364,11 +308,10 @@ def check_globals_and_boundary(report, facts, roblox, executor, services):
                         report.error("GLOBAL ROBLOX",
                                      f"{rel}:{line_of(node)}: invalid service "
                                      f"'{first}' in GetService")
-                    elif first == "TweenService" and rel not in (
-                            "ui/motion.luau", "core/services.luau"):
+                    elif first == "TweenService":
                         report.error("FRONTEIRA UI",
-                                     f"{rel}:{line_of(node)}: TweenService outside "
-                                     "ui/motion.luau")
+                                     f"{rel}:{line_of(node)}: TweenService; "
+                                     "the UI has no animations")
                 elif method == "new":
                     owner = root_name(func.get("expr"))
                     if owner == "Instance" and not in_ui and rel != "loader.luau":
@@ -449,8 +392,39 @@ def check_api(report, facts, modules):
                         report.error("API INTERNA",
                                      f"{rel}:{line_of(node)}: import(\"{target}\") "
                                      "does not exist")
-                    elif depth == 0:
-                        imports.append(target)
+                    else:
+                        # Import boundary by generic rule, never by a
+                        # hardcoded list of games/modules: a game may
+                        # import its own namespace, universal, and a
+                        # shared namespace of its genre; universal may
+                        # import only universal; ui never imports
+                        # games/universal; core never imports
+                        # ui/games/universal (bootstrap is the bridge).
+                        def owner(module_id):
+                            parts = module_id.split("/")
+                            if parts[0] != "games":
+                                return parts[0]
+                            if len(parts) >= 4:
+                                return "/".join(parts[:3])
+                            return "/".join(parts[:2])
+                        source_owner, target_owner = owner(fact.module_id), owner(target)
+                        shared = target_owner.endswith("/shared") and source_owner.rsplit("/", 1)[0] == target_owner.rsplit("/", 1)[0]
+                        allowed = (
+                            source_owner == target_owner
+                            or shared
+                            or (source_owner.startswith("games/") and target_owner == "universal")
+                            or target == "core/env"  # public leaf: executor globals
+                            or fact.module_id in ("loader", "core/bootstrap")
+                            or (source_owner == "ui" and target_owner in ("ui", "core"))
+                            or (source_owner == "core" and target_owner == "core")
+                            or (source_owner == "access")
+                        )
+                        if not allowed:
+                            report.error("FRONTEIRA UI",
+                                         f"{rel}:{line_of(node)}: import(\"{target}\") "
+                                         "crosses the dependency boundary")
+                        if depth == 0:
+                            imports.append(target)
         top_level_imports[fact.module_id] = imports
     return top_level_imports
 
@@ -546,7 +520,7 @@ def check_transition(report, fields, where):
 
 
 def check_with(report, fields, where, scope, keys, components, part_nodes):
-    """Joined `with` parts (ui/kit contract) on one component table.
+    """Joined `with` parts (UI shell contract) on one component table.
 
     Keyed part kinds are also visited as standalone component tables by
     check_config, which registers their key, checks the default shape
@@ -655,7 +629,9 @@ def check_config(report, facts, prefixes):
     for fact in facts.values():
         rel = fact.relative
         scope = scope_of(fact.module_id, prefixes)
-        declaration_file = rel.startswith(DECLARATION_PREFIX) or rel == "core/pages.luau"
+        # Declarations live outside ui/ (ui is implementation); the
+        # check discovers them by namespace, never by module name.
+        declaration_file = not rel.startswith("ui/") and rel != "loader.luau"
         if declaration_file:
             for node, _depth in fact.nodes:
                 if node.get("type") == "AstStatAssign":
@@ -846,9 +822,9 @@ def check_config(report, facts, prefixes):
             for other in entries[:index]:
                 other_name, other_scope, other_where = other[0], other[1], other[2]
                 same_origin = label != "config key" or entry[3] == other[3]
-                composed_universal = label == "page id" and name == "indeed" and {
-                    where.rsplit(":", 1)[0], other_where.rsplit(":", 1)[0]} == {
-                    "core/pages.luau", "universal/init.luau"}
+                composed_universal = label == "page id" and {
+                    where.rsplit(":", 1)[0].split("/")[0],
+                    other_where.rsplit(":", 1)[0].split("/")[0]} == {"core", "universal"}
                 if not composed_universal and same_origin and name == other_name and scopes_conflict(scope, other_scope):
                     report.error("CONFIG/UI",
                                  f"{where}: duplicate {label} '{name}' "
@@ -924,8 +900,15 @@ def _strip_comments(source):
 
 def check_wiring(report, root, modules):
     """bootstrap <-> UI contract: read fields must be delivered."""
-    bootstrap = _strip_comments(
-        (root / "core" / "bootstrap.luau").read_text(encoding="utf-8"))
+    bridge = next(
+        (path for module_id, path in sorted(modules.items())
+         if module_id.startswith("core/")
+         and "createWindow({" in _strip_comments(path.read_text(encoding="utf-8"))),
+        None)
+    if bridge is None:
+        report.error("FIAÇÃO", "no core module creates the window")
+        return
+    bootstrap = _strip_comments(bridge.read_text(encoding="utf-8"))
     delivered_api = set(re.findall(r"\b(?:api|systemApi)\.(\w+)\s*=", bootstrap))
     delivered_api |= set(re.findall(r"\bapi\.(\w+)\s*=", bootstrap))
     create = bootstrap[bootstrap.index("createWindow({"):]
@@ -938,13 +921,13 @@ def check_wiring(report, root, modules):
         for field in sorted(set(re.findall(r"\bapi\.(\w+)", source))):
             if field not in delivered_api and field not in WIRING_OPTIONAL_API:
                 report.error("FIAÇÃO", f"{module_id}.luau reads api.{field} "
-                                       "but core/bootstrap never delivers it")
+                                       "but the bridge never delivers it")
         for field in sorted(set(re.findall(r"\bdeclarations\.(\w+)", source))):
             if field not in delivered_declarations \
                     and field not in WIRING_OPTIONAL_DECLARATIONS:
                 report.error("FIAÇÃO", f"{module_id}.luau reads "
                                        f"declarations.{field} but "
-                                       "core/bootstrap never delivers it")
+                                       "the bridge never delivers it")
     read_declarations = set()
     for module_id, path in modules.items():
         if module_id.startswith("ui/"):
@@ -952,7 +935,7 @@ def check_wiring(report, root, modules):
                 r"\bdeclarations\.(\w+)",
                 _strip_comments(path.read_text(encoding="utf-8"))))
     for field in sorted(delivered_declarations - read_declarations):
-        report.warn("FIAÇÃO", f"core/bootstrap delivers declarations.{field} "
+        report.warn("FIAÇÃO", f"the bridge delivers declarations.{field} "
                               "but no UI module reads it")
 
 

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/world ]]
 --!optimize 2
 local World = {}
 local players, world, scope

@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/dynamic ]]
 --!optimize 2
 local Dynamic = {}
 

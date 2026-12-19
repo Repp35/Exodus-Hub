@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/units ]]
 --!optimize 2
 local Units = {}
 local scale = 3.2

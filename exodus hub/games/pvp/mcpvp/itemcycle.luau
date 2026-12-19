@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/itemcycle ]]
 --!optimize 2
 -- Shared equip -> submit once -> confirm -> restore machine for consumables.
 local Cycle = {}

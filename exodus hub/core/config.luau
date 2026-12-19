@@ -178,7 +178,7 @@ end
 
 -- Schema builder ------------------------------------------------------------
 -- owners: array of { declaration, scope = "hub"|<gameId>, category =
--- "config"|"universal"|"game", owner = "core/pages"|module id }.
+-- "config"|"universal"|"game", owner = module id }.
 -- Declaration extras honored: defaults, keys (kind map for keys without a
 -- default, e.g. window positions), sessionOnly (array of keys never saved),
 -- persistent = false on a component.

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/layouts ]]
 --!optimize 2
 -- Generated from mcp_layouts.data.json.
 local Data = {}

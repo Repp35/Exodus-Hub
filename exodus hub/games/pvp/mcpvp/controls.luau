@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/controls ]]
 --!optimize 2
 local Controls = {}
 local Env = import("core/env")

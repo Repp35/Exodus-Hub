@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/native ]]
 --!optimize 2
 local BlitzNative = {}
 function BlitzNative.load()

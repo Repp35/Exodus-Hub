@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/spear ]]
 --!optimize 2
 local Spear = {}
 local native, geometry, inventory, actions, utils, scene, units, motion

@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/noclip_adapter ]]
 --!optimize 2
 local Adapter = {}
 local native, original, replacement

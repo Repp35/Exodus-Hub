@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/native ]]
 --!optimize 2
 local Native = {}
 local utils, bridge, geometry, inventory, player, storage, controller

@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/match ]]
 --!optimize 2
 -- Authoritative native motion/control snapshots and round observations.
 local Match = {}

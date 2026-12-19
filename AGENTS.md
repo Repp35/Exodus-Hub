@@ -1,63 +1,108 @@
 # Regras de manutenção do Exodus Hub
 
+Só o útil e atemporal mora aqui: princípios, contratos e regras que continuam
+valendo se a implementação trocar. Detalhe de implementação atual, histórico e
+nome de módulo passageiro não entram — isso apodrece. Mesma regra pra qualquer
+MD do repo, pra explicação/comentário (o porquê e o contrato, não o como
+atual) e pra teste/validação: teste não sabe qual módulo é qual; ele cobra
+contrato e comportamento descobertos da estrutura, não lista hardcoded.
+Exceção só onde a implementação obviamente muda muito e o teste específico é
+o ponto.
+
 ## Entrega
 
-Faça as alterações diretamente na main, em um único commit por solicitação.
-Não crie branches ou pull requests. Crie ou altere documentação somente quando
-o usuário pedir explicitamente (este arquivo registra a política dele).
+- Direto na main, um commit por solicitação. Sem branch, sem PR.
+- Documentação só muda quando o usuário pede explicitamente.
+- Gerado não se edita na mão; o Action regenera e valida a cada mudança.
+- Validação é um comando só, que avalia o hub inteiro e agrupa os erros:
+  `python3 "exodus hub/indeed/validate.py" --require-tools`.
+  Não crie teste de funcionalidade por feature.
 
-## Validação
+## Princípios
 
-Um comando avalia o hub como um todo e mostra todos os erros agrupados:
-`python3 "exodus hub/indeed/validate.py" --require-tools` (sintaxe, globais do
-Roblox, globais de executor, API interna, config/UI, fronteira da UI, gerados).
-Não crie teste de funcionalidade por feature. O Action gera `dist/` e valida a
-cada mudança na main; gerados não se editam na mão.
+- **Declarativo.** Jogo/universal declara páginas, seções e componentes com
+  `key` + `default`; UI, schema e persistência nascem da declaração. Opção
+  nova é um lugar só. Jogo simples é um arquivo; jogo grande é pasta com
+  `init.luau` + módulos. Universal é um jogo como os outros, roda em todo
+  lugar, sem caso especial.
+- **Permissão por construção.** Jogo/universal só recebem a `api` pública.
+  Só código de UI cria GUI. Global de executor só pela porta única de env,
+  nunca global nu. Acesso privado é dado separado da lógica; ausência de
+  regra é público.
+- **Um módulo = um arquivo**, retorna uma tabela, id = caminho sem extensão.
+  Módulo novo entra criando o arquivo na estrutura; nenhuma lista pra editar.
+- **Bundle único.** Um arquivo contra rate limit; atualização baixa uma vez,
+  agenda se o jogo bloquear (`updateBlocked`) e aplica quando liberar.
+  Loader da raiz é gerado do loader interno — uma fonte só.
+- **Load nunca trava.** Carregamento é agendado por orçamento dinâmico de
+  tempo por frame: essencial primeiro, resto em fatias. Quase instantâneo,
+  zero freeze, em qualquer jogo.
+- **Sem animação de UI.** Nunca houve. Todo estado muda instantaneamente pro
+  estado final íntegro. Partícula do painel não é animação de UI e fica.
+- **Simples, direto, prático.** Descrição só onde é útil, curta e explicativa.
+  Nome diz o que faz; se promete mais ou menos que o handler, o nome muda.
+  Sem vidro, não sem transparência: toda transparência tem blur atrás.
+  Interagir com componente não clareia o componente — só o contorno muda.
+  Contorno é um algoritmo genérico só, que não sabe o que é menu ou mini.
+- **Tema é só visual** (cor, transparência, blur, contorno, efeitos, raio, em
+  tokens semânticos por elemento/estado). Estrutura, tamanho, fonte e lógica
+  são fixos e não mudam com o tema.
 
-## Arquitetura (reforma de 18/12/2026)
+## Hierarquia
 
-O Exodus é um hub de verdade: integração declarativa tipo HTML, modulada ou não
-no mesmo formato. Jogo simples é um arquivo (`games/<id>.luau`); jogo grande é
-pasta com `init.luau` + módulos. O universal é um jogo como os outros
-(`universal/init.luau` + módulos), só roda em todo lugar.
+Filho é sobre o pai, mas não depende dele estar ligado: hierarquia é
+organização, nunca trava, apaga, esconde ou ignora valor. Filho normal
+recolhe no `^` do pai; filho de seção é sempre visível e fica logo depois
+daquilo que serve — a opção acima ou o grupo acima. Posição é significado:
+nunca depois de opção alheia. Página é assunto que se procura na navegação;
+seção é grupo dentro dele. Menu estático, páginas por importância; nada
+aparece ou some conforme partida ou cargo.
 
-- **Loader** (`loader.luau`): baixa o bundle (`dist/runtime.json`, um arquivo só
-  contra rate limit), seleciona o jogo, compila módulos com `import(id)` e roda
-  tudo antes de qualquer UI aparecer. Sem notificação (só aviso mínimo de erro
-  antes da UI). Atualização: checa `dist/index.json` a cada 10s sem baixar
-  repetido; bundle novo baixa uma vez e só aplica quando o jogo não estiver
-  bloqueado (`updateBlocked`). Fechar: animação da UI primeiro, teardown depois.
-- **Core** (`core/`): bootstrap, config (schema inferido das declarações,
-  persistência compatível), session, lifetime (um scope), character, scheduler,
-  pages do sistema, services, diagnostics, registry, env.
-- **Permissão por construção**: jogo/universal só recebem a `api` pública
-  (config, notify, scope, character, scheduler, services, player, env, import
-  do próprio namespace + universal, capacidades de UI prontas). Só código de
-  `ui/` cria GUI; a validação aponta quem furar. Acesso privado fica em
-  `access.luau` (ausência de regra = público).
-- **UI** (`ui/`): um sistema de motion (`ui/motion.luau`, único lugar com
-  TweenService), uma notificação (corner/toast = mesmo card), modal animado,
-  componentes declarativos. Jogos declaram páginas/seções/componentes com
-  `key` + `default`; o schema de config nasce daí. Componente `custom` é a
-  única válvula, recebendo kit/motion/theme.
-- **Módulos**: cada `.luau` retorna uma tabela; id = caminho sem extensão
-  (`games/mm2/combat`). Sem `__contract`/`__config`. Globais de executor só via
-  `core/env` (`env.get("nome")`), nunca globais nus.
-- **Gerados**: `dist/index.json` + `dist/runtime.json` pelo
-  `indeed/tools/build_hub_catalog.py`. Catálogos `.luau` não existem mais.
+## Mini UIs
 
-## Regras que continuam valendo
+- Toda Mini UI usa o mesmo componente e tem o conjunto completo de configs:
+  mostrar, tamanho, formato (bola), invisível, transparência, permitir mover
+  e travar posição. Tamanho é independente por mini; a escala geral multiplica
+  sem sobrescrever o ajuste individual.
+- Nenhuma Mini UI pode ser ativada ou ficar visível por padrão, em hipótese
+  alguma, em nenhum jogo. Todas começam ocultas e só são habilitadas
+  manualmente pelo jogador; defaults, migrações e callbacks não podem
+  habilitá-las automaticamente. A visibilidade escolhida manualmente pode
+  ser salva na configuração.
 
-- Menu estático, páginas ordenadas por importância; nada aparece/some conforme
-  partida ou cargo.
-- Toda Mini UI usa o mesmo componente, com formato, cor, indicador e tamanho
-  configuráveis; transições animadas. Cada Mini UI tem tamanho independente; a
-  escala geral multiplica sem sobrescrever ajustes individuais.
-- Páginas de uma coluna usam a mesma largura e centralização; duas colunas
-  mantêm seus lados.
-- Configurações têm dono: cada integração só mexe nas próprias chaves.
-  Desligar libera o escopo e restaura propriedades; teardown é idempotente.
-- Universais contínuos usam o agendador compartilhado, sem trabalho duplicado.
-- Ícones internos usam a máscara gerada e a cor do tema `#DCE6FF`.
-- Localização distingue metadados do servidor da aproximação do endpoint.
+## Configuração
+
+- Config tem dono: cada integração só mexe nas próprias chaves.
+- Key existente não se renomeia sem migração — quebra config salva.
+- Desligar libera o escopo e restaura propriedades; teardown é idempotente.
+- Trabalho contínuo usa o agendador compartilhado, sem duplicação.
+
+## Fronteiras de dependência
+
+```
+loader -> core/bootstrap -> core/* -> ui/* -> (declarações de games/universal)
+games/*     -> api pública + import do próprio namespace + universal/* + core/env
+               (+ games/ball/shared/ só pros jogos de bola)
+universal/* -> api pública + import de universal/*
+ui/*        -> core (env/config/state); NUNCA games/universal
+core/*      -> NUNCA ui/games/universal (bootstrap é a única ponte)
+```
+
+Import cruzado entre jogos é erro de validação, por regra genérica de
+namespace — nunca por lista de jogos. Compartilhado entre jogos nasce só do
+que for idêntico de verdade; lógica parecida com dono diferente fica
+separada. `deps.luau` de jogo grande: só imports re-exportados, estado
+compartilhado e constantes do jogo, sem lógica de feature; jogo pequeno não
+cria deps.
+
+## Padrões
+
+- Arquivo/pasta `snake_case`; pasta de jogo `kebab-case`; gênero só com 2+
+  jogos do gênero. Função `camelCase`; constante `UPPER_SNAKE`; key de
+  config `PascalCase`, com prefixo do dono quando ambígua.
+- Cabeçalho de módulo: `-- [[ caminho/id: uma linha do que é ]]`,
+  `--!optimize 2`, e o porquê/contrato em poucas linhas.
+- Declaração de componente: ordem de campos `kind, title, description?, key,
+  default, min/max/step ou options, parentKey/sectionChild, onChange/action`.
+- Gerado tem cabeçalho de gerado e não se edita na mão.
 - Formatação StyLua: Luau, coluna 160, 2 espaços, aspas duplas.

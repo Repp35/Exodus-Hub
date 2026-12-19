@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/auto_spam ]]
 --!optimize 2
 -- React to the observed ball, pair and range; the native clash flag is one signal, not the whole state.
 local Spam = {}

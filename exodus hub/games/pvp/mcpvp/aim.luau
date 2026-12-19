@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/aim ]]
 --!optimize 2
 local Aim = {}
 local geometry, utils, units, tuning, input, gui, world, scope

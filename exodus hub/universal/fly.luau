@@ -310,11 +310,11 @@ function Fly.setup(gameApi)
 end
 Fly.defaults = { UniversalFly = false, UniversalFlySpeed = 1, FlyKeybind = Enum.KeyCode.Unknown }
 Fly.components = {
-  { kind = "toggle", title = "Fly", description = "Permite voar.", key = "UniversalFly", default = false, shortcutKey = "FlyKeybind" },
+  { kind = "toggle", title = "Voar", key = "UniversalFly", default = false, shortcutKey = "FlyKeybind" },
   {
     kind = "scroll",
-    title = "Fly Speed",
-    description = "1x equivale a 50 studs por segundo.",
+    title = "Velocidade do voo",
+    description = "1x = 50 studs por segundo.",
     key = "UniversalFlySpeed",
     default = 1,
     parentKey = "UniversalFly",

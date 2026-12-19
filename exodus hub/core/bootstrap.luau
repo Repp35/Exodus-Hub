@@ -9,7 +9,8 @@
 
 local Config = import("core/config")
 local Session = import("core/session")
-local Pages = import("core/pages")
+local SystemPages = import("core/system_pages")
+local Compose = import("core/compose")
 local Services = import("core/services")
 local Character = import("core/character")
 local Scheduler = import("core/scheduler")
@@ -77,7 +78,7 @@ function Bootstrap.start(bundle, profile, transport)
     end
 
     -- Config schema --------------------------------------------------------
-    local owners = { { declaration = Pages.system, scope = "hub", category = "config", owner = "core/pages" }, universalOwner }
+    local owners = { { declaration = SystemPages.system, scope = "hub", category = "config", owner = "core/system_pages" }, universalOwner }
     if gameOwner then
       owners[#owners + 1] = gameOwner
     end
@@ -85,7 +86,7 @@ function Bootstrap.start(bundle, profile, transport)
     for _, owner in ipairs(owners) do
       local generated, generatedKeys = {}, {}
       for _, mini in ipairs(owner.declaration.minis or owner.declaration.miniBalls or {}) do
-        Pages.deriveMiniKeys(mini)
+        Compose.deriveMiniKeys(mini)
         if mini.scaleKey then
           generated[mini.scaleKey] = mini.scaleDefault or 1
           generated[mini.scaleKey .. "Locked"] = false
@@ -123,7 +124,7 @@ function Bootstrap.start(bundle, profile, transport)
     local config = Config.create(schema, profile.id)
     session.config = config
 
-    local migrateFns = { Pages.migrate }
+    local migrateFns = { SystemPages.migrate }
     for _, owner in ipairs(owners) do
       if type(owner.declaration.migrate) == "function" then
         migrateFns[#migrateFns + 1] = owner.declaration.migrate
@@ -334,7 +335,7 @@ function Bootstrap.start(bundle, profile, transport)
     end
 
     -- Localization ----------------------------------------------------------
-    local catalogs = { Pages.translations }
+    local catalogs = { SystemPages.translations }
     for _, owner in ipairs(owners) do
       if type(owner.declaration.translations) == "table" then
         catalogs[#catalogs + 1] = owner.declaration.translations
@@ -412,7 +413,7 @@ function Bootstrap.start(bundle, profile, transport)
     end
 
     -- Pages + window (built hidden, presented last) ------------------------
-    local pages, minis, tree = Pages.compose(gameOwner, universalOwner, systemApi)
+    local pages, minis, tree = Compose.compose(gameOwner, universalOwner, systemApi)
     yieldWork()
     session.tree = tree
     -- kind="custom" valve: only those components receive api.ui.
@@ -562,7 +563,7 @@ function Bootstrap.start(bundle, profile, transport)
       pages = pages,
       minis = minis,
       tree = tree,
-      headerButtons = Pages.headerButtons,
+      headerButtons = SystemPages.headerButtons,
       information = services.info,
       readouts = readouts,
       abilityKeys = abilityKeys,

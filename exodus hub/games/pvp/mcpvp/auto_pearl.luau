@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/auto_pearl ]]
 --!optimize 2
 local Pearl = {}
 local native, geometry, target, units, ballistics, tuning, utils, actions, scene, navigator

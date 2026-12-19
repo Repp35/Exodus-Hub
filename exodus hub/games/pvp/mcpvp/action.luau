@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/action ]]
 --!optimize 2
 -- Every command has one immutable terminal outcome. Sending is never success.
 local Action = {}

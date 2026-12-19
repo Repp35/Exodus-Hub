@@ -91,10 +91,10 @@ FOV.resolveDefaults = function()
   return { UniversalFOV = initialFOV }
 end
 FOV.components = {
-  { kind = "toggle", title = "FOV", description = "Ajusta o campo de visão da câmera.", key = "UniversalFOVEnabled", default = false },
+  { kind = "toggle", title = "Campo de visão (FOV)", description = "Quanto do cenário aparece na tela.", key = "UniversalFOVEnabled", default = false },
   {
     kind = "scroll",
-    title = "Field of View",
+    title = "Ângulo (°)",
     key = "UniversalFOV",
     parentKey = "UniversalFOVEnabled",
     min = 1,

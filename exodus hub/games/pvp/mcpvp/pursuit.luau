@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/pursuit ]]
 --!optimize 2
 local Pursuit = {}
 local units, ballistics, geometry, scene, tuning

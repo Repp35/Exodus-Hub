@@ -97,7 +97,7 @@ Camera.defaults = { CameraSensitivity = 1 }
 Camera.components = {
   {
     kind = "number",
-    title = "Camera Sensitivity",
+    title = "Sensibilidade da câmera",
     description = "Multiplica a sensibilidade. 1 mantém o padrão.",
     key = "CameraSensitivity",
     default = 1,

@@ -78,15 +78,14 @@ end
 JumpPower.components = {
   {
     kind = "toggle",
-    title = "Jump Power",
-    description = "Define a força do pulo.",
+    title = "Força do pulo",
     key = "UniversalJumpPowerEnabled",
     default = false,
     shortcutKey = "JumpPowerKeybind",
   },
   {
     kind = "scroll",
-    title = "Jump Power",
+    title = "Força",
     key = "UniversalJumpPower",
     parentKey = "UniversalJumpPowerEnabled",
     min = 0,

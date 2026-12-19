@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/rate ]]
 --!optimize 2
 -- Schedule accepted presses against the native input and clash tap gaps.
 local Rate = {}

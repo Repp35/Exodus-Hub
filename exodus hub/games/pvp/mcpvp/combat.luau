@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/combat ]]
 --!optimize 2
 -- Observe first; wind and pearl advance independently of their acknowledgements.
 local Combat = {}

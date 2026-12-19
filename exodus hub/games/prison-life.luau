@@ -148,10 +148,11 @@ local definition = {
     {
       id = "prison-time",
       title = "Horário",
+      description = "Muda o céu e o relógio só para você.",
       columns = 1,
       sections = {
         {
-          title = "Horário do dia",
+          title = "Relógio local",
           components = {
             {
               kind = "toggle",
@@ -190,7 +191,7 @@ local definition = {
               max = 20,
               increment = 0.1,
               valueName = "x",
-              description = "1x usa o ritmo normal com horário fixo desligado.",
+              description = "Só vale com o horário fixo desligado. 1x = ritmo normal do jogo.",
             },
             {
               kind = "button",
@@ -199,6 +200,7 @@ local definition = {
                 return Clock.restart()
               end,
               sectionChild = true,
+              description = "Volta o relógio para o horário acima. Só com o controle ligado.",
             },
             {
               kind = "button",
@@ -207,6 +209,7 @@ local definition = {
                 return Clock.setPreset("day")
               end,
               sectionChild = true,
+              description = "Liga o controle e fixa em 12:00.",
             },
             {
               kind = "button",
@@ -215,6 +218,7 @@ local definition = {
                 return Clock.setPreset("night")
               end,
               sectionChild = true,
+              description = "Liga o controle e fixa em 00:00.",
             },
           },
         },
@@ -247,22 +251,23 @@ return {
   pages = definition.pages,
   translations = {
     ["en-US"] = {
-      ["Aceita 8, 08:30 ou 8h. 24, 24h e 24:00 equivalem a 00:00."] = "Accepts 8, 08:30 or 8h. 24, 24h and 24:00 mean 00:00.",
-      ["Com horário fixo desligado, 1x segue o ritmo normal do jogo."] = "With fixed time off, 1x follows the game's normal pace.",
+      ["Aceita 8, 08:30 ou 8h. 24 equivale a 00:00."] = "Accepts 8, 08:30 or 8h. 24 means 00:00.",
+      ["Altera o horário apenas para você."] = "Change time only for you.",
       ["Controlar horário local"] = "Control local time",
       ["Desligado: o tempo avança a partir do horário escolhido."] = "Off: time progresses from the chosen hour.",
       ["Horário"] = "Time",
       ["Horário (24h)"] = "Time (24h)",
-      ["Horário do dia"] = "Time of day",
       ["Horário fixo"] = "Fixed time",
-      ["Muda o céu e o relógio do jogo só para você. Desligue para seguir o horário do servidor."] = "Change the sky and clock only for you. Turn off to follow server time.",
+      ["Liga o controle e fixa em 00:00."] = "Turns the control on and fixes it at 00:00.",
+      ["Liga o controle e fixa em 12:00."] = "Turns the control on and fixes it at 12:00.",
+      ["Muda o céu e o relógio só para você."] = "Change the sky and clock only for you.",
       ["Reiniciar no horário escolhido"] = "Restart at selected time",
+      ["Relógio local"] = "Local clock",
       ["Sempre de dia"] = "Always daytime",
       ["Sempre de noite"] = "Always nighttime",
+      ["Só vale com o horário fixo desligado. 1x = ritmo normal do jogo."] = "Only applies with fixed time off. 1x = the game's normal pace.",
       ["Velocidade do ciclo"] = "Cycle speed",
-      ["1x usa o ritmo normal com horário fixo desligado."] = "1x uses normal speed when fixed time is off.",
-      ["Aceita 8, 08:30 ou 8h. 24 equivale a 00:00."] = "Accepts 8, 08:30 or 8h. 24 means 00:00.",
-      ["Altera o horário apenas para você."] = "Change time only for you.",
+      ["Volta o relógio para o horário acima. Só com o controle ligado."] = "Returns the clock to the time above. Only with the control on.",
     },
   },
   actions = {

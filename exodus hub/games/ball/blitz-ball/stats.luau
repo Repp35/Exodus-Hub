@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/stats ]]
 --!optimize 2
 local Stats = {}
 local function finite(v)

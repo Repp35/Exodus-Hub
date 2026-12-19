@@ -1,3 +1,4 @@
+-- [[ games/pvp/upgrade-per-kill/init ]]
 --!optimize 2
 -- +1 Upgrade per Kill: declaração; lógica em attack.luau/native.luau.
 local declaration = {
@@ -9,7 +10,7 @@ local declaration = {
 local miniBalls = {
   { id = "PERAttack", title = "Ataque automático", label = "ATAQUE", key = "PERAutoAttack" },
   { id = "PERCrit", title = "Crítico automático", label = "CRÍTICO", key = "PERAutoCrit" },
-  { id = "PERAim", title = "Aimlock", label = "MIRA", key = "PERAimLock" },
+  { id = "PERAim", title = "Trava de mira", label = "MIRA", key = "PERAimLock" },
   { id = "PERHeal", title = "Cura de emergência", label = "CURA", key = "PERAutoHeal" },
   { id = "PERStopPvP", title = "Encerrar PvP", label = "ENCERRAR\nPVP", action = "onStopPvP" },
 }
@@ -45,6 +46,7 @@ for _, mini in ipairs(miniBalls) do
     key = mini.visibleKey,
     sectionChild = true,
     mobileOnly = true,
+    description = "Mostra o botão flutuante desta função.",
   }
   miniControls[#miniControls + 1] = {
     kind = "slider",
@@ -74,35 +76,40 @@ local definition = {
       columns = 1,
       sections = {
         {
-          title = "+1 Upgrade per Kill",
+          title = "Ataque e mira",
           components = {
             {
               kind = "toggle",
               title = "Ataque automático",
               key = "PERAutoAttack",
               shortcutKey = "PERAutoAttackKeybind",
-              description = "Ataca continuamente o alvo na mira e no alcance real, usando a função normal de ataque.",
+              description = "Ataca sem parar o alvo na mira, dentro do alcance real.",
             },
             {
               kind = "toggle",
               title = "Crítico automático",
               key = "PERAutoCrit",
               shortcutKey = "PERAutoCritKeybind",
-              description = "Prepara o pulo e interrompe o sprint na queda para tentar crítico no próximo ataque, sem atrasar ataques automáticos ou manuais.",
+              description = "Prepara o pulo para tentar crítico no próximo ataque, sem atrasar o ataque.",
             },
             {
               kind = "toggle",
-              title = "Aimlock",
+              title = "Trava de mira",
               key = "PERAimLock",
               shortcutKey = "PERAimLockKeybind",
-              description = "Mira rapidamente em alvos no alcance, priorizando quem está à frente.",
+              description = "Mira rápido em quem está no alcance, priorizando quem está à frente.",
             },
+          },
+        },
+        {
+          title = "Sobrevivência e controle",
+          components = {
             {
               kind = "toggle",
               title = "Cura de emergência",
               key = "PERAutoHeal",
               shortcutKey = "PERAutoHealKeybind",
-              description = "Usa Golden Head ao prever risco de morte em até dois golpes, retornando ao item anterior.",
+              description = "Usa a Golden Head quando dois golpes podem te matar, e volta ao item anterior.",
             },
             {
               kind = "button",
@@ -112,7 +119,7 @@ local definition = {
               end,
               shortcutKey = "PERStopPvPKeybind",
               shortcutPriority = 0,
-              description = "Desliga o ataque, o crítico, a mira e a cura automáticos.",
+              description = "Desliga ataque, crítico, mira e cura automáticos.",
             },
           },
         },
@@ -125,37 +132,41 @@ local definition = {
 -- own fine tuning (Tamanho/Formato) collapses inside it via
 -- parentKey. There is no separate Mini UI page.
 do
-  local section = definition.pages[1].sections[1]
-  local components = {}
-  for _, component in ipairs(section.components) do
-    components[#components + 1] = component
-    for index, mini in ipairs(miniBalls) do
-      if (mini.key and component.key == mini.key) or component.title == mini.title then
-        for offset = 0, 2 do
-          components[#components + 1] = miniControls[(index - 1) * 3 + offset + 1]
+  for _, section in ipairs(definition.pages[1].sections) do
+    local components = {}
+    for _, component in ipairs(section.components) do
+      components[#components + 1] = component
+      for index, mini in ipairs(miniBalls) do
+        if (mini.key and component.key == mini.key) or component.title == mini.title then
+          for offset = 0, 2 do
+            components[#components + 1] = miniControls[(index - 1) * 3 + offset + 1]
+          end
         end
       end
     end
+    section.components = components
   end
-  section.components = components
 end
 local translations = {
   ["en-US"] = {
     ["Combate"] = "Combat",
+    ["Ataque e mira"] = "Attack and aim",
+    ["Sobrevivência e controle"] = "Survival and control",
+    ["Mostra o botão flutuante desta função."] = "Show the floating button for this feature.",
     ["Ataque automático"] = "Auto attack",
     ["Crítico automático"] = "Auto critical",
-    ["Prepara o pulo e interrompe o sprint na queda para tentar crítico no próximo ataque, sem atrasar ataques automáticos ou manuais."] = "Prepare the jump and stop sprinting during descent to attempt a critical on the next attack, without delaying automatic or manual attacks.",
+    ["Prepara o pulo para tentar crítico no próximo ataque, sem atrasar o ataque."] = "Prepare the jump to attempt a critical on the next attack, without delaying the attack.",
     ["ATAQUE"] = "ATTACK",
     ["CRÍTICO"] = "CRITICAL",
     ["MIRA"] = "AIM",
-    ["Aimlock"] = "Aimlock",
+    ["Trava de mira"] = "Aim lock",
     ["Cura de emergência"] = "Emergency healing",
     ["CURA"] = "HEAL",
     ["Mini UI Cura de emergência"] = "Emergency healing Mini UI",
-    ["Usa Golden Head ao prever risco de morte em até dois golpes, retornando ao item anterior."] = "Uses a Golden Head when predicting lethal damage within two hits, then returns to the previous item.",
+    ["Usa a Golden Head quando dois golpes podem te matar, e volta ao item anterior."] = "Use the Golden Head when two hits could kill you, then return to the previous item.",
     ["Mini UI Crítico automático"] = "Auto critical Mini UI",
-    ["Mini UI Aimlock"] = "Aimlock Mini UI",
-    ["Mira rapidamente em alvos no alcance, priorizando quem está à frente."] = "Quickly aim at targets within range, prioritizing opponents in front.",
+    ["Mini UI Trava de mira"] = "Aim lock Mini UI",
+    ["Mira rápido em quem está no alcance, priorizando quem está à frente."] = "Quickly aim at whoever is in range, prioritizing whoever is in front.",
     ["Encerrar PvP"] = "Stop PvP",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
     ["Botões flutuantes"] = "Floating buttons",
@@ -163,8 +174,8 @@ local translations = {
     ["Mini UI Encerrar PvP"] = "Stop PvP Mini UI",
     ["Tamanho"] = "Size",
     ["Formato quadrado"] = "Square shape",
-    ["Ataca continuamente o alvo na mira e no alcance real, usando a função normal de ataque."] = "Continuously attack the target under your aim and within actual reach using normal attack input.",
-    ["Desliga o ataque, o crítico, a mira e a cura automáticos."] = "Turn off auto attack, auto critical, aimlock and auto healing.",
+    ["Ataca sem parar o alvo na mira, dentro do alcance real."] = "Attack the aimed target nonstop, within actual reach.",
+    ["Desliga ataque, crítico, mira e cura automáticos."] = "Turn off auto attack, critical, aim lock and healing.",
   },
 }
 

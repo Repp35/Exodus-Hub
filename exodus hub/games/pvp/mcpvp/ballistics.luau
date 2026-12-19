@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/ballistics ]]
 --!native
 --!optimize 2
 local Ballistics = {}

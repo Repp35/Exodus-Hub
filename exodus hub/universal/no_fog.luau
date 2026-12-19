@@ -80,6 +80,6 @@ function NoFog.setup(api)
 end
 NoFog.defaults = { UniversalNoFog = false }
 NoFog.components = {
-  { kind = "toggle", title = "Remover neblina", description = "Remove a neblina do cenário.", key = "UniversalNoFog", default = false },
+  { kind = "toggle", title = "Remover neblina", description = "Enxerga mais longe, sem neblina.", key = "UniversalNoFog", default = false },
 }
 return NoFog

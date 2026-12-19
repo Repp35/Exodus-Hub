@@ -58,7 +58,7 @@ end
 Gravity.components = {
   {
     kind = "toggle",
-    title = "Gravity",
+    title = "Gravidade",
     description = "Valores menores deixam a queda mais lenta.",
     key = "UniversalGravityEnabled",
     default = false,
@@ -66,7 +66,7 @@ Gravity.components = {
   },
   {
     kind = "scroll",
-    title = "Gravity",
+    title = "Intensidade (studs/s²)",
     key = "UniversalGravity",
     parentKey = "UniversalGravityEnabled",
     min = 0,

@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/audio ]]
 --!optimize 2
 -- Blitz SwordView reads this client preference for sword and deflect sound volume.
 local Audio = {}

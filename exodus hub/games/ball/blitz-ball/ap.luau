@@ -1,3 +1,4 @@
+-- [[ games/ball/blitz-ball/ap ]]
 --!optimize 2
 -- Native Blitz snapshot-driven AP state, extracted from the combat controller.
 local AP = {}

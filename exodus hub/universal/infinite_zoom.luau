@@ -57,6 +57,6 @@ function InfiniteZoom.setup(api)
 end
 InfiniteZoom.defaults = { UniversalInfiniteZoom = false }
 InfiniteZoom.components = {
-  { kind = "toggle", title = "Infinite Zoom", description = "Libera o limite de zoom da câmera.", key = "UniversalInfiniteZoom", default = false },
+  { kind = "toggle", title = "Zoom sem limite", description = "Libera a distância máxima do zoom.", key = "UniversalInfiniteZoom", default = false },
 }
 return InfiniteZoom

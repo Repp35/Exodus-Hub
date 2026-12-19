@@ -1,3 +1,4 @@
+-- [[ games/pvp/mcpvp/melee ]]
 --!optimize 2
 local Melee = {}
 local native, geometry, target, utils
