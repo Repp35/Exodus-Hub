@@ -3,10 +3,12 @@
 
 local Theme = {}
 
--- THE SYSTEM (one UI lib, owner 19/12): the panel itself is naturally
--- translucent over the game; every component on it is SOLID. Surface
--- tokens below are the exact effective colors the old glass wash had
--- over the base, baked opaque -- same look, no see-through components.
+-- THE SYSTEM (one UI lib, owner 19/12): the panel is SOLID base color,
+-- as it always was; menu transparency is only an opt-in slider whose
+-- default is 0. Every component on it is SOLID and tinted. Surface
+-- tokens below are pale violet washes baked opaque over the base,
+-- one step lighter than the near-black wash that read as plain black
+-- in game, so components separate clearly from the panel.
 -- Elevation is only lightness: surface < card < raised < hover, input
 -- recessed between surface and card. Transparency exists only where
 -- it means something: the panel, notifications and minis (glass over
@@ -26,12 +28,12 @@ end
 local function solid(red, green, blue, alpha)
   return BASE:Lerp(Color3.fromRGB(red, green, blue), alpha)
 end
-local SURFACE = solid(224, 205, 255, 0.05)
-local CARD = solid(232, 214, 255, 0.09)
-local RAISED = solid(238, 220, 255, 0.11)
-local HOVER = solid(244, 228, 255, 0.14)
-local INPUT = solid(228, 210, 255, 0.07)
-local OFF = solid(236, 218, 255, 0.12)
+local SURFACE = solid(224, 205, 255, 0.08)
+local CARD = solid(232, 214, 255, 0.13)
+local RAISED = solid(238, 220, 255, 0.16)
+local HOVER = solid(244, 228, 255, 0.2)
+local INPUT = solid(228, 210, 255, 0.1)
+local OFF = solid(198, 166, 245, 0.2)
 local TEXT = Color3.fromRGB(244, 239, 243)
 -- Colored action buttons (close red, restart navy) are never the pure
 -- sampled color: a fifth of the ghost pink/magenta accent is mixed
@@ -64,7 +66,7 @@ Theme.COLORS = {
   text = TEXT,
   -- Toggle thumb: near-white with just a whisper of the base tint,
   -- only so it is not pure white (owner: lavender was too dark/blue).
-  thumb = Color3.fromRGB(240, 236, 242),
+  thumb = Color3.fromRGB(232, 224, 238),
   subtext = TEXT,
   -- Placeholder/scrollbar have no transparency channel: the text color
   -- pre-blended toward the base at the same visual weight.
@@ -72,11 +74,12 @@ Theme.COLORS = {
   border = elevate(0.38),
   btnBlue = tintAction(Color3.fromRGB(42, 51, 120)),
   btnDark = RAISED,
-  -- Neutral on/selected fill: solid mid lavender-gray, never a hue
-  -- and never dry white/black (owner). Clearly lighter than the off
-  -- track, soft enough that the near-white thumb/check/text stays on
-  -- top. State reads by position + that lift.
-  toggleOn = solid(206, 190, 228, 0.48),
+  -- On/selected fill: solid lavender with visible saturation, never
+  -- the gray it read as in game and never dry white/black (owner).
+  -- Clearly lifted from the off track, soft enough that the tinted
+  -- near-white thumb/check/text stays on top. State reads by
+  -- position + that lift; the tint is the theme, not a hue signal.
+  toggleOn = solid(198, 152, 255, 0.56),
   toggleOff = OFF,
   darkOn = Color3.fromRGB(219, 39, 119),
   darkOff = OFF,
@@ -86,12 +89,13 @@ Theme.COLORS = {
   hold = Color3.fromRGB(236, 72, 153),
   inputBg = INPUT,
 }
--- Transparency tokens. Menu components are solid: every menu entry
--- is 0, kept so state animations goal a named token instead of a
--- magic number. Only the panel (Theme.PANEL_TRANSPARENCY), outside
--- glass (notification/mini over the game) and the modal backdrop are
--- see-through, by design.
-Theme.PANEL_TRANSPARENCY = 0.16
+-- Transparency tokens. Panel and menu components are solid: every
+-- menu entry is 0, kept so state animations goal a named token
+-- instead of a magic number. The panel only goes see-through when
+-- the owner raises the MenuTransparency slider (default 0); outside
+-- glass (bubble notification/mini over the game) and the modal
+-- backdrop are see-through by design.
+Theme.PANEL_TRANSPARENCY = 0
 Theme.GLASS = {
   surface = 0,
   card = 0,

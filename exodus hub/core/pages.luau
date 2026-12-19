@@ -53,7 +53,7 @@ Pages.system = {
     PanelWidth = 640,
     PanelHeight = 460,
     MiniUIScale = 1,
-    MenuTransparency = 0.16,
+    MenuTransparency = 0,
     MiniUIsAllowed = true,
     ExpandedControls = {},
     MiniUILocked = false,
@@ -287,6 +287,13 @@ Pages.headerButtons = {
 -- Saved-config migration for renamed system keys (runs on every load).
 function Pages.migrate(data)
   local changed = false
+  -- 0.16 was a shipped default, never an owner choice: the panel was
+  -- always solid. Reset that exact legacy value so saved configs do
+  -- not keep a translucent panel; the slider stays as an option.
+  if data.MenuTransparency == 0.16 then
+    data.MenuTransparency = 0
+    changed = true
+  end
   local expanded = type(data.ExpandedControls) == "table" and table.clone(data.ExpandedControls) or {}
   local oldDumper = expanded["indeed/DumperSettingsExpanded"]
   if expanded["indeed/group:dumper"] == nil then

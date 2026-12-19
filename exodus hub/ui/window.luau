@@ -526,8 +526,8 @@ function Window.create(declarations, api)
       Size = UDim2.fromOffset(panelW, panelH),
       Position = panelPos(),
       BackgroundColor3 = C.bg,
-      -- The menu itself is naturally translucent; components on it
-      -- are solid (Theme system).
+      -- The panel is solid base color, as it always was; only the
+      -- owner's MenuTransparency slider (default 0) thins it.
       BackgroundTransparency = math.clamp(tonumber(state.get("MenuTransparency")) or Theme.PANEL_TRANSPARENCY, 0, 0.6),
       GroupTransparency = 0,
       Visible = false,
