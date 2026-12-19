@@ -105,19 +105,19 @@ Spec.TYPOGRAPHY = {
 -- after with a long soft fade, never a dry cut. No stagger, no
 -- start delay: the response is visible from the first frame.
 Spec.MOTION = {
-  press = { duration = 0.09 },
-  hover = { duration = 0.15 },
-  feedback = { duration = 0.2 },
-  pop = { duration = 0.25 },
-  control = { duration = 0.25 },
-  exit = { duration = 0.32 },
+  press = { duration = 0.07 },
+  hover = { duration = 0.11 },
+  feedback = { duration = 0.15 },
+  pop = { duration = 0.18 },
+  control = { duration = 0.18 },
+  exit = { duration = 0.24 },
   -- One preset for every floating surface entrance/exit (modal,
   -- dropdown, disclosure, mini, toast): long fade + short travel.
-  surface = { duration = 0.38 },
-  page = { duration = 0.45 },
-  pageExit = { duration = 0.45 },
-  panel = { duration = 0.5 },
-  panelExit = { duration = 0.42 },
+  surface = { duration = 0.28 },
+  page = { duration = 0.32 },
+  pageExit = { duration = 0.32 },
+  panel = { duration = 0.36 },
+  panelExit = { duration = 0.3 },
 }
 -- No stagger and no selection delay: anything that holds the
 -- response back after a click reads as lag.
