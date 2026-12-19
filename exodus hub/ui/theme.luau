@@ -19,7 +19,10 @@ local Theme = {}
 -- an explicit definition color, or the tinted Reiniciar/Fechar
 -- action identity. Every solid surface carries the one standardized
 -- outline (Theme.STROKE) -- no surface ships without it.
-local BASE = Color3.fromRGB(10, 6, 20)
+-- Restored verbatim from the pre-reform theme (owner-approved):
+-- bg/header/card/border/btn tokens below are the original values,
+-- including the light header/footer bands.
+local BASE = Color3.fromRGB(8, 8, 22)
 local ELEVATION_TOP = Color3.fromRGB(178, 140, 255)
 local function elevate(amount)
   return BASE:Lerp(ELEVATION_TOP, amount)
@@ -28,12 +31,12 @@ end
 local function solid(red, green, blue, alpha)
   return BASE:Lerp(Color3.fromRGB(red, green, blue), alpha)
 end
-local SURFACE = solid(224, 205, 255, 0.08)
-local CARD = solid(232, 214, 255, 0.13)
-local RAISED = solid(238, 220, 255, 0.16)
-local HOVER = solid(244, 228, 255, 0.2)
-local INPUT = solid(228, 210, 255, 0.1)
-local OFF = solid(198, 166, 245, 0.2)
+local SURFACE = Color3.fromRGB(14, 14, 34) -- original header
+local CARD = Color3.fromRGB(20, 20, 44) -- original card
+local RAISED = Color3.fromRGB(30, 30, 65) -- original btnDark
+local HOVER = Color3.fromRGB(24, 24, 50) -- original cardHover
+local INPUT = Color3.fromRGB(16, 16, 38) -- original inputBg
+local OFF = Color3.fromRGB(45, 45, 80) -- original toggleOff
 local TEXT = Color3.fromRGB(244, 239, 243)
 -- Colored action buttons (close red, restart navy) are never the pure
 -- sampled color: a fifth of the ghost pink/magenta accent is mixed
@@ -48,13 +51,13 @@ Theme.BASE = BASE
 Theme.ACTION_TINT_AMOUNT = 0.2
 Theme.tintAction = tintAction
 Theme.COLORS = {
-  icon = Color3.fromRGB(232, 214, 255),
+  icon = Color3.fromRGB(220, 230, 255),
   bg = BASE,
   surface = SURFACE,
   header = SURFACE,
   card = CARD,
   cardHover = HOVER,
-  accent = Color3.fromRGB(192, 38, 211),
+  accent = Color3.fromRGB(99, 102, 241),
   accentPink = Color3.fromRGB(236, 72, 153),
   autoMode = Color3.fromRGB(16, 154, 201),
   green = Color3.fromRGB(34, 197, 94),
@@ -71,15 +74,15 @@ Theme.COLORS = {
   -- Placeholder/scrollbar have no transparency channel: the text color
   -- pre-blended toward the base at the same visual weight.
   placeholder = TEXT:Lerp(BASE, 0.58),
-  border = elevate(0.38),
-  btnBlue = tintAction(Color3.fromRGB(42, 51, 120)),
+  border = Color3.fromRGB(55, 55, 100),
+  btnBlue = tintAction(Color3.fromRGB(45, 55, 130)),
   btnDark = RAISED,
   -- On/selected fill: solid lavender with visible saturation, never
   -- the gray it read as in game and never dry white/black (owner).
   -- Clearly lifted from the off track, soft enough that the tinted
   -- near-white thumb/check/text stays on top. State reads by
   -- position + that lift; the tint is the theme, not a hue signal.
-  toggleOn = solid(198, 152, 255, 0.56),
+  toggleOn = Color3.fromRGB(139, 92, 246), -- original toggleOn
   toggleOff = OFF,
   darkOn = Color3.fromRGB(219, 39, 119),
   darkOff = OFF,

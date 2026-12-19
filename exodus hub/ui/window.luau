@@ -600,7 +600,7 @@ function Window.create(declarations, api)
       table.clear(particles)
     end)
 
-    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundTransparency = 1, Active = true, ZIndex = 6 }, refs.configPanel)
+    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundColor3 = C.header, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, 16)
     local header = Header.create(kit, refs.titleBar, brand, buildScope)
     header.setWidth(panelW)
@@ -838,6 +838,14 @@ function Window.create(declarations, api)
       pageButtons[#pageButtons + 1] = { button = item, page = definition.page }
     end
 
+    local footerBand = inst("Frame", {
+      Name = "FooterBand",
+      Size = UDim2.new(1, 0, 0, Theme.TITLE_H),
+      Position = UDim2.new(0, 0, 1, -Theme.TITLE_H),
+      BackgroundColor3 = C.header,
+      ZIndex = 6,
+    }, refs.configPanel)
+    kit.corner(footerBand, 16)
     local kill = inst("TextButton", {
       Name = "CloseWindow",
       Size = UDim2.new(0, 124, 0, 30),
