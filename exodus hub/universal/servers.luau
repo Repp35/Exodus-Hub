@@ -2,7 +2,6 @@
 --!optimize 2
 
 local Servers = {}
-
 local api
 local failureConnection
 local generation = 0
@@ -184,9 +183,6 @@ function Servers.setup(gameApi)
   api.scope.add(failureConnection)
   return true
 end
-
--- Buttons live on the core settings page (as today); the declaration is
--- embedded here so core can place them without owning the logic.
 Servers.components = {
   {
     kind = "button",
@@ -220,4 +216,5 @@ Servers.actions = {
     end)
   end,
 }
+
 return Servers

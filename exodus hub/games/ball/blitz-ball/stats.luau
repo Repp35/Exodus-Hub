@@ -1,5 +1,6 @@
 -- [[ games/ball/blitz-ball/stats ]]
 --!optimize 2
+
 local Stats = {}
 local function finite(v)
   return type(v) == "number" and v == v and v > -math.huge and v < math.huge
@@ -71,4 +72,5 @@ function Stats.create()
   end
   return result
 end
+
 return Stats

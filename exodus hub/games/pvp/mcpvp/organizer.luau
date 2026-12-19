@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/organizer ]]
 --!optimize 2
+
 local Organizer = {}
 local inventory, supplies, options, utils, layouts, scope
 local active, candidate, owner
@@ -55,8 +56,6 @@ local function plan(snap, preset, slots)
           break
         end
       end
-      -- Optional or absent preset entries must not make a full inventory
-      -- impossible to organize. Keep all remaining tools, preferring overflow.
       if not destination then
         for slot = 1, 36 do
           if not order[slot] then
@@ -95,7 +94,6 @@ end
 function Organizer.reset()
   if active then
     inventory.close(true)
-    -- A manual interruption must not immediately reopen the inventory.
     retryAt[active.kit] = os.clock() + 2
   end
   active, candidate = nil, nil
@@ -203,8 +201,6 @@ function Organizer.step(snap, allowed)
   if owner ~= snap.character then
     Organizer.reset()
     owner = snap.character
-    -- The configured behavior is once per kit per session. Retry only
-    -- incomplete work after respawn; keep confirmed kits untouched.
     table.clear(retryAt)
     table.clear(attempts)
   end
@@ -272,4 +268,5 @@ function Organizer.step(snap, allowed)
   candidate = nil
   return true
 end
+
 return Organizer

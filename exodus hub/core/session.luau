@@ -1,18 +1,13 @@
 -- [[ session ]]
--- One running hub: identity, config, root scope, diagnostics and the close
--- sequence (immediate, no animation). Bootstrap fills the fields;
--- the loader holds the session handle and drives updates through it.
 --!optimize 2
 
 local Lifetime = import("core/lifetime")
 local Diagnostics = import("core/diagnostics")
-
 local Session = {}
 Session.NAME = "Exodus Hub"
 Session.VERSION = "3.0.0"
 Session.API_VERSION = 2
 Session.AUTHOR = "deltapolinha_2915"
-
 function Session.create(profile, transport)
   local session = {
     name = Session.NAME,
@@ -30,11 +25,9 @@ function Session.create(profile, transport)
     updateState = { phase = "idle", interval = 10 },
   }
   session.import = session.transport.import
-
   function session.isActive()
     return session.active
   end
-
   function session.setPhase(phase)
     if session.phase ~= phase then
       session.diagnostics.transition("Lifecycle", session.phase, phase, "phase_change")
@@ -42,7 +35,6 @@ function Session.create(profile, transport)
     end
     session.refreshNamespace()
   end
-
   function session.snapshot()
     return {
       schema = session.apiVersion,
@@ -55,8 +47,6 @@ function Session.create(profile, transport)
       scopeCount = session.scope.count(),
     }
   end
-
-  -- Public namespace other scripts already read (_G.Exodus).
   function session.refreshNamespace()
     local namespace = type(_G.Exodus) == "table" and _G.Exodus or {}
     namespace.Name, namespace.InternalName = session.name, "Exodus"
@@ -73,11 +63,6 @@ function Session.create(profile, transport)
     end
     _G.Exodus = namespace
   end
-
-  -- In-memory config snapshot for the next start in this same
-  -- server. The loader takes it BEFORE bootstrapping a replacement
-  -- session (the old one only closes after the new one is up), so
-  -- this is separate from close().
   function session.snapshotSettings()
     if session.config then
       _G.ExodusSessionSettings = {
@@ -88,12 +73,6 @@ function Session.create(profile, transport)
       }
     end
   end
-
-  -- Close: immediate teardown, no animation. reason is "close"
-  -- (user), "restart"/"update"/"reload" (config snapshot survives in
-  -- _G.ExodusSessionSettings for the next start in this same server),
-  -- or "superseded" (a replacement session is already up: teardown
-  -- only, never clobber its namespace/settings/persistence).
   local closing = false
   function session.close(reason)
     if closing or not session.active and session.phase == "stopped" then
@@ -106,8 +85,6 @@ function Session.create(profile, transport)
     elseif reason ~= "superseded" then
       session.snapshotSettings()
     end
-    -- User close runs through the view hook (immediate), then
-    -- teardown. Restart/update/reload stay synchronous.
     if reason == "close" and session.view and session.view.closeAnimated then
       local view = session.view
       local okAnim, errAnim = pcall(view.closeAnimated, function()
@@ -155,8 +132,6 @@ function Session.create(profile, transport)
       _G.ExodusStop = nil
     end
     if reason == "superseded" then
-      -- setPhase would refresh the public namespace with this dead
-      -- session's snapshot over the live replacement's.
       session.phase = "stopped"
     else
       session.setPhase("stopped")
@@ -167,7 +142,6 @@ function Session.create(profile, transport)
     closing = false
     return true
   end
-
   session.stopHandle = function()
     return session.close("restart")
   end

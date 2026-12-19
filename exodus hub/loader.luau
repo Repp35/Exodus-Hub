@@ -1,9 +1,4 @@
 -- [[ loader ]]
--- Index -> bundle (only if revision changed) -> compile modules with an
--- { import } environment -> select game -> bootstrap runs everything ->
--- UI appears last. Then: poll index every 10s, download new bundle once,
--- apply when the game does not block updates. Tiny toast = pre-UI errors
--- only. Executor globals via the lookup below (no bundle yet for core/env).
 --!optimize 2
 
 local CONFIG = {
@@ -22,8 +17,6 @@ local CONFIG = {
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-
--- Executor lookup -------------------------------------------------------------
 local chunkEnv = type(getfenv) == "function" and getfenv(1) or _G
 local roots = {}
 if type(chunkEnv) == "table" and type(chunkEnv.getgenv) == "function" then
@@ -68,7 +61,6 @@ local function envFn(...)
 end
 local loadstringFn = envFn("loadstring")
 local setfenvFn = envFn("setfenv")
-
 local function warnLine(message)
   if type(warn) == "function" then
     warn("[Exodus] " .. tostring(message))
@@ -76,8 +68,6 @@ local function warnLine(message)
     print("[Exodus] " .. tostring(message))
   end
 end
-
--- Tiny error toast (pre-UI only) ---------------------------------------------
 local function errorToast(message)
   warnLine(message)
   pcall(function()
@@ -123,8 +113,6 @@ local function errorToast(message)
     end)
   end)
 end
-
--- HTTP ------------------------------------------------------------------------
 local requestCandidates, seenCandidates = {}, {}
 local function addCandidate(fn)
   if type(fn) == "function" and not seenCandidates[fn] then
@@ -143,11 +131,9 @@ end)
 addCandidate(function(options)
   return { StatusCode = 200, Body = HttpService:GetAsync(options.Url, true, options.Headers) }
 end)
-
 local cooldowns = type(_G.ExodusRequestCooldowns) == "table" and _G.ExodusRequestCooldowns or {}
 _G.ExodusRequestCooldowns = cooldowns
 local preferred = {}
-
 local function headerValue(headers, expected)
   for key, value in pairs(type(headers) == "table" and headers or {}) do
     if string.lower(tostring(key)) == expected then
@@ -163,9 +149,6 @@ local function rateLimited(code, headers, body)
         .lower(tostring(body or ""))
         :find("rate limit", 1, true) ~= nil)
 end
-
--- One GET through the first transport that answers; 429/rate-limit 403 puts
--- the host in cooldown so the 10s poll never hammers a limited host.
 local function httpGet(url, extraHeaders)
   local host = url:match("^https://([^/]+)") or ""
   local deadline = cooldowns[host] or 0
@@ -224,11 +207,6 @@ local function httpGet(url, extraHeaders)
   end
   return nil, reason or ("HTTP " .. tostring(lastCode or "sem status"))
 end
-
--- Branch URLs sit behind CDN caches (raw ~minutes, jsDelivr @branch up to
--- hours), so a fresh push could take that long to show up. Resolve the
--- latest commit first and fetch dist at that immutable SHA: no cache can
--- serve an older revision for it. Branch URLs remain the fallback.
 local function resolveLatestCommit()
   local url = "https://api.github.com/repos/" .. CONFIG.REPOSITORY .. "/commits/" .. CONFIG.BRANCH .. "?exodus_version=" .. HttpService:GenerateGUID(false)
   local body = httpGet(url, { ["User-Agent"] = "Exodus-Hub", Accept = "application/vnd.github+json" })
@@ -241,7 +219,6 @@ local function resolveLatestCommit()
   end
   return nil
 end
-
 local function distURLs(path, commit)
   local query = "?exodus_version=" .. HttpService:GenerateGUID(false)
   if commit then
@@ -255,7 +232,6 @@ local function distURLs(path, commit)
     "https://cdn.jsdelivr.net/gh/" .. CONFIG.REPOSITORY .. "@" .. CONFIG.BRANCH .. "/" .. CONFIG.PROJECT_PATH .. path,
   }
 end
-
 local function fetchJSON(path, expectedRevision, commit)
   local reason, retryAfter
   for _, url in ipairs(distURLs(path, commit)) do
@@ -275,7 +251,6 @@ local function fetchJSON(path, expectedRevision, commit)
   end
   return nil, reason, retryAfter
 end
-
 local function fetchIndex(commit)
   local index, reason, retry = fetchJSON(CONFIG.INDEX_PATH, nil, commit)
   if index and type(index.revision) ~= "string" then
@@ -283,7 +258,6 @@ local function fetchIndex(commit)
   end
   return index, reason, retry
 end
-
 local function fetchBundle(revision, commit)
   local bundle, reason, retry = fetchJSON(CONFIG.BUNDLE_PATH, revision, commit)
   if bundle and type(bundle.modules) ~= "table" then
@@ -291,14 +265,6 @@ local function fetchBundle(revision, commit)
   end
   return bundle, reason, retry
 end
-
--- Load scheduler --------------------------------------------------------------
--- Work is sliced by a dynamic time budget: at most `budget` seconds of
--- loading per frame, then yield. The budget adapts to the measured frame:
--- if resuming took long (the game is busy / frame dropped), shrink it so
--- loading never causes a freeze; if frames are cheap, grow it so the load
--- finishes almost instantly. Essential work runs first in program order;
--- everything after the present is already deferred by the bootstrap.
 local budget = 0.004
 local workDeadline = os.clock() + budget
 local function yieldWork()
@@ -316,7 +282,6 @@ local function yieldWork()
   end
   workDeadline = resumed + budget
 end
-
 local function makeImport(bundle)
   local cache, loading = {}, { stack = {} }
   local importModule
@@ -348,25 +313,15 @@ local function makeImport(bundle)
   end
   return importModule
 end
-
--- Session lifecycle -----------------------------------------------------------
--- Fallback rule: a new bundle only replaces the old session after its
--- bootstrap is fully up. The old session keeps running during the
--- attempt, and cache/marker only move on success -- a crashing bundle
--- therefore leaves the previous session (or, if it is already gone,
--- the previous cached bundle) running instead of a dead hub with the
--- broken revision cached as if it had worked.
 local cachedBundle = type(_G.ExodusBundleCache) == "table" and _G.ExodusBundleCache or nil
 local session, generation = nil, 0
 local starting, reloading = false, false
-local failedRevision = nil -- poll never retries a revision that crashed; manual reload/exec does
-local checkImmediately = false -- exec from cache: verify for updates right after present
+local failedRevision = nil
+local checkImmediately = false
 local handedOff = false
-
 local function entryURL()
   return "https://raw.githubusercontent.com/" .. CONFIG.REPOSITORY .. "/" .. CONFIG.BRANCH .. "/" .. CONFIG.PROJECT_PATH .. CONFIG.ENTRY_POINT
 end
-
 local function liveSession()
   if session and session.active then
     return session
@@ -377,7 +332,6 @@ local function liveSession()
   end
   return nil
 end
-
 local function closeSession(target, reason)
   if not target then
     return true
@@ -390,22 +344,10 @@ local function closeSession(target, reason)
   end
   return true
 end
-
 local function firstLine(value)
   return tostring(value):match("[^\n]+") or tostring(value)
 end
-
 local startWithBundle, pollLoop, reloadLatest
-
--- Self-update: the entry loader may be a stale cached copy, while the
--- bundle always carries modules["loader"] at the bundle revision. If
--- the running loader is not marked with this bundle's revision, hand
--- off to the bundle loader once. Marker/cache are set before running
--- it (so it neither loops nor downloads again) but restored if it
--- does not come up: they only stay moved after a successful boot.
--- Returns session, status ("up" | "fallback"), or false when there is
--- no handoff to make, or nil, error when the handoff crashed with no
--- live session left (the caller then tries this loader directly).
 local function maybeSelfUpdate(bundle)
   if _G.ExodusLoaderRevision == bundle.revision then
     return false
@@ -438,7 +380,6 @@ local function maybeSelfUpdate(bundle)
   end
   _G.ExodusLoaderRevision, _G.ExodusBundleCache = previousMarker, previousCache
   if current then
-    -- The new loader fell back to the previous session/bundle itself.
     handedOff = current ~= previousSession
     warnLine("Atualização não subiu; mantendo a sessão anterior.")
     return current, "fallback"
@@ -446,9 +387,6 @@ local function maybeSelfUpdate(bundle)
   warnLine("Falha ao executar o loader atualizado: " .. firstLine(ok and "sessão não subiu" or result))
   return nil, ok and "loader atualizado não subiu" or result
 end
-
--- One bootstrap attempt. The previous session is closed only after
--- the new one is up; on crash the globals point back at it.
 local function tryStart(bundle, reason, options)
   options = options or {}
   if not options.skipSelfUpdate then
@@ -500,7 +438,6 @@ local function tryStart(bundle, reason, options)
     end
     return nil, ok and "bootstrap não retornou sessão" or newSession
   end
-  -- Up: only now close the old session and move cache/marker.
   if previousSession and previousSession ~= newSession and previousSession.active then
     closeSession(previousSession, "superseded")
   end
@@ -519,7 +456,6 @@ local function tryStart(bundle, reason, options)
   task.spawn(pollLoop, mine, immediate)
   return newSession, "up"
 end
-
 startWithBundle = function(bundle, reason, options)
   options = options or {}
   local previousBundle, previousSession = cachedBundle, liveSession()
@@ -534,17 +470,11 @@ startWithBundle = function(bundle, reason, options)
   local err = ok and status or newSession
   failedRevision = bundle.revision
   warnLine("Runtime " .. tostring(bundle.revision):sub(1, 8) .. " não subiu (" .. firstLine(err) .. "); voltando ao anterior.")
-  -- Old session still alive and its UI was not animated out: keep it
-  -- exactly as it was. Cache/marker never moved.
   if previousSession and previousSession.active and not options.forceRestart then
     session = previousSession
     _G.ExodusBundleCache = previousBundle
     return previousSession, "fallback"
   end
-  -- Old session gone (or UI already animated out for reload): run
-  -- the previous cached bundle fresh. On a forced restart the same
-  -- cached bundle is the fallback; otherwise it must differ from
-  -- the one that just crashed.
   if previousBundle and not options.isFallback and (options.forceRestart or previousBundle.revision ~= bundle.revision) then
     if previousSession and previousSession.active then
       if previousSession.snapshotSettings then
@@ -560,10 +490,6 @@ startWithBundle = function(bundle, reason, options)
   end
   return nil, err
 end
-
--- Update polling: index every 10s; a new revision downloads once and waits
--- pending until updateBlocked() is false (checked every 1s, no redownload).
--- A revision that crashed on apply is not retried by the poll.
 pollLoop = function(mine, immediate)
   local pending, notifiedPending = nil, false
   while mine == generation and session and session.active do
@@ -630,20 +556,13 @@ pollLoop = function(mine, immediate)
         return
       end
       if newSession == applyingSession and session.active then
-        -- Update crashed, previous session kept: keep polling (the
-        -- failed revision itself is skipped until manual reload).
         session.updateState = { phase = "error", revision = bundle.revision, interval = CONFIG.POLL_SECONDS }
         continue
       end
-      return -- the new session spawned its own poll loop
+      return
     end
   end
 end
-
--- Reload: the closing animation plays first, over everything; only
--- then does the fetch/start happen. If anything fails after the UI
--- animated out, the cached bundle restarts fresh so the hub comes
--- back instead of staying invisible.
 reloadLatest = function()
   if starting or reloading then
     return false
@@ -689,7 +608,7 @@ reloadLatest = function()
   if current and current.view and current.view.closeAnimated then
     local ok = pcall(current.view.closeAnimated, proceed)
     if ok then
-      task.delay(2, proceed) -- safety: an old view may never call done
+      task.delay(2, proceed)
     else
       proceed()
     end
@@ -698,8 +617,6 @@ reloadLatest = function()
   end
   return true
 end
-
--- Startup ---------------------------------------------------------------------
 local function waitForLocalPlayer()
   if Players.LocalPlayer then
     return true
@@ -710,10 +627,8 @@ local function waitForLocalPlayer()
   until Players.LocalPlayer or os.clock() >= deadline
   return Players.LocalPlayer ~= nil
 end
-
 local Loader = {}
 local retryCount = 0
-
 function Loader.start()
   if starting then
     warnLine("Inicialização já em andamento. Aguarde o carregamento atual.")
@@ -728,9 +643,7 @@ function Loader.start()
     return false
   end
   starting = true
-  failedRevision = nil -- a fresh execution retries even a crashed revision
-  -- Handoff from the previous loader: this bundle was just downloaded and
-  -- verified; do not repeat the commit/index round-trips.
+  failedRevision = nil
   if cachedBundle and _G.ExodusHandoffRevision == cachedBundle.revision and os.time() - (_G.ExodusHandoffAt or 0) <= 30 then
     local okHandoff, sessionHandoff = pcall(startWithBundle, cachedBundle, "restart", { skipSelfUpdate = true })
     starting = false
@@ -740,10 +653,6 @@ function Loader.start()
     end
     starting = true
   end
-  -- Instant start: a cached bundle is the last revision that booted fine.
-  -- Run it now (no HTTP on the critical path) and check for a newer
-  -- revision immediately after present; the update downloads in the
-  -- background and applies when the game does not block it.
   if cachedBundle and not liveSession() and _G.ExodusLoaderRevision == cachedBundle.revision then
     checkImmediately = true
     local okCached, sessionCached = pcall(startWithBundle, cachedBundle, "restart", { skipSelfUpdate = true })
@@ -759,15 +668,12 @@ function Loader.start()
     starting = true
   end
   local ok, newSession, err, retryAfter, retryable = xpcall(function()
-    -- Execution always runs the latest version: resolve the newest commit
-    -- and fetch dist at that SHA, never a CDN-cached branch copy.
     local commit = resolveLatestCommit()
     local index, indexError, retry = fetchIndex(commit)
     if not index and commit then
       index, indexError, retry = fetchIndex()
     end
     if not index then
-      -- Offline/rate-limited with a cached bundle: run what we have.
       if cachedBundle then
         warnLine("Índice indisponível (" .. tostring(indexError) .. "); usando runtime em cache.")
         return startWithBundle(cachedBundle, "restart", { skipSelfUpdate = true })
@@ -802,7 +708,6 @@ function Loader.start()
     return true
   end
   local reason = ok and err or newSession
-  -- Only network/fetch failures retry: a code error will not fix itself.
   if not (ok and retryable) then
     errorToast("Falha ao carregar: " .. tostring(reason):match("[^\n]+"))
     return false
@@ -817,7 +722,6 @@ function Loader.start()
   task.delay(delay, Loader.start)
   return false
 end
-
 Loader.start()
 
 return Loader

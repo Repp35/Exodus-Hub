@@ -1,12 +1,7 @@
--- [[ ui/spec: fixed UI structure/logic. Sizes, layout, font, text
--- sizes, layers and dropdown geometry live here and never change
--- with the theme. There are no animations and no timing presets. Everything purely visual -- color,
--- transparency, blur, outline, effects, radius -- is ui/theme.
--- Swapping the theme cannot move, resize, re-font or re-time. ]]
+-- [[ ui/spec ]]
 --!optimize 2
 
 local Spec = {}
-
 Spec.BTN_SIZE = 56
 Spec.CLASH_SIZE = 64
 Spec.MINI_W = 112
@@ -35,8 +30,6 @@ Spec.SECTION_TEXT_SIZE = 11
 Spec.HUB_TEXT_SIZE = 14
 Spec.AUTHOR_TEXT_SIZE = 14
 Spec.FONT_FAMILY = "Gotham"
--- FontFace is a bare global in Roblox; some offline engines only expose
--- it through _G (the visual-test harness stubs it there).
 local fontFaceNew = FontFace and FontFace.new or function(family, weight)
   return rawget(_G, "FontFace").new(family, weight)
 end
@@ -49,8 +42,6 @@ local function fontFaceFamily(family)
     black = fontFaceNew(family, Enum.FontWeight.Heavy),
   }
 end
--- Built lazily: only the selected family is constructed (an invalid
--- Enum member in an unused family must not break startup).
 local FONT_FAMILIES = {
   Gotham = function()
     return {
@@ -89,8 +80,6 @@ function Spec.applyFont(object, role)
 end
 Spec.TEXT = { body = 12, caption = 10, control = 13, title = 16 }
 Spec.HEADING_OUTDENT = 20
--- Typography roles carry size/font only; color and transparency
--- come from the theme at render time (kit.typography).
 Spec.TYPOGRAPHY = {
   page = { size = 17, font = Spec.FONT.strong },
   section = { size = Spec.SECTION_TEXT_SIZE, font = Spec.FONT.strong },

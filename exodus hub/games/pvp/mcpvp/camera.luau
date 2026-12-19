@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/camera ]]
 --!optimize 2
+
 local Camera = {}
 local scope, utils, player, input, gui, token
 local cameraInput, originalRotation, replacement
@@ -74,8 +75,6 @@ local function discover(lifetime)
     if stick.Magnitude > 0.12 then
       pending += Vector2.new(stick.X, -stick.Y) * elapsed * math.rad(150)
     end
-    -- Use real input only when the native pipeline swallowed it. Preserve the
-    -- native camera controller, position, zoom and normal sensitivity otherwise.
     if pending.Magnitude > 0 and (native == nil or typeof(native) == "Vector2" and native.Magnitude < 1e-6) then
       return pending
     end
@@ -163,4 +162,5 @@ function Camera.setup(api)
   lifetime.defer(maintain)
   return true
 end
+
 return Camera

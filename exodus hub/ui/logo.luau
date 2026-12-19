@@ -1,14 +1,8 @@
--- [[ ui/logo: the Exodus ghost logo, embedded as base64 and resolved
--- through getcustomasset/getsynasset exactly like ui/icons. Returns
--- nil when the executor cannot write/resolve custom assets, so the
--- caller can fall back to the letter mark. The image keeps its
--- original colors: it is never tinted. ]]
+-- [[ ui/logo ]]
 --!optimize 2
--- Executor globals are reached only through core/env (SPEC rule).
 
 local env = import("core/env")
 local Logo = {}
-
 local VERSION = "cfac4fbf2f5c"
 local PNG = table.concat({
   "iVBORw0KGgoAAAANSUhEUgAAAQAAAADfCAYAAAAZbQ0oAAC5HklEQVR42ux9d7xcVbX/d+19yrTb701PIPQWmvSihKqAoGKwYkOe",
@@ -645,7 +639,6 @@ local PNG = table.concat({
   "SukUIy4JxF3fm+4V3DrP9+ArL8uEaLUN+zexlPlvq1ev3jOKd6gEfmVVAOAdBgQjUvTvfe97VnV1tVUoFLSUklVV1Z9mwloCgmVE",
   "2GHLEi9dfvnlHcXXsOjGu379+orlVWWd0Pr/7nlWaYsHpAUAAAAASUVORK5CYII=",
 })
-
 local cache
 local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local digits = {}
@@ -667,7 +660,6 @@ local function decode(payload)
   end
   return table.concat(bytes)
 end
-
 function Logo.resolve()
   if cache ~= nil then
     return cache or nil

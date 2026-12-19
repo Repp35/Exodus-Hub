@@ -24,8 +24,6 @@ function Snapshots.create(deps)
   function builder.get(time)
     local utils, world, players = deps.utils, deps.world, deps.players
     time = finite(time) and time or utils.now()
-    -- Reuse a failed sample only within the current synchronous evaluation.
-    -- New ball/packet events invalidate it; no stale nil across evaluations.
     if deps.inEvaluation() and builder.missing then
       return nil
     end
@@ -77,7 +75,6 @@ function Snapshots.create(deps)
         trainingParryAt = deps.getTrainingParryAt(),
         targetSignals = deps.getTrainingSignals(model, sample.goal, players.LocalPlayer.UserId, sample.serverTime, sample.receivedAt, world:GetServerTimeNow()),
       }
-
       return publish(result, time)
     end
     local currentBall = deps.getBall()
@@ -168,7 +165,6 @@ function Snapshots.create(deps)
       syncVersion = deps.getVersion(),
       highlightTargetId = sync and sync.HighlightTargetPlayerID,
     }
-
     local _, _, _, targetRoot = deps.getPlayerParts(target)
     if targetRoot and syncFresh and sync and sync.TargetPlayerID == target then
       local projected, projectedVelocity = physics.project(result, targetRoot.Position)

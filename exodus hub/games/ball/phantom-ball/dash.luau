@@ -195,7 +195,6 @@ function Dash.setup(api)
     return false, "dependências ausentes: Utils ou Motion"
   end
   Dash.teardown()
-
   motionAPI, registry = deps.Motion, deps.PlayerRegistry
   utils, players = deps.Utils, deps.Utils.getPlayers()
   if not players then
@@ -310,5 +309,4 @@ function Dash.getStatus()
 end
 
 -- contract
-
 return Dash

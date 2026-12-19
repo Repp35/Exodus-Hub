@@ -1,17 +1,11 @@
 -- [[ services ]]
--- Session services that are not features: auto-execute, update status,
--- session/game/server information (including server location) and the
--- server actions behind the settings page. The loader owns update polling;
--- this module only exposes its status and manual reload.
 --!optimize 2
 
 local Env = import("core/env")
 local Character = import("core/character")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-
 local Services = {}
-
 local function text(value)
   if value == nil then
     return nil
@@ -19,22 +13,15 @@ local function text(value)
   local content = tostring(value)
   return content:match("%S") and content or nil
 end
-
 local function escape(value)
   return (tostring(value):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub("\"", "&quot;"))
 end
-
--- Auto-execute --------------------------------------------------------------
--- Settings live in "Exodus Hub/auto_execute.json" (+ the bootstrap script
--- next to it), exactly as before; the two config keys are session-only
--- reflections of that file.
 local function createAutoExecute(session)
   local config, diagnostics = session.config, session.diagnostics
   local settings = { allGames = false, games = {} }
   local queue, startupDirectory, channel, syncing, armed = nil, nil, nil, false, false
   local mode = "Desativado"
   local PATH, SCRIPT = "Exodus Hub/auto_execute.json", "Exodus Hub/auto_execute.luau"
-
   local function gameKey()
     return game.GameId ~= 0 and game.GameId ~= nil and ("u:" .. tostring(game.GameId)) or ("p:" .. tostring(game.PlaceId))
   end
@@ -44,9 +31,6 @@ local function createAutoExecute(session)
   local function filesAvailable()
     return Env.fn("readfile") and Env.fn("writefile") and Env.fn("isfile") and Env.fn("isfolder") and Env.fn("makefolder")
   end
-
-  -- The bootstrap script is a standalone chunk the executor runs on join /
-  -- teleport, so it necessarily speaks executor globals directly.
   local function bootstrapSource()
     return [[local env = type(getgenv) == "function" and getgenv() or _G
 if env.ExodusAutoExecuteStarted then return end
@@ -96,7 +80,6 @@ end
 start()
 ]]
   end
-
   local function sync()
     if not channel then
       return
@@ -137,7 +120,6 @@ start()
       or (startupDirectory and "Ao entrar e após teleporte" or (queue and "Após teleporte; inicializador salvo" or "Inicializador salvo"))
     return true
   end
-
   local autoExecute = {}
   function autoExecute.setup()
     queue = Env.fn("queue_on_teleport", "queueonteleport", "syn.queue_on_teleport", "fluxus.queue_on_teleport")
@@ -206,7 +188,6 @@ start()
       syncing = false
     end))
   end
-
   function autoExecute.start(transport)
     channel = transport
     if anyEnabled() then
@@ -217,15 +198,11 @@ start()
     end
     return true
   end
-
   function autoExecute.getStatus()
     return { mode = mode, startup = startupDirectory ~= nil, teleport = queue ~= nil }
   end
-
   return autoExecute
 end
-
--- Server location -----------------------------------------------------------
 local regions = {
   AMS = { "Países Baixos", "Amsterdã" },
   BOM = { "Índia", "Mumbai" },
@@ -246,7 +223,6 @@ local regions = {
   SYD = { "Austrália", "Sydney" },
   WAW = { "Polônia", "Varsóvia" },
 }
-
 local function publicIP(value)
   if type(value) ~= "string" then
     return nil
@@ -281,13 +257,11 @@ local function publicIP(value)
   end
   return ip
 end
-
 local function createLocation(session)
   local scope = session.scope.child()
   local result, failure = {}, nil
   local status = { state = "reading", source = nil, error = nil }
   local location = {}
-
   local function attribute(object, name)
     local ok, value = pcall(function()
       local current = object:GetAttribute(name)
@@ -346,7 +320,6 @@ local function createLocation(session)
   then
     result, status.state = table.clone(cached.value), "ready"
   end
-
   local function fetch(url)
     local request = Env.fn("request", "http_request", "syn.request", "fluxus.request", "http.request")
     if request then
@@ -370,7 +343,6 @@ local function createLocation(session)
     end
     return nil, tostring(body)
   end
-
   local peer, attempted, worker = nil, nil, nil
   local function resolve(value)
     local ip = publicIP(value)
@@ -419,7 +391,6 @@ local function createLocation(session)
       end
     end)
   end
-
   local current = false
   local function readLog(message)
     if type(message) ~= "string" then
@@ -493,7 +464,6 @@ local function createLocation(session)
   scope.add(function()
     status.state = "stopped"
   end)
-
   function location.snapshot()
     return table.clone(result), failure
   end
@@ -502,8 +472,6 @@ local function createLocation(session)
   end
   return location
 end
-
--- Information ---------------------------------------------------------------
 local function createInfo(session, location)
   local scope = session.scope.child()
   local profile, player = session.profile, Players.LocalPlayer
@@ -511,7 +479,6 @@ local function createInfo(session, location)
   local translate = function(value)
     return value
   end
-
   local developers, seen = {}, {}
   local function developer(name)
     name = text(name)
@@ -525,7 +492,6 @@ local function createInfo(session, location)
     developer(name)
   end
   values.developers = developers
-
   local identify = Env.fn("identifyexecutor", "getexecutorname")
   if identify then
     local ok, name, build = pcall(identify)
@@ -545,7 +511,6 @@ local function createInfo(session, location)
   if not values.clientVersion then
     errors.clientVersion = "Roblox: não foi possível obter a versão."
   end
-
   scope.defer(function()
     local ok, info = pcall(function()
       return game:GetService("MarketplaceService"):GetProductInfoAsync(game.PlaceId, Enum.InfoType.Asset)
@@ -612,7 +577,6 @@ local function createInfo(session, location)
       errors.game = "Jogo: a consulta não respondeu."
     end
   end)
-
   local elapsed, frames = 0, 0
   local run = game:GetService("RunService")
   scope.connect(run.RenderStepped or run.Heartbeat, function(dt)
@@ -640,7 +604,6 @@ local function createInfo(session, location)
       values.ping, errors.ping = nil, "Ping: não foi possível medir."
     end
   end)
-
   local info = {}
   function info.setTranslator(fn)
     if type(fn) == "function" then
@@ -699,15 +662,11 @@ local function createInfo(session, location)
   end
   return info
 end
-
--- Assembly ------------------------------------------------------------------
 function Services.create(session)
   local services = {}
   services.autoExecute = createAutoExecute(session)
   services.location = createLocation(session)
   services.info = createInfo(session, services.location)
-
-  -- The loader polls and applies; it writes status into session.updateState.
   services.updates = {
     getStatus = function()
       return table.clone(session.updateState or { phase = "idle", interval = 10 })
@@ -719,11 +678,9 @@ function Services.create(session)
       return false
     end,
   }
-
   function services.resetCharacter()
     return Character.reset()
   end
-
   local function serverAction(method, report)
     local ok, servers = pcall(session.import, "universal/servers")
     if ok and type(servers) == "table" and type(servers[method]) == "function" then
@@ -743,15 +700,12 @@ function Services.create(session)
   function services.serverHop(report)
     return serverAction("hop", report)
   end
-
   function services.resetSettings()
     return session.config.reset()
   end
-
   function services.start()
     services.autoExecute.start(session.transport)
   end
-
   return services
 end
 

@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/telemetry ]]
 --!optimize 2
--- Blitz readouts are UI data, not part of the combat engine.
+
 local Telemetry = {}
 function Telemetry.create(combat)
   local readouts = {
@@ -98,4 +98,5 @@ function Telemetry.create(combat)
   }
   return readouts
 end
+
 return Telemetry

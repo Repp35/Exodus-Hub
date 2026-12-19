@@ -1,8 +1,6 @@
--- [[ games/ball/phantom-ball/wiring: handlers e ciclo de vida do Phantom Ball ]]
+-- [[ games/ball/phantom-ball/wiring ]]
 --!optimize 2
--- Liga controles, ações, onLoad/onUnload, updateBlocked e migrateConfig
--- na declaração do init. Cada módulo irmão monta as próprias
--- dependências no setup(api), em ordem de dependência (SETUP_ORDER).
+
 local apiRef
 local function sibling(name)
   return import("games/ball/phantom-ball/" .. name)
@@ -168,10 +166,6 @@ function Wiring.attach(declaration)
       return playerRegistry.getLivingCount() == 2
     end,
   }
-  -- Whole match, not just clash/spam: inMatch already means inside the
-  -- round, alive, with lives left. pcall-guarded: an error here would
-  -- count as blocked forever, and getGameContext only throws when the
-  -- module is not set up (then he is not in a match anyway).
   declaration.updateBlocked = function()
     local ok, match = pcall(gameInfo.getGameContext)
     return ok and match ~= nil and match.inMatch == true
@@ -227,7 +221,6 @@ function Wiring.attach(declaration)
         module.setup(api)
       end
     end
-    -- Parry on death.
     local player = api.player
     local assistScope = Runtime.childScope(api.scope)
     local characterScope
@@ -263,8 +256,6 @@ function Wiring.attach(declaration)
     if player.Character then
       watch(player.Character)
     end
-    -- BallSync dispatch: combat_loop is the only
-    -- subscriber; it fans out to auto spam/parry/dash internally.
     local syncErrors = {}
     local function dispatchBallSync(decodedData)
       if not api.isActive() or type(decodedData) ~= "table" then
@@ -376,8 +367,6 @@ function Wiring.attach(declaration)
     if maintenanceReady ~= true then
       error("GameInfo.startMaintenance falhou", 2)
     end
-    -- Readouts need the status providers; built here, read by core after
-    -- onLoad when composing the model.
     local providers = {
       autoparry = sibling("auto_parry"),
       autospam = autoSpam,
@@ -407,4 +396,5 @@ function Wiring.attach(declaration)
     apiRef = nil
   end
 end
+
 return Wiring

@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/units ]]
 --!optimize 2
+
 local Units = {}
 local scale = 3.2
 function Units.setup()
@@ -11,7 +12,6 @@ function Units.setup()
   scale = type(block) == "number" and block == block and block > 0 and block < math.huge and block or 3.2
   return true
 end
--- Numbers and Vector3s retain fractional blocks; no grid rounding belongs here.
 function Units.toBlocks(worldValue)
   return worldValue / scale
 end
@@ -24,4 +24,5 @@ end
 function Units.distance(worldA, worldB)
   return (worldA - worldB).Magnitude / scale
 end
+
 return Units

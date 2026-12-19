@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/noclip_adapter ]]
 --!optimize 2
+
 local Adapter = {}
 local native, original, replacement
 local activation
@@ -52,4 +53,5 @@ function Adapter.setup(api)
   end
   return true
 end
+
 return Adapter

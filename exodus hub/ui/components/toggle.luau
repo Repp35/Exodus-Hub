@@ -1,28 +1,17 @@
--- [[ ui/components/toggle: toggle, checkbox, button, group, row ]]
+-- [[ ui/components/toggle ]]
 --!optimize 2
--- Fields: title, description, key, default/value, shortcutKey, color
--- (Color3), locked/lockedChildren, with = { compact parts } (see kit;
--- legacy colorEditable + colorKey is migrated to a joined color part),
--- getState
--- (function(api) | state name), action (function(api) | action name),
--- onClick(api), onChange(api, value), confirm (modal definition | true),
--- toast (notify on toggle, on unless toast = false), expandedDescription,
--- enabled.
 
 local Toggle = {}
-
 function Toggle.install(context)
   local kit, components, T, inst = context.kit, context.components, context.T, context.inst
   local Spec, control, title = context.Spec, context.control, context.title
   local hitbox, commit, shortcut, bind, read = context.hitbox, context.commit, context.shortcut, context.bind, context.read
-
   local function heightOf(definition)
     if definition.expandedDescription and definition.description then
       return Spec.CARD_H + 40
     end
     return definition.description and Spec.CARD_H + 22 or Spec.CARD_H
   end
-
   function components.toggle(parent, definition)
     definition = definition or {}
     local height = heightOf(definition)
@@ -51,12 +40,6 @@ function Toggle.install(context)
       kit.corner(thumb, T.Radius.Pill)
     end
     local value
-    -- Thumb travel from the track's current size, so a child-scaled row
-    -- (ui/pages shrinks track and thumb together) keeps equal margins
-    -- instead of the thumb hugging the right edge at a fixed offset.
-    -- Fixed geometry: the thumb is 20px in a 48px track with a 4px
-    -- margin, so on = 24 and off = 4 exactly, identical whether the
-    -- value arrived at build time or by a click. No stretch.
     local function thumbPosition(on)
       return UDim2.new(0, on and 24 or 4, 0.5, -10)
     end
@@ -80,7 +63,6 @@ function Toggle.install(context)
       if checkbox then
         kit.apply(thumb, { GroupTransparency = value and 0 or 1 })
       else
-        -- Simple slide, same size the whole way, exact final spot.
         thumb.Size = UDim2.fromOffset(20, 20)
         kit.apply(thumb, { Position = thumbPosition(value) })
       end
@@ -133,7 +115,6 @@ function Toggle.install(context)
     return handle
   end
   components.checkbox = components.toggle
-
   function components.button(parent, definition)
     definition = definition or {}
     local height = definition.description and Spec.CARD_H + 22 or Spec.CARD_H
@@ -165,7 +146,6 @@ function Toggle.install(context)
     end
     return handle
   end
-
   function components.group(parent, definition)
     definition = definition or {}
     local height = definition.description and Spec.CARD_H + 22 or Spec.CARD_H
@@ -173,8 +153,6 @@ function Toggle.install(context)
     title(handle, definition, 0, height)
     return handle
   end
-
-  -- Empty host for joined `with` parts: title/description card only.
   function components.row(parent, definition)
     definition = definition or {}
     local height = definition.description and Spec.CARD_H + 22 or Spec.CARD_H

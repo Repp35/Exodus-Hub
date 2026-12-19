@@ -1,6 +1,7 @@
 -- [[ relative motion and danger geometry ]]
 --!optimize 2
 --!native
+
 local Trajectory = {}
 local function finite(value)
   return type(value) == "number" and value == value and math.abs(value) < math.huge
@@ -78,4 +79,5 @@ function Trajectory.getDanger(position, velocity, targetPosition, speed, range, 
     range = range,
   }
 end
+
 return Trajectory

@@ -1,15 +1,11 @@
 -- [[ Blitz Ball ]]
 --!optimize 2
--- Declarative game definition + wiring. Combat logic lives in the sibling
--- modules; this init declares pages/minis/input/defaults and connects the
--- combat, audio and respawn modules, as game_ui + game_runtime did.
 
 local apiRef
 local combat = import("games/ball/blitz-ball/combat")
 local audio = import("games/ball/blitz-ball/audio")
 local respawn = import("games/ball/blitz-ball/respawn")
 local telemetry = import("games/ball/blitz-ball/telemetry")
-
 local definition = {
   input = {
     primary = {
@@ -319,8 +315,6 @@ for _, page in ipairs(definition.pages) do
     end
   end
 end
-
--- Fingerprint from the old hub.json: every probe must exist.
 local function fingerprint()
   local ok, found = pcall(function()
     local replicated = game:GetService("ReplicatedStorage")
@@ -408,8 +402,6 @@ return {
   },
   actions = {
     manualSpam = {
-      -- Same logic as the old createActions: desktop toggles the primary
-      -- input (Hold mode ignores the toggle), mobile shows/hides it.
       onToggle = function(api, enabled, context)
         if context and context.desktop then
           if api.config.get("BlitzManualMode") == "Hold" then
@@ -440,8 +432,6 @@ return {
       return apiRef ~= nil and apiRef.config.get("BlitzManualUIOnDuel") == true and combat.getStatus().duel == true
     end,
   },
-  -- Whole round while alive in it; getStatus freshness-gates the signal
-  -- on the last snapshot, so a stopped loop/snapshot stream unblocks.
   updateBlocked = function()
     return combat.getStatus().inMatch == true
   end,

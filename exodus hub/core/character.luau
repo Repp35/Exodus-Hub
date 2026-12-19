@@ -1,17 +1,10 @@
 -- [[ character ]]
--- Tracks the local character's life: spawn callbacks only fire once the
--- humanoid and root part exist, and everything bound to a life is released
--- on death, removal or teardown. Also owns reversible property ownership
--- (speed/gravity-style features layer values on the humanoid and the
--- original comes back when the last layer lets go).
 --!optimize 2
 
 local Players = game:GetService("Players")
-
 local Character = {}
 local player, rootScope, lifeScope, current, generation = nil, nil, nil, nil, 0
 local spawnCallbacks, deathCallbacks = {}, {}
-
 local function parts(character)
   if not character then
     return nil, nil
@@ -23,26 +16,21 @@ local function parts(character)
   end
   return humanoid, root
 end
-
 function Character.get()
   return current and current.character or player and player.Character or nil
 end
-
 function Character.humanoid()
   local humanoid = parts(Character.get())
   return humanoid
 end
-
 function Character.root()
   local _, root = parts(Character.get())
   return root
 end
-
 function Character.alive()
   local humanoid = Character.humanoid()
   return humanoid ~= nil and humanoid.Health > 0 and humanoid.Parent ~= nil
 end
-
 function Character.reset()
   local humanoid = Character.humanoid()
   if not humanoid or humanoid.Health <= 0 then
@@ -51,7 +39,6 @@ function Character.reset()
   humanoid.Health = 0
   return true
 end
-
 local function fire(callbacks, ...)
   for _, callback in ipairs(table.clone(callbacks)) do
     local ok, reason = pcall(callback, ...)
@@ -60,7 +47,6 @@ local function fire(callbacks, ...)
     end
   end
 end
-
 local function endLife(reason)
   if not current then
     return
@@ -74,7 +60,6 @@ local function endLife(reason)
   end
   fire(deathCallbacks, character, reason)
 end
-
 local function beginLife(character)
   if current and current.character == character then
     return
@@ -84,7 +69,6 @@ local function beginLife(character)
   local life = { character = character, generation = generation, announced = false }
   current = life
   lifeScope = rootScope.child()
-
   local function announce()
     if current ~= life or life.announced then
       return
@@ -97,7 +81,6 @@ local function beginLife(character)
     fire(spawnCallbacks, character, humanoid, root)
   end
   life.announce = announce
-
   lifeScope.connect(character.AncestryChanged, function(_, parent)
     if not parent and current == life then
       endLife("removed")
@@ -131,7 +114,6 @@ local function beginLife(character)
   end)
   lifeScope.connect(character.ChildRemoved, function(child)
     if current == life and child.Name == "HumanoidRootPart" then
-      -- Root swapped mid-life: rebind against the same character.
       local same = character
       endLife("root_removed")
       if rootScope and rootScope.alive and same.Parent then
@@ -141,7 +123,6 @@ local function beginLife(character)
   end)
   announce()
   if not life.announced then
-    -- Parts can stream in late; poll briefly instead of missing the life.
     local deadline = os.clock() + 10
     local function poll()
       if current ~= life or life.announced then
@@ -155,9 +136,6 @@ local function beginLife(character)
     lifeScope.delay(0.1, poll)
   end
 end
-
--- fn(character, humanoid, root). Fires for the current life too when it is
--- already announced. Returns a disconnect handle.
 function Character.onSpawn(callback)
   assert(type(callback) == "function", "Spawn callback required")
   spawnCallbacks[#spawnCallbacks + 1] = callback
@@ -175,7 +153,6 @@ function Character.onSpawn(callback)
   end
   return handle
 end
-
 function Character.onDeath(callback)
   assert(type(callback) == "function", "Death callback required")
   deathCallbacks[#deathCallbacks + 1] = callback
@@ -189,7 +166,6 @@ function Character.onDeath(callback)
   end
   return handle
 end
-
 function Character.start(scope)
   Character.teardown()
   player = Players.LocalPlayer
@@ -206,7 +182,6 @@ function Character.start(scope)
   end
   return true
 end
-
 function Character.teardown()
   endLife("teardown")
   if rootScope then
@@ -217,11 +192,8 @@ function Character.teardown()
   table.clear(deathCallbacks)
   player = nil
 end
-
--- Reversible property layers -------------------------------------------------
 local targets = setmetatable({}, { __mode = "k" })
 local sequence = 0
-
 local function winner(entry)
   local selected
   for _, layer in pairs(entry.layers) do
@@ -231,12 +203,10 @@ local function winner(entry)
   end
   return selected
 end
-
 function Character.original(target, key)
   local entry = targets[target] and targets[target][key]
   return entry and entry.original or target[key]
 end
-
 function Character.apply(owner, target, key, value, priority)
   local properties = targets[target] or {}
   targets[target] = properties
@@ -259,7 +229,6 @@ function Character.apply(owner, target, key, value, priority)
     end
   end)
 end
-
 function Character.release(owner, target, key, restoreValue)
   local properties = targets[target]
   local entry = properties and properties[key]
@@ -283,10 +252,6 @@ function Character.release(owner, target, key, restoreValue)
   end
   return ok, reason
 end
-
--- Binding for property features: desired(humanoid, originals) returns the
--- property map to hold on the current humanoid; update() re-resolves after
--- respawn, restore() gives everything back.
 function Character.bindProperties(desired)
   local target, captured = nil, {}
   local binding = {}

@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/target ]]
 --!optimize 2
+
 local Target = {}
 local geometry, native, units, tuning, players, aim
 local owner, health
@@ -18,7 +19,6 @@ function Target.reset()
   lastMode = "melee"
   serial, activity = serial + 1, -math.huge
 end
--- Weapon changes select an existing context; only an attack creates one.
 local function combatMode(snap, requested)
   if requested then
     return requested
@@ -145,7 +145,6 @@ function Target.observeView(snap)
       fight.chasing, fight.chaseUntil = false, nil
     end
   end
-  -- Leaving hit range or moving the camera never discards the combat opponent.
   if value.distance <= tuning.focusRangeBlocks then
     if fight.suspended then
       fight.suspended = false
@@ -208,8 +207,6 @@ function Target.mace(snap, tool, immediateOnly, approachTime, preferredCharacter
   local travel = units.toBlocks(snap.root.AssemblyLinearVelocity.Magnitude) * approachTime
   local best, bestDistance, approach, preferred, focused
   local current = Target.current(snap, "mace")
-  -- Keep a reachable combat opponent, but an out-of-range stale target must
-  -- never hide another legal mace contact.
   local candidates = players:GetPlayers()
   for _, player in ipairs(candidates) do
     local value = candidate(player, snap, reach + lead + travel + 2)
@@ -338,7 +335,6 @@ function Target.observe(snap)
   end
   local hurt = health ~= nil and snap.humanoid.Health < health
   health = snap.humanoid.Health
-  -- Damage is activity, never permission to select or switch an attack target.
   if hurt then
     activity = snap.now
     for _, fight in pairs(fights) do
@@ -358,7 +354,6 @@ function Target.hit(now, blocked, operation)
   if operation and mode ~= "mace" and mode ~= "melee" then
     return
   end
-  -- Delayed feedback belongs to the submitted weapon mode, not the item now held.
   if not mode then
     local oldest
     for kind, attempt in pairs(attempts) do
@@ -400,7 +395,6 @@ function Target.chasing(snap, value)
   local fight = context(snap, value and value.mode)
   return Target.isCurrent(snap, value) and fight.chasing == true
 end
--- A confirmed pursuit pearl is progress even before the next sword hit.
 function Target.pursuing(snap, value)
   local fight = context(snap, value and value.mode)
   if Target.isCurrent(snap, value) then
@@ -462,4 +456,5 @@ function Target.state()
   end
   return fight.chasing and "pursuit" or "combat"
 end
+
 return Target

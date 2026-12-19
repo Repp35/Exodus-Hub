@@ -1,13 +1,7 @@
 -- [[ universal runtime helpers ]]
 --!optimize 2
--- Internal helpers shared by universal features and games, built only on
--- the public api (config/scope/services/log). This is the old
--- universalcontroller + lifetime child-scope behavior, kept in one place:
--- physics callbacks run on both simulation phases, render callbacks run
--- after the last render priority, and a failing feature turns itself off.
 
 local Runtime = {}
-
 local function disconnect(value)
   if type(value) == "function" then
     value()
@@ -15,9 +9,6 @@ local function disconnect(value)
     value:Disconnect()
   end
 end
-
--- Child scope over api.scope: add/connect/child/destroy with alive flag,
--- mirroring the old lifetime scope the features were written against.
 function Runtime.childScope(parent)
   local scope = { alive = true }
   local cleanups = {}
@@ -100,7 +91,6 @@ function Runtime.childScope(parent)
     runCleanups()
   end
   if parent and parent.add then
-    -- api.scope uses :add; child scopes (alive field) use .add.
     if parent.alive ~= nil then
       parent.add(function()
         scope.destroy()
@@ -113,9 +103,6 @@ function Runtime.childScope(parent)
   end
   return scope
 end
-
--- Observe several config keys; callback receives the changes table,
--- exactly like the old observeConfig. Registered on api.scope.
 function Runtime.observe(api, keys, callback)
   local observer = api.config.observe(keys, callback)
   api.scope.add(function()
@@ -123,11 +110,9 @@ function Runtime.observe(api, keys, callback)
   end)
   return observer
 end
-
 local physicsCallbacks, physicsSignals, physicsDispatching, physicsDirty = {}, {}, false, false
 local renderCallbacks, renderBound, rendering, renderDirty = {}, false, false, false
 local RENDER_BINDING = "ExodusUniversalBeforeRender"
-
 local function compact(entries)
   local write = 1
   for read = 1, #entries do
@@ -140,14 +125,12 @@ local function compact(entries)
     entries[index] = nil
   end
 end
-
 local function disconnectPhysics()
   for _, connection in ipairs(physicsSignals) do
     connection:Disconnect()
   end
   table.clear(physicsSignals)
 end
-
 local function physicsStep(...)
   physicsDispatching = true
   local count = #physicsCallbacks
@@ -173,7 +156,6 @@ local function physicsStep(...)
     disconnectPhysics()
   end
 end
-
 function Runtime.connectPhysics(scope, callback)
   assert(type(scope) == "table" and type(scope.add) == "function" and type(callback) == "function", "Invalid physics subscription")
   if not scope.alive then
@@ -202,7 +184,6 @@ function Runtime.connectPhysics(scope, callback)
     physicsSignals[2] = after:Connect(physicsStep)
   end
 end
-
 function Runtime.connectRender(scope, callback)
   assert(type(scope) == "table" and type(scope.add) == "function" and type(callback) == "function", "Invalid render subscription")
   if not scope.alive then
@@ -252,10 +233,6 @@ function Runtime.connectRender(scope, callback)
     end)
   end
 end
-
--- Feature controller: syncs a boolean config key (plus optional value key)
--- with start/stop/update, turning the feature off if it errors. Same
--- semantics as the old universalcontroller.create.
 function Runtime.controller(api, definition)
   local root = Runtime.childScope(api.scope)
   local active, activation, applying = false, nil, false

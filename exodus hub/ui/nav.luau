@@ -1,17 +1,5 @@
--- [[ ui/nav: page navigation, header page buttons, gamepad focus ]]
+-- [[ ui/nav ]]
 --!optimize 2
---
--- nav.create(ctx) -> { addHeaderButtons(definitions), mountPageControls(),
--- update(navState), gamepadInput(input) -> handled, bindFocus() }
--- Mounts are separate calls because the window builds header, footer and
--- pages in that order and sibling/listener order is behavior (layout,
--- first focusable descendant, input handling): nav creates nothing until
--- the window reaches each mount point, and update is wired as the pages
--- onNavigate only after mountPageControls.
--- ctx: kit, scope, api, panel, screenGui, headerButton(name, order, icon,
--- zIndex), inputMode, pages() -> pages controller, panelOpen(), closing(),
--- keyCapture(), toggle().
--- No UI animation: page, selection and focus changes land instantly.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -19,16 +7,13 @@ local State = import("ui/state")
 local T = Theme.current
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
-
 local Nav = {}
-
 function Nav.create(ctx)
   local kit, scope, api = ctx.kit, ctx.scope, ctx.api
   local panel, screenGui = ctx.panel, ctx.screenGui
   local inst = kit.instance
   local nav = {}
   local headerActive, pageButtons = {}, {}
-
   function nav.addHeaderButtons(definitions)
     for index, definition in ipairs(definitions or {}) do
       local item = ctx.headerButton("Header_" .. tostring(definition.id or index), index, definition.icon)
@@ -47,7 +32,6 @@ function Nav.create(ctx)
       pageButtons[#pageButtons + 1] = { button = item, page = definition.page }
     end
   end
-
   function nav.mountPageControls()
     local previous = inst("TextButton", {
       Name = "PreviousPage",
@@ -132,7 +116,6 @@ function Nav.create(ctx)
       ctx.pages().step(1)
     end)
   end
-
   function nav.gamepadInput(input)
     local gamepad = input.UserInputType.Name:match("^Gamepad") ~= nil
     if
@@ -158,7 +141,6 @@ function Nav.create(ctx)
     end
     return false
   end
-
   function nav.bindFocus()
     local previousSelection = GuiService.SelectedObject
     local function visibleIn(object)
@@ -226,8 +208,6 @@ function Nav.create(ctx)
     end
     local lastFocusScan = 0
     State.every(scope, 0, function()
-      -- Cheap path every frame; the descendant scan inside refreshFocus
-      -- only matters while gamepad-navigating with a bad selection.
       if not controllerNavigation or not ctx.panelOpen() then
         refreshFocus()
         return
@@ -251,7 +231,6 @@ function Nav.create(ctx)
       end
     end)
   end
-
   return nav
 end
 

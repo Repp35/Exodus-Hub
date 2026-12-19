@@ -1,5 +1,6 @@
---!optimize 2
 -- [[ shootmurder ]]
+--!optimize 2
+
 local AIM_PARTS = { "UpperTorso", "Head", "HumanoidRootPart" }
 local function create(API)
   local Players, Player, Runtime, Match = API.Roblox.Players, API.Player, API.Runtime, API.Services.Match
@@ -13,8 +14,6 @@ local function create(API)
     NextShotAt = 0,
     Destroyed = false,
   }
-  -- The local role is not checked on purpose: manual/auto shoot is attempted
-  -- whenever a Murderer is known and a gun is available (same as before).
   function Shoot:TryShoot(automatic)
     if self.Destroyed or Runtime.ShuttingDown or not API.IsActive() or os.clock() < self.NextShotAt then
       return false
@@ -38,7 +37,6 @@ local function create(API)
     if not murderer then
       return false
     end
-    -- Legit: only shoot once the knife is actually equipped, not in the backpack.
     if self.WaitForKnife and not Match:EquippedWeapon(murderer, "Knife") then
       return false
     end
@@ -47,8 +45,6 @@ local function create(API)
     if not gun or gun:GetAttribute("Disabled") == true or not remote or not remote:IsA("RemoteEvent") then
       return false
     end
-    -- Confirm a clear line before equipping, so auto shoot does not reveal
-    -- the Sheriff by pulling the gun out with no shot available.
     local _, _, container = Match:GetRoundContext()
     local aim, aimPart
     for _, name in ipairs(AIM_PARTS) do
@@ -59,9 +55,6 @@ local function create(API)
       end
     end
     if aim and aimPart then
-      -- Lead the target: from far away the position we see is already stale
-      -- by our ping when the server resolves the shot, so a moving Murderer
-      -- was missed. Predict with the part velocity over the ping window.
       local ping = 0
       pcall(function()
         ping = Player:GetNetworkPing()
@@ -88,8 +81,6 @@ local function create(API)
       local offset = Vector3.new(random:NextNumber(-1, 1), random:NextNumber(-1, 1), random:NextNumber(-1, 1))
       aim += (offset.Magnitude > 0.001 and offset.Unit or Vector3.xAxis) * ((100 - accuracy) / 100 * 3)
     end
-    -- Cooldown is set on the attempt, not on success, so a refused shot
-    -- does not retry every tick.
     self.NextShotAt = os.clock() + math.clamp(tonumber(gun:GetAttribute("FireCooldown")) or 0.3, 0.1, 5)
     local fired, fireError = pcall(function()
       remote:FireServer(origin, CFrame.new(aim))
@@ -135,4 +126,5 @@ local function create(API)
   end)
   return Shoot
 end
+
 return { create = create }

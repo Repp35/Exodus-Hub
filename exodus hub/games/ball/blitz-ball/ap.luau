@@ -1,8 +1,7 @@
 -- [[ games/ball/blitz-ball/ap ]]
 --!optimize 2
--- Native Blitz snapshot-driven AP state, extracted from the combat controller.
-local AP = {}
 
+local AP = {}
 function AP.create(player, uid, T, input, predict)
   local attempted, armUntil, nextReady = nil, 0, 0
   local closingSpeed, pingLead, nextPingSample = 0, 0, 0
@@ -20,7 +19,6 @@ function AP.create(player, uid, T, input, predict)
     local frame = finite(T.Step) and math.max(T.Step, 1 / 240) or 1 / 60
     local inputGap = finite(T.InputMinGap) and math.max(0, T.InputMinGap) or 0
     local ceiling = math.max(0, window - math.max(frame * 2, inputGap))
-    -- The incoming radial speed matters more than the ball's nominal speed.
     local approach = math.clamp(closingSpeed / 500, 0, 1)
     local base = math.min(window * (0.50 + 0.18 * approach), ceiling)
     if t >= nextPingSample then
@@ -94,8 +92,6 @@ function AP.create(player, uid, T, input, predict)
     if not clash and (t < (player:GetAttribute("BlitzReturnUntil") or 0) or t < (player:GetAttribute("BlitzDrumArmedUntil") or 0)) then
       return
     end
-    -- Project from the snapshot through the entire lead, including its age.
-    -- Flight.canDeflect uses the full body, ball and deflect reach.
     if typeof(s.p) == "Vector3" and typeof(s.d) == "Vector3" then
       local toward = me.Position - s.p
       if toward.Magnitude > 0.01 then
@@ -115,4 +111,5 @@ function AP.create(player, uid, T, input, predict)
   end
   return controller
 end
+
 return AP

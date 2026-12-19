@@ -1,21 +1,16 @@
---!optimize 2
 -- [[ shared MM2 round state ]]
+--!optimize 2
+
 local function create(API)
   local services, player, runtime = API.Roblox, API.Player, API.Runtime
   local Match = { Data = nil, DataAt = 0, DataMap = nil, RoundEnded = false }
-  -- Positive map validation and its coin container are cached per map
-  -- instance; ChildAdded/ChildRemoved below invalidate on swap/exit.
-  -- Negative validation is never cached: a map whose spawns/coins have
-  -- not replicated yet must be rechecked until it qualifies.
   local cachedMap, cachedContainer, endedMap = nil, nil, nil
   local polling, attempt, nextAttempt = false, nil, 0
   local remoteCache = {}
-
   local function gameplay()
     local remotes = services.ReplicatedStorage:FindFirstChild("Remotes")
     return remotes and remotes:FindFirstChild("Gameplay")
   end
-
   function Match:GetRemote(names, class)
     local folder = gameplay()
     for _, name in ipairs(names) do
@@ -34,10 +29,6 @@ local function create(API)
     end
     return nil
   end
-
-  -- The 2026 dump has no MapID/CoinContainer evidence: the round map is a
-  -- Workspace model (e.g. Mansion2) beside RegularLobby. Accept the old
-  -- markers, or any other model holding spawns or tagged coins.
   local function isRoundMap(map)
     if map == nil or not map:IsA("Model") or map.Name == "RegularLobby" or map.Name == "EffectLoader" or map.Name == "ServerStatus" then
       return false
@@ -52,7 +43,6 @@ local function create(API)
     end
     return false
   end
-
   local function roundMap()
     if cachedMap and cachedMap.Parent == services.Workspace then
       return cachedMap
@@ -66,7 +56,6 @@ local function create(API)
     end
     return cachedMap
   end
-
   runtime:Track(services.Workspace.ChildAdded:Connect(function(child)
     if child ~= cachedMap and isRoundMap(child) then
       cachedMap, cachedContainer = child, nil
@@ -77,7 +66,6 @@ local function create(API)
       cachedMap, cachedContainer = nil, nil
     end
   end))
-
   local function normalize(data)
     if type(data) ~= "table" then
       return nil
@@ -99,7 +87,6 @@ local function create(API)
     end
     return profiles
   end
-
   function Match:Invalidate(ended, preserveData)
     attempt, polling, nextAttempt = nil, false, 0
     if not preserveData then
@@ -110,7 +97,6 @@ local function create(API)
       endedMap = ended and roundMap() or nil
     end
   end
-
   function Match:GetRoundContext()
     local map = roundMap()
     if self.RoundEnded then
@@ -129,14 +115,9 @@ local function create(API)
     if container and not (container:IsA("Folder") or container:IsA("Model")) then
       container = nil
     end
-    -- Only a found container is cached, so a CoinContainer replicating
-    -- late is still picked up; the Parent check above drops it if the
-    -- map loses it. No CoinContainer (2026 dump): coins are
-    -- CoinVisual-tagged parts in the map, so the map is the container.
     cachedContainer = container
     return true, map, container or map
   end
-
   function Match:Poll()
     local now = os.clock()
     if polling or runtime.ShuttingDown or self.RoundEnded or now < nextAttempt then
@@ -177,11 +158,7 @@ local function create(API)
       end
     end))
   end
-
   function Match:GetPlayerData()
-    -- Already holding data for the still-cached map: no context to
-    -- re-resolve. RoundEnded goes through GetRoundContext so the
-    -- ended-map transition keeps its exact semantics.
     local map
     if not self.RoundEnded and self.DataMap and self.DataMap == cachedMap and cachedMap.Parent == services.Workspace then
       map = self.DataMap
@@ -197,7 +174,6 @@ local function create(API)
     end
     return self.Data
   end
-
   function Match:AliveCharacter(target, profile)
     if not target or target:GetAttribute("Alive") == false then
       return nil
@@ -216,17 +192,14 @@ local function create(API)
     end
     return character, humanoid, root
   end
-
   function Match:IsAlive(target, profile)
     return type(profile) == "table" and self:AliveCharacter(target, profile) ~= nil
   end
-
   function Match:GetLocalRole()
     local data = self:GetPlayerData()
     local mine = data and data[player.Name]
     return type(mine) == "table" and mine.Role or nil
   end
-
   local function findWeaponIn(container, kind)
     if not container then
       return nil
@@ -243,15 +216,12 @@ local function create(API)
     end
     return nil
   end
-
   function Match:EquippedWeapon(target, kind)
     return findWeaponIn(target and target.Character, kind)
   end
-
   function Match:FindWeapon(target, kind)
     return self:EquippedWeapon(target, kind) or findWeaponIn(target and target:FindFirstChildOfClass("Backpack"), kind)
   end
-
   function Match:GetContext()
     local active, _, container = self:GetRoundContext()
     if not active then
@@ -268,7 +238,6 @@ local function create(API)
     end
     return true, character, humanoid, root, container
   end
-
   local passthrough, passthroughAt = nil, 0
   local function passthroughList()
     local now = os.clock()
@@ -278,7 +247,6 @@ local function create(API)
     end
     return passthrough
   end
-
   function Match:ClearRay(origin, part, ignoreList)
     if not part or not part.Parent then
       return false
@@ -316,7 +284,6 @@ local function create(API)
     end
     return false
   end
-
   local events = {}
   local function bind(name, callback)
     local event = Match:GetRemote({ name }, "RemoteEvent")
@@ -332,7 +299,6 @@ local function create(API)
       events[name] = { remote = event, connection = runtime:Track(event.OnClientEvent:Connect(callback)) }
     end
   end
-
   runtime:TrackTask(task.spawn(function()
     while not runtime.ShuttingDown do
       Match:Poll()
@@ -365,4 +331,5 @@ local function create(API)
   end)
   return Match
 end
+
 return { create = create }

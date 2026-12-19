@@ -1,48 +1,19 @@
--- [[ ui/floating: mini balls, occluder layer, primary ability, assists ]]
+-- [[ ui/floating ]]
 --!optimize 2
---
--- Mini declaration (declarations.minis / miniBalls, or handle.createMini):
--- { id (or prefix), key/option (config toggle), title/label/text, icon?,
---   color/onColor/offColor (Color3 | theme color name), onText/offText,
---   textSize/onTextSize/offTextSize, size, shape = "square"|"round",
---   panel, pulse, locked, action (function(api, active) | action name),
---   onActivate/onPress/onRelease (function(api, ...) | action name),
---   read (function(api) | control name), value, modeKey ("Hold" = press/
---   release), visibleKey, invisibleKey, movableKey, transparencyKey,
---   squareKey, scaleKey, lockKey, xKey, yKey, widthKey, heightKey,
---   defaultX, offsetY, mobileOnly. Invisible/movable/transparency
---   apply only when the declaration names the key -- nothing is
---   derived from the id. Minis always clamp inside the viewport.
---   ability (availability gate), visible }
--- floating.create(ctx) -> { add(definition) -> mini handle, sync(instant?),
--- layout(), applyVisibility(rules), refreshAbilities(),
--- setPrimaryActive(v), showPrimary(v), hideAll(), suspend(), resume(instant?),
--- refs }
--- suspend() gates every automatic re-show (assists poll, state
--- observe, sync) while the window presents/closes; resume() lifts
--- the gate and syncs once.
--- ctx: kit, api, state, scope, screenGui, playerGui, responsiveScale,
--- viewport(), desktop(), initializing(), minis, miniOccluder
--- ({screen, panel} game GUI that must cover minis), inputDefinition,
--- availability(name) -> boolean, visibility() -> { [visibleKey] = bool },
--- write(key, value), notify(message, important).
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
 local Locale = import("ui/localization")
-
 local Floating = {}
-
 function Floating.create(ctx)
   local kit, api, state, scope = ctx.kit, ctx.api, ctx.state, ctx.scope
   local entries, order, automatic = {}, {}, {}
   local suspended = false
-  local assists -- forward: resume() recomputes visibility rules
+  local assists
   local controller = { refs = {} }
   local miniParent = ctx.screenGui
   local occludingPanel, occludingScreen
-
   local function panelVisible()
     if not occludingPanel or not occludingScreen or not occludingScreen.Enabled then
       return false
@@ -63,7 +34,6 @@ function Floating.create(ctx)
     local origin, size = occludingPanel.AbsolutePosition, occludingPanel.AbsoluteSize
     return position.X >= origin.X and position.Y >= origin.Y and position.X < origin.X + size.X and position.Y < origin.Y + size.Y
   end
-
   if ctx.miniOccluder then
     local definition = ctx.miniOccluder
     miniParent = kit.instance("ScreenGui", {
@@ -142,7 +112,6 @@ function Floating.create(ctx)
     end)
     bindScreen()
   end
-
   local function call(callback, ...)
     if type(callback) == "string" then
       callback = (api.actions and api.actions[callback]) or (api.controls and api.controls[callback])
@@ -166,7 +135,6 @@ function Floating.create(ctx)
     return true
   end
   controller.call = call
-
   local function readKey(key, fallback)
     if not key then
       return fallback
@@ -174,7 +142,6 @@ function Floating.create(ctx)
     local value = state.get(key, fallback)
     return value == nil and fallback or value
   end
-
   local function refresh(entry, instant)
     local d, handle = entry.definition, entry.handle
     if d.read then
@@ -204,7 +171,6 @@ function Floating.create(ctx)
       handle.setTransparency(d.transparencyKey and readKey(d.transparencyKey, 0) or 0)
     end
   end
-
   function controller.add(definition)
     assert(type(definition) == "table", "Mini UI definition required")
     local d = table.clone(definition)
@@ -330,8 +296,6 @@ function Floating.create(ctx)
       end,
     })
     function entry.layout()
-      -- Layout/sync never fights a live drag: the dragged
-      -- position is the truth until release saves it.
       if handle.isDragging and handle.isDragging() then
         return
       end
@@ -366,11 +330,9 @@ function Floating.create(ctx)
     refresh(entry)
     return handle
   end
-
   for _, definition in ipairs(ctx.minis or {}) do
     controller.add(definition)
   end
-
   function controller.sync(instant)
     if suspended then
       return
@@ -405,8 +367,6 @@ function Floating.create(ctx)
       entry.handle.setVisible(false)
     end
   end
-  -- Gate every automatic re-show without touching shown state or
-  -- position while the window presents/closes.
   function controller.suspend()
     suspended = true
   end
@@ -428,8 +388,6 @@ function Floating.create(ctx)
       state.set(primary.visibleKey, value == true)
     end
   end
-
-  -- Assists: automatic floating visibility + read-binding polling.
   assists = function(instant)
     if suspended then
       return

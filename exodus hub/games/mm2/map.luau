@@ -1,14 +1,13 @@
+-- [[ map service ]]
 --!optimize 2
--- [[ map service: coin container and nearest coin ]]
+
 local function create(API)
   local coinService = API.Services.Coin
   local Map = {}
-
   function Map:GetCoinContainer()
     local active, _, container = API.Services.Match:GetRoundContext()
     return active and container and container.Parent and container or nil
   end
-
   function Map:GetNearestCoin(container, position, retryAfter, passedCoins, filter)
     if not container or not container.Parent or not API.Util.IsFiniteVector3(position) then
       return nil, math.huge
@@ -34,7 +33,7 @@ local function create(API)
     end
     return nearest, nearestDistance, nearestPosition
   end
-
   return Map
 end
+
 return { create = create }

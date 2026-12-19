@@ -1,4 +1,4 @@
--- [[ universal/invisi_cam: câmera invisível ]]
+-- [[ universal/invisi_cam ]]
 --!optimize 2
 
 local Invisicam = {}
@@ -24,7 +24,6 @@ local function create(api, connectPhysics)
     LastCharacter = nil,
     LastWarningAt = -math.huge,
   }
-
   local OCCLUSION_MODE = Enum.DevCameraOcclusionMode.Invisicam
 
   -- diagnostics
@@ -123,7 +122,6 @@ local function create(api, connectPhysics)
       { Size = size.Y, Vector = part.CFrame.UpVector },
       { Size = size.Z, Vector = part.CFrame.LookVector },
     }
-
     table.sort(axes, function(left, right)
       return left.Size > right.Size
     end)
@@ -311,7 +309,6 @@ local function create(api, connectPhysics)
     table.clear(self.Sources)
     self:_Deactivate()
   end
-
   return CameraAssist
 end
 function Invisicam.setEnabled(value)
@@ -372,4 +369,5 @@ Invisicam.components = {
     shortcutKey = "InvisicamKeybind",
   },
 }
+
 return Invisicam

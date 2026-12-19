@@ -1,5 +1,6 @@
 -- [[ Phantom Ball inventory actions ]]
 --!optimize 2
+
 local Actions = {}
 local native, utils, ids
 function Actions.setup(api)
@@ -73,7 +74,6 @@ function Actions.create(loaded, context)
       return true
     end
   end
-
   scope.add(function()
     spinGeneration += 1
   end)
@@ -87,4 +87,5 @@ function Actions.create(loaded, context)
     end,
   }
 end
+
 return Actions

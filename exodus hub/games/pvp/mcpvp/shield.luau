@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/shield ]]
 --!optimize 2
+
 local Shield = {}
 local native, geometry, target, mace, inventory, utils
 local cycle
@@ -67,7 +68,6 @@ function Shield.prepare(snap)
       return finish(snap)
     end
   else
-    -- Aerial Axe -> Mace shares the Mace transaction and its exact target.
     if utils.getConfigValue("MCAutoMace") == true and mace.canUse(snap) then
       return false
     end
@@ -114,8 +114,6 @@ function Shield.prepare(snap)
       return true
     end
   end
-  -- The native attack accepts an Axe without a full charge. Do not lose the
-  -- shield-breaking window by waiting for damage charge before the first hit.
   local sent, operation = native.breakShield(snap, cycle.chosen)
   if operation then
     cycle.operation = operation
@@ -124,4 +122,5 @@ function Shield.prepare(snap)
   end
   return true
 end
+
 return Shield

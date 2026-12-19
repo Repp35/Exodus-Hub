@@ -94,7 +94,6 @@ local function bindKey()
   if not key or key == Enum.KeyCode.Unknown then
     return
   end
-  -- Only the additional Exodus binding is owned here. Game bindings stay intact.
   actions:BindActionAtPriority(ACTION, function(_, state)
     if state ~= Enum.UserInputState.Begin then
       return Enum.ContextActionResult.Pass
@@ -417,4 +416,5 @@ ShiftLock.components = {
     mobileOnly = true,
   },
 }
+
 return ShiftLock

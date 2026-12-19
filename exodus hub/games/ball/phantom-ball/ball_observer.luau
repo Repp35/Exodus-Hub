@@ -1,4 +1,4 @@
--- [[ ball discovery, synchronization and subscription lifetime ]]
+-- [[ ball observer ]]
 --!optimize 2
 
 local Observer = {}

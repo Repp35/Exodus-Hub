@@ -1,8 +1,6 @@
--- [[ games/pvp/mcpvp/wiring: runtime e handlers do Kit PvP ]]
+-- [[ games/pvp/mcpvp/wiring ]]
 --!optimize 2
--- Liga onLoad/onUnload/updateBlocked/migrateConfig e os controles na
--- declaração do init. Nenhum módulo irmão é importado aqui: tudo nasce
--- no onLoad, a partir da api pública, como o contrato pede.
+
 local modules, scope, owner
 local dispatch
 local queued, commandSerial = {}, 0
@@ -157,8 +155,6 @@ local function bindRuntime(loaded)
         end)
         local entry = ready[1]
         if entry and not native.blocked(snap) then
-          -- A ready press owns a single dispatch attempt. A second queued
-          -- press must not cancel it in the same physics phase.
           queued[entry.kind] = nil
           dispatch(entry.kind, entry.request.deadline)
           snap = snapshot() or snap
@@ -185,8 +181,6 @@ local function bindRuntime(loaded)
       melee.strike(snap)
     end)
   end)
-  -- VoxelAirMovement integrates position/fall distance on Heartbeat. Inspect
-  -- that updated pose as well as the physics phases, before the next camera frame.
   scope.connect(service.Heartbeat, function()
     run("combat", function()
       local snap = snapshot()
@@ -262,8 +256,6 @@ dispatch = function(kind, deadline)
     if modules.mcpapple.busy() or modules.mcpinventory.manual() then
       return false
     end
-    -- A manual utility claims input now. Old acknowledgements never queue it
-    -- or restore another item over it after their delayed feedback arrives.
     modules.mcporganizer.reset()
     modules.mcpmining.reset(true)
     modules.mcpshield.reset(true)
@@ -462,21 +454,11 @@ local function createAPI(loaded)
       loaded.mcpmining.busy,
       loaded.mcpmace.busy,
       loaded.mcpmace.windBusy,
-      -- busy(), not pending(): pending stays set until the InventoryAction
-      -- RPC returns, so a hung InvokeServer would block updates forever.
-      -- busy() drops the operation once it expires (3s timeout in step),
-      -- while still covering the hand-restore window and the open lease.
       loaded.mcpinventory.busy,
       function()
         local snap = loaded.mcpnative.snapshot()
         return snap ~= nil and loaded.mcpnative.attackPending(snap)
       end,
-      -- Fight in progress: activity stamps on engage/manual swing/damage
-      -- taken/confirmed hit and quiet() clears 3s after the last one.
-      -- snapshot() is built fresh per call (now = os.clock()), so this
-      -- self-clears even if the combat loop died; dead/no character
-      -- snapshots to nil and unblocks. Never Target.state() ~= "idle":
-      -- a fight context can linger long after the fight ends.
       function()
         local snap = loaded.mcpnative.snapshot()
         return snap ~= nil and not loaded.mcptarget.quiet(snap, 3)
@@ -484,7 +466,6 @@ local function createAPI(loaded)
     },
   }
 end
-
 local SETUP_ORDER = {
   "units",
   "motion",
@@ -586,4 +567,5 @@ function Wiring.attach(declaration)
     return import("games/pvp/mcpvp/options").migrateConfig(data)
   end
 end
+
 return Wiring

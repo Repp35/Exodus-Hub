@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/world ]]
 --!optimize 2
+
 local World = {}
 local players, world, scope
 local ordered, actors, dirty, actorRevision = {}, {}, true, 0
@@ -35,7 +36,6 @@ local function inside(part, position, body)
     and p.Y < half.Y + (body and 4 or 0.01)
     and p.Y > -half.Y - (body and 1.76 or 0.01)
 end
--- Non-collidable webs still intercept pearls. Only an escape's initial web may be exited.
 function World.webHit(origin, offset, exitFrom)
   local nearest
   local lengthSquared = offset:Dot(offset)
@@ -185,4 +185,5 @@ function World.ray(snap, purpose)
   rays[purpose] = { params = params, revision = actorRevision, character = snap.character, camera = snap.camera }
   return params
 end
+
 return World

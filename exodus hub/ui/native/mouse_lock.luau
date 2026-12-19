@@ -1,11 +1,5 @@
--- [[ ui/native/mouse_lock: draggable native mouse-lock button ]]
+-- [[ ui/native/mouse_lock ]]
 --!optimize 2
--- mouseLock.create(scope, playerGui, definition) -> handle
--- { setOptions({ visible, active, locked, scale, x, y, vibration }),
---   isAlive(), destroy() }
--- definition: name?, layer?, onActivate() -> false to veto,
--- onMove(xFraction, yFraction). Anchors next to the touch JumpButton.
--- No animations: on/off artwork and visibility swap instantly.
 
 local State = import("ui/state")
 local Kit = import("ui/kit")
@@ -33,7 +27,6 @@ function Native.create(scope, parent, definition)
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
   }, nil)
   local area = instance("Frame", { Name = "Controls", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Active = false }, gui)
-  -- The hitbox consumes the entire button, including its transparent pixels.
   local button = instance("ImageButton", {
     Name = "MouseLockButton",
     BackgroundTransparency = 1,
@@ -199,7 +192,6 @@ function Native.create(scope, parent, definition)
       button.Visible = value.visible == true
     end
   end
-
   function handle.destroy()
     if retired then
       return
@@ -220,4 +212,5 @@ function Native.create(scope, parent, definition)
   findJump()
   return handle
 end
+
 return Native

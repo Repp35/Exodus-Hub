@@ -1,6 +1,6 @@
 -- [[ games/pvp/upgrade-per-kill/init ]]
 --!optimize 2
--- +1 Upgrade per Kill: declaração; lógica em attack.luau/native.luau.
+
 local declaration = {
   title = "+1 Upgrade per Kill",
   places = { 111681148421900 },
@@ -31,6 +31,7 @@ local config = {
     PERStopPvPKeybind = Enum.KeyCode.Unknown,
   },
 }
+
 for _, mini in ipairs(miniBalls) do
   mini.mobileOnly, mini.defaultVisible, mini.textSize = true, false, 14
   mini.visibleKey, mini.scaleKey, mini.squareKey = mini.id .. "Visible", mini.id .. "Scale", mini.id .. "Square"
@@ -127,10 +128,6 @@ local definition = {
     },
   },
 }
--- Each Mini UI toggle sits immediately below the feature it serves
--- as its always-visible section child, before the next feature; its
--- own fine tuning (Tamanho/Formato) collapses inside it via
--- parentKey. There is no separate Mini UI page.
 do
   for _, section in ipairs(definition.pages[1].sections) do
     local components = {}
@@ -178,7 +175,6 @@ local translations = {
     ["Desliga ataque, crítico, mira e cura automáticos."] = "Turn off auto attack, critical, aim lock and healing.",
   },
 }
-
 declaration.pages = definition.pages
 declaration.minis = definition.minis
 declaration.translations = translations
@@ -209,12 +205,6 @@ function declaration.onUnload(api)
   api.import("games/pvp/upgrade-per-kill/attack").teardown()
   api.import("games/pvp/upgrade-per-kill/native").teardown()
 end
--- Blocked while a target is engaged or an emergency heal is running.
--- Not phase == "combat": that holds with a toggle on and no target.
--- Frozen-status guard: frames only advances while the watcher runs, so
--- the same frames on two blocker polls (~1s apart) means the watcher
--- stopped (or errored) with a stale target/heal latched -- unblock on
--- the second equal reading instead of blocking forever.
 function declaration.updateBlocked()
   if not nativeRef then
     return false
@@ -230,4 +220,5 @@ function declaration.updateBlocked()
   blockedFrames = status.frames
   return true
 end
+
 return declaration

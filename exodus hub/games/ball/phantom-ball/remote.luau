@@ -28,7 +28,6 @@ function Remote.setup(api)
     return false, "dependência inválida: Utils"
   end
   Remote.teardown()
-
   abilityAPI = deps.Abilities
   gameInfo, utils, native = deps.GameInfo, deps.Utils, deps.Native
   return true
@@ -264,5 +263,4 @@ function Remote.teardown()
 end
 
 -- contract
-
 return Remote

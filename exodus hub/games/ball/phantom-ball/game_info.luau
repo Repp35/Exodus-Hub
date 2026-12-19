@@ -1,4 +1,4 @@
--- [[ Phantom Ball state facade and snapshot composition ]]
+-- [[ game info ]]
 --!optimize 2
 
 local GameInfo = {}

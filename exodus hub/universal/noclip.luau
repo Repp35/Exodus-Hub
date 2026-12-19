@@ -5,7 +5,6 @@ local Noclip = {}
 local controller, rootScope, physicsScope, bindingScope
 local api, Runtime, player, character
 local owners, parts = {}, {}
-
 local function restorePart(part)
   local entry = parts[part]
   if not entry then
@@ -61,9 +60,6 @@ local function bindCharacter(nextCharacter)
   bindingScope.connect(character.DescendantAdded, watchPart)
   bindingScope.connect(character.DescendantRemoving, function(part)
     restorePart(part)
-    -- A part reparented inside the same character can fire Added before
-    -- Removing, leaving it restored but unwatched; recheck once it has
-    -- settled. Permanent removals and destroys fail the descendant test.
     boundScope.defer(function()
       if character == nextCharacter and next(owners) and part:IsDescendantOf(nextCharacter) then
         watchPart(part)
@@ -74,10 +70,6 @@ local function bindCharacter(nextCharacter)
     watchPart(part)
   end
 end
--- Physics step (Pre+Post): only character swaps are polled here. Parts
--- are enforced by their CanCollide signal, watched on bind and on
--- DescendantAdded, and restored on DescendantRemoving, so scanning
--- every part every step was pure duplicate work.
 local function step()
   if not next(owners) then
     return
@@ -187,4 +179,5 @@ Noclip.components = {
     shortcutKey = "NoclipKeybind",
   },
 }
+
 return Noclip

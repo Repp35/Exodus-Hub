@@ -1,7 +1,6 @@
 -- [[ games/pvp/mcpvp/attackclock ]]
 --!optimize 2
--- VoxelCombatClient.performAttack (dump 0176.lua:520-546): equipment changes
--- preserve the previous weapon's charge for 0.05s; item-use animations do not attack.
+
 local Clock = {}
 local geometry
 local owner, tool, at, previousAt, previousSpeed, swappedAt, spentSwap
@@ -42,4 +41,5 @@ function Clock.value(snap, ahead)
   end
   return math.clamp((now - origin) * speed, 0, 1)
 end
+
 return Clock

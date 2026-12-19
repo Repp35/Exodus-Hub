@@ -1,5 +1,6 @@
---!optimize 2
 -- [[ maptools ]]
+--!optimize 2
+
 local function create(API)
   local Player, Services, Runtime, Match, Drops = API.Player, API.Roblox, API.Runtime, API.Services.Match, API.Services.Drops
   local MapTools = { FavoriteMaps = {}, AutoGunTeleportEnabled = false, IsWalking = false, MovementOwner = nil }
@@ -17,7 +18,6 @@ local function create(API)
     end
     return character, humanoid, root
   end
-  -- Single teleport path: always zeroes velocity, one notify per outcome.
   local function teleportTo(cframe, success, failure)
     local character, _, root = localParts()
     if not character then
@@ -95,7 +95,6 @@ local function create(API)
     end
     return teleportTo(destination, "Teleportado para o lobby.", "Falha no teleporte.")
   end
-  -- Teleports to the nearest dropped gun; returns its part on success.
   local function gunTeleport(silent, skip)
     local _, map = Match:GetRoundContext()
     local _, _, root = localParts()
@@ -125,8 +124,6 @@ local function create(API)
   function MapTools:TeleportToGun()
     return gunTeleport(false) ~= nil
   end
-  -- The auto-gun thread only exists while the toggle is on, and each
-  -- dropped gun is teleported to once per character.
   function MapTools:SetAutoGunTeleport(enabled)
     self.AutoGunTeleportEnabled = enabled == true
     if not self.AutoGunTeleportEnabled or autoGunThread then
@@ -194,8 +191,6 @@ local function create(API)
     end
     MapTools.IsWalking, MapTools.MovementOwner = false, nil
   end
-  -- Walks to wherever getDestination() points, repathing when it moves or
-  -- a waypoint stalls. onFail runs when no path is found (vote backoff).
   local function walkTo(getDestination, label, owner, onFail)
     local character, humanoid, root = localParts()
     local inRound = Match:GetRoundContext() == true
@@ -235,7 +230,7 @@ local function create(API)
         for _, waypoint in ipairs(path:GetWaypoints()) do
           local moved = current() and getDestination()
           if not moved or (moved - destination).Magnitude > 10 then
-            break -- target moved (or walk cancelled): repath from here
+            break
           end
           if waypoint.Action == Enum.PathWaypointAction.Jump then
             pcall(function()
@@ -248,7 +243,7 @@ local function create(API)
             Services.RunService.Heartbeat:Wait()
           end
           if current() and (root.Position - waypoint.Position).Magnitude > 3 then
-            break -- stuck on this waypoint: repath
+            break
           end
         end
       end
@@ -348,4 +343,5 @@ local function create(API)
   end)
   return MapTools
 end
+
 return { create = create }

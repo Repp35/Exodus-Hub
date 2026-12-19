@@ -1,5 +1,6 @@
 -- [[ Phantom Ball input activation state ]]
 --!optimize 2
+
 local InputState = {}
 local values = { manual = false, automatic = false, dynamic = false }
 local changed
@@ -64,4 +65,5 @@ function InputState.normalizeSpamRate(value, fallback)
   local number = tonumber(value) or tonumber(fallback) or 0
   return number == number and number < math.huge and math.max(0, number) or 0
 end
+
 return InputState

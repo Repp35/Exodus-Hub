@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/supplies ]]
 --!optimize 2
+
 local Supplies = {}
 local inventory, native, utils, cycle, geometry
 local owner, layout, seen, potion, awaiting = nil, {}, {}, nil, {}
@@ -21,7 +22,6 @@ local function identity(tool)
   return tostring(class or tool.Name) .. "|" .. tostring(block)
 end
 local function destination(slots, wanted)
-  -- An exhausted stack still owns its slot. Backup items cannot claim it.
   for slot = 1, 9 do
     if not alive(slots[slot]) and wanted and depleted[slot] == wanted then
       return slot
@@ -50,7 +50,6 @@ function Supplies.reset()
   inventory.reset()
 end
 function Supplies.release()
-  -- Preserve hotbar history when a player selects a non-weapon item or opens inventory.
   cycle.cancel(potion, nil, "manual_override")
   cycle.clearAim()
   potion, awaiting = nil, {}
@@ -111,7 +110,6 @@ local function synchronize(snap)
     inventory.reset()
   end
 end
--- Slot history and depletion requests are independent. A vacant slot is not proof of use.
 function Supplies.manualEdit(snap, dropping)
   if not snap then
     return
@@ -167,8 +165,6 @@ function Supplies.observe(snap)
         ignored[tool] = nil
       end
       local key = identity(tool)
-      -- Presets such as Archer intentionally leave a hotbar slot empty.
-      -- Learn each occupied slot independently instead of requiring nine items.
       layout[slot] = key
       depleted[slot] = nil
       seen[slot] = { tool = tool, count = count, key = key }
@@ -207,7 +203,6 @@ function Supplies.refillStep(snap, allowed)
   end
   return refill(snap, slots)
 end
--- Emergency offhand service is scheduled independently of background supplies.
 function Supplies.totemStep(snap, allowed)
   synchronize(snap)
   inventory.step(snap)
@@ -247,7 +242,6 @@ function Supplies.step(snap, allowBackground, allowMaintenance)
   if allowBackground == false and not inventory.busy() or snap.character:GetAttribute("EatingApple") then
     return
   end
-  -- All depleted items are restored before considering an extra hotbar totem.
   if allowMaintenance ~= false and enabled("MCAutoRefill") and refill(snap, slots) then
     return
   end
@@ -283,4 +277,5 @@ end
 function Supplies.state()
   return potion and potion.phase or inventory.state()
 end
+
 return Supplies

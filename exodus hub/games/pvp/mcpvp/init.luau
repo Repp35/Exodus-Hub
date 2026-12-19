@@ -1,8 +1,6 @@
--- [[ games/pvp/mcpvp/init: declaração do Kit PvP ]]
+-- [[ games/pvp/mcpvp/init ]]
 --!optimize 2
--- Páginas, seções, componentes, Mini UIs, defaults e traduções. O
--- runtime e os handlers moram em wiring.luau, ligados ao final; os
--- módulos ao lado recebem as dependências via deps.luau.
+
 local declaration = {
   title = "Kit PvP",
   places = { 75260404327641 },
@@ -104,7 +102,6 @@ for _, mini in ipairs(miniBalls) do
   end
   mini.id = mini.prefix
   mini.visibleKey = mini.prefix .. "Visible"
-  -- Old defaults were saved as true without a manual opt-in.
   if mini.prefix == "MCEatAppleBall" or mini.prefix == "MCSpearBall" then
     mini.visibleKey = mini.prefix .. "ManualVisible"
   end
@@ -398,15 +395,6 @@ end
 for _, page in ipairs(definition.pages) do
   for _, section in ipairs(page.sections) do
     local components = {}
-    -- Mini UI controls go immediately below the feature they serve,
-    -- before any other option, as its always-visible section child:
-    -- a toggle's collapsible parentKey children render inside the
-    -- toggle, above it, and an action's Mini UI is the section
-    -- child of its desktop keybind owner (hidden on mobile, where
-    -- the Mini UI row itself is the feature's explanation). The
-    -- declared Mini UI Picareta has no owner component, so it stays
-    -- a top-level row in its section. The Mini UI's own fine
-    -- tuning hangs off it via parentKey.
     for _, control in ipairs(section.components) do
       components[#components + 1] = control
       if
@@ -434,9 +422,6 @@ for _, page in ipairs(definition.pages) do
               key = ball.visibleKey,
               mobileOnly = true,
               sectionChild = true,
-              -- Toggle minis do not repeat the feature description;
-              -- action minis keep the action's, the only explanation
-              -- visible on mobile.
               description = ball.action and ball.description or "Mostra o botão flutuante desta função.",
             }
             generated[#generated + 1] = miniToggle
@@ -507,7 +492,6 @@ local translations = {
     ["LANÇAR\nPÉROLA"] = "THROW\nPEARL",
     ["PERSEGUIR"] = "PURSUE",
     ["ENCERRAR\nPVP"] = "STOP\nPVP",
-
     ["Ajuda a mirar só no oponente do PvP, sem brigar com a sua câmera."] = "Help aim only at the PvP opponent, without fighting your camera.",
     ["Antecipa a maçã pelo dano e ritmo dos golpes recebidos."] = "Time apples using damage and the pace of incoming hits.",
     ["Anterior ou disponível"] = "Previous or available",
@@ -596,4 +580,5 @@ for key, kind in pairs(schema) do
 end
 declaration.translations = translations
 import("games/pvp/mcpvp/wiring").attach(declaration)
+
 return declaration

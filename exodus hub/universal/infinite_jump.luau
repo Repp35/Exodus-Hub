@@ -1,12 +1,10 @@
--- [[ universal/infinite_jump: pulo infinito ]]
+-- [[ universal/infinite_jump ]]
 --!optimize 2
 
 local InfiniteJump = {}
-
 local api
 local controller
 local requested = false
-
 local UIS = game:GetService("UserInputService")
 local states = { InfiniteJump = false }
 local connectionPool
@@ -164,7 +162,6 @@ function InfiniteJump.setup(gameApi)
   })
   return controller.sync()
 end
-
 InfiniteJump.defaults = { UniversalInfiniteJump = false, InfiniteJumpKeybind = Enum.KeyCode.Unknown }
 InfiniteJump.components = {
   {
@@ -176,4 +173,5 @@ InfiniteJump.components = {
     shortcutKey = "InfiniteJumpKeybind",
   },
 }
+
 return InfiniteJump

@@ -1,8 +1,7 @@
 -- [[ games/ball/blitz-ball/auto_spam ]]
 --!optimize 2
--- React to the observed ball, pair and range; the native clash flag is one signal, not the whole state.
-local Spam = {}
 
+local Spam = {}
 function Spam.create(status, T, Rules, uid)
   local pair, lastSample, outsideSamples = nil, nil, 0
   local function finite(x)
@@ -28,12 +27,10 @@ function Spam.create(status, T, Rules, uid)
     local speed = s and finite(s.s) and math.max(s.s, 0) or 0
     local minimum = math.clamp(speed * (T.ClashMinLegTime or 0.035) * 0.1, 0.45, 3)
     local maximum = math.min(T.ClashDistance, speed * T.ClashTimeout * 0.5 + T.BodyRadius + T.BallRadius)
-    -- Speed-dependent range filters the current pair before the native clash flag arrives; a confirmed clash overrides it.
     local inObservedRange = distance and distance >= minimum and distance <= math.max(minimum, maximum)
     status.autoDistance, status.autoRangeMin, status.autoRangeMax = distance, minimum, maximum
     local nativePairRange = s and vec(s.aim) and vec(s.otherAim) and Rules.inClashRange(s.aim, s.otherAim)
     local observed = not native and involved and s.hitter == s.other and nativePairRange and inObservedRange
-
     if native and key ~= pair then
       pair, outsideSamples, lastSample = key, 0, nil
     end
@@ -45,7 +42,6 @@ function Spam.create(status, T, Rules, uid)
       outsideSamples = 0
     end
     lastSample = s and s.t
-
     local reason
     if not gates.playerAvailable then
       reason = "player unavailable"
@@ -80,7 +76,6 @@ function Spam.create(status, T, Rules, uid)
     else
       reason = native and "clash" or "pair in clash range"
     end
-
     local active = reason == "clash" or reason == "pair in clash range"
     if status.autoActive ~= active then
       if active then
@@ -121,4 +116,5 @@ function Spam.create(status, T, Rules, uid)
   end
   return controller
 end
+
 return Spam

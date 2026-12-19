@@ -1,4 +1,4 @@
--- [[ auto parry: one precise defense per confirmed incoming episode ]]
+-- [[ auto parry ]]
 --!optimize 2
 
 -- code
@@ -154,7 +154,6 @@ local function observe(value, now)
   end
   return state.known
 end
-
 local function timing(value, now, explicitFactor, own)
   if not value or not state.root then
     return nil
@@ -465,7 +464,6 @@ function AutoParry.setup(api)
   local deps = api.import("games/ball/phantom-ball/deps").build(api)
   AutoParry.teardown()
   inputState = deps.InputState
-
   abilityAPI, matchAPI, latencyAPI = deps.Abilities, deps.MatchState, deps.Latency
   utils, gameInfo, geometry, cooldown, remote, targeting = deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.Cooldown, deps.Remote, deps.Targeting
   local constants = deps.Rules.constants
@@ -554,8 +552,6 @@ function AutoParry.onBallSync(data)
     end
     state.lastSyncAt = now
   end
-  -- tick already observes the same snapshot. Only observe here when a
-  -- reentrant packet cannot enter tick, so its state transition is retained.
   if (evaluating or sending) and live() then
     local now = clock()
     local value = gameInfo.getSnapshotAt(now)

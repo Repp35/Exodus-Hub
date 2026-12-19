@@ -3,7 +3,6 @@
 
 local inputState
 local Spam = {}
-
 local Utils
 local Remote
 local GameInfo
@@ -21,7 +20,6 @@ local status = {
   lastError = nil,
   lastErrorAt = -math.huge,
 }
-
 local samples, acceptedSamples = {}, {}
 local head = 1
 local tail = 0
@@ -145,8 +143,6 @@ local function run(token, mode, rate, U, R, G, A, D)
     end
     return prepared()
   end
-  -- The remote performs the full live guard immediately before every
-  -- actual send. Do not run it a second time in the scheduler.
   local function send()
     if not active() then
       return false
@@ -377,5 +373,4 @@ function Spam.getStatus()
 end
 
 -- contract
-
 return Spam

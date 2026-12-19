@@ -1,21 +1,12 @@
--- [[ ui/markers: world markers (ESP) and pointer drag ]]
+-- [[ ui/markers ]]
 --!optimize 2
---
--- Stateless construction helpers: ESP label/billboard/highlight plus
--- the two drag primitives (pointer drag bound to a target's bounds,
--- dragging a target by its handle). Nothing here knows about cards,
--- components or config; ui/kit re-exports these as Kit.markers /
--- Kit.drag / Kit.makeDraggable, which is the surface consumers use.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
 local UIS = game:GetService("UserInputService")
-
 local Markers = {}
 local T = Theme.current
-
--- Pointer drag bound to a target's bounds (sliders, minis, color square).
 function Markers.drag(scope, target, onChange, canStart)
   local owner
   local function release()
@@ -88,8 +79,6 @@ function Markers.drag(scope, target, onChange, canStart)
   scope.add(release)
   return release
 end
-
--- World markers (ESP labels/highlights).
 function Markers.label(name, parent)
   local label = Instance.new("TextLabel")
   label.Name = name
@@ -143,11 +132,6 @@ function Markers.destroy(marker)
     end)
   end
 end
-
--- Drag a target by handle(s) with threshold + viewport clamp.
--- opts: onDragEnd(), onDragMove(), canDrag(input) -> boolean,
--- coordinateScale() -> number, viewport() -> Vector2.
--- Returns isDragging() (true while dragging and until release settles).
 function Markers.makeDraggable(scope, handles, target, opts)
   opts = opts or {}
   handles = typeof(handles) == "Instance" and { handles } or handles

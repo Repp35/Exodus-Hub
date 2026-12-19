@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/inventory ]]
 --!optimize 2
+
 local Inventory = {}
 local utils, bridge, cachedFn, values, lease, pending
 local retryAt, nextToggle = 0, 0
@@ -101,7 +102,6 @@ function Inventory.select(snap, slot)
   if snap.tool == tool then
     return selected(snap, tool)
   end
-  -- EquipTool is a fallback only for an item already proved to be in the hotbar.
   if slots[slot] ~= tool or not owned(tool) then
     return false
   end
@@ -141,7 +141,6 @@ function Inventory.isDispatching()
   return dispatching
 end
 function Inventory.release()
-  -- Relinquish ownership without closing the player's inventory or restoring a tool.
   lease = nil
   if pending then
     pending.hand = false
@@ -170,7 +169,6 @@ local function setOpen(value)
   if matches() then
     return true
   end
-  -- Use the real inventory binding when direct access is unavailable.
   if controller and type(controller.BeginTouch) == "function" and type(controller.EndTouch) == "function" and os.clock() >= nextToggle then
     nextToggle = os.clock() + 0.2
     dispatching = true
@@ -229,8 +227,6 @@ function Inventory.close(force)
       if not force then
         return false
       end
-      -- The native inventory owns these bindings. A partially failed close must
-      -- not keep overriding camera input after our lease/session has ended.
       game:GetService("RunService"):UnbindFromRenderStep("PillarsInventoryMouse")
       game:GetService("ContextActionService"):UnbindAction("InventoryController")
       local input = game:GetService("UserInputService")
@@ -249,7 +245,6 @@ function Inventory.move(snap, tool, from, to)
   end
   local previous = slots[to]
   local refresh = cachedFn
-  -- An exhausted/destroyed stack is a vacancy, not an item to swap into storage.
   slots[from], slots[to] = nil, tool
   local ok = pcall(refresh)
   local observed = Inventory.slots()
@@ -299,8 +294,6 @@ function Inventory.arrange(snap, order)
     end
   end
   if not confirmed then
-    -- Only roll back our own table, never a replacement inventory or a
-    -- tool consumed during the native refresh.
     if observed == slots and cachedFn == refresh and not Inventory.manual() then
       for slot = 1, 36 do
         slots[slot] = owned(previous[slot]) and previous[slot] or nil
@@ -320,8 +313,6 @@ function Inventory.arrange(snap, order)
   selected(snap, snap.tool)
   return true
 end
--- One InventoryAction RPC may be outstanding. Timeout releases game control,
--- but never permits resubmitting an RPC that could still succeed on the server.
 local function dispatch(snap, kind, tool, hand, silent)
   if pending then
     return nil
@@ -401,7 +392,6 @@ function Inventory.step(snap)
     proof = false
   end
   local result = actions.resolve(operation, snap, proof)
-  -- RPC outcome and replicated outcome are separate; both are required before cleanup.
   if result == nil then
     return
   end
@@ -495,4 +485,5 @@ function Inventory.state()
   end
   return lease.frames >= 1 and "ready" or "opening"
 end
+
 return Inventory

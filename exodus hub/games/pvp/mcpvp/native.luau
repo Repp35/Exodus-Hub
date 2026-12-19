@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/native ]]
 --!optimize 2
+
 local Native = {}
 local utils, bridge, geometry, inventory, player, storage, controller
 local envGet
@@ -277,8 +278,6 @@ function Native.equipStoredPotion(snap, tool)
   if not stored then
     return false
   end
-  -- ItemClient.use reads the held Tool, not its hotbar slot. Preserve the
-  -- native slot table and inventory visibility; server effect confirms Use.
   expected = tool
   local ok = pcall(snap.humanoid.EquipTool, snap.humanoid, tool)
   if not ok or snap.character:FindFirstChildOfClass("Tool") ~= tool then
@@ -289,8 +288,6 @@ function Native.equipStoredPotion(snap, tool)
   attackClock.observe(snap)
   return true
 end
--- Held() and performAttack read the equipped Tool, including an owned reserve
--- weapon. Do not open/rearrange the inventory to perform a contact-time swap.
 function Native.equipCombat(snap, tool)
   local kind = geometry.stats(tool).type
   if kind ~= "mace" and kind ~= "axe" then
@@ -310,8 +307,6 @@ function Native.equipCombat(snap, tool)
       return Native.equip(snap, tool)
     end
   end
-  -- An owned reserve Tool remains selectable even when the local slot cache
-  -- has not exposed it. Its actual hand state confirms EquipTool.
   if snap.character:FindFirstChildOfClass("Tool") == tool then
     snap.tool = tool
     attackClock.observe(snap)
@@ -366,7 +361,6 @@ function Native.weapon(snap, target)
   if tool and not selectable(snap, tool) then
     tool = nil
   end
-  -- A manually selected Density mace suspends ground combos instead of forcing a sword.
   if tool and not geometry.melee(tool) then
     return nil
   end
@@ -432,8 +426,6 @@ local function aimFrameAt(origin, direction)
   local up = math.abs(direction.Unit.Y) > 0.9999 and Vector3.new(0, 0, -1) or Vector3.new(0, 1, 0)
   return CFrame.lookAt(origin, origin + direction, up)
 end
--- performAttack returns nil on both rejection and submission. Its sequence
--- advances only at a FireServer call; inspect the native closure, not our hook.
 local function attackValues(fn)
   local values = fn and bridge.upvalues(fn)
   local folder = storage and storage:FindFirstChild("VoxelCombat")
@@ -479,7 +471,6 @@ local function call(action, snap, direction)
     if restoreAim ~= restore then
       return
     end
-    -- Release ownership first, even if an attribute restoration fails.
     restoreAim, dispatching = nil, false
     local ok, reason = pcall(function()
       if player:GetAttribute("FrontCameraAimDirection") == direction then
@@ -499,7 +490,6 @@ local function call(action, snap, direction)
     aimFrame = aimFrameAt(snap.eye, direction)
     player:SetAttribute("FrontCameraAimDirection", direction)
     player:SetAttribute("FrontCameraAimCFrame", aimFrame)
-    -- Revalidate after all equip/aim work, immediately before the native click.
     if action == "Use" and not potionAllowed(snap, snap.tool) then
       return false
     end
@@ -539,7 +529,6 @@ local function call(action, snap, direction)
     if submitted ~= nil then
       return submitted
     end
-    -- Executors without readable native upvalues retain the native input fallback.
     return accepted == true
   end
   if action == "Use" and fn then
@@ -547,16 +536,12 @@ local function call(action, snap, direction)
     local config = library("GameConfig")
     local item = config and config.Items and config.Items[class]
     local drinking = class == "InvisPotion" or item and item.effect and not item.splash
-    -- ItemClient returns nil for both rejection and success. Non-drinking uses
-    -- advance LocalAttackSwing only when the native function actually submits Use.
     if not drinking then
       return snap.character:GetAttribute("LocalAttackSwing") ~= marker
     end
   end
   return accepted == true
 end
--- Three-state result: nil = outstanding, true = observed success, false = failure/cancellation.
--- A local swing, input return, or elapsed time is never a success signal.
 function Native.useState(snap, action, effect)
   if not action.requestAt or action.character ~= snap.character or action.selection ~= nil and action.selection ~= snap.selection then
     return false
@@ -581,13 +566,11 @@ function Native.beginUse(snap, action, direction, effect)
   end
   action.count = tonumber(action.tool:GetAttribute("Count")) or 0
   action.effectBefore = effect and (tonumber(snap.character:GetAttribute("Effect_" .. effect)) or 0) or nil
-  -- Register before dispatch: synchronous callbacks may already observe this request.
   if not actions.submit(action, snap, action.timeout or 3) then
     return false
   end
   local sent, attempted = Native.use(snap, action.tool, direction)
   if not attempted then
-    -- Rejection ends this command; a later cooldown must not revive it.
     actions.cancel(action, snap.now, "use_unavailable")
     action.requestAt = nil
     return false
@@ -595,8 +578,6 @@ function Native.beginUse(snap, action, direction, effect)
   action.submitted = sent == true
   return true
 end
--- Acknowledgements remain pending independently of scheduling the next command.
--- Feedback has no sequence id; consume the oldest live request, never invent success.
 function Native.attackPending(snap)
   for index = #pendingAttacks, 1, -1 do
     local operation = pendingAttacks[index]
@@ -611,8 +592,6 @@ function Native.attackFeedback(snap, blocked)
     return nil
   end
   Native.attackPending(snap)
-  -- Armor/tool swaps may already have changed modes when feedback arrives.
-  -- Attribute the response to the submitted operation, never the currently held tool.
   local result = table.remove(pendingAttacks, 1)
   if not result then
     return nil
@@ -634,7 +613,6 @@ function Native.face(snap, value, mode)
     return false
   end
   if visualHit and visualHit.character == snap.character and visualHit.camera == snap.camera and visualHit.target.character == value.character then
-    -- Repeated attacks must not restart a turn that is already in progress.
     visualHit.target = value
     return true
   end
@@ -665,7 +643,6 @@ function Native.renderAim(snap, dt, mode)
     visualHits[mode] = nil
     return false
   end
-  -- Same duration and smoothstep as the downward wind turn, with no return leg.
   hit.elapsed += math.clamp(dt or 1 / 60, 0, 0.05)
   local alpha = math.clamp(hit.elapsed / 0.08, 0, 1)
   local eased = alpha * alpha * (3 - 2 * alpha)
@@ -701,7 +678,6 @@ local function submitAttack(snap, value, direction, mode)
   return true, operation
 end
 function Native.attack(snap, value, _direction)
-  -- Resolve contact at dispatch time, independently of the rendered camera turn.
   local live = Native.snapshot()
   if
     not live
@@ -718,7 +694,6 @@ function Native.attack(snap, value, _direction)
     return false
   end
   local attackFrame = aimFrameAt(live.eye, direction)
-  -- submitAttack queues the visible pose, then submits the exact native eye ray immediately.
   return submitAttack(live, value, attackFrame.LookVector, "melee")
 end
 function Native.breakShield(snap, value)
@@ -761,9 +736,6 @@ function Native.stopGlide(snap)
   if not remote or not remote:IsA("RemoteEvent") then
     return false
   end
-  -- ControllerInput.bindActions feeds Humanoid.Jump; BeginTouch alone does not.
-  -- VoxelAirMovement uses Glide(false) for the native stop transition. Leave
-  -- LocalGliding untouched so only its movement loop can acknowledge the stop.
   snap.humanoid.Jump = true
   local ok, reason = pcall(remote.FireServer, remote, false)
   if not ok then
@@ -814,7 +786,6 @@ local function itemDelay(snap, tool)
       end
     end
   end
-  -- Keep the native timestamp tables by reference; no executor upvalue scan per frame.
   for _, value in ipairs(useTables) do
     if type(value[class]) == "number" then
       usedAt = math.max(usedAt, value[class])
@@ -856,7 +827,7 @@ function Native.use(snap, tool, direction)
   local class = tool:GetAttribute("ClassItem")
   snap.tool = tool
   local sent = call("Use", snap, direction)
-  lastUse[class] = snap.now -- throttle ambiguous attempts as well as locally accepted input
+  lastUse[class] = snap.now
   return sent, true
 end
 function Native.jumpState(snap)
@@ -877,7 +848,7 @@ function Native.jump(snap)
   actions.submit(jumpAction, snap, 0.6)
   snap.humanoid.Jump = true
   snap.humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-  return true -- submitted; jumpState is the acknowledgement
+  return true
 end
 function Native.sprint(snap, stop, force)
   local folder = storage:FindFirstChild("VoxelCombat")
@@ -901,7 +872,6 @@ function Native.sprint(snap, stop, force)
       remote:FireServer(false)
       sprintAt = snap.now + 0.08
     elseif force and snap.now >= (sprintAt or 0) then
-      -- This command sets a boolean, so retrying after throttling is idempotent.
       remote:FireServer(false)
       sprintAt = snap.now + 0.08
     end
@@ -1031,4 +1001,5 @@ function Native.teardown()
   useFunction, useTables = nil, nil
   table.clear(libraries)
 end
+
 return Native

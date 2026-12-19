@@ -479,7 +479,6 @@ function Cooldown.setup(api)
     return false, "dependências ausentes: Utils ou GameInfo"
   end
   Cooldown.teardown()
-
   abilityAPI, latencyAPI = deps.Abilities, deps.Latency
   utils, gameInfo, native, constants = deps.Utils, deps.GameInfo, deps.Native, deps.Rules.constants
   ids = constants.ids
@@ -519,5 +518,4 @@ function Cooldown.teardown()
 end
 
 -- contract
-
 return Cooldown

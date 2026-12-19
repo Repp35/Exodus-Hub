@@ -1,18 +1,12 @@
--- [[ ui/components/input: textInput (alias input) and number ]]
+-- [[ ui/components/input ]]
 --!optimize 2
--- Fields: title, description, key, default/value, placeholder, fullWidth,
--- numeric, min, max, displayScale, format(value), parse(text),
--- validate(value) -> ok, reason, onSubmit(text, enterPressed).
--- Focus strengthens the border (kit.focusable).
 
 local Input = {}
 local UIS = game:GetService("UserInputService")
-
 function Input.install(context)
   local kit, components, Spec, T, FONT, TEXT = context.kit, context.components, context.Spec, context.T, context.FONT, context.TEXT
   local inst, control, title = context.inst, context.control, context.title
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
-
   function components.textInput(parent, definition)
     definition = definition or {}
     local height = definition.fullWidth and 82 or (definition.description and Spec.CARD_H + 22 or Spec.CARD_H)
@@ -107,7 +101,6 @@ function Input.install(context)
     bind(handle, definition.key, handle.setValue)
     return handle
   end
-
   function components.number(parent, definition)
     local copy = table.clone(definition)
     copy.numeric = true

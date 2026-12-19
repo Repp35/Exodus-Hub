@@ -1,16 +1,10 @@
--- [[ ui/components/color: colorPicker (alias color) + color modal ]]
+-- [[ ui/components/color ]]
 --!optimize 2
--- Fields: title, description, key, default/value/color ({255,0,0} |
--- {r,g,b,a} 0..1 | Color3). Value stored as { r, g, b, a } in 0..1.
--- The modal has an HSV square, hue/opacity sliders, hex input and
--- before/after previews; it opens through kit.openColorModal.
 
 local Color = {}
-
 function Color.install(context)
   local kit, components, T, inst = context.kit, context.components, context.T, context.inst
   local normalized = context.colorValue
-
   function components.__openColorModal(initial, onCommit)
     initial = normalized(initial)
     local original = Color3.new(initial.r, initial.g, initial.b)
@@ -192,7 +186,6 @@ function Color.install(context)
       refresh()
     end)
   end
-
   function components.colorPicker(parent, definition)
     definition = definition or {}
     local handle = context.control(parent, definition, definition.description and context.Spec.CARD_H + 22 or context.Spec.CARD_H)

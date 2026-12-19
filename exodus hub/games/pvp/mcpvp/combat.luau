@@ -1,6 +1,6 @@
 -- [[ games/pvp/mcpvp/combat ]]
 --!optimize 2
--- Observe first; wind and pearl advance independently of their acknowledgements.
+
 local Combat = {}
 local native, melee, pearl, supplies, survival, target, apple, mace, geometry
 local shield, spear, mining, organizer
@@ -90,11 +90,9 @@ local function continueTransaction(snap)
   if windWasBusy then
     mace.windStep(snap)
   end
-  -- A submitted lunge only waits for feedback and restoration here.
   if spear.busy() and spear.step(snap) then
     return "spear"
   end
-  -- A pending wind acknowledgement never holds back a pearl submission.
   if pearl.busy() or pearl.pursuing() or windWasBusy then
     pearl.prepare(snap)
   end
@@ -119,8 +117,6 @@ local function continueTransaction(snap)
   end
   return nil
 end
--- All frame phases use the same contact path. Pending consumable feedback and
--- background movement do not own a legal mace click.
 function Combat.contact(snap)
   if organizer.busy() then
     return false
@@ -174,10 +170,9 @@ function Combat.prepare(snap)
     enter("apple")
     return
   end
-  -- Observers run even while another action owns input. Nothing advances twice per frame.
   apple.observe(snap)
   pearl.observe(snap)
-  native.attackPending(snap) -- service acknowledgements without stalling another feature
+  native.attackPending(snap)
   if shield.busy() and shield.prepare(snap) then
     enter("shield")
     return
@@ -211,7 +206,6 @@ function Combat.prepare(snap)
       return
     end
   end
-  -- Refill also runs after a consumable disappears from the player's hand.
   if supplies.refillStep(snap, not native.blocked(snap) and not mace.inRange(snap)) then
     enter("supplies")
     return
@@ -245,7 +239,6 @@ function Combat.prepare(snap)
   end
   enter("melee")
   melee.prepare(snap)
-  -- Submit an already valid contact now; PostSimulation catches newly entered reach.
   melee.strike(snap)
 end
 function Combat.strike(snap)
@@ -276,4 +269,5 @@ function Combat.state()
     organizer = organizer.state(),
   }
 end
+
 return Combat

@@ -1,28 +1,10 @@
--- [[ ui/components/mini: floating mini ball / panel button ]]
+-- [[ ui/components/mini ]]
 --!optimize 2
--- Definition fields are documented in ui/floating.luau (mini declarations);
--- this factory also accepts the raw component fields: text/title, value,
--- color/onColor/offColor, onText/offText, textSize/onTextSize/offTextSize,
--- size, shape, panel, action, draggable, locked/lockKey (position
--- lock, not component locked), movable/movableKey, invisibleKey,
--- scaleKey, squareKey, visible,
--- position, isBlocked(point), onActivate/onPress/onRelease/onDragEnd/
--- onScaleChanged, key. Invisible minis stay Active/clickable and may be
--- dragged when movable; movable=false still clicks, never drags.
--- Handle: Root, Header, Button, scope, setValue/getValue, setVisible,
--- setInvisible/getInvisible, setEnabled, setLocked/isLocked,
--- setMovable/isMovable, setColor, setText,
--- setSize/setDimensions/setShape/setAppearance/getScale, setPosition,
--- pulse/click (no-ops, kept for compatibility), isDragging, destroy.
 
 local Mini = {}
 local function surface(context, parent, definition)
   local inst, kit, T = context.inst, context.kit, context.T
   if not definition.panel then
-    -- One root object containing the whole mini (button, text,
-    -- outline, blur). The button is inset by the outline thickness
-    -- so the border stroke (half outside the button) stays inside
-    -- the CanvasGroup root and is never clipped.
     local size = definition.size or context.Spec.CLASH_SIZE
     local root = inst("CanvasGroup", {
       Name = definition.name or "MiniUI",
@@ -49,7 +31,7 @@ local function surface(context, parent, definition)
       ZIndex = 8,
     }, root)
     local radius = kit.corner(button, T.Radius.Pill)
-    local outline = kit.stroke(button) -- on the button: follows its shape
+    local outline = kit.stroke(button)
     kit.blur(button)
     return root, button, button, radius, outline
   end
@@ -63,7 +45,7 @@ local function surface(context, parent, definition)
     ZIndex = 15,
   }, parent)
   local radius = kit.corner(root, T.Radius.MiniPanel)
-  local outline = kit.stroke(root) -- CanvasGroup surface: generic outer outline
+  local outline = kit.stroke(root)
   kit.blur(root)
   local header = inst("Frame", {
     Size = UDim2.new(1, 0, 0.22, 0),
@@ -147,10 +129,6 @@ function Mini.install(context)
     end
     refreshScale()
     local current, shown, invisible, revision = nil, false, false, 0
-    -- Background transparency (the "Transparência da Mini UI" slider):
-    -- only the fundo lets the game show through; text and outline stay.
-    -- Blur mirrors BackgroundTransparency on its own. Base values are
-    -- captured so panel header keeps its resting transparency under it.
     local baseButton, baseRoot, baseHeader = button.BackgroundTransparency, root.BackgroundTransparency, header.BackgroundTransparency
     local transparency = 0
     function handle.setTransparency(value)
@@ -233,7 +211,7 @@ function Mini.install(context)
       end
       button.BackgroundColor3 = current and tint or offColor
     end
-    function handle.pulse() end -- no animations: nothing to pulse
+    function handle.pulse() end
     function handle.click() end
     function handle.setValue(value)
       value = value == true
@@ -308,7 +286,6 @@ function Mini.install(context)
       context.bind(handle, definition.invisibleKey, refreshInvisible)
       refreshInvisible()
     end
-    -- offscreenX is accepted for call compatibility only.
     function handle.setPosition(position, _offscreenX)
       target = position
       if not (handle.isDragging and handle.isDragging()) then
@@ -347,7 +324,6 @@ function Mini.install(context)
     local function available()
       return handle.enabled and not kit.isBlocked(handle) and shown
     end
-    -- Hover/press changes only the generic outline.
     kit.feedback(scope, button, function(active, pressed)
       button:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end, function()
@@ -461,11 +437,11 @@ function Mini.install(context)
     handle.setVisible(definition.visible ~= false)
     scope.connect(root.Destroying, function()
       release(nil)
-      -- The instance is already being destroyed by Roblox or its parent.
       scope.forget(root)
       scope.destroy()
     end)
     return handle
   end
 end
+
 return Mini

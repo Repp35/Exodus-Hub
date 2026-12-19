@@ -1,5 +1,6 @@
 -- [[ games/ball/blitz-ball/respawn ]]
 --!optimize 2
+
 local Respawn = {}
 local root
 function Respawn.teardown()
@@ -74,4 +75,5 @@ function Respawn.setup(api)
   end
   return true
 end
+
 return Respawn

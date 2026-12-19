@@ -156,7 +156,6 @@ function AutoDash.setup(api)
     return false, "dependências ausentes"
   end
   AutoDash.teardown()
-
   abilityAPI, motionAPI, matchAPI = deps.Abilities, deps.Motion, deps.MatchState
   utils, gameInfo, dash, movement = deps.Utils, deps.GameInfo, deps.Dash, deps.Movement
   localPlayer = utils.getLocalPlayer()
@@ -224,5 +223,4 @@ function AutoDash.teardown()
 end
 
 -- contract
-
 return AutoDash

@@ -1,13 +1,11 @@
---!optimize 2
 -- [[ autofarm ]]
--- Deita o personagem pra ficar dentro do chão e faz tween de moeda em moeda.
+--!optimize 2
 
 local function create(API)
   local Services, Player, Runtime, Util = API.Roblox, API.Player, API.Runtime, API.Util
   local Match, Map, Coin = API.Services.Match, API.Services.Map, API.Services.Coin
   local TOUCH_DISTANCE, PASS_THROUGH = 3.5, 1.5
   local AVOID_COIN, AVOID_PLAYER = 45, 40
-
   local Farm = { Enabled = false, Farming = false, Speed = 40, AvoidMurderer = false, BagFull = false, ResetWhenBagFull = false }
   Farm.PassedCoins = setmetatable({}, { __mode = "k" })
   local thread, generation, tween = nil, 0, nil
@@ -15,7 +13,6 @@ local function create(API)
   local activationCharacter, activationCFrame = nil, nil
   local bagResetThread, collectionSerial, lastErrorAt = nil, 0, 0
   local threatRoot, threatAt = nil, 0
-
   local function getTouchFunction()
     local touchFunction = API.envGet and API.envGet("firetouchinterest")
     local ok = type(touchFunction) == "function"
@@ -66,7 +63,6 @@ local function create(API)
     local root = murdererRoot()
     return root ~= nil and Util.IsFiniteVector3(position) and (root.Position - position).Magnitude < distance
   end
-  -- Contexto válido: rodada ativa, vivo, com papel e CoinContainer.
   local function context()
     if Player:GetAttribute("Alive") == false or not hasRole() then
       return false
@@ -77,8 +73,6 @@ local function create(API)
     end
     return true, character, humanoid, root, container
   end
-
-  -- Deitar dentro do chão (comportamento intencional) e levantar.
   local function setNoclip(on)
     local noclip = API.Features.Noclip
     if not noclip then
@@ -164,7 +158,6 @@ local function create(API)
       end)
     end
   end
-
   local function touch(root, coin)
     local touchFunction = getTouchFunction()
     if touchFunction and root.Parent and coin.Parent then
@@ -187,8 +180,6 @@ local function create(API)
     end
     local speed = math.clamp(tonumber(Farm.Speed) or 40, 5, 100)
     local duration = math.max((target - root.Position).Magnitude / speed, 1 / 60)
-    -- Manual linear move (no TweenService outside ui/motion): lying down,
-    -- sliding through the floor from coin to coin at Farm.Speed.
     local fromCFrame = root.CFrame
     local toCFrame = CFrame.new(target) * CFrame.Angles(math.rad(90), 0, 0)
     local moveStarted = os.clock()
@@ -238,13 +229,10 @@ local function create(API)
         touch(root, coin)
       end
       if completed then
-        -- Pode continuar visível enquanto o servidor processa; tenta de novo depois.
         Farm.PassedCoins[coin] = os.clock() + 2
       end
     end
   end
-
-  -- Bolsa cheia: mata o personagem (só Innocent) se configurado.
   local function resetForFullBag()
     if bagResetThread or not Farm.Enabled or not Farm.BagFull or not Farm.ResetWhenBagFull or Runtime.ShuttingDown then
       return
@@ -287,8 +275,6 @@ local function create(API)
       resetForFullBag()
     end
   end
-
-  -- Remotes com retry: se ainda não replicaram, liga quando aparecerem.
   local bound = {}
   local function bindRemote(name, callback)
     local current = bound[name]
@@ -330,7 +316,6 @@ local function create(API)
       standUp()
     end
   end))
-
   local function setInvisicam(on)
     local invisicam = API.Features.Invisicam
     if invisicam and type(invisicam.SetSource) == "function" then
@@ -355,8 +340,6 @@ local function create(API)
         local ok, err = xpcall(function()
           local active, char, humanoid, rootPart, container = context()
           if active and not self.Farming and rootPart then
-            -- Last real position inside the round: Stop returns here, never
-            -- the (possibly lobby) spot where the toggle was flipped.
             activationCharacter, activationCFrame = char, rootPart.CFrame
           end
           if not active or self.BagFull or nearMurderer(rootPart and rootPart.Position, AVOID_PLAYER) then
@@ -422,4 +405,5 @@ local function create(API)
   end)
   return Farm
 end
+
 return { create = create }

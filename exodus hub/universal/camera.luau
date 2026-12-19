@@ -105,4 +105,5 @@ Camera.components = {
     max = 10,
   },
 }
+
 return Camera

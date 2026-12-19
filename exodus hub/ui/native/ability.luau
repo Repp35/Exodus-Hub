@@ -1,13 +1,5 @@
--- [[ ui/native/ability: clone/edit the game's native ability button ]]
+-- [[ ui/native/ability ]]
 --!optimize 2
--- ability.create(scope, ability, options?) -> handle { original, clone,
--- scope, setState(active, mobile), isAlive(), destroy() } | nil
---   options: name, animations ({Bind, Unbind}), miniAllowed {read, observe},
---   onPress(input). The clone replaces the original in ability.Interface;
---   destroying restores references and the original's visibility.
--- ability.createStateIndicator(scope, button) -> { setState(active), destroy() }
--- ability.editButton(scope, button) -> { setState(active), destroy() }
--- ability.reveal(ability)
 
 local Spec = import("ui/spec")
 local Theme = import("ui/theme")
@@ -193,7 +185,6 @@ function Ability.create(scope, ability, options)
   end
   return handle
 end
--- Adds a non-interactive status to an existing game button without replacing it.
 function Ability.createStateIndicator(scope, button)
   assert(button and button:IsA("GuiButton"), "GuiButton required")
   scope = scope.child()
@@ -227,8 +218,6 @@ function Ability.createStateIndicator(scope, button)
   handle.setState(false)
   return handle
 end
-
--- Edits the original game control in place; never clones or replaces its input handlers.
 function Ability.editButton(scope, button)
   assert(button and button:IsA("GuiButton"), "GuiButton required")
   scope = scope.child()
@@ -294,11 +283,11 @@ function Ability.editButton(scope, button)
   handle.setState(false)
   return handle
 end
-
 function Ability.reveal(ability)
   local frame = ability and ability.Interface and ability.Interface.MobileUIAbilityFrame
   if frame and frame.Parent then
     frame.Visible = true
   end
 end
+
 return Ability

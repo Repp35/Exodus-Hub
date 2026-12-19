@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/pursuit ]]
 --!optimize 2
+
 local Pursuit = {}
 local units, ballistics, geometry, scene, tuning
 function Pursuit.setup(api)
@@ -31,12 +32,10 @@ function Pursuit.plan(snap, value, model)
     end
     return { direction = direction, duration = duration, landing = landing, origin = origin }
   end
-  -- Prefer reaching the opponent directly, using only the first, fastest arc.
   local direct = route(workspace:Raycast(value.root.Position, units.offset(0, -depth, 0), ray))
   if direct or gap < 0.01 then
     return direct
   end
-  -- Otherwise advance toward them on supported ground within the same time cap.
   local maximum = math.min(gap, model.speed * flight * 0.9)
   for _, fraction in ipairs({ 1, 0.85, 0.7, 0.55, 0.4, 0.25, 0.125 }) do
     local point = own + delta.Unit * (maximum * fraction)
@@ -48,4 +47,5 @@ function Pursuit.plan(snap, value, model)
   end
   return nil
 end
+
 return Pursuit

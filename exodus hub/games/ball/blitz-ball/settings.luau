@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/settings ]]
 --!optimize 2
--- Shared Blitz configuration snapshot; changes have one application route.
+
 local Settings = {}
 function Settings.create(scope, utils)
   local current = {}
@@ -24,4 +24,5 @@ function Settings.create(scope, utils)
   scope.add(utils.observeConfig(refresh))
   return current
 end
+
 return Settings

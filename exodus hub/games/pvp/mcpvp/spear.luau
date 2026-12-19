@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/spear ]]
 --!optimize 2
+
 local Spear = {}
 local native, geometry, inventory, actions, utils, scene, units, motion
 local action, followup, manualProbe, autoCharacter
@@ -18,7 +19,6 @@ local function horizontal(vector)
   return flat.Magnitude > 0.001 and flat.Unit or nil
 end
 local function direction(snap)
-  -- Preserve the camera's heading even while looking straight up/down.
   return horizontal(native.realAim(snap)) or horizontal(Vector3.new(0, 1, 0):Cross(snap.camera.CFrame.RightVector)) or horizontal(snap.root.CFrame.LookVector)
 end
 local function spear(snap)
@@ -58,7 +58,6 @@ local function restore(snap)
   local current = action
   current.phase, current.restoreAt = "restore", current.restoreAt or snap.now
   current.returnTool = current.returnTool or returnTool(snap, current)
-  -- Keep the spear charged during travel. Auto Mace owns the contact-time swap.
   local deferred = current.confirmed == true and current.returnTool and geometry.stats(current.returnTool).type == "mace"
   local held = deferred and current.tool or current.returnTool
   if native.restore(snap, held, true, current.selection) then
@@ -113,10 +112,6 @@ function Spear.mace(snap)
   local tool = returnTool(snap, followup or { submitted = true, tool = snap.tool })
   return tool and tool.Parent and geometry.stats(tool).type == "mace" and tool or nil
 end
--- VoxelAirMovement uses a 50 ms tick: horizontal drag .91, vertical
--- (vy - 5.12) * .98, with a 1.2544 stud/s air-control increment.
--- The server impulse formula is absent from the dump. Initial planning is
--- approximate; ApplyImpulse feedback supplies its actual strength and delay.
 local FLAT = Vector3.new(1, 0, 1)
 local STEP = 0.05
 local function rank(tool)
@@ -144,8 +139,6 @@ local function observeImpulse(probe, impulse)
   end
 end
 local function footCast(snap, distance)
-  -- VoxelBlockCollision: the root is 1.25 blocks above the feet. A wide
-  -- physical cast also catches support when VoxelGrounded is one tick late.
   local feet = snap.root.Position + units.offset(0, -1.21, 0)
   return workspace:Blockcast(CFrame.new(feet), units.offset(0.55, 0.04, 0.55), Vector3.new(0, -distance, 0), scene.ray(snap, "landing"))
 end
@@ -201,8 +194,6 @@ local function maceTool(snap, tool)
 end
 local function impulseModel(tool)
   local measured = calibration[rank(tool)]
-  -- The shared .458/level coefficient is only an initial estimate of the
-  -- server impulse. Replace it with observed ApplyImpulse strength/delay.
   local strength = measured and measured.horizontal or units.toWorld(rank(tool) * 0.458) / STEP
   local margin = measured and 0.05 or 0.15
   return {
@@ -233,8 +224,6 @@ local function trajectory(snap, path, model)
     local vertical = STEP * (1 - 0.98 ^ ticks) / (1 - 0.98)
     local position = path[tick + 1].position + Vector3.new(0, model.vertical * vertical, 0)
     local dy = position.Y - points[tick].position.Y
-    -- VoxelAirMovement accumulates downward displacement; rising alone
-    -- does not reset LocalFallDistance. clearPath rejects landed paths.
     fall += math.max(0, -dy)
     points[tick + 1] = { position = position, travel = STEP * (1 - 0.91 ^ ticks) / (1 - 0.91), fall = fall, descending = dy < 0, impulseTicks = ticks }
   end
@@ -261,13 +250,8 @@ local function contact(snap, value, mace, position, rootPosition)
   local future, target = table.clone(snap), table.clone(value)
   future.eye = geometry.eye({ Position = position }, snap.character)
   target.root = { Position = rootPosition, CFrame = value.root.CFrame, Parent = value.root.Parent }
-  -- VoxelMeleeGeometry.Hit supplies the real head/body boxes and weapon reach.
-  -- Fall distance enables a smash; it does not enlarge either box or reach.
   return geometry.maceDirection(future, target, mace) ~= nil
 end
--- Find the FIRST closest horizontal pass along a fixed launch direction,
--- interpolating inside each native 50 ms tick. Do not pick a later sample
--- after already passing the opponent too high, too early or on the ground.
 local function firstPass(points, predicted, aim, strength)
   local approaching = false
   for tick = 1, #points - 1 do
@@ -320,8 +304,6 @@ local function automaticPlan(snap, tool)
   local ray, path = scene.ray(snap, "landing"), basePath(snap)
   local unboosted = trajectory(snap, path, { delay = 0, vertical = 0 })
   local chosen, nearest
-  -- Choose by actual root-to-root distance, not camera alignment. Do not
-  -- bypass a nearer opponent merely because a farther one is easier to hit.
   for _, character in ipairs(scene.characters(snap)) do
     if character == snap.character or not geometry.allowed(character) or character:FindFirstChildOfClass("ForceField") then
       continue
@@ -345,8 +327,6 @@ local function automaticPlan(snap, tool)
     local position = units.toWorld(actor.predict(tick * STEP))
     predicted[tick + 1] = position
     local point = unboosted[tick + 1]
-    -- If current motion already reaches this opponent with a legal smash,
-    -- another impulse would risk overshooting; preserve the natural fall.
     if
       point.descending
       and point.fall >= units.toWorld(1.75)
@@ -361,9 +341,6 @@ local function automaticPlan(snap, tool)
   local points = trajectory(snap, path, model)
   local center = (model.low + model.high) * 0.5
   local best, bestGap
-  -- Test launch NOW at every plausible descending arrival, using the same
-  -- fixed heading for all impulse strengths. The fastest and slowest
-  -- predicted passes must independently satisfy actual Mace geometry.
   for tick = 1, #points - 1 do
     local point, target = points[tick + 1], predicted[tick + 1]
     if not point.descending or point.fall < units.toWorld(1.75) or point.travel <= 0 or point.position.Y < target.Y then
@@ -380,7 +357,6 @@ local function automaticPlan(snap, tool)
     if not validPass(snap, chosen, mace, middle) or not validPass(snap, chosen, mace, low) or not validPass(snap, chosen, mace, high) then
       continue
     end
-    -- Prefer a pass over the opponent, not the edge of maximum weapon reach.
     local gap = math.max(low.gap, high.gap, middle.gap)
     if bestGap and gap >= bestGap then
       continue
@@ -443,7 +419,6 @@ local function predict(snap, tool, base, rawAim, automatic)
   local impulse = calibration[rank(tool)]
   local lead = 0.15
   if impulse then
-    -- Refine from measured feedback when available; never require calibration.
     local position, motion = own, velocity
     local opponent, theirMotion = chosen.root.Position, chosen.root.AssemblyLinearVelocity
     local travel, attenuation, bestGap = 0, 1, math.huge
@@ -468,8 +443,6 @@ local function predict(snap, tool, base, rawAim, automatic)
       end
     end
   end
-  -- Correct the lateral drift as well as the opponent's movement. This also
-  -- gives the very first lunge an aim correction, before any feedback exists.
   local predicted = delta + (chosen.root.AssemblyLinearVelocity - velocity) * FLAT * lead
   local corrected = horizontal(predicted)
   return corrected and base:Dot(corrected) >= 0.5 and corrected or horizontal(delta)
@@ -507,8 +480,6 @@ function Spear.autoStep(snap, occupied)
     return false
   end
   local corrected, chosen, wait = predict(snap, tool, base, native.realAim(snap), true)
-  -- Planning must finish before touching the hotbar. A future launch is
-  -- not a request to equip; the next auto step will evaluate it again.
   if not corrected or wait == nil or wait > 0 then
     return false
   end
@@ -540,8 +511,6 @@ local function dispatch(snap)
     end
     return true
   end
-  -- Auto already validated the complete trajectory before equipping.
-  -- Do not run the planner inside the native 50 ms swap grace period.
   if not current.automatic then
     if snap.now < (current.nextPlan or 0) then
       return true
@@ -559,9 +528,6 @@ local function dispatch(snap)
     end
     return true
   end
-  -- Try immediately after equipping, including the game's native swap grace.
-  -- Both entry points use this same native lunge. A rejected automatic
-  -- click restores the prior item instead of leaving a spear selected.
   current.phase, current.sentAt = "confirm", snap.now
   if not native.lunge(snap, current.direction) then
     if current.automatic then
@@ -596,8 +562,6 @@ function Spear.request(snap, automaticAim, automaticTarget)
     phase = "equip",
     automatic = automaticAim ~= nil,
     target = automaticTarget,
-    -- VoxelWeapons gives the diamond spear a 1.05 s cooldown. If selection
-    -- missed the 50 ms swap grace, keep this request alive for its real charge.
     equipDeadline = snap.now + math.max(automaticAim and 2 or 1.5, 1 / math.max(0.05, geometry.stats(tool).speed or 1) + 0.2),
   })
   dispatch(snap)
@@ -657,4 +621,5 @@ function Spear.step(snap)
   end
   return restore(snap)
 end
+
 return Spear

@@ -6,6 +6,7 @@ local registry, abilities, utils, players, world
 local dashAnimation
 local dashStateCache = setmetatable({}, { __mode = "k" })
 local CONFIG = { DASH_STATE_CACHE_INTERVAL = 1 / 30 }
+
 local function finite(value)
   return type(value) == "number" and value == value and math.abs(value) < math.huge
 end

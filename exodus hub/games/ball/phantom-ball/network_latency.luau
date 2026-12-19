@@ -6,6 +6,7 @@ local player
 local jitter = 0
 local pingSamples, pingIndex, pingSum, pingSampleAt, pingRaw = {}, 0, 0, nil, nil
 local CONFIG = { PING_SAMPLE_INTERVAL = 0.1, PING_SAMPLE_COUNT = 8 }
+
 local function finite(value)
   return type(value) == "number" and value == value and math.abs(value) < math.huge
 end

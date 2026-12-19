@@ -1,46 +1,5 @@
--- [[ ui/notify: corner card + toast/persistent surface.
--- Both channels are the same material as the menu panel: Panel
--- base color, Panel transparency with backdrop blur behind it,
--- and the one generic outline (theme Outline Thickness, inset by
--- that thickness, gradient derived from the Panel base by the
--- borderGradient algorithm, outer border a little less bright --
--- exactly the panel's border, same as a component's outline).
--- No bubble: no severity-tinted bright outline, no extra
--- translucency, no pill radius. Corner: newest first, same id
--- recreates. Toast: oldest first, same id updates in place.
--- No animations: cards appear at their final measured size and
--- position and disappear instantly on expiry/dismiss. ]]
+-- [[ ui/notify ]]
 --!optimize 2
---
--- notify.create({ scope, api, state, desktop = fn() -> boolean,
---   }) -> {
---   show(title, body, opts?) -> handle { id, dismiss(), update(body, kind?) } | false
---     opts: channel = "corner" (default) | "toast", id, kind
---     ("info"|"success"|"warning"|"critical"), duration (seconds | false =
---     manual), color, segments, important, category, topic, force
---     (skip policy)
---   Text API (standard): body is a string, or segments = { part, ... }
---     where part is a string or
---     { text, color = Color3?, size = px?, bold = bool?,
---       transparency = 0..1? }
---     size is absolute TextSize px (clamped 8..24; channel defaults are
---     corner 12, toast 11), so hierarchy reads the same in both channels:
---       segments = {
---         { text = "Exodus Hub\n", size = 10, bold = true,
---           transparency = 0.25 },
---         { text = "Murder Mystery", size = 13, bold = true },
---       }
---     Text is always escaped; measurement uses the largest part size so
---     the card never cuts text. toast/persistent accept the same
---     string-or-segments message.
---   toast(message, important?, event?, duration?)  -- interaction balloon
---   persistent(message, id?, kind?, duration?)     -- toast channel, by id
---   clear(id) dismiss(id) clearManual() exitAll(onComplete?) destroy()
--- }
--- Policy (opt-in): critical/lifecycle always show; every other
--- channel needs its config key == true (corner: CornerNotifications;
--- toast: Desktop/MobileNotifications, system only, shortcut toasts
--- also DesktopShortcutNotifications on desktop).
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -48,9 +7,7 @@ local Blur = import("ui/blur")
 local State = import("ui/state")
 local T = Theme.current
 local TextService = game:GetService("TextService")
-
 local Notify = {}
-
 local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")
@@ -58,9 +15,6 @@ local function escape(value)
   text = text:gsub("\"", "&quot;")
   return text
 end
-
--- Returns richText, plainText, isRich, largestPartSize (nil when no part
--- declares a size, so channels keep their default).
 local function render(message)
   if type(message) ~= "table" then
     return tostring(message or ""), tostring(message or ""), false, nil
@@ -97,7 +51,6 @@ local function render(message)
   end
   return table.concat(rich), table.concat(plain), true, largest
 end
-
 local function durationOf(value, default)
   if value == false then
     return false
@@ -109,7 +62,6 @@ local function durationOf(value, default)
   return math.clamp(seconds, 0.5, 60)
 end
 Notify.duration = durationOf
-
 function Notify.shouldShow(config, desktop, event)
   config = config or {}
   event = event or {}
@@ -128,7 +80,6 @@ function Notify.shouldShow(config, desktop, event)
   end
   return desktop and event.category == "shortcut" and config.DesktopShortcutNotifications == true
 end
-
 local function inst(class, properties, parent)
   local object = Instance.new(class)
   if object:IsA("GuiObject") then
@@ -148,23 +99,19 @@ local function inst(class, properties, parent)
   object.Parent = parent
   return object
 end
-
 local function corner(root, radius)
   return inst("UICorner", { CornerRadius = UDim.new(0, radius) }, root)
 end
-
 function Notify.create(options)
   local scope = assert(options.scope, "notify scope required")
   local api, state = options.api, options.state
-  local cards, order = {}, {} -- id -> card, order = newest first per channel stack
+  local cards, order = {}, {}
   local sequence = 0
   local gui, layerFrame
-
   local function viewport()
     local camera = workspace.CurrentCamera
     return camera and camera.ViewportSize or Vector2.new(1920, 1080)
   end
-
   local function layer()
     if layerFrame and layerFrame.Parent then
       return layerFrame
@@ -183,21 +130,15 @@ function Notify.create(options)
     }, parent)
     scope.add(gui)
     scope.add(State.mountLayer(scope, gui, parent, Spec.SCREEN_LAYERS.notifications))
-    -- Full-screen layer must never sink input meant for minis,
-    -- the panel or the game: cards are the only interactive part.
     layerFrame =
       inst("CanvasGroup", { Name = "NotificationLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Active = false, ZIndex = 110 }, gui)
     return layerFrame
   end
-
   local function measure(card)
     local view = viewport()
     if card.channel == "toast" then
       local textSize = math.max(11, card.textSize or 11)
       local maxWidth = math.max(24, math.min(280, view.X - 24))
-      -- Measure with the strong face: rich segments may be bold, and
-      -- the plain text at the largest segment size in a bold face is
-      -- the conservative bound, deterministic from the first frame.
       local bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, maxWidth - 20), 100000))
       local width = math.min(maxWidth, math.max(math.min(80, maxWidth), math.ceil(bounds.X) + 22))
       bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, width - 20), 100000))
@@ -209,17 +150,12 @@ function Notify.create(options)
       TextService:GetTextSize(card.plain, math.max(12, card.textSize or 12), Spec.measureFont("strong"), Vector2.new(math.max(1, width - 30), 10000))
     return width, math.clamp(bounds.Y + 42, 64, 108)
   end
-
   local function targetPosition(card, offset)
     if card.channel == "toast" then
       return UDim2.new(0.5, 0, 1, -offset)
     end
     return UDim2.new(1, -14, 1, -offset)
   end
-
-  -- Reflow, instant: corner stack newest first from offset 14,
-  -- toast stack oldest first from offset 24. Size and position
-  -- land on their final values immediately.
   local function reflow()
     local offset = 14
     for _, id in ipairs(order) do
@@ -248,7 +184,6 @@ function Notify.create(options)
       end
     end
   end
-
   local dismiss
   local function armTimer(card)
     card.scope.remove("expiry")
@@ -265,7 +200,6 @@ function Notify.create(options)
       task.cancel(expiry)
     end)
   end
-
   dismiss = function(id)
     local card = cards[id]
     if not card or card.exiting then
@@ -281,15 +215,6 @@ function Notify.create(options)
     reflow()
     return true
   end
-
-  -- The one generic outline, built exactly as kit.stroke builds
-  -- it for any surface: an inset frame (inset = outline
-  -- thickness) whose stroke gradient comes from borderGradient
-  -- over the surface's own background -- here the Panel base, so
-  -- the notification border is the menu border: same thickness
-  -- and behavior as a component outline, a little less bright.
-  -- (The old bubble derived the gradient from a bright severity
-  -- accent, which is why it read as a pale glowing contour.)
   local function outline(root, radius)
     local inset = Theme.OUTLINE.Thickness
     local frame = inst("Frame", {
@@ -310,7 +235,6 @@ function Notify.create(options)
     inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation, Color = Theme.borderGradient(root.BackgroundColor3, 0, true) }, line)
     return line
   end
-
   local function buildCard(channel, title, bodyText, plain, rich, opts)
     local parent = layer()
     if not parent then
@@ -430,9 +354,6 @@ function Notify.create(options)
     end
     return card
   end
-
-  -- Same-id toast update / revival, original surface behavior:
-  -- message, kind, size and expiry refresh on the live card.
   local function updateToast(card, text, plain, rich, textSize, opts)
     card.exiting = false
     card.plain = plain
@@ -452,7 +373,6 @@ function Notify.create(options)
     reflow()
     return card.handle
   end
-
   local function show(title, body, opts)
     if not scope.alive then
       return false
@@ -546,7 +466,6 @@ function Notify.create(options)
     reflow()
     return card.handle
   end
-
   local function toast(message, important, event, duration)
     event = important and { category = "critical" } or event or { category = "interaction" }
     local _, plain = render(message)
@@ -560,7 +479,6 @@ function Notify.create(options)
       duration = duration,
     })
   end
-
   local function persistent(message, id, kind, duration)
     local _, plain = render(message)
     id = tostring(id or plain):gsub("[^%w_%-]", "_")
@@ -573,7 +491,6 @@ function Notify.create(options)
       duration = duration == nil and 2.5 or duration,
     })
   end
-
   scope.connect(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
     local camera = workspace.CurrentCamera
     if camera then
@@ -585,7 +502,6 @@ function Notify.create(options)
     scope.connect(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), reflow)
   end
   layer()
-
   return {
     show = show,
     toast = toast,

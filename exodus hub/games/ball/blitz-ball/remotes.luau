@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/remotes ]]
 --!optimize 2
--- RallyClient's native network endpoints; subscription and sync live here.
+
 local Remotes = {}
 function Remotes.load()
   local lab = assert(game:GetService("ReplicatedStorage"):WaitForChild("RallyLab", 12), "RallyLab unavailable")
@@ -22,4 +22,5 @@ function Remotes.create(scope, onMotion, onControl)
     end,
   }
 end
+
 return Remotes

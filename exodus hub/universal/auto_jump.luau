@@ -1,4 +1,4 @@
--- [[ universal/auto_jump: pulo automático ]]
+-- [[ universal/auto_jump ]]
 --!optimize 2
 
 local AutoJump = {}
@@ -84,4 +84,5 @@ AutoJump.components = {
     mobileOnly = true,
   },
 }
+
 return AutoJump

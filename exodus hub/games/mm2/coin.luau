@@ -1,8 +1,8 @@
---!optimize 2
 -- [[ coin service ]]
+--!optimize 2
+
 local function create(API)
   local Coin = {}
-
   function Coin:NormalizeKind(value)
     if type(value) ~= "string" then
       return nil
@@ -13,7 +13,6 @@ local function create(API)
     end
     return nil
   end
-
   function Coin:GetKind(part)
     if not part then
       return nil
@@ -22,7 +21,6 @@ local function create(API)
       or self:NormalizeKind(part.Name)
       or ((part:GetAttribute("CoinID") ~= nil or part:HasTag("CoinVisual") or part:FindFirstChild("CoinVisual")) and "coin" or nil)
   end
-
   function Coin:IsCollectable(part, container)
     if not part or not container or not part:IsA("BasePart") or not part.Parent or not part:IsDescendantOf(container) then
       return false
@@ -36,7 +34,6 @@ local function create(API)
     end
     return self:GetKind(part) ~= nil
   end
-
   function Coin:GetCollectableParts(container)
     local parts = {}
     if not container then
@@ -48,7 +45,6 @@ local function create(API)
       end
     end
     if #parts == 0 then
-      -- Coins may sit deeper in the map (tagged CoinVisual, no container).
       for _, instance in ipairs(API.Roblox.CollectionService:GetTagged("CoinVisual")) do
         if instance:IsA("BasePart") and self:IsCollectable(instance, container) then
           parts[#parts + 1] = instance
@@ -57,7 +53,7 @@ local function create(API)
     end
     return parts
   end
-
   return Coin
 end
+
 return { create = create }

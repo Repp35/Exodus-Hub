@@ -41,7 +41,6 @@ local function projectParts(range, speed, window, factor, latency, extraRange, l
 end
 function Geometry.setup(api)
   local deps = api.import("games/ball/phantom-ball/deps").build(api)
-
   abilityAPI, nativeAPI, latencyAPI = deps.Abilities, deps.NativeAPI, deps.Latency
   if type(deps) ~= "table" or type(deps.GameInfo) ~= "table" or type(deps.Utils) ~= "table" then
     return false, "GameInfo ou Utils ausente"

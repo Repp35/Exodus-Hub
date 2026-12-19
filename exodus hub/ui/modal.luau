@@ -1,32 +1,16 @@
--- [[ ui/modal: original instant modal with stacking, blur and footer actions ]]
+-- [[ ui/modal ]]
 --!optimize 2
---
--- modal.open(kit, definition, renderBody?) -> handle { scope, close,
--- content, panel, kit, controls, getValues() } or nil when there is no
--- PlayerGui yet. definition: title, description, name, width, height,
--- minWidth, minHeight, components (flat component definitions; values are
--- drafted unless component.live), actions ({id, label, primary?, width?},
--- 1-3), onAction(id, close, handle), onConfirm(values, handle),
--- onClose(confirmed), blur, blurSize, overlayTransparency, dismissOnOutside.
--- Instant, no animation: the dark backdrop appears with backdrop
--- blur behind it (UIBlur, scene BlurEffect fallback) and the panel
--- at its final size; closing tears down immediately and onClose
--- fires. Primary action accent, accent scrollbar.
--- Returning false from onAction/onConfirm keeps the modal open.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
 local Locale = import("ui/localization")
 local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
-
 local Modal = {}
-
 local function finite(value)
   local number = tonumber(value)
   return number and number == number and number > -math.huge and number < math.huge and number or nil
 end
-
 function Modal.open(kit, definition, renderBody)
   assert(kit.scope.alive, "Kit is destroyed")
   definition = definition or {}
@@ -83,12 +67,8 @@ function Modal.open(kit, definition, renderBody)
     primary += action.primary and 1 or 0
   end
   assert(primary <= 1, "Modal footer can have only one primary action")
-
   local previous = kit.modal
   kit.suspend()
-  -- Everything after suspend is guarded: any throw before the modal
-  -- is presented restores the previous state instead of leaving
-  -- kit.suspended stuck behind an invisible modal.
   local owner
   local setupOk, setupError = pcall(function()
     owner = (previous and previous.scope or kit.scope).child()
@@ -116,21 +96,18 @@ function Modal.open(kit, definition, renderBody)
   local backdrop, panel, panelScale, sceneBlur
   local overlay = definition.overlayTransparency or Theme.TRANSPARENCY.DialogHolder
   local handle = { scope = owner, kit = kit, controls = {} }
-
   local function restorePrevious()
     if kit.modal and kit.modal.scope == owner then
       kit.modal = previous
       if previous and previous.scope.alive then
-        kit.suspended = true -- previous modal still owns the suspension
+        kit.suspended = true
       else
         kit.resume()
       end
     elseif not kit.modal then
-      -- Nobody owns the suspension anymore: never leave it stuck.
       kit.resume()
     end
   end
-
   local function finishClose(confirmed)
     pcall(owner.destroy)
     pcall(restorePrevious)
@@ -141,7 +118,6 @@ function Modal.open(kit, definition, renderBody)
       end
     end
   end
-
   local function closeModal(confirmed)
     if closed then
       return
@@ -161,7 +137,6 @@ function Modal.open(kit, definition, renderBody)
       end
     end
   end)
-
   local ok, result = xpcall(function()
     local inst = kit.instance
     local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800, 600)
@@ -199,9 +174,6 @@ function Modal.open(kit, definition, renderBody)
     kit.modal.root = panel
     panelScale = inst("UIScale", { Scale = math.min(1, math.max(0.1, (viewport.X - 24) / width), math.max(0.1, (viewport.Y - 24) / height)) }, panel)
     if definition.blur ~= false and Theme.BLUR.Enabled ~= false then
-      -- The dark backdrop itself carries backdrop blur, so the game
-      -- behind the modal is blurred, not just darkened. Clients
-      -- without UIBlur get the scene BlurEffect fallback.
       if not kit.blur(backdrop) then
         sceneBlur = Instance.new("BlurEffect")
         sceneBlur.Name, sceneBlur.Size = "ExodusModalBlur", definition.blurSize or Theme.BLUR.ModalSceneSize
@@ -216,7 +188,7 @@ function Modal.open(kit, definition, renderBody)
       end
     end)
     kit.corner(panel, Theme.RADIUS.Panel)
-    kit.stroke(panel) -- CanvasGroup surface: generic outer outline
+    kit.stroke(panel)
     kit.typography(panel, Locale.translate(definition.title or "Modal"), "page", {
       Name = "Title",
       Position = UDim2.fromOffset(18, 14),

@@ -1,6 +1,5 @@
--- [[ ui/icons: generated icon set (build_ui_icons.py rewrites this file) ]]
+-- [[ ui/icons ]]
 --!optimize 2
--- Executor globals are reached only through core/env (SPEC rule).
 
 local Theme = import("ui/theme")
 local env = import("core/env")

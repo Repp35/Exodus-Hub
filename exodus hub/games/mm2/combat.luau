@@ -1,8 +1,9 @@
---!optimize 2
 -- [[ murdercombat ]]
+--!optimize 2
+
 local MELEE_RANGE = 7
 local THROW_MAX_RANGE = 240
-local KNIFE_SPEED = 96 -- projectile speed from the game dump; straight line, no gravity
+local KNIFE_SPEED = 96
 local STAB_COOLDOWN = 0.85
 local function create(API)
   local Players, Workspace = API.Roblox.Players, API.Roblox.Workspace
@@ -24,10 +25,8 @@ local function create(API)
     if mode == "Innocent" then
       return role == "Innocent"
     end
-    return role == "Sheriff" or role == "Hero" or role == "Innocent" -- All / Auto / Nearest
+    return role == "Sheriff" or role == "Hero" or role == "Innocent"
   end
-  -- Local context with the knife equipped. Melee requires the Murderer role;
-  -- throwing does not check the local role on purpose (same as before).
   local function context(requireMurderer)
     local profiles = Match:GetPlayerData()
     local mine = profiles and profiles[Player.Name]
@@ -80,15 +79,10 @@ local function create(API)
       end
     end
     if best then
-      -- Activate runs the native KnifeClient attack window; its Handle.Touched
-      -- callback is what reports the hit, so no remote needs validating here.
       knife:Activate()
       Combat.LastStabAt = os.clock()
     end
   end
-  -- Best throw target: a visible Sheriff/Hero always wins and ignores the
-  -- camera cone; otherwise the smallest angle inside the cone (or the
-  -- nearest target in Nearest mode). Aim leads horizontal motion only.
   local function chooseThrow(character, root, knife, profiles)
     local camera = Workspace.CurrentCamera
     if not camera then
@@ -128,7 +122,6 @@ local function create(API)
     if not remote or not remote:IsA("RemoteEvent") or not handle or not handle:IsA("BasePart") or (aim - handle.Position).Magnitude < 1 then
       return false
     end
-    -- Native KnifeClient sends the equipped Handle CFrame and a target CFrame.
     remote:FireServer(handle.CFrame, CFrame.new(aim))
     return true
   end
@@ -149,9 +142,6 @@ local function create(API)
     if not aim then
       return false
     end
-    -- ThrowSpeed is the projectile velocity (96) in the dump, not a charge
-    -- time. Only a small value can be a charge duration, and even then the
-    -- wait is capped so a velocity value can never stall the throw.
     local charge = tonumber(knife:GetAttribute("ThrowSpeed"))
     charge = charge and charge > 0 and charge <= 5 and math.clamp(charge, 0, 1.5) or 0
     self.NextThrowAt = now + math.max(charge * 2, 1)
@@ -229,4 +219,5 @@ local function create(API)
   end)
   return Combat
 end
+
 return { create = create }

@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/apple ]]
 --!optimize 2
+
 local Apple = {}
 local native, inventory, geometry, target, utils
 local previous, model, action
@@ -154,7 +155,6 @@ function Apple.step(snap)
     Apple.reset(true)
     return false
   end
-  -- A manual slot choice cannot cancel this explicit, exclusive item action.
   action.selection = snap.selection
   if action.phase == "restore" then
     unlock()
@@ -175,4 +175,5 @@ function Apple.step(snap)
   end
   return true
 end
+
 return Apple

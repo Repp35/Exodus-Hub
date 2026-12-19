@@ -1,19 +1,13 @@
 -- [[ scheduler ]]
--- Shared frame loops: one render binding and one pair of physics signals
--- serve every subscriber, however many features ask. Subscriptions belong
--- to a lifetime scope and die with it. Errors go to the scope's fail hook
--- when it has one (feature controllers), otherwise to warn.
 --!optimize 2
 
 local Scheduler = {}
 local RunService = game:GetService("RunService")
 local RENDER_BINDING = "ExodusBeforeRender"
-
 local channels = {
   render = { entries = {}, bound = false },
   physics = { entries = {}, bound = false },
 }
-
 local function compact(channel)
   local write = 1
   for read = 1, #channel.entries do
@@ -26,7 +20,6 @@ local function compact(channel)
     channel.entries[index] = nil
   end
 end
-
 local function dispatch(channel, ...)
   channel.dispatching = true
   for index = 1, #channel.entries do
@@ -51,7 +44,6 @@ local function dispatch(channel, ...)
     channel.unbind()
   end
 end
-
 channels.render.unbind = function()
   if channels.render.bound then
     RunService:UnbindFromRenderStep(RENDER_BINDING)
@@ -67,7 +59,6 @@ channels.render.bind = function()
     dispatch(channels.render, dt)
   end)
 end
-
 channels.physics.unbind = function()
   if channels.physics.bound then
     for _, connection in ipairs(channels.physics.signals or {}) do
@@ -80,7 +71,6 @@ channels.physics.bind = function()
   if channels.physics.bound then
     return
   end
-  -- Two phases per step: before and after physics, like the old controller.
   local before, after = RunService.PreSimulation or RunService.Stepped, RunService.PostSimulation or RunService.Heartbeat
   assert(before and after and before ~= after, "Two physics phases are required")
   channels.physics.bound = true
@@ -93,7 +83,6 @@ channels.physics.bind = function()
     end),
   }
 end
-
 local function subscribe(channel, scope, callback)
   assert(type(scope) == "table" and type(scope.add) == "function" and type(callback) == "function", "Invalid scheduler subscription")
   if not scope.alive then
@@ -120,16 +109,12 @@ local function subscribe(channel, scope, callback)
   scope.add(handle)
   return handle
 end
-
 function Scheduler.onRender(scope, callback)
   return subscribe(channels.render, scope, callback)
 end
-
 function Scheduler.onPhysics(scope, callback)
   return subscribe(channels.physics, scope, callback)
 end
-
--- Repeating timer owned by scope. First run after `seconds`.
 function Scheduler.every(scope, seconds, callback)
   assert(type(seconds) == "number" and seconds > 0, "Interval required")
   local handle = { Connected = true }
@@ -156,7 +141,6 @@ function Scheduler.every(scope, seconds, callback)
   scope.delay(seconds, tick)
   return handle
 end
-
 function Scheduler.teardown()
   for _, channel in pairs(channels) do
     table.clear(channel.entries)

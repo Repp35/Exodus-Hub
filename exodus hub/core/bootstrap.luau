@@ -1,10 +1,4 @@
 -- [[ bootstrap ]]
--- Runs everything, then presents the UI. Order: declarations -> config
--- schema -> config load -> services/character -> onLoad (universal, game)
--- -> pages composed -> window built hidden -> present + welcome.
--- The api handed to games/universal is permission by construction: only
--- the fields built here exist, UI internals never leave this module
--- (except the kind="custom" valve, which gets kit/theme/spec).
 --!optimize 2
 
 local Config = import("core/config")
@@ -16,9 +10,7 @@ local Character = import("core/character")
 local Scheduler = import("core/scheduler")
 local Env = import("core/env")
 local Players = game:GetService("Players")
-
 local Bootstrap = {}
-
 local CORE_PUBLIC = {
   ["core/env"] = true,
   ["core/lifetime"] = true,
@@ -27,21 +19,13 @@ local CORE_PUBLIC = {
   ["core/diagnostics"] = true,
   ["core/registry"] = true,
 }
-
 local function isDeclaration(value)
   return type(value) == "table"
     and (value.pages ~= nil or value.sections ~= nil or value.defaults ~= nil or value.onLoad ~= nil or value.minis ~= nil or value.miniBalls ~= nil)
 end
-
 local function namespaceOf(moduleId)
   return moduleId:match("^(.*)/[^/]+$") or ""
 end
-
--- start(bundle, profile, transport) -> session
--- bundle: { revision, modules = { [id] = source }, games = { ... } }
--- profile: registry profile (id/title/module/...); a bare game id string
--- is also accepted. transport: { import, revision, entryURL, reload,
--- yieldWork } from the loader.
 function Bootstrap.start(bundle, profile, transport)
   transport = transport or {}
   local importModule = assert(transport.import, "bootstrap requires transport.import")
@@ -52,18 +36,12 @@ function Bootstrap.start(bundle, profile, transport)
   session.active = true
   _G.ExodusStop = session.stopHandle
   _G.ExodusSession = session
-
   local ok, result = xpcall(function()
     local yieldWork = transport.yieldWork or function() end
-
-    -- Declarations: universal is a game like any other -- the integration
-    -- that runs everywhere -- loaded from universal/init alongside the
-    -- selected game, same format, same rules, no special path.
     local universalDeclaration = importModule("universal/init")
     assert(isDeclaration(universalDeclaration), "universal/init did not return a declaration")
     local universalOwner = { id = "universal/init", declaration = universalDeclaration, scope = "hub", category = "universal", owner = "universal/init" }
     yieldWork()
-
     local gameOwner
     if profile.id ~= "universal" and profile.module then
       local declaration = importModule(profile.module)
@@ -76,13 +54,10 @@ function Bootstrap.start(bundle, profile, transport)
       profile.notification = profile.notification or declaration.notification
       session.author = profile.author or session.author
     end
-
-    -- Config schema --------------------------------------------------------
     local owners = { { declaration = SystemPages.system, scope = "hub", category = "config", owner = "core/system_pages" }, universalOwner }
     if gameOwner then
       owners[#owners + 1] = gameOwner
     end
-    -- Mini-ball scale/lock/visibility keys, generated like the old schema.
     for _, owner in ipairs(owners) do
       local generated, generatedKeys = {}, {}
       for _, mini in ipairs(owner.declaration.minis or owner.declaration.miniBalls or {}) do
@@ -100,13 +75,9 @@ function Bootstrap.start(bundle, profile, transport)
         if mini.squareKey then
           generated[mini.squareKey] = mini.squareDefault ~= false
         end
-        -- Declared defaults for these keys (registered first) win over
-        -- the generated ones; derivation only fills the gaps.
         generated[mini.invisibleKey] = false
         generated[mini.movableKey] = true
         generated[mini.transparencyKey] = 0
-        -- Position keys have no default (nil until the user moves the
-        -- mini); register their kind so config.get/set accept them.
         if mini.xKey then
           generatedKeys[mini.xKey] = "position"
         end
@@ -123,7 +94,6 @@ function Bootstrap.start(bundle, profile, transport)
     yieldWork()
     local config = Config.create(schema, profile.id)
     session.config = config
-
     local migrateFns = { SystemPages.migrate }
     for _, owner in ipairs(owners) do
       if type(owner.declaration.migrate) == "function" then
@@ -145,8 +115,6 @@ function Bootstrap.start(bundle, profile, transport)
       end
       return changed
     end)
-    -- Dynamic defaults (e.g. the game's own speed/gravity): applied before
-    -- the saved file loads, so a saved value always wins.
     for _, owner in ipairs(owners) do
       if type(owner.declaration.resolveDefaults) == "function" then
         local okResolve, resolved = pcall(owner.declaration.resolveDefaults, { player = Players.LocalPlayer, profile = profile })
@@ -169,7 +137,6 @@ function Bootstrap.start(bundle, profile, transport)
     session.setPhase("configuring")
     persistence.load()
     yieldWork()
-    -- Same-server restart/update keeps in-memory values over the file.
     local saved = _G.ExodusSessionSettings
     if type(saved) == "table" and saved.placeId == game.PlaceId and saved.jobId == game.JobId then
       local patch = {}
@@ -183,8 +150,6 @@ function Bootstrap.start(bundle, profile, transport)
         config.set(patch)
       end
     end
-
-    -- Services, character, notify -----------------------------------------
     local services = Services.create(session)
     yieldWork()
     session.services = services
@@ -192,7 +157,6 @@ function Bootstrap.start(bundle, profile, transport)
     Character.start(session.scope)
     session.scope.add(Character.teardown)
     session.scope.add(Scheduler.teardown)
-
     local notifyModule = importModule("ui/notify")
     local notifyHandle = nil
     if notifyModule.create then
@@ -202,9 +166,6 @@ function Bootstrap.start(bundle, profile, transport)
         api = { player = Players.LocalPlayer },
         state = {
           snapshot = function()
-            -- Same contract ui/state.snapshot gives the window's
-            -- notify: notification keys present, defaulting on.
-            -- A bare config.snapshot only carries schema values.
             local snapshot = config.snapshot()
             for _, key in ipairs({ "MobileNotifications", "DesktopNotifications", "DesktopShortcutNotifications", "CornerNotifications" }) do
               if snapshot[key] == nil then
@@ -237,8 +198,6 @@ function Bootstrap.start(bundle, profile, transport)
       end
     end
     session.notify = notify
-
-    -- API per owner ---------------------------------------------------------
     local function buildApi(owner)
       local scope = session.scope.child()
       local namespace = owner and namespaceOf(owner.id) or "core"
@@ -256,8 +215,6 @@ function Bootstrap.start(bundle, profile, transport)
         observe = function(key, fn)
           return config.observe(key, fn)
         end,
-        -- ui/state prefers one observeAll(changes) subscription over
-        -- per-key observe(key, fn(changes)) adapters.
         observeAll = function(fn)
           return config.observe(fn)
         end,
@@ -283,7 +240,7 @@ function Bootstrap.start(bundle, profile, transport)
         local allowed = CORE_PUBLIC[id]
           or id:sub(1, 10) == "universal/"
           or namespace ~= "" and (id == namespace or id:sub(1, #namespace + 1) == namespace .. "/")
-          or owner == nil -- system api
+          or owner == nil
         assert(allowed, "Import not allowed from " .. (owner and owner.id or "core") .. ": " .. tostring(id))
         return importModule(id)
       end
@@ -297,9 +254,6 @@ function Bootstrap.start(bundle, profile, transport)
       api.isActive = function()
         return session.active and scope.alive
       end
-      -- UI capabilities by construction: games/universal may use markers,
-      -- native ability/mouse-lock and input-capture state, but never build
-      -- GUI themselves (validate enforces the boundary statically).
       api.ui = {
         kit = importModule("ui/kit"),
         theme = importModule("ui/theme"),
@@ -318,12 +272,9 @@ function Bootstrap.start(bundle, profile, transport)
       api.ui.native = { ability = api.ui.nativeAbility, mouseLock = api.ui.nativeMouseLock }
       return api, scope
     end
-
     local systemApi = buildApi(nil)
     systemApi.yieldWork = yieldWork
     yieldWork()
-    -- Window wiring expects these on the api itself (ui/window header):
-    -- without onReload the Reload button stays hidden.
     systemApi.onReload = transport.reload
     systemApi.onClose = function()
       return session.close("close")
@@ -333,8 +284,6 @@ function Bootstrap.start(bundle, profile, transport)
     if gameOwner then
       gameOwner.api, gameOwner.scope = buildApi(gameOwner)
     end
-
-    -- Localization ----------------------------------------------------------
     local catalogs = { SystemPages.translations }
     for _, owner in ipairs(owners) do
       if type(owner.declaration.translations) == "table" then
@@ -362,8 +311,6 @@ function Bootstrap.start(bundle, profile, transport)
         end)
       end
     end
-
-    -- onLoad: universal first, then game. UI does not exist yet. -----------
     session.setPhase("initializing")
     local unloaders = {}
     local function runOnLoad(owner)
@@ -386,10 +333,6 @@ function Bootstrap.start(bundle, profile, transport)
         unloaders[index]()
       end
     end
-    -- A pending update applies only outside every owner's protected
-    -- moment (game match/combat, universal dump). A blocker that keeps
-    -- erroring must not block forever: after 30 failed polls (~30s) the
-    -- update is allowed through.
     local blockerErrors = 0
     session.updateBlocked = function()
       for _, owner in ipairs({ gameOwner, universalOwner }) do
@@ -411,12 +354,9 @@ function Bootstrap.start(bundle, profile, transport)
       blockerErrors = 0
       return false
     end
-
-    -- Pages + window (built hidden, presented last) ------------------------
     local pages, minis, tree = Compose.compose(gameOwner, universalOwner, systemApi)
     yieldWork()
     session.tree = tree
-    -- kind="custom" valve: only those components receive api.ui.
     local uiKit
     local function customApi(api)
       if not uiKit then
@@ -442,11 +382,6 @@ function Bootstrap.start(bundle, profile, transport)
         end
       end
     end
-
-    -- Window wiring: everything ui/window reads must be delivered here, in
-    -- the place it reads it (api.* / declarations.*). The reload button was
-    -- invisible for exactly this reason (controls.onReload delivered,
-    -- api.onReload read); validate.py now checks the contract statically.
     local readouts, abilityKeys = {}, {}
     local actions, miniVisibility, declaredControls, declaredStates = {}, {}, {}, {}
     local getAbilityAvailability, areAbilitiesEnabled, observeState
@@ -462,8 +397,6 @@ function Bootstrap.start(bundle, profile, transport)
         end
         for name, control in pairs(declaration.controls or {}) do
           if type(control) == "function" then
-            -- UI calls controls as fn(api, value); declaration controls
-            -- are fn(value) / fn(). Drop the api argument.
             declaredControls[name] = function(first, ...)
               if first == systemApi or first == owner.api then
                 return control(...)
@@ -529,8 +462,6 @@ function Bootstrap.start(bundle, profile, transport)
         end)
       end,
     }
-    -- String actions (keybinds, toggles, minis, primary read/write) resolve
-    -- through api.actions / api.controls in the UI kit.
     for name, control in pairs(declaredControls) do
       controls[name] = control
     end
@@ -553,7 +484,6 @@ function Bootstrap.start(bundle, profile, transport)
       session.diagnostics.record(source, reason)
       warn(("[Exodus] Erro em %s: %s"):format(tostring(source), debug.traceback(tostring(reason), 2)))
     end
-
     local window = importModule("ui/window")
     local createWindow = assert(window.create or window.start or window.open, "ui/window needs create(opts)")
     local view = createWindow({
@@ -599,9 +529,7 @@ function Bootstrap.start(bundle, profile, transport)
         })
       end,
     })
-
     services.start()
-    -- Everything is running; only now does anything become visible.
     local present = view.present or view.show or view.open
     if present then
       present(view)
@@ -626,7 +554,6 @@ function Bootstrap.start(bundle, profile, transport)
   end, function(err)
     return debug.traceback(tostring(err), 2)
   end)
-
   if not ok then
     session.active = false
     session.diagnostics.record("Bootstrap", result)

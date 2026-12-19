@@ -1,21 +1,10 @@
 -- [[ lifetime ]]
--- One scope type for the whole hub. A scope owns connections, instances,
--- threads and cleanup functions; destroying it runs them in reverse order.
--- Adding to a dead scope disposes immediately, so late registrations can
--- never leak past teardown.
 --!optimize 2
 
 local Lifetime = {}
-
 function Lifetime.scope()
   local scope = { alive = true }
   local entries, byResource, count, deadCount = {}, {}, 0, 0
-
-  -- Completed delay/defer/forget entries used to stay in the array until
-  -- destroy, growing without bound in maintenance loops. Compact them
-  -- out once dead entries dominate: order of the survivors is preserved
-  -- (teardown stays reverse-registration), cost is amortized O(1) per
-  -- forget, and the array stays within ~2x the live entries + slack.
   local function compact()
     deadCount = 0
     local write = 1
@@ -29,7 +18,6 @@ function Lifetime.scope()
       entries[index] = nil
     end
   end
-
   local function cleanupOf(resource, dispose)
     if dispose then
       return dispose
@@ -52,7 +40,6 @@ function Lifetime.scope()
       resource:Disconnect()
     end
   end
-
   function scope.add(resource, dispose)
     assert(resource ~= nil, "Resource required")
     local cleanup = cleanupOf(resource, dispose)
@@ -73,7 +60,6 @@ function Lifetime.scope()
     count += 1
     return resource
   end
-
   function scope.forget(resource)
     local entry = byResource[resource]
     if not entry then
@@ -83,24 +69,20 @@ function Lifetime.scope()
     entry.dead = true
     count -= 1
     deadCount += 1
-    -- Never compact mid-destroy: destroy is walking this same array.
     if scope.alive and deadCount > 32 and deadCount >= count then
       compact()
     end
     return true
   end
-
   function scope.remove(resource)
     local entry = byResource[resource]
     if entry and scope.forget(resource) then
       entry.cleanup()
     end
   end
-
   function scope.count()
     return count
   end
-
   function scope.connect(signal, callback)
     return scope.add(signal:Connect(function(...)
       if scope.alive then
@@ -108,7 +90,6 @@ function Lifetime.scope()
       end
     end))
   end
-
   local function schedule(seconds, callback, ...)
     assert(type(callback) == "function", "Task callback required")
     if not scope.alive then
@@ -137,15 +118,12 @@ function Lifetime.scope()
     end
     return thread
   end
-
   function scope.defer(callback, ...)
     return schedule(nil, callback, ...)
   end
-
   function scope.delay(seconds, callback, ...)
     return schedule(seconds, callback, ...)
   end
-
   function scope.child()
     local child = Lifetime.scope()
     scope.add(child, child.destroy)
@@ -154,7 +132,6 @@ function Lifetime.scope()
     end)
     return child
   end
-
   function scope.destroy()
     if not scope.alive then
       return
@@ -173,7 +150,6 @@ function Lifetime.scope()
     end
     count, deadCount = 0, 0
   end
-
   return scope
 end
 

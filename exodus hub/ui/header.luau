@@ -1,11 +1,5 @@
--- [[ ui/header: brand, author, hub logo and header buttons row ]]
+-- [[ ui/header ]]
 --!optimize 2
--- header.create(kit, parent, brand { name, author, version }, scope)
--- -> { buttons, title, icon, setIcon(image, tint?), refresh(), setWidth(panelWidth) }
--- Brand reads "Exodus / Hub" in the normal font: "Hub" and the author
--- are smaller and transparent (author without a dash). The version is
--- not shown in the header so the brand layout never breaks; it stays
--- available through the session namespace/diagnostics.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -19,7 +13,7 @@ function Header.create(kit, parent, brand, scope)
     Position = UDim2.fromOffset(Spec.PAD, (Spec.TITLE_H - 28) / 2),
     Size = UDim2.fromOffset(28, 28),
     BackgroundTransparency = 1,
-    BorderSizePixel = 0, -- logo image: no outline, ever
+    BorderSizePixel = 0,
     ImageColor3 = Color3.new(1, 1, 1),
     ScaleType = Enum.ScaleType.Fit,
     Visible = false,
@@ -173,4 +167,5 @@ function Header.create(kit, parent, brand, scope)
     end,
   }
 end
+
 return Header

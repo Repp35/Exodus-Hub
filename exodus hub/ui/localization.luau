@@ -1,20 +1,11 @@
--- [[ ui/localization: mixed/pt-BR/en-US dictionaries over declarations ]]
+-- [[ ui/localization ]]
 --!optimize 2
---
--- configure(preference, catalogs): preference is a config value
--- ("mixed" | "auto" | "pt-BR" | "en-US"); catalogs is a list of
--- { ["pt-BR"] = { [source] = translation }, ["en-US"] = { ... } }.
--- "mixed" keeps titles as authored and translates descriptions to pt-BR
--- (the hub's authored mix). localize(declaration) deep-copies a declaration
--- translating title/description/text/placeholder/label/onText/offText.
--- observe(fn) fires when the effective locale changes (window rebuilds).
 
 local Locale = {}
 local locale = "mixed"
 local dictionaries = {}
 local listeners = {}
 local fields = { title = true, description = true, text = true, placeholder = true, label = true, onText = true, offText = true }
-
 function Locale.resolve(preference, systemLocale)
   local value = tostring(preference or "auto"):lower():gsub("_", "-")
   if value == "mixed" then
@@ -25,7 +16,6 @@ function Locale.resolve(preference, systemLocale)
   end
   return value:sub(1, 2) == "pt" and "pt-BR" or "en-US"
 end
-
 function Locale.configure(preference, catalogs)
   local service = game:GetService("LocalizationService")
   local ok, system = pcall(function()
@@ -51,11 +41,9 @@ function Locale.configure(preference, catalogs)
   end
   return locale
 end
-
 function Locale.getLocale()
   return locale
 end
-
 function Locale.translate(value, description)
   if type(value) ~= "string" then
     return value
@@ -63,7 +51,6 @@ function Locale.translate(value, description)
   local language = locale == "mixed" and description and "pt-BR" or locale
   return (dictionaries[language] or {})[value] or value
 end
-
 function Locale.localize(value)
   local seen = {}
   local function copy(item)
@@ -82,7 +69,6 @@ function Locale.localize(value)
   end
   return copy(value)
 end
-
 function Locale.observe(callback)
   listeners[callback] = true
   local subscription = { Connected = true }

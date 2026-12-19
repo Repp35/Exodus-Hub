@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/match ]]
 --!optimize 2
--- Authoritative native motion/control snapshots and round observations.
+
 local Match = {}
 function Match.create(player, settings, stats, status)
   local Players = game:GetService("Players")
@@ -126,4 +126,5 @@ function Match.create(player, settings, stats, status)
   end
   return instance
 end
+
 return Match

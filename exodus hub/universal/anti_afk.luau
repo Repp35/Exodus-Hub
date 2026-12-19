@@ -101,4 +101,5 @@ AntiAFK.components = {
     shortcutKey = "AntiAFKKeybind",
   },
 }
+
 return AntiAFK

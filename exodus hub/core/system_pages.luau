@@ -1,11 +1,7 @@
--- [[ core/system_pages: declarações das páginas do sistema ]]
--- Universal (host), Configurações e Informações no mesmo formato
--- declarativo dos jogos: keys, defaults e traduções do sistema moram
--- aqui, num lugar só. Montagem da árvore é core/compose.
+-- [[ core/system_pages ]]
 --!optimize 2
 
 local SystemPages = {}
-
 local function readout(info)
   return {
     kind = "readout",
@@ -15,10 +11,6 @@ local function readout(info)
     end,
   }
 end
-
--- The system declaration: schema is inferred from these components,
--- `defaults` (keys without a component) and `keys` (keys without a
--- default, e.g. window positions the UI fills in).
 SystemPages.system = {
   title = "Exodus Hub",
   sessionOnly = { "AutoExecuteOnJoin", "AutoExecuteAllGames" },
@@ -305,14 +297,10 @@ SystemPages.system = {
     },
   },
 }
-
--- Header shortcut buttons: information and settings.
 SystemPages.headerButtons = {
   { id = "information", page = "information", icon = "information" },
   { id = "config", page = "config", icon = "settings" },
 }
-
--- Saved-config migration for renamed system keys (runs on every load).
 function SystemPages.migrate(data)
   local changed = false
   for _, key in ipairs({ "PanelWidth", "PanelHeight", "MenuTransparency", "HubToggleKey", "HubHideCompletely", "AllowOffscreenUI", "ShowHierarchyLines" }) do
@@ -354,9 +342,6 @@ function SystemPages.migrate(data)
   end
   return changed
 end
-
--- System translation catalog; game/universal declarations may add
--- their own `translations` tables.
 SystemPages.translations = {
   ["pt-BR"] = {
     ["Anti AFK"] = "Manter sessão ativa",
@@ -381,7 +366,6 @@ SystemPages.translations = {
     ["Noclip"] = "Atravessar objetos",
     ["Speed"] = "Velocidade",
     ["Visual"] = "Visibilidade",
-
     ["Auto Attack (faca)"] = "Ataque automático (faca)",
     ["Auto Shoot Murder"] = "Disparo automático no Murderer",
     ["AutoSpam Gates"] = "Condições do Auto Spam",
@@ -457,7 +441,6 @@ SystemPages.translations = {
     ["Pula novamente ao tocar o chão."] = "Jump again on landing.",
     ["Remove a neblina do cenário."] = "Remove scene fog.",
     ["Salva somente o formato selecionado."] = "Save only the selected format.",
-
     ["Misto (PT + EN)"] = "Mixed (PT + EN)",
     ["Usuário"] = "User",
     ["Nome"] = "Name",
@@ -470,7 +453,6 @@ SystemPages.translations = {
     ["Fonte"] = "Source",
     ["Jogadores"] = "Players",
     ["Script do jogo"] = "Game script",
-
     ["1 mantém a sensibilidade padrão; valores maiores giram mais rápido."] = "1 keeps the default sensitivity; higher values turn faster.",
     ["1x equivale a 50 studs por segundo."] = "1x equals 50 studs per second.",
     ["Abra as opções para configurar e iniciar a exportação."] = "Open the options to configure and start exporting.",

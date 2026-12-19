@@ -1,11 +1,10 @@
---!optimize 2
 -- [[ alerts ]]
+--!optimize 2
 
 local function create(API)
   local Player, Services, Runtime = API.Player, API.Roblox, API.Runtime
   local Match, Drops = API.Services.Match, API.Services.Drops
   local Alerts = { RoleAndMurdererEnabled = true, GunDroppedEnabled = true, Running = false, Generation = 0, SeenGuns = setmetatable({}, { __mode = "k" }) }
-
   local function refreshRoles()
     if not Alerts.RoleAndMurdererEnabled then
       return
@@ -48,7 +47,6 @@ local function create(API)
       { text = murdererName, color = Color3.fromRGB(255, 65, 65) },
     }, { duration = 5, color = Color3.fromRGB(255, 65, 65), id = "mm2.roles" })
   end
-
   local function onGunDropped(gun)
     if not Alerts.GunDroppedEnabled or Alerts.SeenGuns[gun] then
       return
@@ -64,7 +62,6 @@ local function create(API)
       end
     end)
   end
-
   function Alerts:Start()
     if self.Running or Runtime.ShuttingDown then
       return
@@ -87,7 +84,6 @@ local function create(API)
       end
     end))
   end
-
   function Alerts:Stop()
     self.Running = false
     self.Generation += 1
@@ -103,7 +99,6 @@ local function create(API)
     end
     self.ActiveMap, self.LastSignature = nil, nil
   end
-
   local function sync()
     if Alerts.RoleAndMurdererEnabled or Alerts.GunDroppedEnabled then
       Alerts:Start()
@@ -111,7 +106,6 @@ local function create(API)
       Alerts:Stop()
     end
   end
-
   function Alerts:SetRoleAndMurdererEnabled(enabled)
     self.RoleAndMurdererEnabled = enabled == true
     sync()
@@ -120,10 +114,10 @@ local function create(API)
     self.GunDroppedEnabled = enabled == true
     sync()
   end
-
   Runtime:OnShutdown(function()
     Alerts:Stop()
   end)
   return Alerts
 end
+
 return { create = create }

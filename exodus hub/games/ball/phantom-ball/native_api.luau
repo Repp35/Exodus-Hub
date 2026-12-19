@@ -1,4 +1,4 @@
--- [[ the only discovery and require boundary for native game APIs ]]
+-- [[ native api ]]
 --!optimize 2
 
 local Native = {}

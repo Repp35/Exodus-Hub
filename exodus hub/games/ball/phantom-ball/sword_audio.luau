@@ -1,5 +1,6 @@
 -- [[ Phantom Ball sword audio preference ]]
 --!optimize 2
+
 local Audio = {}
 local root, activation
 function Audio.teardown()
@@ -77,4 +78,5 @@ function Audio.setup(api)
   sync()
   return true
 end
+
 return Audio

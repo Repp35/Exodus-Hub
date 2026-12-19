@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/rate ]]
 --!optimize 2
--- Schedule accepted presses against the native input and clash tap gaps.
+
 local Rate = {}
 function Rate.gap(mode, cps, cpf, ms, tuning, clash, frameDuration)
   local nativeGap = clash and (tonumber(tuning.ClashTapGap) or 0.035) or (tonumber(tuning.InputMinGap) or 1 / 15)
@@ -23,4 +23,5 @@ function Rate.gap(mode, cps, cpf, ms, tuning, clash, frameDuration)
   end
   return math.max(nativeGap + 0.0001, tonumber(tuning.WireInputMinGap) or 0.02, gap)
 end
+
 return Rate

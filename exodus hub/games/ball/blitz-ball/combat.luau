@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/combat ]]
 --!optimize 2
--- Blitz composition only: owns resources and connects the game modules.
+
 local Combat = {}
 local api, utils, scope, stats, status = nil, nil, nil, nil, {}
 local function watch(lifetime, player, deps)
@@ -106,8 +106,6 @@ function Combat.setup(gameApi)
       end
       return true
     end,
-    -- One observer over every Blitz key instead of one per key: config
-    -- delivers the filtered changes table, which is what callbacks scan.
     observeConfig = function(callback)
       local observer = api.config.observe(api.import("games/ball/blitz-ball/keys"), callback)
       return function()
@@ -171,4 +169,5 @@ function Combat.setup(gameApi)
   lifetime.defer(start)
   return true
 end
+
 return Combat

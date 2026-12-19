@@ -81,7 +81,6 @@ function StatusView.format(data)
   end
   return out
 end
-
 function Telemetry.create(loaded)
   local Utils = loaded.utils
   local lastActivation, lastStop = nil, nil
@@ -100,7 +99,6 @@ function Telemetry.create(loaded)
       travel = Utils.getConfigValue("ClashTravelTimeVisible") == true,
       distance = Utils.getConfigValue("ClashDistanceVisible") == true,
     }
-
     local data = {}
     if enabled.ap then
       data.ap = loaded.status.get("autoparry")
@@ -163,7 +161,6 @@ function Telemetry.create(loaded)
     panels.distance = lastDistance
     return panels
   end
-
   local cachedAt, cached = -math.huge, {}
   local function value(id)
     local now = os.clock()
@@ -196,4 +193,5 @@ function Telemetry.create(loaded)
   end
   return result
 end
+
 return Telemetry

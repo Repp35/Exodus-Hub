@@ -1,15 +1,7 @@
 -- [[ registry ]]
--- The game list, in selection order, and how a place becomes a game:
--- place id, then universe id, then the game's own fingerprint function.
--- Places/universes/title come from the bundle manifest (generated from the
--- game declarations); this module only fixes ids, entry modules and order,
--- plus the access rules from access.luau.
 --!optimize 2
 
 local Registry = {}
-
--- fingerprint = true marks games that declare a fingerprint function; only
--- those modules are imported during selection, and only on a place miss.
 Registry.games = {
   { id = "blitz-ball", title = "Blitz Ball", module = "games/ball/blitz-ball/init", fingerprint = true },
   { id = "phantom-ball", title = "Phantom Ball", module = "games/ball/phantom-ball/init" },
@@ -18,9 +10,7 @@ Registry.games = {
   { id = "mcpvp", title = "Kit PvP", module = "games/pvp/mcpvp/init" },
   { id = "upgrade-per-kill", title = "+1 Upgrade per Kill", module = "games/pvp/upgrade-per-kill/init" },
 }
-
 Registry.universal = { id = "universal", title = "Universal", author = "deltapolinha_2915", notification = "Universal carregado." }
-
 local function matches(ids, names, identity)
   if identity.userId and table.find(ids or {}, identity.userId) then
     return true
@@ -33,7 +23,6 @@ local function matches(ids, names, identity)
   end
   return false
 end
-
 local function allowed(rule, identity)
   if not rule then
     return true
@@ -47,10 +36,6 @@ local function allowed(rule, identity)
   return rule.mode == "allowlist" and matches(rule.userIds, rule.usernames, identity)
 end
 Registry.allowed = allowed
-
--- Merge bundle manifest entries over the fixed list. Manifest entries for
--- unknown ids are appended (new game = declaration + one line above, but a
--- manifest-only game still selects instead of silently vanishing).
 function Registry.profiles(bundleGames)
   local byId, profiles = {}, {}
   for _, entry in ipairs(bundleGames or {}) do
@@ -95,8 +80,6 @@ function Registry.profiles(bundleGames)
   end
   return profiles
 end
-
--- importModule(id) loads a module table; only used for fingerprint checks.
 function Registry.select(profiles, placeId, universeId, importModule)
   for _, profile in ipairs(profiles) do
     if table.find(profile.places or {}, placeId) then
@@ -123,8 +106,6 @@ function Registry.select(profiles, placeId, universeId, importModule)
   end
   return table.clone(Registry.universal)
 end
-
--- Full resolution with access policy. Returns profile or nil, reason.
 function Registry.resolve(bundleGames, placeId, universeId, identity, access, importModule)
   if access ~= nil and (type(access) ~= "table" or access.version ~= nil and access.version ~= 1) then
     return nil, "Política de acesso inválida"

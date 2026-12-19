@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/audio ]]
 --!optimize 2
--- Blitz SwordView reads this client preference for sword and deflect sound volume.
+
 local Audio = {}
 local root, activation
 function Audio.teardown()
@@ -79,4 +79,5 @@ function Audio.setup(api)
   sync()
   return true
 end
+
 return Audio

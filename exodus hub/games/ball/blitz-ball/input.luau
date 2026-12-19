@@ -1,5 +1,6 @@
 -- [[ games/ball/blitz-ball/input ]]
 --!optimize 2
+
 local BlitzInput = {}
 function BlitzInput.create(player, Preferences, T, envGet)
   local UIS = game:GetService("UserInputService")
@@ -26,8 +27,6 @@ function BlitzInput.create(player, Preferences, T, envGet)
       end
     end
   end
-  -- RallyClient binds native Block button InputBegan handlers (dump).
-  -- Call only a closure proven to belong to RallyClient; otherwise use native key input.
   local function nativeButton()
     local gui = player:FindFirstChildOfClass("PlayerGui")
     local interface = gui and gui:FindFirstChild("Interface")
@@ -71,7 +70,6 @@ function BlitzInput.create(player, Preferences, T, envGet)
                     if not button.Parent then
                       return false
                     end
-                    -- The native handler only reads UserInputType from this event.
                     fn({ UserInputType = Enum.UserInputType.Touch })
                     return true
                   end
@@ -192,4 +190,5 @@ function BlitzInput.create(player, Preferences, T, envGet)
     end,
   }
 end
+
 return BlitzInput

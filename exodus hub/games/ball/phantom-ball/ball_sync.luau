@@ -342,7 +342,6 @@ function BallSync.create(deps)
         and (sample.direction == nil or finiteVector(sample.direction))
       then
         local packet = nativePacket(sample)
-
         local ok, detail = pcall(entry.handler, packet)
         if not ok and entry.report then
           entry.report(detail)

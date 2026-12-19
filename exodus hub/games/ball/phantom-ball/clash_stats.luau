@@ -46,7 +46,6 @@ function ClashStats.setup(api)
     return false, "DeflectGeometry ausente"
   end
   ClashStats.teardown()
-
   motionAPI, matchAPI = deps.Motion, deps.MatchState
   utils, deflectGeometry = deps.Utils, deps.DeflectGeometry
   players, localPlayer = utils.getPlayers(), utils.getLocalPlayer()
@@ -291,5 +290,4 @@ function ClashStats.getStatus()
 end
 
 -- contract
-
 return ClashStats

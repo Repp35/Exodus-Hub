@@ -1,56 +1,12 @@
--- [[ ui/control: component shell -- card, title/description,
--- disclosure, joined `with` parts, locked/enabled ]]
+-- [[ ui/control ]]
 --!optimize 2
---
--- Control.install(context) fills the shell into a kit session:
--- kit.control/title/hitbox/withWidth/attachDisclosure/
--- attachWithParts/isLocked, mirrored on context for ui/components/*.
--- Context carries the kit primitives/services the shell builds from
--- plus desktop, the shared controlOwners registry (instance/feedback
--- primitives must find the owner of a nested button, so the registry
--- is shared, but only the shell registers into it) and captureOwner()
--- (the capture session itself stays in ui/kit). No animations: every
--- state change applies instantly to its final state.
---
--- Locked components: declaration locked=true (lockedChildren=true lets
--- the disclosure open; default false). Hierarchy is organization only:
--- a parent's value/enabled never disables, locks or hides its
--- disclosure children (the ^ stays usable on a disabled parent; only
--- an explicit locked without lockedChildren keeps the disclosure
--- shut, and a child's own enabled/locked apply to itself). A locked
--- component is dimmed, has no hover/press, and cannot be changed by
--- click, hitbox, shortcut, keybind/shortcut capture, slider/dropdown/
--- input/color/selection/toggle/button or custom action; setEnabled
--- never unlocks it. kit.isLocked(handle) /
--- Control.isLockedDefinition(definition) expose the state
--- (Pages.validate / disclosure owners consult these; ui/kit
--- re-exports the statics as Kit.*).
--- Joined components: a host declaration may carry
---   with = { { kind = "color", key = ..., default = ... }, ... }
--- compact parts rendered right-aligned inside the host card, each with
--- its own key/config. Compatible part kinds: color/colorPicker,
--- toggle, checkbox, keybind, button/click, input/textInput, number
--- (1-3 parts; shortcutKey only on toggle/checkbox/button/keybind
--- parts; parts take no children/with/parent*/mobileOnly/desktopOnly/
--- visibleWhen/description -- they inherit the host's restrictions).
--- Compatible hosts: row (empty host: title/description only), label,
--- group, button, toggle, checkbox, keybind, slider, input, number,
--- dropdown, segmented, selection, multiSelect, rate_selector, color.
--- Host locked/disabled propagates to parts; a part's own locked only
--- locks that part. Host shortcut/children/disclosure keep working.
--- The config schema walks `with` parts like `children` (key+default),
--- so a part default registers its key; Pages.validate and
--- indeed/validate.py mirror this contract.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local Locale = import("ui/localization")
 local UIS = game:GetService("UserInputService")
-
 local Control = {}
 local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
-
--- Locked / joined-component contract, shared with validation.
 function Control.isLockedDefinition(definition)
   return type(definition) == "table" and definition.locked == true
 end
@@ -91,20 +47,12 @@ Control.WITH_HOST_KINDS = {
   color = true,
   colorPicker = true,
 }
-
 function Control.install(context)
   local kit, api, desktop = context.kit, context.api, context.desktop
   local controlOwners = context.controlOwners
   local inst, button = context.inst, context.button
   local read, bind, commit, shortcut = context.read, context.bind, context.commit, context.shortcut
   local finite, colorValue, keyBinding = context.finite, context.colorValue, context.keyBinding
-
-  -- Locked state of a handle/instance, including a locked ancestor card
-  -- (joined `with` parts and controls nested inside a card). Disclosure
-  -- children are NOT locked by their owner: crossing the "Children"
-  -- container ui/pages builds is the hierarchy boundary, and locked
-  -- applies to the declaration itself only (lockedChildren governs
-  -- whether the disclosure may open at all, nothing past it).
   function kit.isLocked(handle)
     if type(handle) == "table" and handle.locked then
       return true
@@ -123,9 +71,6 @@ function Control.install(context)
     return false
   end
   context.isLocked = kit.isLocked
-
-  -- Joined-component (`with`) layout: compact parts cluster right-aligned
-  -- inside the host card, left of the host's own right-side control.
   local function partWidth(part)
     local width = ({ color = 24, colorPicker = 24, toggle = 44, checkbox = 28, keybind = 44, input = 60, textInput = 60, number = 60 })[part.kind] or 44
     if part.kind == "button" or part.kind == "click" then
@@ -167,16 +112,10 @@ function Control.install(context)
     end
     return 14, nil
   end
-
-  -- Control shell: original card (transparency 0.1, gradient stroke,
-  -- hover/press brightens the stroke). Locked remains only as a basic
-  -- API guard; it has no new visual of its own.
   local function control(parent, definition, height, class)
     definition = definition or {}
     assert(not definition.desktopOnly or desktop, "Desktop-only UI is unavailable in mobile mode")
     assert(not definition.mobileOnly or not desktop, "Mobile-only UI is unavailable in desktop mode")
-    -- One root object containing the whole component (background,
-    -- outline, text, controls): state applies to this root only.
     local root = inst(class or "CanvasGroup", {
       Name = definition.name or definition.key or definition.id or definition.kind or "Control",
       Size = definition.size or UDim2.new(1, -8, 0, height),
@@ -211,9 +150,6 @@ function Control.install(context)
       root:SetAttribute("ExodusBorderHover", strength)
     end
     function handle.attachFeedback(target)
-      -- Children answer for themselves: only the card surface and
-      -- a button row's hitbox may paint the card. Clicking the
-      -- toggle/^/selector must not shrink or lighten the card.
       local isButtonRow = definition.kind == "button" or definition.kind == "click"
       if target ~= root and not (isButtonRow and target.Name == "CardHitbox") then
         return
@@ -249,12 +185,6 @@ function Control.install(context)
     function handle.setEnabled(enabled)
       handle.enabled = enabled == true
       local effective = handle.enabled and not handle.locked
-      -- The disclosure ^ is screen organization, not part of this
-      -- control's own state: a disabled (enabled=false) parent must
-      -- not trap its children shut. Only an explicit locked without
-      -- lockedChildren closes it. Disclosure children themselves are
-      -- sibling rows under ui/pages, never descendants of this card,
-      -- so nothing below reaches them.
       local disclosureUsable = not handle.locked or handle.lockedChildren == true
       root.Active = effective or handle.__hasDisclosure == true and disclosureUsable or handle.enabled and handle.lockedChildren == true
       if not effective and context.captureOwner() == handle then
@@ -281,9 +211,6 @@ function Control.install(context)
           descendant.TextEditable, descendant.Selectable = value, value
         end
       end
-      -- Disabled/locked reads as one treatment everywhere: the card
-      -- dims into transparency instantly. Label/divider rows are
-      -- text, not controls.
       if definition.kind ~= "label" and definition.kind ~= "divider" then
         kit.applyTransparency(root, effective and 0 or Theme.TRANSPARENCY.Disabled)
       end
@@ -303,7 +230,6 @@ function Control.install(context)
     return handle
   end
   kit.control = control
-
   local function title(handle, definition, rightSpace, height)
     rightSpace = (rightSpace or 0) + withWidth(definition)
     local root = handle.Root
@@ -327,7 +253,6 @@ function Control.install(context)
     return caption, description
   end
   kit.title = title
-
   local function hitbox(handle, callback, height)
     local root = button(handle.Root, "", {
       Name = "CardHitbox",
@@ -345,7 +270,6 @@ function Control.install(context)
   end
   kit.hitbox = hitbox
   context.control, context.title, context.hitbox, context.withWidth = control, title, hitbox, withWidth
-
   function kit.attachDisclosure(handle, toggle, definition)
     local wholeRow = definition.kind == "group"
     local headerOnly = definition.kind == "slider"
@@ -373,11 +297,6 @@ function Control.install(context)
       end
     end
     handle.attachFeedback(target)
-    -- Organization, not state: the ^ works on a disabled parent too
-    -- (its children stay reachable/editable and their values count);
-    -- only locked without lockedChildren keeps it shut. Re-assert
-    -- Active here because setEnabled may have run before the
-    -- disclosure existed.
     handle.__hasDisclosure = true
     local disclosureUsable = not handle.locked or handle.lockedChildren == true
     target.Active, target.Selectable = disclosureUsable, disclosureUsable
@@ -392,11 +311,6 @@ function Control.install(context)
     return icon
   end
   context.attachDisclosure = kit.attachDisclosure
-
-  -- Joined components: compact `with` parts inside the host card. Each
-  -- part is a real handle (own key/config, own locked/enabled) registered
-  -- as a control owner, so commit/feedback/shortcut guards apply to it;
-  -- host locked/disabled propagates through part.locked/setEnabled.
   local function attachWithParts(handle, definition)
     if handle.__withParts or type(definition.with) ~= "table" or #definition.with == 0 then
       return

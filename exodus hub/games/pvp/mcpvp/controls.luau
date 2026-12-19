@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/controls ]]
 --!optimize 2
+
 local Controls = {}
 local Env = import("core/env")
 local utils, options, bridge, player, input, gui, run, actions
@@ -7,7 +8,6 @@ local scope, activation, playerSource, playerAPI, movement, cameraInput, control
 local movementBlocked, originalBlocked
 local owner, lastSpeed, lastErrorAt = nil, nil, -math.huge
 local movementScripts = { VoxelAirMovement = true, VoxelLavaMovement = true }
-
 local function enabled()
   return utils and utils.isActive()
 end
@@ -54,7 +54,6 @@ local function bindBlocker(value, token)
   originalBlocked = original
   movementBlocked = function(...)
     if token.alive and enabled() and not typing() then
-      -- Free only movement. Combat and menu consumers retain their native gates.
       local caller = debug.info(2, "f")
       local ok, environment = pcall(Env.get("getfenv") or function()
         return nil
@@ -158,7 +157,6 @@ local function inventoryOpen()
   return ancestor == hud
 end
 local function releaseBindings(force)
-  -- These names come from the game's settings and inventory controllers.
   actions:UnbindAction("SettingsFreezeMovement")
   if force or not settingsOpen() then
     actions:UnbindAction("SettingsCapture")
@@ -363,4 +361,5 @@ function Controls.setup(api)
   end)
   return true
 end
+
 return Controls

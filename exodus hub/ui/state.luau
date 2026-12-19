@@ -1,25 +1,11 @@
--- [[ ui/state: config adapter, input mode, screen layers, shared ticker ]]
+-- [[ ui/state ]]
 --!optimize 2
---
--- state.create(api, defaults) adapts core's api.config { get, set, observe }
--- to what the UI needs: get(key, fallback), set(key, value) -> boolean,
--- setPatch(patch) -> boolean, observe(fn(changes)) -> disconnect,
--- snapshot(), recordError(source, reason). Keys the UI reads are subscribed
--- individually unless api.config.observeAll(fn) is provided. UI-internal
--- keys fall back to `defaults` when config has no value yet.
--- state.inputMode() -> "touch" | "gamepad" | "pointer"; state.isBlocked()
--- state.mountLayer(scope, gui, parent, rank): keeps hub ScreenGuis above
--- game ScreenGuis at max DisplayOrder, ordered by rank then insertion.
--- state.every(scope, interval, fn): one shared Heartbeat for all pollers.
--- state.isVisible(object): ancestor Visible/Enabled chain.
 
 local Spec = import("ui/spec")
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
-
 local State = {}
-
 function State.inputMode(service)
   service = service or UIS
   local ok, preferred = pcall(function()
@@ -43,11 +29,9 @@ function State.inputMode(service)
   end
   return service.TouchEnabled and "touch" or "pointer"
 end
-
 function State.isBlocked()
   return UIS:GetFocusedTextBox() ~= nil or GuiService.MenuIsOpen == true or GuiService.SelectedObject ~= nil
 end
-
 function State.isVisible(object)
   while object do
     if object:IsA("GuiObject") and not object.Visible then
@@ -60,8 +44,6 @@ function State.isVisible(object)
   end
   return true
 end
-
--- Shared ticker -------------------------------------------------------------
 local tickers, tickConnection, ticking, tickersDirty = {}, nil, false, false
 local function compactTickers()
   tickersDirty = false
@@ -80,7 +62,6 @@ local function compactTickers()
     tickConnection = nil
   end
 end
-
 function State.every(scope, interval, callback)
   assert(scope.alive and type(callback) == "function" and type(interval) == "number" and interval >= 0 and interval < math.huge, "Invalid UI subscription")
   local entry = { scope = scope, interval = interval, callback = callback, elapsed = 0, alive = true }
@@ -124,11 +105,6 @@ function State.every(scope, interval, callback)
   end
   return subscription
 end
-
--- Screen layers -------------------------------------------------------------
--- PlayerGui stays below Roblox CoreGui. Equal display orders use insertion
--- order, so hub layers re-insert themselves whenever a game GUI reaches the
--- same DisplayOrder.
 local layerScope, layerParent, layerSequence, reorderQueued = nil, nil, 0, false
 local layers, gameLayers = {}, {}
 local function reorderLayers()
@@ -157,7 +133,6 @@ local function reorderLayers()
     end
   end)
 end
-
 local function watchGameLayer(gui)
   if not gui:IsA("ScreenGui") or layers[gui] or gui:GetAttribute("ExodusLayer") or gameLayers[gui] then
     return
@@ -176,7 +151,6 @@ local function watchGameLayer(gui)
     reorderLayers()
   end
 end
-
 function State.mountLayer(scope, gui, parent, rank)
   assert(parent:IsA("PlayerGui"), "Hub layers must remain in PlayerGui")
   if not layerScope or not layerScope.alive then
@@ -229,8 +203,6 @@ function State.mountLayer(scope, gui, parent, rank)
   scope.add(entry)
   return entry
 end
-
--- Config adapter ------------------------------------------------------------
 function State.create(api, defaults)
   local config = assert(api.config, "api.config required")
   local values = {
@@ -245,12 +217,8 @@ function State.create(api, defaults)
   end
   local known, listeners, subscribed = {}, {}, {}
   local state = {}
-  -- With observeAll, config echoes every write back through emit below,
-  -- so set() must not also emit locally. setPatch batches: emits during
-  -- the patch merge into one notification when the outermost patch ends.
   local hasObserveAll = config.observeAll ~= nil
   local batchDepth, batched, batchedNil = 0, nil, false
-
   local function emit(changes)
     if batchDepth > 0 then
       if type(changes) == "table" then
@@ -270,7 +238,6 @@ function State.create(api, defaults)
       end
     end
   end
-
   function state.recordError(source, reason)
     if api.onError then
       api.onError(source, reason)
@@ -280,18 +247,10 @@ function State.create(api, defaults)
       warn("[Exodus UI] " .. tostring(source) .. ": " .. tostring(reason))
     end
   end
-
-  -- UI-internal keys (declared defaults the config schema may not
-  -- know) live in `values`; schema keys live in config. The adapter
-  -- never throws for either: core config asserts on unknown/invalid
-  -- keys, and a throw through a toggle click reads as "nothing
-  -- works". get falls back, set reports false.
   local localKeys = {}
   for key in pairs(values) do
     localKeys[key] = true
   end
-  -- Schema membership never changes during a session: validate once per
-  -- key, then answer from the cache instead of a pcall per read/write.
   local configKeys = {}
   local function inConfig(key)
     local cached = configKeys[key]
@@ -308,17 +267,12 @@ function State.create(api, defaults)
     configKeys[key] = result
     return result
   end
-
   local function subscribe(key)
     if subscribed[key] or config.observeAll or not inConfig(key) then
       return
     end
     subscribed[key] = true
     if config.observe then
-      -- core config.observe(key, fn) calls fn(changes) with a
-      -- { [key] = value } table, not the bare value. Treating the
-      -- table as the value poisoned every changes[key] reader
-      -- downstream.
       local ok, disconnect = pcall(config.observe, key, function(changes)
         local value = type(changes) == "table" and changes[key] or changes
         if value == nil then
@@ -332,7 +286,6 @@ function State.create(api, defaults)
       end
     end
   end
-
   function state.get(key, fallback)
     if key == nil then
       return fallback
@@ -342,8 +295,6 @@ function State.create(api, defaults)
     local value
     if inConfig(key) then
       if config.has then
-        -- Membership was verified against the schema, so config.get
-        -- cannot reject the key: call it directly, no pcall per read.
         value = config.get(key)
       else
         local ok, current = pcall(config.get, key)
@@ -358,7 +309,6 @@ function State.create(api, defaults)
     end
     return value
   end
-
   function state.set(key, value)
     known[key] = true
     subscribe(key)
@@ -377,16 +327,11 @@ function State.create(api, defaults)
       state.recordError("UI.state", "Unknown option: " .. tostring(key))
       return false
     end
-    -- Config keys echo through observeAll (with the normalized value);
-    -- emitting locally too would notify every listener twice per write.
-    -- UI-only keys never reach config, so they still emit here, as does
-    -- every key when there is no observeAll echo to rely on.
     if not (inCfg and hasObserveAll) then
       emit({ [key] = value })
     end
     return true
   end
-
   function state.setPatch(patch)
     batchDepth += 1
     local ok, applied = pcall(function()
@@ -412,7 +357,6 @@ function State.create(api, defaults)
     end
     return applied
   end
-
   function state.observe(listener)
     listeners[listener] = true
     local subscription = { Connected = true }
@@ -424,7 +368,6 @@ function State.create(api, defaults)
     end
     return subscription
   end
-
   function state.snapshot()
     local result = table.clone(values)
     for key in pairs(known) do
@@ -435,7 +378,6 @@ function State.create(api, defaults)
     end
     return result
   end
-
   if config.observeAll then
     local disconnect = config.observeAll(function(changes)
       if type(changes) == "table" then
@@ -448,7 +390,6 @@ function State.create(api, defaults)
       api.scope.add(disconnect)
     end
   end
-
   return state
 end
 

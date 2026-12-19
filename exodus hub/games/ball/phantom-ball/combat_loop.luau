@@ -39,8 +39,6 @@ local function dispatch(data, dt)
     return
   end
   local info, spam, parry, rescue, cd, dash = gameInfo, autoSpam, autoParry, fierce, cooldown, autoDash
-  -- Packets always start a fresh evaluation; ordinary pulses may reuse a
-  -- snapshot inside its existing freshness budget.
   info.beginEvaluation(data == nil or data.Source == "target" or data.Source == "clash")
   cd.beginEvaluation()
   local automatic = flags.AutoSpam or spam.isActive()
@@ -103,8 +101,6 @@ local function evaluate(data, dt)
     end
   end
 end
--- Attribute/cooldown/rally notifications can all describe one engine update.
--- Coalesce them without delaying real packets, simulation ticks or deadlines.
 local function requestPulse()
   if pendingPulse or not scope or not scope.alive then
     return

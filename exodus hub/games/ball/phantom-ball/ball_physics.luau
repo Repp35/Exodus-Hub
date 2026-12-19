@@ -1,10 +1,12 @@
--- [[ shared native trajectory simulation, adapted from AP Lab ]]
+-- [[ ball physics ]]
 --!optimize 2
 --!native
+
 local Physics = {}
 local native, world, constants, helpers, checkedAt
 local current = {}
 local CONFIG = { step = 1 / 128 }
+
 local abs, min, max, clamp, floor, sqrt = math.abs, math.min, math.max, math.clamp, math.floor, math.sqrt
 local INF, ZERO = math.huge, Vector3.zero
 local function finite(n)
@@ -142,8 +144,6 @@ local function predict(f, age, own, velocity, radius, horizon, h, secondaryRadiu
     f.cache = cache
   end
   local q, count, index = cache.work, floor(age / CONFIG.step), 0
-  -- Keep two exact-root checkpoints: projection and impact often alternate
-  -- between the two players. Never reuse an approximate or future checkpoint.
   local entry = cache.first
   if entry.sample ~= s or entry.root ~= own or entry.helpers ~= h then
     entry = cache.second
@@ -204,7 +204,6 @@ local function predict(f, age, own, velocity, radius, horizon, h, secondaryRadiu
   end
   return primary, q.p, q.d * q.speed, secondary
 end
-
 local function prepare(value)
   local s = value and value.motion
   if type(s) ~= "table" or not vector(s.position) or not finite(s.serverTime) or not finite(s.speed) then
@@ -228,8 +227,6 @@ local function prepare(value)
     or current.area ~= value.trainingArea
     or current.ball ~= value.ball
   then
-    -- Checkpoint keys already include sample identity. Keep the bounded
-    -- scratch tables allocated when a new packet arrives.
     current.sample, current.area, current.ball = s, value.trainingArea, value.ball
   end
   return current, math.max(0, age)
@@ -300,4 +297,5 @@ function Physics.setup(api)
   native, world, constants, checkedAt = deps.Native, deps.Utils.getWorkspace(), deps.Rules.constants, 0
   return true
 end
+
 return Physics

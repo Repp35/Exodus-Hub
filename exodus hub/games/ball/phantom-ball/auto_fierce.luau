@@ -38,8 +38,6 @@ local function eligible()
   if not enabled() or not fierceReady() then
     return nil
   end
-  -- Recovery is independent of trajectory. Avoid all snapshot and timing
-  -- work unless a confirmed miss actually requires a rescue.
   local recovery = cooldown.getDeflectRecoveryState()
   if not recovery or not recovery.needsFierce then
     return nil
@@ -143,7 +141,6 @@ function AutoFierce.setup(api)
     end
   end
   AutoFierce.teardown()
-
   abilityAPI, latencyAPI = deps.Abilities, deps.Latency
   utils, gameInfo, geometry, cooldown, remote, autoParry, autoSpam =
     deps.Utils, deps.GameInfo, deps.DeflectGeometry, deps.Cooldown, deps.Remote, deps.AutoParry, deps.AutoSpam

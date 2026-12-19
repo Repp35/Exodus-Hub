@@ -1,7 +1,7 @@
 -- [[ games/ball/blitz-ball/dynamic ]]
 --!optimize 2
-local Dynamic = {}
 
+local Dynamic = {}
 function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
   local UIS = game:GetService("UserInputService")
   local held, active, startAt = nil, false, nil
@@ -200,4 +200,5 @@ function Dynamic.create(scope, utils, player, input, inputMode, nativeUI)
   end
   return controller
 end
+
 return Dynamic

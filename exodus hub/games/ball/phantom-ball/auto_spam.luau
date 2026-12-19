@@ -130,12 +130,9 @@ local function lifecycleStopReason(state)
     return "opponent_left_or_died"
   end
 end
-
--- Add activation rules here. Return a partner ID and reason to start spam.
 local function activationGate(_state, _snapshot, _time)
   return nil, "waiting_for_activation"
 end
--- Add gameplay stop rules here. Return a reason to stop spam.
 local function deactivationGate(_state, _snapshot, _time)
   return nil
 end
@@ -187,7 +184,6 @@ local function evaluate(state, s, time, packet)
       end
     end
   end
-  -- Snapshot ordering is only used for telemetry.
   if s and s.ball ~= state.ball then
     state.ball, state.sequence = s.ball, nil
     clearObservation(state)
@@ -200,7 +196,6 @@ local function evaluate(state, s, time, packet)
     state.sequence = s.syncSequence
   end
   if packet and s then
-    -- Received snapshots are privately cloned by onBallSync before evaluation.
     state.packetSnapshot, state.packetAt = s, time
   end
   observeTarget(state, s, time)
@@ -260,7 +255,6 @@ function AutoSpam.bindCharacter(character)
     reason = "waiting",
     gates = {},
   }
-
   current = state
   local initial = gameInfo.getSnapshotAt(now())
   state.ball = initial and initial.ball
@@ -368,7 +362,6 @@ function AutoSpam.onBallSync(data)
       s.serverTime = data.ServerTime
     end
   end
-  -- Keep targetSignals from the common snapshot; packet IDs only describe exchanges.
   evaluate(state, s, time, received)
 end
 function AutoSpam.onDefenseOpportunity(snapshot)
@@ -457,5 +450,4 @@ function AutoSpam.getStatus()
 end
 
 -- contract
-
 return AutoSpam

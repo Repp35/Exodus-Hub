@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/geometry ]]
 --!optimize 2
+
 local Geometry = {}
 local units, world, players, weapons, boxes, shields, rules, gameConfig, collision
 local scene, prediction
@@ -159,7 +160,6 @@ end
 function Geometry.worldReach(tool)
   return units.toWorld(Geometry.stats(tool).reach or 3)
 end
--- Potions require current physical support, not a possibly stale grounded attribute.
 function Geometry.potionGrounded(snap)
   if snap.potionSupport ~= nil then
     return snap.potionSupport
@@ -349,7 +349,6 @@ function Geometry.reachableFrom(snap, value, tool, landing, opponentPosition)
   local rootPosition = landing + units.offset(0, 1.25 + 3 / 64, 0)
   future.eye = boxes.Eye(rootPosition, snap.character:GetAttribute("Sneaking"))
   local opponent = table.clone(value)
-  -- Geometry-only pose: the native hit boxes and terrain ray still decide reach.
   opponent.root = { Position = opponentPosition, CFrame = value.root.CFrame, Parent = value.root.Parent }
   return Geometry.direction(future, opponent, tool) ~= nil
 end
@@ -358,7 +357,6 @@ function Geometry.maceDirection(snap, value, tool, lead)
     return nil
   end
   if lead and lead > 0 then
-    -- One native attack interval, never additional reach or invented telemetry.
     lead = math.min(lead, 1 / 15)
     local ownVelocity, otherVelocity = snap.root.AssemblyLinearVelocity, value.root.AssemblyLinearVelocity
     if (value.root.Position - snap.eye):Dot(ownVelocity - otherVelocity) <= 0 then
@@ -373,8 +371,6 @@ function Geometry.maceDirection(snap, value, tool, lead)
     value = table.clone(value)
     value.root = { Position = value.root.Position + otherVelocity * lead, Parent = value.root.Parent }
   end
-  -- Use the actual hit box and reach from VoxelMeleeGeometry.Hit. The
-  -- auto-smash helper's smaller body box and inward margins are not hit rules.
   local crouch = value.character:GetAttribute("Sneaking") == true
   local low = value.root.Position + Vector3.new(-1.28, -4.32, -1.28)
   local high = value.root.Position + Vector3.new(1.28, 2.62 - (crouch and 0.96 or 0), 1.28)
@@ -391,7 +387,6 @@ function Geometry.maceDirection(snap, value, tool, lead)
   end
   return nil
 end
-
 function Geometry.aimed(snap, value)
   local origin = snap.camera.CFrame.Position
   return boxes.Hit(
@@ -452,7 +447,6 @@ function Geometry.criticalWindow(snap)
   if room <= 1 / 320 then
     return nil
   end
-  -- Tiny gaps can contain the whole fall between frames: charge before requesting jump.
   if room < 0.15 then
     return 0
   end
@@ -479,7 +473,6 @@ function Geometry.jumpRisk(snap, position)
   end
   local crystalConfig = gameConfig and gameConfig.Items and gameConfig.Items.EndCrystal
   local power = tonumber(crystalConfig and crystalConfig.power) or 6
-  -- Minecraft Wiki: entity range = 2 * power; the crystal blast starts at its feet.
   local radius, blockSize = units.toWorld(power * 2), units.toWorld(1)
   position = position or snap.root.Position
   local playerFeet = position - units.offset(0, 1.25, 0)
@@ -538,7 +531,6 @@ function Geometry.jumpRisk(snap, position)
         return false
       end
     end
-    -- A player occupies the placement cells, even when parts have CanCollide off.
     if intersects(low, high, standing) and intersects(low, high, jumping) then
       return false
     end
@@ -554,7 +546,6 @@ function Geometry.jumpRisk(snap, position)
     return true
   end
   local function exposed(origin, box)
-    -- Java exposure sampling uses the complete player collision box, not a fixed radius.
     local size = units.toBlocks(box.max - box.min)
     local sx, sy, sz = 1 / (size.X * 2 + 1), 1 / (size.Y * 2 + 1), 1 / (size.Z * 2 + 1)
     local ox, oz = (1 - math.floor(1 / sx) * sx) / 2, (1 - math.floor(1 / sz) * sz) / 2
@@ -584,7 +575,6 @@ function Geometry.jumpRisk(snap, position)
       if distance < nearest and distance <= radius * radius and exposed(origin, box) then
         local impact = math.clamp(1 - math.sqrt(distance) / radius, 0, 1)
         local damage = 7 * power * (impact * impact + impact) + 1
-        -- Fully blocked/edge impacts deal only the minimum 1 damage, not a full-exposure hit.
         if damage > 1 then
           nearest, peakDamage = distance, damage
         end
@@ -629,7 +619,6 @@ function Geometry.jumpRisk(snap, position)
     return horizontalDistance(a) < horizontalDistance(b)
   end)
   for _, feet in ipairs(sites) do
-    -- A farther horizontal candidate cannot beat an already verified full-exposure hit.
     if horizontalDistance(feet) >= nearest then
       break
     end
@@ -651,4 +640,5 @@ function Geometry.pearlSafe(snap, landing)
   local destinationRisk, destinationDistance = Geometry.jumpRisk(snap, landing + units.offset(0, 1.25, 0))
   return not destinationRisk or currentRisk and destinationDistance >= currentDistance
 end
+
 return Geometry

@@ -1,10 +1,5 @@
 -- [[ phantom deps ]]
 --!optimize 2
--- Composition helper: builds the dependency table the phantom modules
--- were written against, from the public api only (sibling imports by id
--- plus small adapters for Utils/Lifetime/Events/InputMode/Options).
--- Each module's setup(api) calls build(api); init calls setup in
--- dependency order. Logic inside the modules is unchanged.
 
 local KEYS = {
   "APMaxCpsVisible",
@@ -79,7 +74,6 @@ local KEYS = {
   "parryMiniScale",
   "parryMiniSquare",
 }
-
 local function event(name, report)
   local first, last, snapshot
   local created = {}
@@ -141,7 +135,6 @@ local function event(name, report)
   end
   return created
 end
-
 local function inputMode(api)
   local input = game:GetService("UserInputService")
   local gui = game:GetService("GuiService")
@@ -171,13 +164,9 @@ local function inputMode(api)
     end,
   }
 end
-
 local Deps = {}
-
 function Deps.build(api)
   local Runtime = api.import("universal/runtime")
-  -- One observer over every known key instead of one per key: config
-  -- delivers the filtered changes table, which is what callbacks scan.
   local knownKeys
   local function observeAll(callback)
     if not knownKeys then

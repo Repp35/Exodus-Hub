@@ -1,8 +1,5 @@
 -- [[ Prison Life ]]
 --!optimize 2
--- One-file declarative game: local clock control (definition + logic).
--- The clock writes Lighting.ClockTime through the shared property binding
--- (priority 40) so it composes with Universal Fullbright exactly as before.
 
 local Clock = {}
 local root, activation, api, Binding, Runtime
@@ -10,7 +7,6 @@ local lighting = game:GetService("Lighting")
 local minutes, nativeMinutes, lastWritten
 local writing = false
 local DAY = 24 * 60
-
 local function finite(value)
   return type(value) == "number" and value == value and math.abs(value) < math.huge
 end
@@ -44,7 +40,6 @@ local function apply()
   if not activation or not activation.alive then
     return
   end
-  -- Whole minutes keep the game's own Lighting.Changed clock formatter intact.
   lastWritten = math.floor(minutes + 0.0001) % DAY
   writing = true
   local ok, reason = Binding.apply(Clock, lighting, "ClockTime", lastWritten / 60, 40)
@@ -129,7 +124,6 @@ function Clock.setup(gameApi)
     nativeMinutes = incoming
     if activation then
       if previous and api.config.get("PrisonTimeFixed") ~= true then
-        -- Follow the real game's ticks, including midnight, with a local offset.
         local delta = (incoming - previous + DAY / 2) % DAY - DAY / 2
         if math.abs(delta) <= 60 then
           minutes = (minutes + delta * api.config.get("PrisonTimeSpeed")) % DAY
@@ -142,7 +136,6 @@ function Clock.setup(gameApi)
   synchronize()
   return true
 end
-
 local definition = {
   pages = {
     {

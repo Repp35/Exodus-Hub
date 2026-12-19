@@ -1,5 +1,6 @@
 -- [[ games/ball/blitz-ball/native ]]
 --!optimize 2
+
 local BlitzNative = {}
 function BlitzNative.load()
   local rs = game:GetService("ReplicatedStorage")
@@ -12,4 +13,5 @@ function BlitzNative.load()
   local Preferences = require(assert(rs:WaitForChild("BlitzPreferences", 5), "BlitzPreferences indisponível"))
   return T, Flight, Rules, AbilityFlight, Preferences
 end
+
 return BlitzNative

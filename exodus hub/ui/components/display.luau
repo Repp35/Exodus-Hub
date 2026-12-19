@@ -1,20 +1,12 @@
--- [[ ui/components/display: display, label, readout, paragraph, alert,
--- divider, progressBar ]]
+-- [[ ui/components/display ]]
 --!optimize 2
--- display fields: title?, text (string | function(api) -> string, polled),
--- info (readout key fed by pages.setReadout), description.
--- readout: rich-text value card (info). paragraph/alert: title + wrapped
--- body, alert severity = info|success|warning|error. progressBar: key,
--- value 0..1, color.
 
 local Display = {}
 local TextService = game:GetService("TextService")
-
 function Display.install(context)
   local kit, components, T, TEXT, inst, text = context.kit, context.components, context.T, context.TEXT, context.inst, context.text
   local control, bind, read, finite = context.control, context.bind, context.read, context.finite
   local Locale = import("ui/localization")
-
   local function scaleOf(root)
     local scale, ancestor = 1, root
     while ancestor do
@@ -26,7 +18,6 @@ function Display.install(context)
     end
     return math.max(0.01, scale)
   end
-
   function components.label(parent, definition)
     definition = table.clone(definition or {})
     definition.kind = "label"
@@ -45,7 +36,6 @@ function Display.install(context)
     end
     return handle
   end
-
   function components.readout(parent, definition)
     definition = definition or {}
     local handle = control(parent, definition, 40)
@@ -74,9 +64,6 @@ function Display.install(context)
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
       if value.Text ~= content then
-        -- Info updates swap in place, instantly: no blink, no
-        -- animation on the block -- only the changed characters
-        -- change, the rest never blinks.
         value.Text = content
         resize()
       end
@@ -90,9 +77,6 @@ function Display.install(context)
     end
     return handle
   end
-
-  -- SPEC display: title + live text. A function text is polled twice a
-  -- second; a string is static. With info, pages.setReadout feeds it.
   function components.display(parent, definition)
     definition = definition or {}
     if definition.title == nil and type(definition.text) ~= "function" then
@@ -149,7 +133,6 @@ function Display.install(context)
     resize()
     return handle
   end
-
   function components.progressBar(parent, definition)
     definition = definition or {}
     local handle = control(parent, definition, 8)
@@ -177,7 +160,6 @@ function Display.install(context)
     bind(handle, definition.key, handle.setValue)
     return handle
   end
-
   function components.paragraph(parent, definition)
     definition = definition or {}
     local handle = control(parent, definition, 70)
@@ -215,7 +197,6 @@ function Display.install(context)
     resize()
     return handle
   end
-
   function components.alert(parent, definition)
     definition = definition or {}
     local handle = components.paragraph(parent, definition)
@@ -225,7 +206,6 @@ function Display.install(context)
     handle.Root:FindFirstChild("Title").TextColor3 = tone
     return handle
   end
-
   function components.divider(parent, definition)
     local handle = components.label(parent, definition or {})
     handle.Root.Size = UDim2.new(1, -8, 0, 1)

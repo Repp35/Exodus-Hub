@@ -1,17 +1,10 @@
--- [[ ui/components/keybind: keybind row with capture cap ]]
+-- [[ ui/components/keybind ]]
 --!optimize 2
--- Fields: title, description, key (config key holding the binding),
--- default ("F" | Enum.KeyCode), shortcutKey (defaults to key), action /
--- onClick(api) fired by the shortcut, silentShortcut, shortcutPriority.
--- The cap captures keyboard, mouse and gamepad; Backspace/Delete clears,
--- Escape/ButtonB cancels. Duplicate bindings are rejected.
 
 local Keybind = {}
-
 function Keybind.install(context)
   local kit, components, Spec = context.kit, context.components, context.Spec
   local control, title, shortcut = context.control, context.title, context.shortcut
-
   function components.keybind(parent, definition)
     assert(kit.isDesktop(), "Keybind controls are unavailable in mobile mode; enable PC UI in settings")
     definition = definition or {}

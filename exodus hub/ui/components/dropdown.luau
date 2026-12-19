@@ -1,23 +1,15 @@
--- [[ ui/components/dropdown: overlay portal dropdown with search ]]
+-- [[ ui/components/dropdown ]]
 --!optimize 2
--- Fields: title, description, key, default/value, options/choices
--- (array | function(api) -> array; choice = value | {value, label, color}),
--- choiceSource (api.choices(source) refreshes on open), placeholder,
--- multi, searchable (auto when multi or >= 8 choices), maxVisible.
--- The list opens in a portal overlay below the trigger (above when
--- there is no room), clamped to the viewport and following the trigger.
 
 local Dropdown = {}
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-
 function Dropdown.install(context)
   local kit, components, Spec, T, TEXT = context.kit, context.components, context.Spec, context.T, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
   local commit, bind, read = context.commit, context.bind, context.read
   local choiceValue, choiceLabel, popup = context.choiceValue, context.choiceLabel, context.popup
   local Locale = import("ui/localization")
-
   local function resolveChoices(definition)
     local choices = definition.choices or definition.options or {}
     if type(choices) == "function" then
@@ -25,7 +17,6 @@ function Dropdown.install(context)
     end
     return choices
   end
-
   function components.dropdown(parent, definition)
     definition = definition or {}
     local choices = resolveChoices(definition)
@@ -97,7 +88,6 @@ function Dropdown.install(context)
         end
         label = #labels > 0 and table.concat(labels, ", ") or definition.placeholder or "Selecionar"
       end
-      -- Value display swaps instantly.
       selectedLabel.Text = label
       for _, refresh in ipairs(optionViews) do
         refresh()
@@ -141,7 +131,7 @@ function Dropdown.install(context)
       popup.root = menu
       kit.corner(menu)
       kit.blur(menu)
-      kit.stroke(menu) -- CanvasGroup surface: generic outer outline
+      kit.stroke(menu)
       local list = inst("ScrollingFrame", {
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
@@ -247,8 +237,6 @@ function Dropdown.install(context)
         local width = math.min(size.X, math.max(1, view.X - margin * 2))
         menu.Visible = true
         menuUpward = upward
-        -- Anchored to the trigger edge it opens from: below the
-        -- trigger, above only when there is no room below.
         menu.AnchorPoint = Vector2.new(0.5, upward and 1 or 0)
         menu.Size = UDim2.fromOffset(width, height)
         local menuX = math.clamp(pos.X, margin, math.max(margin, view.X - width - margin)) + width / 2
@@ -380,7 +368,6 @@ function Dropdown.install(context)
     bind(handle, definition.key, handle.setValue)
     return handle
   end
-
   function components.multiSelect(parent, definition)
     definition = table.clone(definition or {})
     definition.multi = true

@@ -1,15 +1,12 @@
 -- [[ games/pvp/mcpvp/mace ]]
 --!optimize 2
+
 local Mace = {}
 local native, geometry, target, inventory, units, utils
 local action, owner, spent = nil, nil, false
 local ascent, lastHeight
 local cycle, spear
 local windAction, visualAim, windVisual
--- Source: SrcDump__Kit_PVP_FFA_1, VoxelCombatClient__LocalScript_0176.lua:1495
--- rejects LocalFallDistance < 5.6000000000000005; VoxelWeapons.Block = 3.2.
--- This is the client-known smash threshold (1.75 blocks), not server validation.
--- Gate the equip as well as the click so ordinary sword critical jumps stay sword attacks.
 local MIN_SMASH_FALL_BLOCKS = 1.75
 local ATTACK_INTERVAL = 1 / 15
 function Mace.setup(api)
@@ -100,8 +97,6 @@ local function opener(snap, value, final)
   for slot = 1, 36 do
     add(slots[slot])
   end
-  -- The native slot cache can omit a reserve tool. Inspect actual owned
-  -- tools as well, instead of silently running Wind-only in that case.
   for _, parent in ipairs({ snap.character, snap.player:FindFirstChild("Backpack") }) do
     for _, item in ipairs(parent and parent:GetChildren() or {}) do
       if item:IsA("Tool") then
@@ -134,8 +129,6 @@ local function opener(snap, value, final)
   if not breach or not wind or breach == wind then
     return nil
   end
-  -- Queue the real Breach first. A speculative landing/second-hit forecast
-  -- must never silently replace the enabled combo with one Wind strike.
   return breach, wind, "mace"
 end
 local function recoverFirst(snap)
@@ -173,7 +166,6 @@ local function observeFall(snap)
     ascent = ascent or { base = previousHeight or height, peak = height }
     ascent.peak = math.max(ascent.peak, height)
   elseif velocity < -margin and ascent and ascent.peak - ascent.base >= margin and ascent.peak - height >= margin then
-    -- Only an observed rise followed by descent starts another attempt.
     spent, ascent = false, nil
   end
 end
@@ -215,7 +207,6 @@ function Mace.throwWind(snap, deadline)
     return false
   end
   windAction = cycle.create(snap, "wind", tool)
-  -- Wind is a selected item, not a temporary path back to a mace.
   windAction.previous = tool
   windAction.equipDeadline = snap.now + window
   if landing > 0 then
@@ -354,7 +345,6 @@ function Mace.confirmHit(snap, blocked, value, operation)
     if action.phase ~= "recover" then
       return false
     end
-    -- Only feedback attributed to this submitted click can confirm the smash.
     if operation ~= action.operation then
       return false
     end
@@ -409,7 +399,6 @@ function Mace.prepare(snap)
     return true
   end
   if action and action.phase == "recover" then
-    -- Landing or leaving reach does not acknowledge the submitted click.
     native.attackPending(snap)
     if action.operation.status == "pending" then
       return true
@@ -436,7 +425,6 @@ function Mace.prepare(snap)
       return false
     end
     action.chosen = nextTarget
-    -- A swing animation is not proof of an attack from this mode.
   else
     local value, tool = opportunity(snap)
     if not value then
@@ -457,7 +445,6 @@ function Mace.prepare(snap)
       swing = snap.character:GetAttribute("LocalAttackSwing"),
     }
   end
-  -- A legal contact claims the mace before glide shutdown or native input.
   action.phase = "equip"
   local held = action.firstTool or action.tool
   if not native.equipCombat(snap, held) or snap.character:FindFirstChildOfClass("Tool") ~= held then
@@ -465,13 +452,10 @@ function Mace.prepare(snap)
   end
   snap.tool = held
   if windAction and not windAction.requestAt and windAction.phase ~= "landing" then
-    -- A queued wind must not run after the contact that took its place.
     cycle.cancel(windAction, nil, "mace_contact")
     windAction = nil
   end
   if geometry.gliding(snap) then
-    -- Stop flight without waiting for a server acknowledgement to click.
-    -- performAttack itself has no glide gate; only the native auto helper does.
     if not action.glideStopAt and native.stopGlide(snap) then
       action.glideStopAt = snap.now
     end
@@ -480,7 +464,6 @@ function Mace.prepare(snap)
   return true
 end
 function Mace.strike(snap)
-  -- Contact can become valid between PreSimulation and PostSimulation.
   if not action and Mace.canUse(snap) and not spent then
     Mace.prepare(snap)
   end
@@ -498,8 +481,6 @@ function Mace.strike(snap)
   if not chosen or not geometry.allowed(chosen.character) or chosen.humanoid.Health <= 0 then
     return
   end
-  -- Send the opener once. The two-mace combo uses the hit confirmation to
-  -- unlock Wind, and the native attack function owns the input cooldown.
   if action.firstTool then
     if action.firstKind == "mace" and utils.getConfigValue("MCMaceCombo") ~= true then
       action.firstTool = nil
@@ -545,7 +526,6 @@ function Mace.strike(snap)
     sent, operation = native.smash(snap, chosen, direction)
   end
   if operation then
-    -- Submission spends this fall even when feedback rejects or times out.
     spent, ascent = true, nil
     local engaged = target.engage(snap, chosen, "mace")
     if engaged then
@@ -554,7 +534,6 @@ function Mace.strike(snap)
     action.operation, action.firstOperation = operation, nil
     action.chosen, action.phase, action.at = chosen, "recover", snap.now
     action.swing = snap.character:GetAttribute("LocalAttackSwing")
-    -- Native.face owns the visible hit pose; the submitted ray remains exact.
     return true, operation
   end
 end
@@ -574,7 +553,6 @@ function Mace.focus(snap)
   value.mace, value.point, value.direction = true, point, direction
   return value
 end
--- A submitted ray owns a short visual rotation, independent of sword aim.
 function Mace.aim(snap, direction)
   if not direction or direction.Magnitude < 0.001 then
     return false
@@ -584,7 +562,7 @@ function Mace.aim(snap, direction)
 end
 function Mace.renderAim(snap, dt)
   if native.renderAim(snap, dt, "mace") then
-    windVisual, visualAim = nil, nil -- the actual hit pose supersedes the wind-use pose
+    windVisual, visualAim = nil, nil
     return true
   end
   if windVisual then
@@ -598,7 +576,6 @@ function Mace.renderAim(snap, dt)
     local alpha = math.clamp(wind.elapsed / (returning and 0.1 or 0.08), 0, 1)
     local eased = alpha * alpha * (3 - 2 * alpha)
     local rotation = returning and wind.down:Lerp(wind.original, eased) or wind.original:Lerp(wind.down, eased)
-    -- Restore only rotation, never rewind camera position after the wind launch.
     snap.camera.CFrame = CFrame.new(snap.camera.CFrame.Position) * rotation
     if alpha >= 1 then
       if returning then
@@ -628,11 +605,11 @@ function Mace.renderAim(snap, dt)
   if axis.Magnitude < 1e-6 then
     axis = frame.UpVector
   end
-  -- Keep the camera position unchanged; rotate at a bounded rate to the exact ray.
   snap.camera.CFrame = CFrame.new(frame.Position) * CFrame.fromAxisAngle(axis.Unit, step) * frame.Rotation
   if step >= angle - 1e-5 then
     visualAim = nil
   end
   return true
 end
+
 return Mace

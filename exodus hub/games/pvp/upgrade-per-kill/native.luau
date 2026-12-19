@@ -1,5 +1,6 @@
 -- [[ games/pvp/upgrade-per-kill/native ]]
 --!optimize 2
+
 local Native = {}
 local utils, inputMode, player, run, input, watcher
 local status = { phase = "idle", frames = 0, attacks = 0, queries = 0 }
@@ -57,7 +58,6 @@ end
 function Native.getStatus()
   return table.clone(status)
 end
-
 function Native.watch(parentScope, getSettings)
   if watcher then
     watcher.destroy()
@@ -73,7 +73,6 @@ function Native.watch(parentScope, getSettings)
   local threats = {}
   local recentAttacker, recentAttackAt = nil, -math.huge
   local resolving, nextResolve = false, 0
-
   local function releaseJump()
     local controller = jumpOwner
     jumpOwner, jumpAt = nil, nil
@@ -163,9 +162,6 @@ function Native.watch(parentScope, getSettings)
     if not (finite(value.x) and finite(value.y) and finite(value.z)) then
       return false
     end
-    -- Bots live in views.list like players (folder Kind == "bot"), but their
-    -- Team attribute can match the local player's, so teammate() would
-    -- wrongly filter them out. A bot is always a valid target.
     local kind = value.folder and value.folder:GetAttribute("Kind")
     if kind == "bot" or kind == "zombie" then
       return true
@@ -190,7 +186,6 @@ function Native.watch(parentScope, getSettings)
     end
     return event.damage * math.exp(-age / 2)
   end
-
   local function sampleHealth(controller, views, config, phys, now)
     local selfView = views.list[views.localId]
     local folder = selfView and selfView.folder
@@ -227,8 +222,6 @@ function Native.watch(parentScope, getSettings)
       else
         local reach = positive(config.REACH_ENTITY, 3) + 0.65
         local best, bestScore, second = nil, -math.huge, -math.huge
-        -- The client hurt event does not identify the attacker. Correlate only
-        -- nearby swings facing us; leave ambiguous damage unattributed.
         for id, actor in pairs(views.list) do
           if validActor(id, actor) and actor.swinging and finite(actor.swingTicks) and actor.swingTicks <= 3 and finite(actor.yaw) then
             local delta = Vector3.new(phys.x - actor.x, phys.y - actor.y, phys.z - actor.z)
@@ -257,7 +250,6 @@ function Native.watch(parentScope, getSettings)
     end
     return effective
   end
-
   local function solidBlock(id)
     local definition = apis.blocks.get(id)
     return definition ~= nil and definition.solid == true and not definition.invisible
@@ -279,7 +271,6 @@ function Native.watch(parentScope, getSettings)
       math.clamp(eye.Z, origin.Z - half, origin.Z + half)
     )
     local distance = (close - eye).Magnitude
-    -- Aim only inside the real attack radius: outside it, do nothing.
     if distance > reach then
       return nil, "outside"
     end
@@ -291,9 +282,6 @@ function Native.watch(parentScope, getSettings)
     local front = visible and projected.Z > 0 and yawError <= 90
     local attackable = contactId(apis.controller.computeMouseOver(apis.views.list, desiredYaw, desiredPitch)) == id
     if not attackable then
-      -- Inside attack radius but the native query does not confirm contact:
-      -- blocked by a voxel or off-angle. Still aim only if line of sight is
-      -- clear, so the crosshair can settle into contact range.
       if not (apis.world and apis.blocks and type(apis.world.raycast) == "function" and type(apis.blocks.get) == "function") then
         return nil, "blocked"
       end
@@ -339,12 +327,9 @@ function Native.watch(parentScope, getSettings)
     end
     return best.id ~= locked and (candidate.id == current or candidate.angle < best.angle)
   end
-
   local function choose(eye, camera, phys, current, locked)
     status.queries += 1
     local best = locked
-    -- Keep the current target within its priority class; only a target in a
-    -- better class (especially one in front) preempts it.
     local function consider(id)
       if id == nil or best and best.id == id then
         return
@@ -362,7 +347,6 @@ function Native.watch(parentScope, getSettings)
     end
     return best
   end
-
   local function healStep(controller, views, config, phys, now, enabled)
     if not enabled then
       finishHeal(true)
@@ -427,8 +411,6 @@ function Native.watch(parentScope, getSettings)
       healState.weaponEstimate = estimate
     end
     local estimate = math.max(healState.damage, healState.weaponEstimate or 0)
-    -- Effective HP includes absorption, and recent actual hits take precedence
-    -- over estimated weapon damage. No client prediction guarantees survival.
     status.effectiveHealth, status.predictedHit = effective, estimate
     if estimate <= 0 or effective > 2 * estimate + 0.5 then
       return false
@@ -466,7 +448,6 @@ function Native.watch(parentScope, getSettings)
     status.healAttempts = (status.healAttempts or 0) + 1
     return true
   end
-
   local function criticalStep(controller, phys, hasTarget, now)
     if not hasTarget or controller.using or phys.inWater or phys.inLava or controller.carts and controller.carts.riding then
       releaseJump()
@@ -555,7 +536,6 @@ function Native.watch(parentScope, getSettings)
           targetId, candidate, lastInRange = attackId, attacked, now
         end
       end
-      -- Contact already under the crosshair need not wait for the periodic scan.
       if current and current ~= targetId then
         local aimed = measure(current, eye, camera, phys)
         if better(aimed, candidate, current, targetId) then
@@ -594,8 +574,6 @@ function Native.watch(parentScope, getSettings)
     if not autoAttack or not current or now < token.nextAttack or (candidate and candidate.recent and current ~= candidate.id) then
       return
     end
-    -- Use ordinary attack input, not the game's separate AutoClick feature.
-    -- The controller performs its own target query when consuming the input.
     if type(controller.pressAttack) ~= "function" then
       status.route = "missing-controller-input"
       return
@@ -620,7 +598,6 @@ function Native.watch(parentScope, getSettings)
   scope.add(function()
     run:UnbindFromRenderStep(binding)
   end)
-  -- Apply the game's own look angles before its camera/tick loop consumes them.
   run:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value, function(dt)
     local ok, reason = pcall(frame, dt)
     if not ok then
@@ -643,4 +620,5 @@ function Native.teardown()
   end
   return true
 end
+
 return Native

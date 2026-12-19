@@ -248,7 +248,6 @@ function Dynamic.setup(api)
   local deps = api.import("games/ball/phantom-ball/deps").build(api)
   Dynamic.teardown()
   inputState = deps.InputState
-
   abilityAPI, motionAPI, nativeAPI, latencyAPI, registry = deps.Abilities, deps.Motion, deps.NativeAPI, deps.Latency, deps.PlayerRegistry
   utils, gameInfo, cooldownInfo, remote = deps.Utils, deps.GameInfo, deps.Cooldown, deps.Remote
   nativeAbility, inputMode = deps.NativeAbility, deps.InputMode
@@ -292,7 +291,6 @@ function Dynamic.setup(api)
       restore()
     end
   end)
-
   if enabled() and not editing then
     attach(abilityAPI.getDeflectAbility())
   end

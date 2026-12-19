@@ -1,6 +1,5 @@
---!optimize 2
 -- [[ autogunpickup ]]
--- Touch remoto na arma caída, de qualquer distância. Nunca anda até ela.
+--!optimize 2
 
 local function create(API)
   local Services, Player, Runtime, Util = API.Roblox, API.Player, API.Runtime, API.Util
@@ -8,12 +7,10 @@ local function create(API)
   local Workspace = Services.Workspace
   local SCAN_INTERVAL, THROW_REACH = 0.12, 70
   local SAFE_GUN, SAFE_PLAYER = 45, 40
-
   local Pickup = { Enabled = false, Busy = false, SafetyEnabled = false }
   local thread, generation, nextAttemptAt, lastErrorAt = nil, 0, 0, 0
   local retryAfter = setmetatable({}, { __mode = "k" })
   local touching = nil
-
   local function getTouchFunction()
     local touchFunction = API.envGet and API.envGet("firetouchinterest")
     local ok = type(touchFunction) == "function"
@@ -26,7 +23,6 @@ local function create(API)
     lastErrorAt = os.clock()
     warn("[Exodus MM2] Auto Pick Up Gun recuperando após erro em " .. context .. ": " .. tostring(message))
   end
-  -- Sem role data ou sendo Murderer, não pega. Morto também não.
   local function context()
     local active = Match:GetRoundContext()
     local character = Player.Character
@@ -77,8 +73,6 @@ local function create(API)
     end
     return nil
   end
-  -- Safety legível: Murderer perto da arma, perto de você, ou vendo a arma
-  -- dentro do alcance de arremesso = não toca.
   local function isSafe(root, part, data)
     if not Pickup.SafetyEnabled then
       return true
@@ -146,7 +140,6 @@ local function create(API)
       reportError("coleta", err)
     end
   end
-
   function Pickup:SetSafetyEnabled(enabled)
     self.SafetyEnabled = enabled == true
     return self.SafetyEnabled
@@ -187,4 +180,5 @@ local function create(API)
   end)
   return Pickup
 end
+
 return { create = create }

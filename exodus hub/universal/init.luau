@@ -1,11 +1,5 @@
 -- [[ Universal ]]
 --!optimize 2
--- The universal is a game that runs everywhere: same declarative format,
--- same hooks and same permission-by-construction api as every game.
--- This init only declares the pages (Universal, plus the extra
--- Utilidades page the core places right after it in the nav) and wires
--- the feature modules beside it; each feature module owns its logic,
--- defaults and component declarations.
 
 local speed = import("universal/speed")
 local fly = import("universal/fly")
@@ -24,7 +18,6 @@ local noFog = import("universal/no_fog")
 local antiAfk = import("universal/anti_afk")
 local dumper = import("universal/dumper")
 local servers = import("universal/servers")
-
 local features = {
   speed,
   fly,
@@ -44,14 +37,12 @@ local features = {
   dumper,
   servers,
 }
-
 local defaults = {}
 for _, feature in ipairs(features) do
   for key, value in pairs(feature.defaults or {}) do
     defaults[key] = value
   end
 end
-
 local function components(...)
   local result = {}
   for _, feature in ipairs({ ... }) do
@@ -68,7 +59,6 @@ end
 return {
   title = "Universal",
   defaults = defaults,
-  -- Schema-only keys with no default (nil until the user moves the button).
   keys = {
     UniversalAutoJumpMiniX = "position",
     UniversalAutoJumpMiniY = "position",
@@ -188,13 +178,8 @@ return {
       ["Coletar instâncias do executor"] = "Collect executor instances",
       ["Inclui nil instances. Desligar acelera, mas perde essas instâncias."] = "Include nil instances. Turning this off speeds things up, but loses those instances.",
     },
-    -- Source titles are PT now; identity entries keep the core catalog's
-    -- legacy pt-BR renames (e.g. Movimento -> Locomoção) from applying.
     ["pt-BR"] = { ["Movimento"] = "Movimento" },
   },
-  -- Dynamic defaults (the game's own speed/gravity/FOV/jump power),
-  -- applied by core only when the user has no saved value, as the old
-  -- resolveDefaults did.
   resolveDefaults = function(context)
     local player = context and (context.player or context.Player) or game:GetService("Players").LocalPlayer
     local resolved = {}
@@ -207,8 +192,6 @@ return {
     end
     return resolved
   end,
-  -- A running dump must finish (or be cancelled) before an update
-  -- restarts the session; isRunning is a plain token check, never throws.
   updateBlocked = function()
     return dumper.isRunning() == true
   end,

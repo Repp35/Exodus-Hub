@@ -93,4 +93,5 @@ JumpPower.components = {
     increment = 1,
   },
 }
+
 return JumpPower

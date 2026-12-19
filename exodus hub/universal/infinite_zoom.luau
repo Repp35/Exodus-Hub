@@ -1,5 +1,6 @@
 -- [[ infinite zoom ]]
 --!optimize 2
+
 local InfiniteZoom = {}
 local controller, binding, player, originalMin, originalMax
 local function restore()
@@ -41,8 +42,6 @@ function InfiniteZoom.setup(api)
     key = "UniversalInfiniteZoom",
     start = function(scope)
       player = assert(api.player, "LocalPlayer indisponível")
-      -- The MCPvP game module owns both camera modes and the native transition.
-      -- Do not compete with it for CameraMaxZoomDistance.
       if game.GameId == 10774244015 or game.PlaceId == 75260404327641 then
         player = nil
         return
@@ -59,4 +58,5 @@ InfiniteZoom.defaults = { UniversalInfiniteZoom = false }
 InfiniteZoom.components = {
   { kind = "toggle", title = "Zoom sem limite", description = "Libera a distância máxima do zoom.", key = "UniversalInfiniteZoom", default = false },
 }
+
 return InfiniteZoom

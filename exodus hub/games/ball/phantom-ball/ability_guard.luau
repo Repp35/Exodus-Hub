@@ -1,5 +1,6 @@
--- [[ shared native protection state; consumers choose their own gates ]]
+-- [[ shared native protection state ]]
 --!optimize 2
+
 local Guard = {}
 local native, abilities, utils, ids, scope, boundScope, endpoints
 local active, hooked = {}, {}
@@ -151,4 +152,5 @@ function Guard.setup(api)
   scope = deps.Lifetime.scope()
   return true
 end
+
 return Guard

@@ -1,66 +1,11 @@
--- [[ ui/pages: mounts page declarations into the window panel ]]
+-- [[ ui/pages ]]
 --!optimize 2
---
--- Page declaration: { id, title, description?, icon?, columns = 1|2,
--- utility?, blocks? = { { title,
--- description?, columns, sections } },
--- sections = { { title?, description?, column?, components = { ... } } } }
--- Fixed panel geometry: single column 360 wide centered, two
--- columns 250 each; blocks never collapse or resize.
--- Component declaration: { kind, title, description?, key?, default?,
--- value?, shortcutKey?, parentKey?/parentId?/parentAction? or children =
--- { ... } (disclosure, nested inline), under? = "<key>" (independent
--- child: always visible/editable, structurally below its parent in the
--- hub tree but visually a normal child row, same size as its parent,
--- no indent/scale/guides; mutually exclusive with parent*),
--- sectionChild = true (child of the option above it, or of the
--- whole group/section above it -- e.g. an option serving every
--- option in that group; placed after what it serves, indented
--- like a child, and ALWAYS VISIBLE: the only difference from a
--- normal child is that it never collapses under the ^ disclosure;
--- real children may still parentKey onto it; mutually exclusive
--- with parent*/under),
--- childrenExpanded?,
--- visibleWhen?
--- (config key | function(api) -> boolean), abilityOnly?, mobileOnly?,
--- desktopOnly?, touchOnly?, requiresCapability?, info? (readout key),
--- enabled?, locked?/lockedChildren? (locked disclosure children stay
--- shut unless lockedChildren), with? = { compact joined parts, 1-3;
--- contract in ui/kit }, ...kind fields (see ui/components/*) }.
--- OWNER RULE: hierarchy (parentKey/parentId/parentAction, inline
--- children, under, sectionChild) is visual/structural organization
--- ONLY, never a functional dependency. Turning the parent off (its
--- value, or enabled=false) does not turn off, lock, dim or hide the
--- child: the child stays editable and its value counts. Collapsing
--- via the ^ is screen organization and stays; a declaration's own
--- enabled/locked apply to itself (locked without lockedChildren is
--- the one explicit exception, and it only keeps the disclosure shut).
--- Nothing here may read a parent's value/state to gate a child --
--- visibleWhen/abilityOnly/shown are per-declaration, and a child
--- whose parent is filtered out at mount (mobileOnly/desktopOnly/
--- capability) renders standalone in its section instead of vanishing.
--- pages.create(kit, parent, definitions, ctx) -> controller { select(id,
--- animated?), step(dir), toggle(id), state(), refresh(),
--- resize(panelWidth, panelHeight), suspend(), snapshot(), restore(s),
--- getControl(key), getReadout(info), setReadout(info, text), destroy() }.
--- ctx: api, desktop, touchEnabled, capabilities, compactColumns,
--- utilityOrder (utility page ids left-to-right as in the header),
--- panelWidth/panelHeight (initial panel size), tree (compose
--- organization tree; declarations carry its `hierarchy` annotation),
--- yieldWork,
--- onError(name, reason, title), onNavigate(state), abilitiesEnabled(),
--- initialPage.
--- No animations: page switching, row visibility and disclosure
--- all land on their final state instantly; only the page changes,
--- the menu around it never moves.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local Locale = import("ui/localization")
 local Kit = import("ui/kit")
-
 local Pages = {}
-
 local function actionKey(action)
   return "action:" .. action
 end
@@ -76,8 +21,6 @@ end
 local function parentKeyOf(definition)
   return definition.parentKey or definition.parentId and groupKey(definition.parentId) or definition.parentAction and actionKey(definition.parentAction)
 end
-
--- Flatten inline children into the section list with parentKey set.
 local function flatten(components, pageId, path)
   local result = {}
   for index, source in ipairs(components or {}) do
@@ -100,7 +43,6 @@ local function flatten(components, pageId, path)
   end
   return result
 end
-
 local function pageBlocks(page)
   local result = {}
   if not page.blocks or #(page.sections or {}) > 0 then
@@ -111,15 +53,6 @@ local function pageBlocks(page)
   end
   return result
 end
-
--- Locked / joined-component contract, mirrored from the shell contract
--- (Kit.WITH_PART_KINDS / Kit.WITH_HOST_KINDS): 1-3 parts of compatible
--- kinds on a compatible host; parts inherit the host's restrictions, so
--- they declare no children/with/parent*/mobileOnly/desktopOnly/
--- visibleWhen/description, and shortcutKey only rides toggle/checkbox/
--- button/click/keybind parts. Part keys join the page key set, so a part
--- key duplicated on the page (or equal to the host key/shortcutKey or
--- its own shortcutKey) is rejected like any duplicate component key.
 local WITH_PART_FORBIDDEN = {
   children = true,
   with = true,
@@ -134,13 +67,11 @@ local WITH_PART_FORBIDDEN = {
   description = true,
 }
 local WITH_SHORTCUT_PART_KINDS = { toggle = true, checkbox = true, button = true, click = true, keybind = true }
-
 local function validateLocked(definition, pageId)
   assert(definition.locked == nil or type(definition.locked) == "boolean", "locked must be a boolean in " .. pageId)
   assert(definition.lockedChildren == nil or type(definition.lockedChildren) == "boolean", "lockedChildren must be a boolean in " .. pageId)
   assert(definition.lockedChildren ~= true or definition.locked == true, "lockedChildren requires locked = true in " .. pageId)
 end
-
 local function validateWith(definition, pageId, pageKeys)
   if definition.with == nil then
     return
@@ -174,7 +105,6 @@ local function validateWith(definition, pageId, pageKeys)
     end
   end
 end
-
 function Pages.validate(definitions, kit)
   assert(type(definitions) == "table" and #definitions > 0, "UI pages must be a non-empty ordered list")
   local ids, normal = {}, 0
@@ -256,18 +186,12 @@ function Pages.validate(definitions, kit)
   assert(normal > 0, "UI needs at least one primary page")
   return true
 end
-
 function Pages.create(kit, parent, definitions, context)
   context = context or {}
   Pages.validate(definitions, kit)
   local inst, read = kit.instance, kit.read
-  -- Fixed 540x380 panel; any panelWidth/panelHeight passed in is
-  -- ignored so saved sizes can never stretch the layout.
   local panelWidth, panelHeight = Spec.PANEL_W, Spec.PANEL_H
   local width = panelWidth - Spec.PAD * 2
-  -- Content ends well above the footer separator (footer line at
-  -- panelHeight - PAD - 34): origin Y + height leaves an 8px gap,
-  -- so no component ever covers the separation line.
   local height = panelHeight - Spec.TITLE_H - 70
   local edge = math.min(10, math.max(0, Spec.PAD - Spec.DRAG_EDGE - 2))
   local frameWidth = width + edge * 2
@@ -280,19 +204,11 @@ function Pages.create(kit, parent, definitions, context)
   local lifetime = kit.scope.child()
   local bleed = Spec.CONTROL_BLEED
   local refreshDisclosure
-
-  -- A locked owner without lockedChildren never expands: saved
-  -- ExpandedControls / childrenExpanded / local state cannot open it
-  -- (kit.attachDisclosure already refuses the click; this keeps the
-  -- rendered state shut too). lockedChildren=true opens normally.
-  -- This is the ONLY state that gates a disclosure: the owner's
-  -- value and enabled=false never do (hierarchy is organization).
   local function disclosureLocked(owner)
     local locked = owner.definition.locked == true or owner.handle and owner.handle.locked == true
     local lockedChildren = owner.definition.lockedChildren == true or owner.handle and owner.handle.lockedChildren == true
     return locked and not lockedChildren
   end
-
   local function isExpanded(owner)
     if disclosureLocked(owner) then
       return false
@@ -306,7 +222,6 @@ function Pages.create(kit, parent, definitions, context)
     end
     return owner.definition.childrenExpanded == true
   end
-
   local function list(listParent, gap)
     return inst("UIListLayout", {
       SortOrder = Enum.SortOrder.LayoutOrder,
@@ -332,7 +247,6 @@ function Pages.create(kit, parent, definitions, context)
     end
     return not (context.desktop and definition.mobileOnly) and not (not context.desktop and definition.desktopOnly)
   end
-
   local function createCustom(row, definition)
     local handle = kit.control(row, definition, definition.height or Spec.CARD_H)
     if definition.title then
@@ -356,7 +270,6 @@ function Pages.create(kit, parent, definitions, context)
     handle.setValue = handle.setValue or function() end
     return handle
   end
-
   for _, definition in ipairs(definitions) do
     local root = inst("CanvasGroup", {
       GroupTransparency = 1,
@@ -474,8 +387,6 @@ function Pages.create(kit, parent, definitions, context)
                 end
                 local row = stack(sectionRoot, "Row_" .. tostring(source.key or source.action or index), true)
                 if source.sectionChild == true then
-                  -- Visual child of the section: same indent a
-                  -- disclosure child gets, always active/visible.
                   local rowPadding = row:FindFirstChildOfClass("UIPadding")
                   if rowPadding then
                     rowPadding.PaddingLeft = UDim.new(0, 12)
@@ -505,10 +416,6 @@ function Pages.create(kit, parent, definitions, context)
                   end
                 end
                 handle.Root.LayoutOrder = 0
-                -- Hierarchy annotation is structural data only: a
-                -- child (disclosure or `under`) renders exactly like
-                -- its parent -- same width, height, text and control,
-                -- no indent, scale or guide lines.
                 local entry = {
                   Root = row,
                   handle = handle,
@@ -550,11 +457,6 @@ function Pages.create(kit, parent, definitions, context)
                   pending[#pending + 1] = entry
                 end
                 if ok and (handle.enabled == false or handle.locked) then
-                  -- Re-apply the disabled treatment to the whole
-                  -- card (joined parts included), not just its shell.
-                  -- Disclosure children are sibling rows attached
-                  -- below, never descendants of the card, so a
-                  -- disabled/locked parent cannot dim or trap them.
                   handle.setEnabled(handle.enabled)
                 end
                 if ok then
@@ -575,12 +477,6 @@ function Pages.create(kit, parent, definitions, context)
     for _, entry in ipairs(pending) do
       local owner = keyed[entry.parentKey]
       if not owner then
-        -- The parent declaration exists (Pages.validate checked it)
-        -- but was filtered out at mount (mobileOnly/desktopOnly/
-        -- requiresCapability, or its section/block was). Hierarchy
-        -- is organization only, so the child does not vanish or
-        -- crash the page with its parent: it stays standalone in
-        -- its section, fully editable.
         entry.standalone = true
         continue
       end
@@ -625,7 +521,6 @@ function Pages.create(kit, parent, definitions, context)
     end
     page.keyed = keyed
   end
-
   local function settle()
     for id, page in pairs(registry) do
       page.Root.Visible = id == active
@@ -661,12 +556,7 @@ function Pages.create(kit, parent, definitions, context)
       utilityOrder[#utilityOrder + 1] = id
     end
   end
-
   function controller.cascade() end
-
-  -- Page switching is instant: only the page changes, the menu
-  -- around it never moves or disappears. animated/direction are
-  -- accepted for call compatibility and ignored.
   function controller.select(id, animated)
     assert(registry[id], "Unknown UI page: " .. tostring(id))
     if not alive or kit.suspended or (id == active and animated ~= false) then
@@ -690,8 +580,6 @@ function Pages.create(kit, parent, definitions, context)
       end
     end
   end
-  -- Idempotent utility toggle: pressing again returns to the page the
-  -- utility was opened from.
   function controller.toggle(id)
     if active == id then
       controller.select(returnId or normal[1])
@@ -699,10 +587,7 @@ function Pages.create(kit, parent, definitions, context)
       controller.select(id)
     end
   end
-
   function controller.resize()
-    -- Panel is fixed 540x380; resize is kept as an API no-op that
-    -- reasserts the original geometry.
     if not alive then
       return
     end
@@ -715,7 +600,6 @@ function Pages.create(kit, parent, definitions, context)
       record.layout()
     end
   end
-
   local function disclosureHeight(owner)
     local layout = owner.childContent:FindFirstChildOfClass("UIListLayout")
     local total, count = 0, 0
@@ -740,7 +624,6 @@ function Pages.create(kit, parent, definitions, context)
     end
     return total
   end
-
   refreshDisclosure = function(owner)
     local expanded = isExpanded(owner)
     owner.disclosureIcon.Rotation = expanded and 180 or 0
@@ -756,7 +639,6 @@ function Pages.create(kit, parent, definitions, context)
     owner.children.Visible = expanded
     owner.childContent.Position = UDim2.fromOffset(0, 0)
   end
-
   function controller.refresh()
     local layoutChanged = false
     for _, entry in ipairs(rows) do
@@ -773,12 +655,6 @@ function Pages.create(kit, parent, definitions, context)
       if entry.shown ~= visible then
         layoutChanged = true
         entry.shown = visible
-        -- entry.Root is the Row_ layout container (a Frame): it has
-        -- no GroupTransparency and carries no visuals of its own.
-        -- Visibility is Visible; the disabled/locked dim lives on
-        -- the card itself (handle.Root, a CanvasGroup) through
-        -- handle.setEnabled, so disclosure children in the row are
-        -- never dimmed by their parent.
         entry.Root.Visible = visible
       end
     end
@@ -825,7 +701,6 @@ function Pages.create(kit, parent, definitions, context)
       end
     end
   end
-
   function controller.get(id)
     return registry[id]
   end
@@ -873,9 +748,6 @@ function Pages.create(kit, parent, definitions, context)
     end
   end
   function controller.suspend()
-    -- Nothing to reset on the rows: state is instant, the Row_
-    -- container is a plain Frame, and each card already sits at
-    -- its final transparency via setEnabled.
     settle()
     for _, page in pairs(registry) do
       for _, owner in ipairs(page.disclosures) do

@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/mining ]]
 --!optimize 2
+
 local Mining = {}
 local native, bridge, inventory, actions, cycle, utils
 local action
@@ -85,7 +86,6 @@ function Mining.step(snap)
   if head then
     block, point = current.selectBlock(snap.character, head)
   end
-  -- Never continue through the first block into a second one.
   if block ~= current.block or not current.remote.Parent then
     return finish(false, "block_changed")
   end
@@ -99,10 +99,11 @@ function Mining.step(snap)
     current.phase = "mine"
   end
   if snap.now >= (current.nextHit or 0) then
-    current.nextHit = snap.now + 0.16 -- native client limit is 6.5 hits per second
+    current.nextHit = snap.now + 0.16
     snap.character:SetAttribute("LocalAttackSwing", snap.now)
     current.remote:FireServer(current.block, point or current.point)
   end
   return true
 end
+
 return Mining

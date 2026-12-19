@@ -1,6 +1,6 @@
 -- [[ games/pvp/mcpvp/itemcycle ]]
 --!optimize 2
--- Shared equip -> submit once -> confirm -> restore machine for consumables.
+
 local Cycle = {}
 local native, inventory, actions, utils
 local visual
@@ -9,8 +9,6 @@ local function clearVisual()
   visual = nil
   if current and current.applied and workspace.CurrentCamera == current.camera then
     local rotation = current.camera.CFrame.Rotation
-    -- Restore only a pose still owned by this animation, not a new camera
-    -- view, another controller, or the user's latest camera movement.
     if rotation.LookVector:Dot(current.applied.LookVector) > 0.9999 and rotation.UpVector:Dot(current.applied.UpVector) > 0.9999 then
       current.camera.CFrame = CFrame.new(current.camera.CFrame.Position) * current.original
     end
@@ -157,7 +155,6 @@ function Cycle.step(action, snap, direction, allowed)
   elseif not native.equip(snap, action.tool) then
     return false
   end
-  -- Native.equip confirms the actual held Tool; no arbitrary one-frame delay.
   if action.hold then
     action.count = tonumber(action.tool:GetAttribute("Count")) or 1
     if not actions.submit(action, snap, native.appleDuration(action.tool) + 2) then
@@ -178,4 +175,5 @@ function Cycle.step(action, snap, direction, allowed)
   end
   return false
 end
+
 return Cycle

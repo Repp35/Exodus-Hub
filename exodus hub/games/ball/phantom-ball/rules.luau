@@ -1,4 +1,4 @@
--- [[ shared Phantom Ball protocol and defense constants ]]
+-- [[ rules ]]
 --!optimize 2
 
 local Rules = {}

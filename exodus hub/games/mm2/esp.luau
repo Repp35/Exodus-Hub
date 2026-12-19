@@ -1,5 +1,5 @@
---!optimize 2
 -- [[ esp ]]
+--!optimize 2
 
 local function create(API)
   local Services, Player, Runtime = API.Roblox, API.Player, API.Runtime
@@ -7,15 +7,12 @@ local function create(API)
   local Workspace = Services.Workspace
   local createLabel, createBillboard = API.UI.createWorldLabel, API.UI.createWorldBillboard
   local createHighlight, destroyMarker = API.UI.createWorldHighlight, API.UI.destroyWorldMarker
-
   local ESP = {
     Enabled = false,
     ShowIdentity = true,
     ShowUsername = true,
     ShowSelf = true,
     ShowDistance = true,
-    -- Read by the kit's highlight factory at creation; applyColor keeps
-    -- the same values afterwards.
     FillTransparency = 0.82,
     OutlineTransparency = 0,
     Generation = 0,
@@ -35,29 +32,23 @@ local function create(API)
       Gun = Color3.fromRGB(70, 225, 255),
     },
   }
-
   local ROLE_CATEGORY = { Murderer = "Murderer", Sheriff = "Sheriff", Hero = "Sheriff", Innocent = "Innocent" }
   local ROLE_LABEL = { Murderer = "Assassino", Sheriff = "Xerife", Hero = "Herói", Innocent = "Inocente" }
-
   local function labelColor(color)
     return color:Lerp(Color3.new(1, 1, 1), 0.38)
   end
-
   local function textSize(distance)
     local progress = math.clamp(((distance or 240) - 24) / 216, 0, 1)
     return math.floor(12 + 5 * progress + 0.5)
   end
-
   local function cameraPosition()
     local camera = Workspace.CurrentCamera
     return camera and camera.CFrame.Position or nil
   end
-
   local function distanceTo(part)
     local origin = cameraPosition()
     return origin and part and (origin - part.Position).Magnitude or nil
   end
-
   local function applyColor(marker, color)
     if marker.AppliedColor == color then
       return
@@ -73,12 +64,6 @@ local function create(API)
     end
     marker.Main.TextColor3 = text
   end
-
-  -- One marker shape for players, coins and guns: highlight + billboard with
-  -- an optional top label (username) and a main label below it.
-  -- Billboard anchors to `adornee` (head for players); the highlight covers
-  -- `highlightAdornee` (the whole character) so the body lights up, not just
-  -- the head.
   local function makeMarker(name, adornee, parent, color, withTop, highlightAdornee)
     local gui = createBillboard(name .. "Name", adornee, parent)
     gui.Size = UDim2.fromOffset(260, withTop and 36 or 24)
@@ -97,11 +82,9 @@ local function create(API)
     applyColor(marker, color)
     return marker
   end
-
   local function markerAlive(marker)
     return marker.Gui.Parent ~= nil and marker.Highlight.Parent ~= nil
   end
-
   local function sweep(map, keep)
     for key, marker in pairs(map) do
       if not keep[key] then
@@ -110,13 +93,11 @@ local function create(API)
       end
     end
   end
-
   local function clearAll()
     sweep(ESP.PlayerMarkers, {})
     sweep(ESP.CoinMarkers, {})
     sweep(ESP.GunMarkers, {})
   end
-
   local function reportError(context, message)
     local now = os.clock()
     if now - ESP.LastErrorAt >= 5 then
@@ -124,8 +105,6 @@ local function create(API)
       warn("[Exodus MM2] ESP recuperando após erro em " .. context .. ": " .. tostring(message))
     end
   end
-
-  -- Main line is identity and/or distance, composed as plain text.
   local function composeMain(marker)
     local parts = {}
     if ESP.ShowIdentity and marker.Identity then
@@ -151,7 +130,6 @@ local function create(API)
       marker.Gui.Enabled = guiEnabled
     end
   end
-
   local function refreshPlayers(inMatch, roleData)
     local keep = {}
     for _, target in ipairs(Services.Players:GetPlayers()) do
@@ -208,7 +186,6 @@ local function create(API)
     end
     sweep(ESP.PlayerMarkers, keep)
   end
-
   local function refreshObjects(map, entries, color, labelOf)
     local keep = {}
     for _, entry in ipairs(entries) do
@@ -236,7 +213,6 @@ local function create(API)
     end
     sweep(map, keep)
   end
-
   local function refresh()
     local inMatch, _, container = Match:GetRoundContext()
     refreshPlayers(inMatch, inMatch and Match:GetPlayerData() or nil)
@@ -263,7 +239,6 @@ local function create(API)
       sweep(ESP.GunMarkers, {})
     end
   end
-
   local function requestRefresh()
     if ESP.RefreshQueued or not ESP.Enabled or Runtime.ShuttingDown then
       return
@@ -280,9 +255,6 @@ local function create(API)
       end
     end)
   end
-
-  -- Distance text only; throttled and rewritten only when the meter count
-  -- (or a Show* toggle written directly by the runtime) actually changes.
   local lastDistanceAt = 0
   local function updateDistances()
     local now = os.clock()
@@ -305,12 +277,6 @@ local function create(API)
       end
     end
   end
-
-  -- Roblox bug: highlights vanish after the client returns from the
-  -- background and never redraw on their own. Cycling Enabled off for
-  -- one whole rendered frame (not false->true inside the same frame,
-  -- which does not force a redraw) revives them; at 0.5s cadence the
-  -- single dark frame is not perceptible. Config/colors untouched.
   local function reviveHighlights()
     local disabled = {}
     for _, map in ipairs({ ESP.PlayerMarkers, ESP.CoinMarkers, ESP.GunMarkers }) do
@@ -331,8 +297,6 @@ local function create(API)
     end
     task.wait()
     for _, highlight in ipairs(disabled) do
-      -- Skip markers destroyed while off (Stop/filter sweep); a live
-      -- marker must never be left disabled.
       if highlight.Parent then
         pcall(function()
           highlight.Enabled = true
@@ -340,7 +304,6 @@ local function create(API)
       end
     end
   end
-
   function ESP:SetFilter(filter, enabled)
     if self.Filters[filter] == nil then
       return false
@@ -365,7 +328,6 @@ local function create(API)
     end
     return true
   end
-
   function ESP:SetShowSelf(enabled)
     self.ShowSelf = enabled == true
     self.Filters.Self = self.ShowSelf
@@ -377,7 +339,6 @@ local function create(API)
     end
     return true
   end
-
   function ESP:Start()
     if self.Enabled or Runtime.ShuttingDown then
       return
@@ -390,8 +351,6 @@ local function create(API)
     if not ok then
       reportError("atualização inicial", message)
     end
-    -- PreRender only drives the 0.1s distance text; the full refresh
-    -- runs on the thread below (it used to run here every frame).
     self.RenderConnection = Runtime:Track(Services.RunService.PreRender:Connect(function()
       if self.Enabled and generation == self.Generation then
         updateDistances()
@@ -417,7 +376,6 @@ local function create(API)
       end
     end))
   end
-
   function ESP:Stop()
     self.Enabled = false
     self.Generation += 1
@@ -433,10 +391,10 @@ local function create(API)
     end
     clearAll()
   end
-
   Runtime:OnShutdown(function()
     ESP:Stop()
   end)
   return ESP
 end
+
 return { create = create }

@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/input ]]
 --!optimize 2
+
 local Input = {}
 local modules, scope, mace, apple, bridge, mining, spear
 function Input.setup(api)
@@ -57,12 +58,11 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     end
     if mace.inRange(snap) then
       return false
-    end -- one owner for native mobile auto-smash and hub strikes
+    end
     if not modules.mcpgeometry.swordMode(snap) then
       return true
     end
     if survival.busy() or pearl.busy() or supplies.busy() then
-      -- Item automation must never swallow the player's own native input.
       return true
     end
     if native.blocked(snap) then
@@ -117,7 +117,6 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
         return
       end
       target.manual(snap, nil, true)
-      -- BlockBreakClient can consume the click on a web before the combat listener sees it.
       if modules.mcpgeometry.inWeb(snap) and modules.mcpgeometry.swordMode(snap) and not native.blocked(snap) then
         local chosen = target.current(snap)
         if chosen and native.attack(snap, chosen) then
@@ -160,8 +159,6 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
         return false
       end
       local matched = previous(event, action)
-      -- Matches is also used by native InputEnded handlers. Never submit
-      -- a command during release, and let release clear the native held state.
       if matched and action == "Use" and lifetime.alive and not native.isDispatching() and typeof(event) == "Instance" then
         if event.UserInputState ~= Enum.UserInputState.Begin then
           handled[event] = nil
@@ -284,8 +281,6 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
     inputScope.connect(controller and controller.InputBegan or input.InputBegan, onInput)
   end
   run("input", synchronizeInput)
-
-  -- Input discovery is maintenance, independent of the physics decision path.
   local activation = scope
   local nextAutoScan, autoFailure = 0, nil
   local autoStarted = os.clock()
@@ -309,11 +304,11 @@ function Input.bind(snapshot, melee, pearl, supplies, survival, target, cancelIt
         end
       end)
     end
-    -- Discover/silence native producers before hooking their shared attack entry.
     run("input.gate", native.gate, gate)
     activation.delay(0.5, maintain)
   end
   maintain()
   return true
 end
+
 return Input

@@ -1,5 +1,6 @@
--- [[ Dark Seal uses the shared combat pulse and owns only its option observer ]]
+-- [[ auto dark ]]
 --!optimize 2
+
 local AutoDark = {}
 local abilityAPI, utils, remote, gameInfo, world, configObserver
 local active, lastErrorAt = false, -math.huge
@@ -51,4 +52,5 @@ function AutoDark.teardown()
   abilityAPI, utils, remote, gameInfo, world, configObserver = nil, nil, nil, nil, nil, nil
   active, lastErrorAt = false, -math.huge
 end
+
 return AutoDark

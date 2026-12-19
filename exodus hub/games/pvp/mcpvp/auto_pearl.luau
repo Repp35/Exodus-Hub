@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/auto_pearl ]]
 --!optimize 2
+
 local Pearl = {}
 local native, geometry, target, units, ballistics, tuning, utils, actions, scene, navigator
 local shot, pursuit, rangeState
@@ -66,7 +67,6 @@ local function detachInput()
   end
 end
 local function manualDirection(snap)
-  -- ItemClient uses the unflipped aim direction in front third-person view.
   local aim = snap.player:GetAttribute("FrontCameraAimDirection")
   return typeof(aim) == "Vector3" and aim.Magnitude > 0 and aim.Unit or snap.camera.CFrame.LookVector
 end
@@ -74,7 +74,6 @@ function Pearl.releaseInput(snap)
   if shot and shot.phase == "equip" then
     discard(snap, "manual_action")
   elseif shot then
-    -- Keep observing an already thrown pearl without restoring over a new item.
     detachInput()
   end
   pursuit = nil
@@ -142,15 +141,12 @@ function Pearl.trackRange(snap)
     rangeState.sent = false
     return
   end
-  -- One throw per range exit. An existing combat opponent already outside
-  -- reach also qualifies; a change in wind cooldown never consumes the edge.
   if rangeState.sent or snap.now < retryAt or not chaseWeapon(snap) or not eligible(snap) then
     return
   end
   retryAt = snap.now + 0.35
   local route = plan(snap, value, false)
   if route then
-    -- The retry timestamp guards failed planning, not this valid launch.
     retryAt = snap.now
     if Pearl.launch(snap, route) then
       shot.chosen, shot.automatic = value, true
@@ -198,12 +194,10 @@ function Pearl.observe(snap)
         target.pursuing(snap, shot.chosen)
       end
       shot.landing = actions.create(snap, "pearl_landing")
-      -- Landing acknowledgement belongs to the projectile, not the held item.
       shot.landing.selection = nil
       actions.submit(shot.landing, snap, math.max(0.3, shot.requestAt + shot.plan.duration + 0.7 - snap.now))
     end
   end
-  -- Observe landing while restoring as well: close pearls can arrive before equip replication.
   if shot.landing then
     local teleport = snap.character:GetAttribute("PearlTeleportAt")
     local arrived = type(teleport) == "number"
@@ -274,7 +268,6 @@ function Pearl.projectile(action, id, kind, position, velocity, acceleration, re
   if (units.toBlocks(position) - shot.plan.origin).Magnitude > 2 or measured.Magnitude < 1 or measured.Unit:Dot(shot.plan.direction) < 0.95 then
     return
   end
-  -- Other players' pearls must not change our launch model.
   local elapsed = os.clock() - shot.requestAt
   if elapsed > 0 and elapsed < 1 then
     measuredLatency = elapsed
@@ -296,7 +289,6 @@ function Pearl.projectile(action, id, kind, position, velocity, acceleration, re
     drag = resistance
   end
 end
-
 local function params(snap)
   return scene.ray(snap, "projectile")
 end
@@ -366,8 +358,6 @@ plan = function(snap, value, pursuing)
   local travel = math.clamp(separation.Magnitude / math.max(speed * 0.25, speed - away), 0.05, maxFlight)
   local ray = params(snap)
   local ahead = consistent and away > 0.5 and forecast.Magnitude > 0.5 and forecast.Unit * math.min(0.6, usableReach * 0.25) or Vector3.zero
-  -- Evaluate a small uncertainty envelope, not the opponent's body. Both
-  -- motion estimates must still be inside weapon reach at actual impact.
   for attempt = 1, 3 do
     local predicted = body + forecast * (travel + latency)
     local destination = predicted + (attempt == 1 and ahead or Vector3.zero)
@@ -392,7 +382,6 @@ plan = function(snap, value, pursuing)
         travel = duration
       end
     end
-    -- A centered fallback may succeed when the forward point is obstructed.
     if attempt == 2 and ahead.Magnitude == 0 and not consistent then
       break
     end
@@ -470,8 +459,6 @@ advance = function(snap)
   elseif shot.manual then
     shot.plan.direction, shot.plan.origin = manualDirection(snap), units.toBlocks(snap.eye)
   end
-  -- Automatic plans have already validated the complete arc and landing
-  -- on this snapshot. Do not simulate the same trajectory twice.
   local checked = shot.automatic and shot.plan
     or ballistics.trace(
       units.toBlocks(snap.eye),
@@ -544,7 +531,7 @@ function Pearl.advance(snap)
   advance(snap)
 end
 function Pearl.aim(snap, dt)
-  return false -- native Use receives the direction; neither auto pearl nor pursuit rotates the camera
+  return false
 end
 local function leaveWeb(snap)
   if not geometry.inWeb(snap) then
@@ -562,7 +549,6 @@ local function leaveWeb(snap)
   if not webSearch or webSearch.character ~= snap.character or (own - webSearch.origin).Magnitude > 0.5 then
     webSearch = { character = snap.character, origin = own, index = 0 }
   end
-  -- Bound failed searches as well as successful throws; an enclosed web never runs 40 solvers in one frame.
   webPlanAt = snap.now + 0.05
   local radii = { 2, 3, 4, 6, 8 }
   for _ = 1, 4 do
@@ -624,7 +610,6 @@ function Pearl.prepare(snap)
     if Pearl.launch(snap, route) then
       shot.chosen, shot.pursuit = value, true
       shot.equipDeadline = pursuit.deadline
-      -- One press owns one shot, including its confirmation and flight.
       pursuit = nil
       advance(snap)
     end
@@ -657,4 +642,5 @@ end
 function Pearl.state()
   return shot and shot.phase or pursuit and "pursuit" or "idle"
 end
+
 return Pearl

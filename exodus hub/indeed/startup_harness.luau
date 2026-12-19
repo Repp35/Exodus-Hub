@@ -1,13 +1,5 @@
--- Startup execution harness for indeed/validate.py (STARTUP group).
--- Generated per run: validate.py substitutes the __PLACEHOLDER__ bodies
--- with the real loader source and the real dist/index.json +
--- dist/runtime.json from disk (the bundle loader is instrumented with an
--- execution counter so the self-update handoff can be asserted).
--- Only the Roblox/executor environment is stubbed; every hub module --
--- loader, core, UI, universal, games -- executes for real, as in game.
--- task runs on a virtual-time scheduler; Heartbeat:Wait advances it, so
--- tweens/present complete without real frames and the 10s update poll
--- stays parked. No network: request serves the dist bodies from disk.
+-- [[ startup harness ]]
+--!optimize 2
 
 local function jsonDecode(_, text)
   local pos, len = 1, #text
@@ -22,7 +14,7 @@ local function jsonDecode(_, text)
     local out = {}
     while pos <= len do
       local c = text:sub(pos, pos)
-      if c == '"' then
+      if c == "\"" then
         pos += 1
         return table.concat(out)
       elseif c == "\\" then
@@ -100,7 +92,7 @@ local function jsonDecode(_, text)
         end
       end
       return t
-    elseif c == '"' then
+    elseif c == "\"" then
       return parseString()
     elseif text:sub(pos, pos + 3) == "true" then
       pos += 4
@@ -119,8 +111,6 @@ local function jsonDecode(_, text)
   end
   return parseValue()
 end
-
--- Environment stubs: Roblox + executor only. No hub module is stubbed.
 local function typed(kind, t, mt)
   mt = mt or {}
   mt.__type = kind
@@ -133,7 +123,6 @@ local function typeofStub(v)
   end
   return type(v)
 end
-
 local Vector2, Vector3, UDim, UDim2, Color3, CFrame
 Vector2 = {
   new = function(x, y)
@@ -408,7 +397,6 @@ CFrame._mt = {
     return nil
   end,
 }
-
 local enumTypes = {}
 local Enum = setmetatable({}, {
   __index = function(_, typeName)
@@ -429,7 +417,6 @@ local Enum = setmetatable({}, {
     return enumTypes[typeName]
   end,
 })
-
 local pumpRef = nil
 local function signal()
   local handlers = {}
@@ -463,8 +450,6 @@ local function signal()
     end
     if k == "Wait" then
       return function()
-        -- A frame wait advances virtual time: deferred tween completions
-        -- and delays run, exactly what a real frame would unblock.
         if pumpRef then
           pumpRef(1)
         end
@@ -484,10 +469,6 @@ local function signal()
   end
   return sig
 end
-
--- Virtual-time task scheduler: spawn/defer/delay queue coroutines, wait
--- yields. pump() runs them in wake order up to a virtual-time budget, so
--- frame loops and the 10s update poll stay parked instead of spinning.
 local scheduler = { now = 0, queue = {}, seq = 0, managed = {} }
 local function schedule(fn, delay, ...)
   scheduler.seq += 1
@@ -564,7 +545,6 @@ pumpRef = pump
 local function resetScheduler()
   scheduler = { now = 0, queue = {}, seq = 0, managed = {} }
 end
-
 local instanceDefaults = {
   Visible = true,
   Enabled = true,
@@ -671,7 +651,6 @@ for _, name in ipairs({
 }) do
   eventNames[name] = true
 end
-
 local Instance
 local function newInstance(className, parent)
   local props = { ClassName = className, Name = className, Parent = nil, _children = {}, _signals = {}, _attributes = {} }
@@ -681,9 +660,6 @@ local function newInstance(className, parent)
     return props._children
   end
   mt.__newindex = function(self, k, v)
-    -- Mirror Roblox class members that startup code has actually
-    -- tripped on: GroupTransparency exists only on CanvasGroup,
-    -- and writing it to a Frame errors at runtime.
     if k == "GroupTransparency" and className ~= "CanvasGroup" then
       error("GroupTransparency is not a valid member of " .. className, 0)
     end
@@ -960,27 +936,19 @@ Instance = {
     return newInstance(className, parent)
   end,
 }
-
--- Boot scenarios. Every boot runs the real loader.luau against the real
--- dist bundle with only the Roblox/executor environment stubbed above:
--- loader, core, UI, universal and the selected game all execute, exactly
--- as in game. Nothing from the hub is stubbed or skipped.
 local INDEX_BODY = __INDEX_BODY__
 local RUNTIME_BODY = __RUNTIME_BODY__
 local LOADER_SOURCE = __LOADER_SOURCE__
 local EXPECTED_PROFILE = __EXPECTED_PROFILE__
 local BUNDLE_REVISION = __BUNDLE_REVISION__
-
 local function fail(message)
   print("EXODUS_STARTUP_FAIL " .. tostring(message))
   error(message, 0)
 end
-
 local function boot(options)
   options = options or {}
   resetScheduler()
   local warnings = {}
-
   local camera = newInstance("Camera")
   camera.ViewportSize = Vector2.new(1280, 720)
   camera.CFrame = CFrame.new(Vector3.new(0, 5, 10))
@@ -999,7 +967,6 @@ local function boot(options)
   function workspaceStub:GetServerTimeNow()
     return os.time()
   end
-
   local character = newInstance("Model")
   character.Name = "validate"
   local humanoid = newInstance("Humanoid", character)
@@ -1018,12 +985,9 @@ local function boot(options)
   function localPlayer:GetMouse()
     return { X = 640, Y = 360, Move = signal(), Button1Down = signal(), Button1Up = signal() }
   end
-
   local httpService = newInstance("HttpService")
   function httpService:JSONDecode(body)
     local value = jsonDecode(nil, body)
-    -- Scenario variants of the served bundle (broken/missing bundle
-    -- loader) are applied here, at the transport boundary.
     if type(value) == "table" and type(value.modules) == "table" then
       if options.removeBundleLoader then
         value.modules.loader = nil
@@ -1045,7 +1009,6 @@ local function boot(options)
   function httpService:UrlEncode(s)
     return tostring(s)
   end
-
   local tweenService = newInstance("TweenService")
   function tweenService:Create(inst, info, props)
     local tween = { Completed = signal(), PlaybackState = Enum.PlaybackState.Begin }
@@ -1065,7 +1028,6 @@ local function boot(options)
   function tweenService:GetValue(alpha)
     return alpha
   end
-
   local runService = newInstance("RunService")
   runService.Heartbeat = signal()
   runService.RenderStepped = signal()
@@ -1081,7 +1043,6 @@ local function boot(options)
   end
   function runService:BindToRenderStep() end
   function runService:UnbindFromRenderStep() end
-
   local userInput = newInstance("UserInputService")
   userInput.InputBegan = signal()
   userInput.InputChanged = signal()
@@ -1104,7 +1065,6 @@ local function boot(options)
   function userInput:GetFocusedTextBox()
     return nil
   end
-
   local players = newInstance("Players")
   players.LocalPlayer = localPlayer
   players.PlayerAdded = signal()
@@ -1115,7 +1075,6 @@ local function boot(options)
   function players:GetPlayerFromCharacter()
     return localPlayer
   end
-
   local textService = newInstance("TextService")
   function textService:GetTextSize(text, size)
     return Vector2.new(#tostring(text) * (size or 14) * 0.5, size or 14)
@@ -1123,7 +1082,6 @@ local function boot(options)
   function textService:GetTextBoundsAsync()
     return Vector2.new(100, 14)
   end
-
   local guiService = newInstance("GuiService")
   function guiService:GetGuiInset()
     return Vector2.new(0, 36), Vector2.new(0, 0)
@@ -1131,7 +1089,6 @@ local function boot(options)
   function guiService:IsTenFootInterface()
     return false
   end
-
   local collectionService = newInstance("CollectionService")
   function collectionService:GetTagged()
     return {}
@@ -1144,7 +1101,6 @@ local function boot(options)
   function collectionService:GetInstanceRemovedSignal()
     return signal()
   end
-
   local services = {
     HttpService = httpService,
     Players = players,
@@ -1190,7 +1146,6 @@ local function boot(options)
     return true
   end
   function gameStub:BindToClose() end
-
   local globals = setmetatable({}, { __index = _G })
   if options.loaderRevision ~= nil then
     globals.ExodusLoaderRevision = options.loaderRevision
@@ -1385,7 +1340,6 @@ local function boot(options)
       return taskStub.delay(s, fn, ...)
     end,
   }, { __index = _G })
-
   local chunk, compileError = loadstring(LOADER_SOURCE, "loader")
   if not chunk then
     fail("loader.luau does not compile: " .. tostring(compileError))
@@ -1411,9 +1365,6 @@ local function boot(options)
   end
   return env, globals, session, warnings
 end
-
--- 1) Old (cached) loader + new bundle: hands off to the bundle loader
--- exactly once, marks its revision, whole hub comes up ready.
 local env, globals, session = boot({ loaderRevision = "old-cached-revision" })
 if globals.__exodusLoaderExecutions ~= 1 then
   fail("bundle loader executed " .. tostring(globals.__exodusLoaderExecutions) .. " time(s), expected exactly 1 (self-update handoff, no loop)")
@@ -1421,10 +1372,6 @@ end
 if globals.ExodusLoaderRevision ~= BUNDLE_REVISION then
   fail("loader revision marker is " .. tostring(globals.ExodusLoaderRevision) .. ", expected the bundle revision")
 end
-
--- Top-level import of every module in the bundle through the session's
--- own import, loader included (importing it boots the hub again, closing
--- the previous session, as an update would).
 local bundle = jsonDecode(nil, RUNTIME_BODY)
 local ids = {}
 for id in pairs(bundle.modules) do
@@ -1451,8 +1398,6 @@ local rebooted = globals.ExodusSession
 if not rebooted or not rebooted.active or rebooted.phase ~= "ready" then
   fail("hub did not come back ready after importing the loader module")
 end
-
--- 2) Bundle loader does not compile: current loader keeps running, warns.
 local _, brokenGlobals, _, brokenWarnings = boot({
   loaderRevision = "old-cached-revision",
   bundleLoaderSource = "this is not luau (((((",
@@ -1469,8 +1414,6 @@ end
 if brokenGlobals.ExodusLoaderRevision ~= BUNDLE_REVISION then
   fail("fallback did not mark the bundle revision (would warn every poll)")
 end
-
--- 3) Bundle without a loader module: same fallback.
 local _, missingGlobals, _, missingWarnings = boot({
   loaderRevision = "old-cached-revision",
   removeBundleLoader = true,
@@ -1487,5 +1430,4 @@ end
 if missingGlobals.ExodusLoaderRevision ~= BUNDLE_REVISION then
   fail("missing-loader fallback did not mark the bundle revision")
 end
-
 print("EXODUS_STARTUP_OK profile=" .. EXPECTED_PROFILE .. " modules=" .. #ids)

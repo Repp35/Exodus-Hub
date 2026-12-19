@@ -1,6 +1,6 @@
 -- [[ games/pvp/mcpvp/action ]]
 --!optimize 2
--- Every command has one immutable terminal outcome. Sending is never success.
+
 local Action = {}
 local serial, history = 0, {}
 local function finish(action, status, now, reason)
@@ -51,4 +51,5 @@ end
 function Action.history()
   return table.clone(history)
 end
+
 return Action

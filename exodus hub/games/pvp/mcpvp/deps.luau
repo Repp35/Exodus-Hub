@@ -1,8 +1,6 @@
 -- [[ games/pvp/mcpvp/deps ]]
 --!optimize 2
--- Monta, a partir da api pública, o objeto de dependências que os módulos do
--- MCPvP esperam (nomes antigos). Utils/Lifetime/Options são adaptadores
--- locais; o resto são os módulos irmãos importados por id.
+
 local Deps = {}
 local NAMES = {
   Actions = "action",
@@ -79,4 +77,5 @@ function Deps.build(api)
   deps.Noclip = api.import("universal/noclip")
   return deps
 end
+
 return Deps

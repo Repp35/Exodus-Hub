@@ -1,6 +1,6 @@
 -- [[ games/ball/blitz-ball/loop ]]
 --!optimize 2
--- Centralized evaluation priority: manual > Dynamic > Auto Spam > AP.
+
 local Loop = {}
 function Loop.create(scope, utils, player, tuning, settings, match, input, rate, ap, spam, dynamic, stats, status)
   local frameDuration = 1 / 60
@@ -24,9 +24,6 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     local t = workspace:GetServerTimeNow()
     local me, s = match.living(), match.read()
     local validRound = match.validRound(s, t)
-    -- Update blocker signal: in a live round and alive in it. getStatus
-    -- freshness-gates this on the snapshot age, so it self-clears when
-    -- snapshots (or this loop) stop.
     status.inMatch = (validRound and me) and true or false
     local clash = s and match.inClash(s) or false
     local opponentAvailable = true
@@ -76,7 +73,6 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
     end
     if spam.isActive() then
       if spam.isObserved() then
-        -- React to the observed pair with a normal block until native clash inputs are available.
         ap.step(t, s, me, false, press, true)
       else
         press(t, gap, "Auto Spam")
@@ -106,4 +102,5 @@ function Loop.create(scope, utils, player, tuning, settings, match, input, rate,
   end
   return controller
 end
+
 return Loop

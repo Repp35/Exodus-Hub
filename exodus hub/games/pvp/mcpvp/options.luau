@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/options ]]
 --!optimize 2
+
 local Options = {}
 Options.tuning = {
   focusRangeBlocks = 5,
@@ -46,4 +47,5 @@ function Options.migrateConfig(data)
   end
   return changed
 end
+
 return Options

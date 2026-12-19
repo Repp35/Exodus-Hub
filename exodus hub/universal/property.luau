@@ -1,7 +1,6 @@
 -- [[ universal property binding ]]
 --!optimize 2
--- Reversible, priority-layered property ownership shared by universal
--- features and games (fullbright vs prison clock, speed vs game code).
+
 local Binding = {}
 local targets = setmetatable({}, { __mode = "k" })
 local sequence = 0
@@ -41,11 +40,6 @@ function Binding.apply(owner, target, key, value, priority)
   end
   local previousPriority = layer.priority
   layer.value, layer.priority = value, priority or 20
-  -- Fast path for the steady state: entry.selected (maintained by every
-  -- apply and release) already tells who wins after this update, unless
-  -- the winning layer just lowered its priority. When the property is
-  -- already at the winner's desired value, skip the winner scan, the
-  -- pcall and its closure.
   local selectedBefore = entry.selected
   local knownWinner
   if selectedBefore == layer then
@@ -145,8 +139,6 @@ function Binding.create(resolve, desired)
   end
   return binding
 end
--- Character property binding: resolves the local humanoid each update and
--- restores originals when it changes or the feature stops.
 function Binding.character(api, desired)
   return Binding.create(function()
     local player = api.player

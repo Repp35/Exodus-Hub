@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/zoom ]]
 --!optimize 2
+
 local Zoom = {}
 local scope, player, options, bridge, utils, cameraModule
 local originalMin, originalMax, previousController, previousDistance
@@ -71,8 +72,6 @@ function Zoom.setup(api)
       restoreLimits()
       return
     end
-    -- Roblox owns wheel, pinch, gamepad, zoom speed and camera collision.
-    -- Only lift the game's fixed 12.8-stud distance constraint.
     setLimits()
   end)
   run:BindToRenderStep(after, Enum.RenderPriority.Camera.Value + 3, function()
@@ -89,9 +88,6 @@ function Zoom.setup(api)
     local distance = controller and controller:GetCameraToSubjectDistance()
     local frontAim = player:GetAttribute("FrontCameraAimCFrame")
     if player:GetAttribute("CameraViewMode") == 2 and typeof(frontAim) == "CFrame" then
-      -- The game publishes the unmirrored aim before its front-view render.
-      -- Keep that front orientation and aim; only replace its fixed 12.8-stud
-      -- distance with the zoom chosen by the native Roblox controller.
       local focus, direction = camera.Focus.Position, frontAim.LookVector
       local frontDistance = distance or (frontAim.Position - focus).Magnitude
       local ignored = { character, camera }
@@ -119,7 +115,6 @@ function Zoom.setup(api)
     local wasThird = previousController == controller and previousDistance and previousDistance > 1
     previousController, previousDistance = controller, distance
     if wasThird and distance <= 1 then
-      -- Let the game's setter synchronize its viewmodel with Roblox first person.
       local setter = bridge.get("thirdPerson")
       if setter then
         local ok, reason = pcall(setter, false)
@@ -134,4 +129,5 @@ function Zoom.setup(api)
   end)
   return true
 end
+
 return Zoom

@@ -1,5 +1,6 @@
--- [[ compatibility view over the common ball snapshot ]]
+-- [[ ball projection ]]
 --!optimize 2
+
 local Projection = {}
 function Projection.teardown() end
 function Projection.getParrySnapshot(value, localTarget, needVelocity, minimumServerTime)
@@ -8,4 +9,5 @@ function Projection.getParrySnapshot(value, localTarget, needVelocity, minimumSe
   end
   return value
 end
+
 return Projection

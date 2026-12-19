@@ -1,18 +1,12 @@
--- [[ ui/components/slider: slider (alias scroll) ]]
+-- [[ ui/components/slider ]]
 --!optimize 2
--- Fields: title, description, key, default/value, min, max, step/increment,
--- valueName (suffix), format(value) -> string, color, gradient +
--- gradientTransparency, compact, shortcutKey. Drag, touch and gamepad
--- Left/Right (when focused) adjust; handle.setGradient(seq, transparency).
 
 local Slider = {}
 local UIS = game:GetService("UserInputService")
-
 function Slider.install(context)
   local kit, components, Spec, T, TEXT = context.kit, context.components, context.Spec, context.T, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
-
   function components.slider(parent, definition)
     definition = definition or {}
     local minimum, maximum = finite(definition.min) or 0, finite(definition.max) or 100
@@ -88,8 +82,6 @@ function Slider.install(context)
       value = normalize(nextValue)
       local alpha = (value - minimum) / (maximum - minimum)
       if first or dragging then
-        -- Direct manipulation and first paint are instant; values
-        -- arriving from config/presets glide to their place.
         fill.Size = UDim2.fromScale(alpha, 1)
         knob.Position = UDim2.new(alpha, 0, 0.5, 0)
       else

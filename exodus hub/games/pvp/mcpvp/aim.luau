@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/aim ]]
 --!optimize 2
+
 local Aim = {}
 local geometry, utils, units, tuning, input, gui, world, scope
 local held, lastLook, lastCamera
@@ -52,7 +53,6 @@ function Aim.looking(snap, value, margin)
   if not value or not value.root.Parent then
     return false
   end
-  -- Direction only: terrain and trees do not count as looking away.
   local point = snap.camera:WorldToViewportPoint(value.root.Position)
   local size = snap.camera.ViewportSize
   margin = margin or tuning.pursuitScreenMargin
@@ -169,7 +169,6 @@ function Aim.manual(snap, model)
   if model then
     released[model] = true
   end
-  -- Rearming requires the player's own camera drag; there is no automatic target scan.
   for opponent in pairs(released) do
     local desired = direction(snap, opponent, tuning.focusRangeBlocks)
     if desired and snap.camera.CFrame.LookVector:Dot(desired) >= math.cos(math.rad(5)) then
@@ -229,4 +228,5 @@ function Aim.step(snap, focus, dt, recovery)
   end
   lastLook, lastCamera = snap.camera.CFrame.LookVector, snap.camera
 end
+
 return Aim

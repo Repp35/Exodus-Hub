@@ -1,23 +1,12 @@
 -- [[ config ]]
--- Schema is inferred from declarations (component key+default, plus each
--- declaration's `defaults`); nobody writes a schema by hand anymore.
--- Persistence keeps the exact files and format the hub already uses:
---   "Exodus Hub/config.json"              scope "hub"  (system + universal)
---   "Exodus Hub/hubs/<game>/config.json"  scope <game> (game keys)
--- both { format = 2, scope = ..., values = { ... } }, with the same
--- backups, recovery file, legacy import and AutoSave category rules.
 --!optimize 2
 
 local Env = import("core/env")
 local HttpService = game:GetService("HttpService")
-
 local Config = {}
-
--- Value kinds ---------------------------------------------------------------
 local function finite(value)
   return type(value) == "number" and value == value and value < math.huge and value > -math.huge
 end
-
 local function isKeyCode(value)
   return typeof(value) == "EnumItem"
     and (
@@ -27,14 +16,11 @@ local function isKeyCode(value)
       or value == Enum.UserInputType.MouseButton3
     )
 end
-
 local validators = {
   boolean = function(value)
     return type(value) == "boolean"
   end,
   number = finite,
-  -- Schema-only kinds declarations use for mini/window coordinates and
-  -- rates: plain finite numbers, no default until the user moves things.
   position = finite,
   rate = finite,
   text = function(value)
@@ -90,10 +76,6 @@ local validators = {
     return true
   end,
 }
-
--- Normalize a declared default into (kind, value). Accepts the shapes the
--- old schema used ({r,g,b,a} colors, EnumItem keybinds) and the declarative
--- ones from the spec ("F" keybinds, {255,0,0} colors).
 local function normalizeDefault(kind, value)
   if kind == "keyCode" and type(value) == "string" then
     local ok, keyCode = pcall(function()
@@ -116,7 +98,6 @@ local function normalizeDefault(kind, value)
   end
   return value
 end
-
 local function inferKind(value)
   local kind = type(value)
   if kind == "boolean" or kind == "number" or kind == "string" then
@@ -136,7 +117,6 @@ local function inferKind(value)
   end
   return nil
 end
-
 local componentKinds = {
   toggle = "boolean",
   checkbox = "boolean",
@@ -154,7 +134,6 @@ local componentKinds = {
   colorPicker = "color",
   selection = "selection",
 }
-
 local function copyValue(value)
   if type(value) ~= "table" then
     return value
@@ -165,7 +144,6 @@ local function copyValue(value)
   end
   return result
 end
-
 local function freezeValue(kind, value)
   if kind == "selection" or kind == "booleanMap" then
     return table.freeze(table.clone(value))
@@ -175,22 +153,12 @@ local function freezeValue(kind, value)
   end
   return value
 end
-
--- Schema builder ------------------------------------------------------------
--- owners: array of { declaration, scope = "hub"|<gameId>, category =
--- "config"|"universal"|"game", owner = module id }.
--- Declaration extras honored: defaults, keys (kind map for keys without a
--- default, e.g. window positions), sessionOnly (array of keys never saved),
--- persistent = false on a component.
 function Config.schema(owners)
   local schema = { keys = {}, defaults = {} }
   local function register(key, kind, default, owner, persistent, constraints)
     assert(type(key) == "string" and key ~= "", "Config key required")
     local existing = schema.keys[key]
     if existing then
-      -- A component kind can disagree with the declared default's kind
-      -- (rate_selector edits a text mode, textInput parses a number):
-      -- the first registration (the default) wins, never crash boot.
       if constraints and not existing.constraints and existing.kind == kind then
         existing.constraints = constraints
       end
@@ -221,7 +189,6 @@ function Config.schema(owners)
     schema.keys[key] = entry
     return entry
   end
-
   local function walkComponents(components, owner)
     for _, component in ipairs(components or {}) do
       local kind = componentKinds[component.kind]
@@ -241,11 +208,9 @@ function Config.schema(owners)
         register(component.key, kind, component.default, owner, component.persistent, constraints)
       end
       walkComponents(component.children, owner)
-      -- Joined `with` parts carry their own key+default, like children.
       walkComponents(component.with, owner)
     end
   end
-
   for _, owner in ipairs(owners) do
     local declaration = owner.declaration
     local sessionOnly = {}
@@ -283,18 +248,13 @@ function Config.schema(owners)
   end
   return schema
 end
-
--- Instance ------------------------------------------------------------------
 function Config.create(schema, profileId)
   local values, observers = {}, {}
-  -- Observers indexed by key (plus the observe-all list) so emit only
-  -- touches observers whose keys actually changed, in registration order.
   local observersByKey, observersAll, observerSequence, emitStamp = {}, {}, 0, 0
   local config = { schema = schema, profile = profileId }
   for key, value in pairs(schema.defaults) do
     values[key] = value
   end
-
   local function validate(key, value)
     local entry = schema.keys[key]
     if not entry then
@@ -315,11 +275,9 @@ function Config.create(schema, profileId)
     return true
   end
   config.validate = validate
-
   function config.has(key)
     return schema.keys[key] ~= nil
   end
-
   function config.describe(key)
     local entry = schema.keys[key]
     if not entry then
@@ -335,14 +293,12 @@ function Config.create(schema, profileId)
       constraints = entry.constraints,
     })
   end
-
   function config.get(key)
     if not schema.keys[key] then
       error("Unknown option: " .. tostring(key))
     end
     return values[key]
   end
-
   function config.snapshot()
     local result = {}
     for key, value in pairs(values) do
@@ -350,7 +306,6 @@ function Config.create(schema, profileId)
     end
     return result
   end
-
   function config.defaults()
     local result = {}
     for key, value in pairs(schema.defaults) do
@@ -358,17 +313,12 @@ function Config.create(schema, profileId)
     end
     return result
   end
-
-  local persistence -- set by config.attachPersistence
+  local persistence
   local function emit(changes)
     if next(changes) == nil then
       return
     end
     local frozen = table.freeze(changes)
-    -- Snapshot the relevant observers up front: keyed observers only when
-    -- one of their keys changed, observe-all always. Registration order is
-    -- preserved; observers added mid-emit wait for the next one, and the
-    -- Connected check still skips anyone disconnected before their turn.
     emitStamp += 1
     local stamp, candidates, changeCount = emitStamp, {}, 0
     for key in pairs(changes) do
@@ -401,8 +351,6 @@ function Config.create(schema, profileId)
               result[key] = item
             end
           end
-          -- Every changed key was selected: hand over the frozen table
-          -- itself instead of an identical copy.
           payload = matched == changeCount and frozen or table.freeze(result)
         end
         local ok, reason = pcall(observer.callback, payload)
@@ -412,14 +360,8 @@ function Config.create(schema, profileId)
       end
     end
   end
-
-  -- set(key, value) or set(patchTable). Invalid patches raise, like before.
   function config.set(keyOrPatch, value)
     if type(keyOrPatch) ~= "table" then
-      -- Single-key fast path (slider/toggle writes): no patch/normalized
-      -- tables, and an unchanged value returns before allocating changes,
-      -- queueing persistence or emitting. A nil value stays the no-op it
-      -- was when it vanished from the patch table.
       if value == nil then
         return true
       end
@@ -471,7 +413,6 @@ function Config.create(schema, profileId)
     emit(changes)
     return true
   end
-
   function config.observe(keysOrCallback, callback)
     local keys = keysOrCallback
     if type(keysOrCallback) == "function" then
@@ -522,7 +463,6 @@ function Config.create(schema, profileId)
     end
     return observer
   end
-
   function config.reset()
     local defaults = config.defaults()
     for key in pairs(values) do
@@ -540,30 +480,21 @@ function Config.create(schema, profileId)
     emit(table.clone(values))
     return true
   end
-
   function config.attachPersistence(store)
     persistence = store
   end
-
   function config.persistence()
     return persistence
   end
-
   return config
 end
-
--- Persistence ---------------------------------------------------------------
 local policyKeys = { AutoSave = true, AutoSaveGame = true, AutoSaveConfig = true, AutoSaveUniversal = true }
 local categoryKeys = { game = "AutoSaveGame", config = "AutoSaveConfig", universal = "AutoSaveUniversal" }
-
--- migrate(data) -> changed, applied to each loaded file's values before
--- validation (old key renames). scope is the session lifetime scope.
 function Config.persistence(config, scope, migrate)
   local schema, profileId = config.schema, config.profile
   local isfile, readfile, writefile = Env.fn("isfile"), Env.fn("readfile"), Env.fn("writefile")
   local isfolder, makefolder = Env.fn("isfolder"), Env.fn("makefolder")
   local available = isfile and readfile and writefile and isfolder and makefolder
-
   local function ensureFolder(folder)
     local current = ""
     for part in folder:gmatch("[^/]+") do
@@ -574,16 +505,13 @@ function Config.persistence(config, scope, migrate)
     end
     return folder
   end
-
   local function isPersistentKey(key)
     local entry = schema.keys[key]
     return entry ~= nil and entry.persistent
   end
-
   local function createStore(storeScope, folder, legacyPaths)
     local store = { scope = storeScope, folder = folder }
     local ready, dirty, pending, token, revision = false, false, false, 0, 0
-
     local function scopedKey(key)
       local entry = schema.keys[key]
       return entry ~= nil and entry.persistent and entry.scope == storeScope
@@ -610,7 +538,6 @@ function Config.persistence(config, scope, migrate)
     function store.shouldSave(key)
       return scopedKey(key) and canAutoSave(key)
     end
-
     local function readSaved(path)
       local checked, exists = pcall(isfile, path)
       if not checked then
@@ -637,7 +564,6 @@ function Config.persistence(config, scope, migrate)
       end
       return raw, data, "valid", false
     end
-
     local function writeVerified(path, body)
       if not pcall(writefile, path, body) then
         return false
@@ -645,14 +571,11 @@ function Config.persistence(config, scope, migrate)
       local raw = readSaved(path)
       return raw == body
     end
-
     local function backupPath(index)
       return folder .. "/config_backup_" .. index .. ".json"
     end
-
     local function serialize(previous)
       local data = {}
-      -- Disabled categories keep their last saved values.
       for key, value in pairs(previous or {}) do
         if scopedKey(key) and not canAutoSave(key) then
           data[key] = value
@@ -669,7 +592,6 @@ function Config.persistence(config, scope, migrate)
       end
       return HttpService:JSONEncode({ format = 2, scope = storeScope, values = data })
     end
-
     local function writeConfig()
       if not ready or not dirty then
         return
@@ -716,7 +638,6 @@ function Config.persistence(config, scope, migrate)
         dirty = false
       end
     end
-
     local saving, queueSave = false, nil
     local function saveNow()
       if saving then
@@ -733,10 +654,6 @@ function Config.persistence(config, scope, migrate)
         queueSave()
       end
     end
-    -- Real debounce: every queue pushes the save to 0.25s after the last
-    -- change, capped at 2s after the first pending queue so a long drag
-    -- still saves periodically instead of deferring forever. One timer
-    -- re-arms itself; queues during a drag only move the deadline.
     local pendingSince, lastQueueAt = nil, 0
     queueSave = function()
       if not ready then
@@ -778,7 +695,6 @@ function Config.persistence(config, scope, migrate)
       ready, dirty, pending, pendingSince = false, false, false, nil
       token += 1
     end
-
     local function applyLoaded(data)
       local changed = migrate and migrate(data) or false
       local patch = {}
@@ -812,7 +728,6 @@ function Config.persistence(config, scope, migrate)
       end
       return changed
     end
-
     function store.load()
       if not available then
         warn("Persistência indisponível; usando configuração da sessão")
@@ -874,7 +789,6 @@ function Config.persistence(config, scope, migrate)
         end
         warn("Configuração restaurada de um backup")
       end
-      -- Rotate startup backups; if protection fails, keep saving suspended.
       local protected = true
       for index = 5, 2, -1 do
         local old = readSaved(backupPath(index - 1))
@@ -900,16 +814,13 @@ function Config.persistence(config, scope, migrate)
       end
       return true
     end
-
     return store
   end
-
   local legacyFolder = profileId == "phantom-ball" and "Exodus Hub" or "Exodus Hub/hubs/" .. profileId
   local stores = { createStore("hub", "Exodus Hub", { legacyFolder .. "/config.json" }) }
   if profileId ~= "universal" then
     stores[#stores + 1] = createStore(profileId, "Exodus Hub/hubs/" .. profileId, { "Exodus Hub/legacy_config.json", "Exodus Hub/config.json" })
   end
-
   local persistence = {}
   function persistence.load()
     for _, store in ipairs(stores) do

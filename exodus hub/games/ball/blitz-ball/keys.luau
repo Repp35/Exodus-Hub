@@ -1,6 +1,6 @@
 -- [[ blitz config keys ]]
 --!optimize 2
--- Every Blitz config key, for observeConfig-style wiring in combat.
+
 return {
   "BlitzAPInfoVisible",
   "BlitzAutoParry",

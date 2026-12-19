@@ -1,20 +1,13 @@
--- [[ ui/components/selection: segmented (aliases tabs, selection), rate_selector ]]
+-- [[ ui/components/selection ]]
 --!optimize 2
--- segmented fields: title, key, default/value, options/choices
--- (choice = value | {value, label, color}), colors = { [value] = Color3 }.
--- rate_selector fields: title, key (mode), value, options =
--- { {value, label, valueKey} | {value, label, readOnly = true} }, min, max.
--- The numeric box edits the selected mode's valueKey.
 
 local Selection = {}
 local UIS = game:GetService("UserInputService")
-
 function Selection.install(context)
   local kit, components, Theme, Spec, T, FONT, TEXT = context.kit, context.components, context.Theme, context.Spec, context.T, context.FONT, context.TEXT
   local inst, control, title, button = context.inst, context.control, context.title, context.button
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
   local choiceValue, choiceLabel = context.choiceValue, context.choiceLabel
-
   function components.segmented(parent, definition)
     definition = definition or {}
     local choices = definition.options or definition.choices or {}
@@ -81,7 +74,6 @@ function Selection.install(context)
     bind(handle, definition.key, handle.setValue)
     return handle
   end
-
   function components.rate_selector(parent, definition)
     local choices = assert(definition.options, "Selector options required")
     local modeKey = assert(definition.key, "Selector mode key required")

@@ -1,16 +1,12 @@
 -- [[ dumper ]]
 --!optimize 2
 
--- Full client dump: every instance replicated to the client is catalogued
--- once, organized by type, and identical scripts are extracted only once.
--- Server-only instances and script sources are not replicated, so they can
--- only be reported as unavailable; everything the client can see is saved.
-
 local Dumper = {}
 local api
 local activeToken
 local status = { running = false, total = 0, processed = 0, saved = 0, failed = 0, bytecode = 0, unavailable = 0, duplicates = 0 }
 local CONFIG = { PREFIX = "SrcDump", API_TIMEOUT = 10 }
+
 local SCRIPT_CLASSES = { Script = true, LocalScript = true, ModuleScript = true }
 local REMOTE_CLASSES = {
   RemoteEvent = true,
@@ -21,7 +17,6 @@ local REMOTE_CLASSES = {
 }
 local GUI_CLASSES = { ScreenGui = true, SurfaceGui = true, BillboardGui = true }
 local MODEL_CLASSES = { Model = true, Tool = true, Accessory = true }
--- Engine/executor containers are not part of the game.
 local EXCLUDED_SERVICES = {
   CoreGui = true,
   CorePackages = true,
@@ -77,9 +72,6 @@ local SERVICE_NAMES = {
   "HapticService",
   "PolicyService",
 }
--- Properties probed once per class, then read for every instance of that
--- class. Reading a missing property errors, so the probe result is cached
--- and the per-instance cost stays proportional to the real property count.
 local PROPERTY_NAMES = {
   "Archivable",
   "Enabled",
@@ -499,7 +491,6 @@ local ASSET_PROPERTIES = {
   WalkAnimation = "animation",
   MoodAnimation = "animation",
 }
-
 local function emit(callbacks, name, ...)
   local callback = callbacks and callbacks[name]
   if type(callback) == "function" then
@@ -538,12 +529,8 @@ local function environment()
     return type(value) == "function" and value or nil
   end
 end
--- Work per frame, workers and flush sizes grow with the game instead of
--- using one fixed pace that is slow for large games and rude for small ones.
 local function makePlan(instances, scripts)
   local scale = math.max(instances, scripts * 4)
-  -- Workers grow with the amount of work: 500 scripts do not need a huge
-  -- pool (scheduling would cost more than it saves), 40k instances do.
   local concurrency
   if scripts <= 500 then
     concurrency = 16
@@ -564,9 +551,6 @@ local function makePlan(instances, scripts)
   else
     structureWorkers = 64
   end
-  -- Batch = items claimed and processed in one go between checkpoints.
-  -- Sized so the whole job is a few hundred batches at any scale: small
-  -- games get small batches, large games swallow thousands at a time.
   local batch = math.clamp(math.ceil(instances / 100), 32, 2048)
   local scriptBatch = math.clamp(math.ceil(scripts / 200), 2, 64)
   return {
@@ -574,8 +558,6 @@ local function makePlan(instances, scripts)
     structureWorkers = structureWorkers,
     batch = batch,
     scriptBatch = scriptBatch,
-    -- Work budget between frame yields. Large dumps run long stretches
-    -- instead of spending most of the time waiting for the next frame.
     frameBudget = scale > 60000 and 0.05 or scale > 20000 and 0.033 or scale > 6000 and 0.016 or scale > 1000 and 0.008 or 0.004,
     checkEvery = batch,
     progressEvery = batch,
@@ -627,15 +609,11 @@ local function timedCall(token, fn, ...)
   end
   return success, result
 end
--- Two independent 32-bit hashes plus length identify identical content
--- without keeping every script in memory.
 local function hashContent(content)
   local h1, h2 = 2166136261, 5381
   for index = 1, #content do
     local byte = string.byte(content, index)
     h1 = bit32.bxor(h1, byte)
-    -- FNV prime 16777619 = bits 24, 8, 7, 4, 1, 0; shifts avoid the
-    -- precision loss a direct double multiplication would cause.
     h1 = bit32.band(bit32.lshift(h1, 24) + bit32.lshift(h1, 8) + bit32.lshift(h1, 7) + bit32.lshift(h1, 4) + bit32.lshift(h1, 1) + h1, 0xffffffff)
     h2 = (h2 * 33 + byte) % 4294967296
   end
@@ -644,13 +622,6 @@ local function hashContent(content)
   end
   return ("%08x%08x"):format(h1, h2), #content
 end
--- Extreme optimization: squeeze every drop of CPU/GPU for the dump.
--- 3D rendering off, FPS cap unlocked (frame yields return immediately),
--- lowest quality settings, shadows/lights/particles/world UI/sounds
--- suppressed, terrain and lighting flattened. Every mutated property
--- records its original in token.propertyOverrides, and readProperties
--- reports the original, so the dump still describes the real game.
--- Everything is restored when the dump stops, for any reason.
 local function optimizeGraphics(token)
   token.propertyOverrides = {}
   local function setValue(object, property, value)
@@ -686,8 +657,6 @@ local function optimizeGraphics(token)
       setValue(object, property, value)
     end
   end
-
-  -- The big one: no 3D rendering at all during the dump.
   local runService = game:GetService("RunService")
   if pcall(function()
     runService:Set3dRenderingEnabled(false)
@@ -697,8 +666,6 @@ local function optimizeGraphics(token)
       runService:Set3dRenderingEnabled(true)
     end
   end
-  -- Unlock the FPS cap so checkpoint yields come back immediately instead
-  -- of waiting out a 60 FPS frame between work stretches.
   local lookup = environment()
   local setFpsCap, getFpsCap = lookup("setfpscap"), lookup("getfpscap")
   if setFpsCap then
@@ -713,7 +680,6 @@ local function optimizeGraphics(token)
       end
     end
   end
-  -- Lowest client quality settings, wherever the executor exposes them.
   local function settingsService(name)
     local ok, service = pcall(function()
       return game:GetService(name)
@@ -751,9 +717,6 @@ local function optimizeGraphics(token)
     PhysicsEnvironmentalThrottle = Enum.EnviromentalPhysicsThrottle.Always,
     AllowSleep = true,
   })
-
-  -- Lighting flattened; hidden Technology forced to Compatibility when the
-  -- executor can, which removes the modern shadow/lighting pipeline.
   local lighting = game:GetService("Lighting")
   setMany(lighting, {
     GlobalShadows = false,
@@ -787,8 +750,6 @@ local function optimizeGraphics(token)
       setMany(effect, { Density = 0, Haze = 0, Glare = 0 })
     end
   end
-
-  -- Terrain, camera and workspace-level costs.
   local terrain = workspace:FindFirstChildOfClass("Terrain")
   setMany(terrain, {
     Decoration = false,
@@ -808,10 +769,6 @@ local function optimizeGraphics(token)
     end
   end
   setMany(game:GetService("SoundService"), { DopplerScale = 0, DistanceFactor = 0 })
-
-  -- Per-instance suppression, applied as discovery catalogs each object:
-  -- no shadow casting, no lights/particles/trails, no world UI, no decals,
-  -- no sound, cheapest mesh fidelity, no name/health billboards.
   local disabledClasses = {
     ParticleEmitter = true,
     Trail = true,
@@ -890,8 +847,6 @@ local function makeSave(token)
         return false, "Dump canceled"
       end
       if not folders[current] then
-        -- Reserve the folder before a filesystem API can yield. Every
-        -- worker shares this cache and writes to the same directory tree.
         folders[current] = false
         local ok, exists = false, false
         if type(isfolder) == "function" then
@@ -930,8 +885,6 @@ local function makeSave(token)
   end
   return save, ensureFolder
 end
--- Streams large indexes in scaled chunks when appendfile exists; without
--- it the same chunks are buffered and written once at close.
 local function makeStream(token, save, appendFile, path)
   local parts, buffered, started, closed = {}, 0, false, false
   local stream = {}
@@ -1009,10 +962,8 @@ local function originalGameName(token, lookup)
     end
     error("Original game name unavailable")
   end)
-  -- A numeric fallback stays stable when metadata is unavailable in the executor.
   return ok and result or "Place_" .. tostring(game.PlaceId)
 end
-
 local serializeValue
 serializeValue = function(value, ids, depth)
   local kind = typeof(value)
@@ -1115,7 +1066,6 @@ serializeValue = function(value, ids, depth)
   end
   return { __type = kind, value = tostring(value) }
 end
-
 local function run(token)
   local lookup = environment()
   if type(lookup("writefile")) ~= "function" or type(lookup("makefolder")) ~= "function" then
@@ -1144,9 +1094,6 @@ local function run(token)
   if not ready then
     error("Cannot create " .. base .. ": " .. tostring(folderError), 0)
   end
-
-  -- Discovery: every service the client has, every descendant, plus the
-  -- executor views (nil instances, loaded modules, running scripts).
   local catalog, candidates, ids = {}, {}, {}
   token.plan = makePlan(0, 0)
   token.nextYield = os.clock()
@@ -1288,8 +1235,6 @@ local function run(token)
   if token.collectExecutorViews then
     collectExecutorViews()
   end
-  -- Settle passes catch maps/UI still replicating when the dump starts;
-  -- the pass count is bounded so a busy game cannot extend it forever.
   for _ = 1, 3 do
     task.wait(0.25)
     checkpoint(token)
@@ -1306,7 +1251,6 @@ local function run(token)
     event:Disconnect()
   end
   table.clear(token.connections)
-  -- Ancestors and detached subtrees the executor only exposed partially.
   local cursor = 1
   while cursor <= #catalog do
     local item = catalog[cursor]
@@ -1333,7 +1277,6 @@ local function run(token)
       end
     end
   end
-
   token.plan = makePlan(#catalog, #candidates)
   token.nextYield = os.clock()
   emit(
@@ -1348,8 +1291,6 @@ local function run(token)
       token.plan.scriptBatch
     )
   )
-
-  -- Indexes shared by every organized output below.
   local children, classCounts = {}, {}
   for _, item in ipairs(catalog) do
     classCounts[item.class] = (classCounts[item.class] or 0) + 1
@@ -1384,7 +1325,6 @@ local function run(token)
       checkpoint(token)
     end
   end
-
   local getProperties = lookup("getproperties")
   local propertyCache = {}
   local assets, assetOrder = {}, {}
@@ -1471,9 +1411,6 @@ local function run(token)
     end
     return serializeValue(attributes, ids, 0)
   end
-
-  -- Assets stay in the basic set even when full properties are off: probe
-  -- only asset-bearing properties, cached per class like readProperties.
   local assetPropertyCache = {}
   local function scanAssets(item)
     local names = assetPropertyCache[item.class]
@@ -1498,8 +1435,6 @@ local function run(token)
       end
     end
   end
-
-  -- Complete structure: one JSON object per instance, plus a readable tree.
   emit(callbacks, "onStatus", ("Saving structure of %d instances..."):format(#catalog))
   local instancesStream = makeStream(token, save, appendFile, base .. "/index/instances.jsonl")
   local function encodeRecord(item)
@@ -1527,9 +1462,6 @@ local function run(token)
     recordError("[STRUCTURE] " .. item.path .. ": " .. line(encoded))
     return nil
   end
-  -- Split the catalog into big chunks claimed by structure workers; the
-  -- writer flushes chunks in order as they land, so memory stays bounded
-  -- and the file order never changes.
   local chunkSize = math.clamp(math.ceil(#catalog / (token.plan.structureWorkers * 8)), 256, 8192)
   local chunkCount = math.max(1, math.ceil(#catalog / chunkSize))
   local chunks, nextChunk, chunksDone = {}, 1, 0
@@ -1640,9 +1572,6 @@ local function run(token)
     return a.count > b.count
   end)
   requiredSave(base .. "/index/classes.json", http:JSONEncode({ totalInstances = #catalog, classes = classList }))
-
-  -- Worker pool: workers pull the next item as soon as they finish, so a
-  -- slow decompile never stalls a whole fixed-size wave behind it.
   local function runPool(total, process, label)
     if total == 0 then
       return
@@ -1687,10 +1616,6 @@ local function run(token)
       error(failure, 0)
     end
   end
-
-  -- Scripts: identical content is extracted once. Bytecode identity is
-  -- checked first when available, so replicated copies (StarterGui vs
-  -- PlayerGui, every character's Animate, ...) are not even decompiled.
   local readers, usedReaders = {}, {}
   for _, name in ipairs({ "getscriptbytecode", "dumpstring" }) do
     local fn = lookup(name)
@@ -1746,7 +1671,6 @@ local function run(token)
       groupFor(item)
     end
   end
-
   local remoteNames = {}
   for _, item in ipairs(catalog) do
     if REMOTE_CLASSES[item.class] then
@@ -1766,7 +1690,6 @@ local function run(token)
       end
     end
   end
-
   local uniqueSaved, uniqueFailed, uniqueUnavailable, duplicates = 0, 0, 0, 0
   local savedBySourceHash = {}
   runPool(#groups, function(index)
@@ -1803,7 +1726,6 @@ local function run(token)
         local key = hash .. ":" .. size
         local existing = savedBySourceHash[key]
         if existing then
-          -- Same source reached through different bytecode: keep one file.
           group.file, group.hash, group.bytes = existing, hash, size
           duplicates += #group.members
           item.status = "duplicate"
@@ -1867,7 +1789,6 @@ local function run(token)
     checkpoint(token)
   end, token.decompileLocal and "Decompiling unique scripts" or "Saving unique bytecode")
   local scriptSeconds = os.clock() - scriptStartedAt
-
   local scriptEntries = {}
   for _, item in ipairs(candidates) do
     scriptEntries[#scriptEntries + 1] = {
@@ -1895,9 +1816,6 @@ local function run(token)
       entries = scriptEntries,
     })
   )
-
-  -- Every remote in a single file, grouped by class, with the unique
-  -- script files that mention each remote name.
   local remoteCounts, remoteLines = {}, { "-- All remotes replicated to the client. referencedBy lists unique script files mentioning the name.", "return {" }
   local remoteClasses = { "RemoteEvent", "RemoteFunction", "UnreliableRemoteEvent", "BindableEvent", "BindableFunction" }
   local remotesTotal = 0
@@ -1931,9 +1849,6 @@ local function run(token)
   end
   remoteLines[#remoteLines + 1] = "}"
   requiredSave(base .. "/index/remotes.luau", table.concat(remoteLines, "\n") .. "\n")
-
-  -- Organized extracts by type. The instances index above is the complete
-  -- record; these files make UI, models and animations directly usable.
   local subtreeSizes = {}
   local function subtreeSize(item)
     local known = subtreeSizes[item.id]
@@ -1984,8 +1899,6 @@ local function run(token)
     local relative = relativePath(item, folder, ".json")
     local size = subtreeSizes[item.id] or 1
     if size > token.plan.maxNestedNodes then
-      -- The full subtree is already in index/instances.jsonl; duplicating
-      -- a huge map into one JSON would only slow the dump down.
       save(
         base .. "/" .. relative,
         http:JSONEncode({
@@ -2082,7 +1995,6 @@ local function run(token)
   if #errors > 0 then
     requiredSave(base .. "/index/errors.txt", table.concat(errors, "\n") .. "\n")
   end
-
   local result = {
     format = 4,
     folder = base,
@@ -2181,7 +2093,6 @@ local function run(token)
   end
   return result
 end
-
 function Dumper.setup(gameApi)
   Dumper.stop()
   api = gameApi
@@ -2275,10 +2186,6 @@ end
 function Dumper.teardown()
   return Dumper.stop()
 end
--- Basics (scripts, remotes, animations, assets, game data and the
--- instance index) always run. Heavy extracts are opt-in/out here because
--- serializing every model/UI of a large map can dominate the dump time;
--- their nodes are already in the instance index either way.
 Dumper.defaults = {
   DumperDecompileLocal = false,
   DumperExtremeOptimization = true,
@@ -2289,8 +2196,6 @@ Dumper.defaults = {
   DumperSaveTree = true,
   DumperCollectExecutorViews = true,
 }
--- Start action with progress/result notifications (moved from the old core
--- presentation actions; same messages and durations).
 function Dumper.runWithNotifications(notifyApi)
   if Dumper.isRunning() then
     return
@@ -2413,4 +2318,5 @@ Dumper.components = {
     parentId = "dumper",
   },
 }
+
 return Dumper

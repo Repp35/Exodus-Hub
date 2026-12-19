@@ -3,11 +3,20 @@
 Só o útil e atemporal mora aqui: princípios, contratos e regras que continuam
 valendo se a implementação trocar. Detalhe de implementação atual, histórico e
 nome de módulo passageiro não entram — isso apodrece. Mesma regra pra qualquer
-MD do repo, pra explicação/comentário (o porquê e o contrato, não o como
-atual) e pra teste/validação: teste não sabe qual módulo é qual; ele cobra
+MD do repo e pra teste/validação: teste não sabe qual módulo é qual; ele cobra
 contrato e comportamento descobertos da estrutura, não lista hardcoded.
 Exceção só onde a implementação obviamente muda muito e o teste específico é
 o ponto.
+
+## Código
+
+- Sem explicação no código. Comentário só de título (`-- [[ nome ]]`),
+  seção (`-- nome-da-seção`) e diretiva (`--!`). O formatter remove o
+  resto, põe título e diretiva, indenta e organiza; código direto e
+  organizado por construção, não por disciplina de quem escreve.
+- Linha em branco só abaixo do título, abaixo da config, acima de seção
+  e acima do último return do módulo. Fora disso, nenhuma: quem mantém
+  legível é minificação e indentação, não linha em branco.
 
 ## Entrega
 

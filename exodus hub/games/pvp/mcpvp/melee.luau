@@ -1,12 +1,12 @@
 -- [[ games/pvp/mcpvp/melee ]]
 --!optimize 2
+
 local Melee = {}
 local native, geometry, target, utils
 local cycle
 local function enabled(key)
   return utils.getConfigValue(key) == true
 end
--- Grounded Breach uses normal Sword attacks; it must not jump itself into the aerial mode.
 local function critical(snap)
   return enabled("MCAutoCrit") and geometry.maceKind(snap.tool) ~= "breach"
 end
@@ -103,7 +103,6 @@ local function updateFlight(snap)
       cycle.phase, cycle.jumpAt = "ready", nil
     end
   elseif cycle.phase == "air" and geometry.grounded(snap) then
-    -- A missed descent is not a ground critical. Schedule the next charged jump.
     cycle.phase, cycle.jumpAt = "ready", nil
   end
 end
@@ -131,8 +130,6 @@ function Melee.prepare(snap)
   if not critical(snap) then
     return
   end
-  -- A new jump cannot use a weapon that will still be charging at its apex.
-  -- Skip expensive terrain and visibility queries until preparation is useful.
   if not cycle and native.charge(snap, 0.3) < 1 then
     return
   end
@@ -219,7 +216,6 @@ function Melee.strike(snap)
     if not (cycle.phase == "ground" or geometry.falling(snap)) then
       return
     end
-    -- A stop request is not proof that the server has stopped sprinting.
     if native.sprint(snap, true, true) ~= true then
       return
     end
@@ -241,4 +237,5 @@ end
 function Melee.state()
   return cycle and cycle.phase or "idle"
 end
+
 return Melee

@@ -200,7 +200,6 @@ function Targeting.createParryTracker()
     ["ball.targetColor"] = 5,
     ["character.PlayerBallHighlight"] = 6,
   }
-
   local slots = {}
   for index = 1, 6 do
     slots[index] = {}

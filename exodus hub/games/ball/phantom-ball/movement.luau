@@ -1,4 +1,4 @@
--- [[ movement: dash actions ]]
+-- [[ movement ]]
 --!optimize 2
 
 -- module
@@ -73,7 +73,6 @@ function Movement.setup(api)
     return false, "dependências ausentes: Utils, Abilities ou Remote"
   end
   Movement.teardown()
-
   abilityAPI = deps.Abilities
   utils, remote = deps.Utils, deps.Remote
   return true
@@ -84,5 +83,4 @@ function Movement.teardown()
 end
 
 -- contract
-
 return Movement

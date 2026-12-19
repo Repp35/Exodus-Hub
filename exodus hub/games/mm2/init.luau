@@ -1,38 +1,27 @@
 -- [[ MM2 ]]
 --!optimize 2
--- Declarative game definition + wiring. Feature logic lives in the sibling
--- modules (combat, farm, esp, pickup, shoot, maptools, alerts, match, drops,
--- coin, map); this file only declares pages/minis/defaults and connects the
--- config keys to the features, exactly as the old game_ui + game_runtime did.
--- Menu is static, ordered by importance: Combate, Auto Farm, Visualização, Partida.
 
 local apiRef, owner, features, matchService
-
 local function feature(name)
   return features and features[name]
 end
-
 local function shoot()
   local shootFeature = feature("ShootMurder")
   return apiRef ~= nil and apiRef.config.get("ManualShootMurder") == true and shootFeature ~= nil and shootFeature:TryShoot(false) == true
 end
-
 local function throwKnife()
   local combat = feature("MurderCombat")
   return apiRef ~= nil and apiRef.config.get("ManualKnifeThrow") == true and combat ~= nil and combat:ThrowManual() == true
 end
-
 local function mapCall(method, ...)
   local map = feature("MapTools")
   if map then
     return map[method](map, ...)
   end
 end
-
 local function selectedPlayer()
   return game:GetService("Players"):FindFirstChild(apiRef and apiRef.config.get("MapTargetPlayer") or "")
 end
-
 local actions = {
   mm2Shoot = shoot,
   mm2Throw = throwKnife,
@@ -58,7 +47,6 @@ local actions = {
     return mapCall("WalkToPlayer", selectedPlayer())
   end,
 }
-
 local definition = {
   pages = {
     {
@@ -511,9 +499,6 @@ local defaults = {
   KnifeMiniSquare = true,
   KnifeMiniScale = 1,
 }
--- Same normalization the old game_ui ran at load: every non-mobile
--- toggle/checkbox/button gets a shortcut keybind (default Unknown), and a
--- tinted checkbox becomes color-editable with a "<key>Color" config key.
 for _, page in ipairs(definition.pages) do
   for _, section in ipairs(page.sections) do
     for _, component in ipairs(section.components) do
@@ -552,7 +537,6 @@ for _, page in ipairs(definition.pages) do
     end
   end
 end
-
 local translations = {
   ["en-US"] = {
     ["Combate"] = "Combat",
@@ -638,8 +622,6 @@ local translations = {
     ["Lançar\nFaca"] = "Throw\nKnife",
   },
 }
--- Fingerprint from the old hub.json: all three probes must exist, plus at
--- least one of the "any" probes. First path segment may match recursively.
 local function probe(service, paths, class)
   local ok, found = pcall(function()
     for _, path in ipairs(paths) do
@@ -655,7 +637,6 @@ local function probe(service, paths, class)
   end)
   return ok and found == true
 end
-
 local function fingerprint()
   local all = {
     probe("ReplicatedStorage", { { "Remotes", "Gameplay", "GetCurrentPlayerData" }, { "GetCurrentPlayerData" }, { "GetPlayerData" } }, "RemoteFunction"),
@@ -671,7 +652,6 @@ local function fingerprint()
     or probe("Workspace", { { "RegularLobby" } }, "Model")
     or probe("ReplicatedStorage", { { "Modules", "ItemID" } }, "ModuleScript")
 end
-
 local function onLoad(api)
   apiRef = api
   owner = { ShuttingDown = false }
@@ -697,7 +677,6 @@ local function onLoad(api)
   api.scope.add(function()
     owner.ShuttingDown = true
   end)
-
   local services = {}
   for _, name in ipairs({
     "Players",
@@ -712,13 +691,10 @@ local function onLoad(api)
   }) do
     services[name] = game:GetService(name)
   end
-
   local noclip = api.import("universal/noclip")
   local invisicam = api.import("universal/invisi_cam")
   local internal = {
     Roblox = services,
-    -- ESP world markers are created by the UI kit (never by the game):
-    -- api.ui.kit.markers { label, billboard, highlight, destroy }.
     UI = (function()
       local markers = api.ui and api.ui.kit and api.ui.kit.markers
       if not markers then
@@ -787,7 +763,6 @@ local function onLoad(api)
   }) do
     features[entry[1]] = api.import("games/mm2/" .. entry[2]).create(internal)
   end
-
   local f = features
   local function toggle(target, value)
     if value then
@@ -898,7 +873,6 @@ local function onLoad(api)
       api.log("MM2." .. key, tostring(err))
     end
   end
-  -- Settings first, then the features that start loops.
   for key in pairs(bindings) do
     if key ~= "AutoFarm" and key ~= "ESPEnabled" and key ~= "AutoGunPickup" then
       apply(key, api.config.get(key))
@@ -942,13 +916,10 @@ local function onLoad(api)
     end)
   end
 end
-
 local function onUnload()
   if owner then
     owner.ShuttingDown = true
   end
-  -- Keep `owner` (ShuttingDown = true): scope cleanups still read it
-  -- after onUnload; the next onLoad replaces it.
   apiRef, features, matchService = nil, nil, nil
 end
 
@@ -976,9 +947,6 @@ return {
       action = throwKnife,
     },
   },
-  -- Whole round while he is alive in it (GetContext), plus the farm /
-  -- gun-pickup transactions that also run outside a round. pcall-guarded:
-  -- an error here would count as blocked forever.
   updateBlocked = function()
     local farm, pickup = feature("AutoFarm"), feature("AutoGunPickup")
     if (farm and farm.Farming) or (pickup and pickup.Busy) then

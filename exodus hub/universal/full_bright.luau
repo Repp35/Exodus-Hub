@@ -1,4 +1,4 @@
--- [[ universal/full_bright: iluminar cenário ]]
+-- [[ universal/full_bright ]]
 --!optimize 2
 
 local Fullbright = {}
@@ -52,4 +52,5 @@ Fullbright.defaults = { UniversalFullbright = false }
 Fullbright.components = {
   { kind = "toggle", title = "Iluminar cenário (Fullbright)", description = "Clareia áreas escuras.", key = "UniversalFullbright", default = false },
 }
+
 return Fullbright

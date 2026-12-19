@@ -1,46 +1,5 @@
--- [[ ui/window: the hub window. Bootstrap entry point. ]]
+-- [[ ui/window ]]
 --!optimize 2
---
--- window.create(declarations, api) -> handle (built hidden; call present()
--- after everything else is running, per the lifecycle rule).
---
--- declarations: {
---   name/title, author, version, icon (asset id | uri),
---   pages = { page declarations } (see ui/pages),
---   minis/miniBalls = { mini declarations } (see ui/floating),
---   headerButtons = { { id, icon, page } | { id, icon, onClick(api) } },
---   input = { primary = { bindingKey, modeKey, read, write, visibleKey },
---             reserved = { { enabledKey, bindingKey } } },
---   abilityKeys = { [configKey] = abilityName },
---   miniOccluder = { screen, panel },
---   readouts = { { id, key, anchor, position, read(api) -> string } },
---   information = { snapshot(api) -> { [infoKey] = text } },
---   translations / translationCatalogs, defaults (UI config fallbacks),
---   closeText,
---   beforePresent(),
--- }
--- api (core/bootstrap): config { get, set, observe, observeAll? }, scope,
--- player, services, env, import, log, isActive, notify?, plus UI wiring:
--- choices(source), availability(name) -> ok, reason, conditionsEnabled(),
--- visibility() -> rules, states { [name] = fn(api) }, actions/controls
--- { [name] = fn(api, ...) }, desktop/miniScale/miniLocked/miniAllowed
--- ({read, observe}), capabilities, yieldWork(), onStateChanged(fn),
--- onClose(), onReload(restore), onError(source, reason).
---
--- handle: present(), closeAnimated(done), notify(title, body, opts),
--- toast(message, important, event, duration), persistent(...), toggle(),
--- setIcon(image), openModal(definition), confirm(definition),
--- createMini(definition), getControl(key), setReadout(info, text),
--- snapshot(), restore(snapshot), isInputCaptured(), destroy(),
--- kit, pages, markers, native { ability, mouseLock }.
--- Visual behavior: fixed 540x380 panel (saved PanelWidth/
--- PanelHeight/MenuTransparency are ignored; no resize), panel
--- background transparency 0.03 with backdrop blur behind every
--- transparent surface. Panel particles are ambient decoration,
--- not UI animation. No animations anywhere: panel open/close,
--- present() and close/reload all land instantly on their final
--- state; the floating button shrinks while the panel is open
--- (text/icon opaque). Close/reload run their action immediately.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -58,9 +17,7 @@ local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local TextService = game:GetService("TextService")
 local RunService = game:GetService("RunService")
-
 local Window = {}
-
 function Window.create(declarations, api)
   declarations = declarations or {}
   assert(api and api.config and api.scope, "window.create(declarations, api) requires api.config and api.scope")
@@ -72,7 +29,6 @@ function Window.create(declarations, api)
   local current, presented, closing, destroyed = nil, false, false, false
   local iconOverride, configuredIcon = false, nil
   local rebuildQueued = false
-
   local function availability(name)
     if api.availability then
       return api.availability(name)
@@ -85,7 +41,6 @@ function Window.create(declarations, api)
     end
     return true
   end
-
   local notifySystem = Notify.create({
     scope = scope.child(),
     api = api,
@@ -94,7 +49,6 @@ function Window.create(declarations, api)
       return current and current.desktop or State.inputMode() ~= "touch"
     end,
   })
-
   local function write(key, value)
     if value == true and abilityKeys[key] then
       local available, reason = availability(abilityKeys[key])
@@ -105,7 +59,6 @@ function Window.create(declarations, api)
     end
     return state.set(key, value)
   end
-
   local catalogs = {}
   for _, catalog in ipairs(declarations.translationCatalogs or api.translationCatalogs or {}) do
     catalogs[#catalogs + 1] = catalog
@@ -114,7 +67,6 @@ function Window.create(declarations, api)
     catalogs[#catalogs + 1] = declarations.translations
   end
   Locale.configure(state.get("InterfaceLanguage", "mixed"), catalogs)
-
   local function configSource(key, fallback)
     return {
       read = function()
@@ -129,15 +81,12 @@ function Window.create(declarations, api)
       end,
     }
   end
-
   local handle = { markers = Kit.markers }
   local build, rebuild
-
   local function viewport()
     local camera = workspace.CurrentCamera
     return camera and camera.ViewportSize or Vector2.new(1920, 1080)
   end
-
   build = function(preview)
     local buildScope = scope.child()
     local inputMode = State.inputMode()
@@ -173,7 +122,6 @@ function Window.create(declarations, api)
     refs.screenGui.Parent = playerGui
     buildScope.add(refs.screenGui)
     buildScope.add(State.mountLayer(buildScope, refs.screenGui, playerGui, Spec.SCREEN_LAYERS.window))
-
     local yieldWork = api.yieldWork or function() end
     local kit = Kit.create({
       scope = buildScope,
@@ -213,7 +161,6 @@ function Window.create(declarations, api)
     instance.kit = kit
     kit.setStates(api.states)
     inst = kit.instance
-
     refs.responsiveScale = inst("UIScale", { Scale = 1 }, refs.screenGui)
     local compactColumns = viewport().X < 600
     local function updateResponsiveScale()
@@ -255,7 +202,6 @@ function Window.create(declarations, api)
     end
     buildScope.connect(workspace:GetPropertyChangedSignal("CurrentCamera"), bindCamera)
     bindCamera()
-
     local function makeDrag(handles, target, opts)
       opts = opts or {}
       return kit.makeDraggable(buildScope, handles, target, {
@@ -267,15 +213,6 @@ function Window.create(declarations, api)
         viewport = viewport,
       })
     end
-
-    -- Floating button + panel ---------------------------------------------
-    -- Saved positions (hub config): panel and floating button restore
-    -- where they were left, clamped into the current viewport so a
-    -- resolution change never loses them offscreen.
-    -- Floating button appearance (Configurações): size, shape and
-    -- transparency are the user's, applied live; the outline and
-    -- blur follow the chosen shape/transparency because they live
-    -- on the button object itself.
     local function floatingSize()
       return math.clamp(tonumber(state.get("FloatingButtonSize")) or Spec.BTN_SIZE, 36, 72)
     end
@@ -311,9 +248,6 @@ function Window.create(declarations, api)
       end
       return UDim2.new(0.5, -panelW / 2, 0.5, -panelH / 2)
     end
-
-    -- Panel open/close is instant: final state immediately. The
-    -- floating button shrinks while open; text/icon stay opaque.
     local function setPanel(open)
       if closing or instance.initializing or not refs.configPanel.Parent or not refs.floatingButton.Parent then
         return false
@@ -345,11 +279,6 @@ function Window.create(declarations, api)
       end
     end
     instance.toggle = togglePanel
-
-    -- One root object containing the whole floating button
-    -- (background, outline, text, icon). The button is inset by
-    -- the outline thickness so its border stroke stays inside
-    -- the CanvasGroup root and is never clipped.
     refs.floatingRoot = inst("CanvasGroup", {
       Name = "ExodusFloatingButton",
       Visible = false,
@@ -376,9 +305,6 @@ function Window.create(declarations, api)
     }, refs.floatingRoot)
     refs.floatingCorner = kit.corner(refs.floatingButton, floatingRadius())
     kit.blur(refs.floatingButton)
-    -- Outline on the button object itself, so it follows the
-    -- button's shape (circle/rounded/square). Stroking the square
-    -- root drew a square outline around the circular button.
     refs.floatingOutline = kit.stroke(refs.floatingButton, nil, nil, nil, "edge")
     kit.feedback(buildScope, refs.floatingButton, function(active, pressed)
       refs.floatingButton:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
@@ -394,8 +320,6 @@ function Window.create(declarations, api)
         return not closing and state.get("FloatingButtonMovable") ~= false and state.get("FloatingButtonLocked") ~= true
       end,
     })
-    -- Invisible floating button: gone from screen, still clickable in
-    -- the same place, like an invisible Mini UI.
     local function applyFloatingInvisible()
       refs.floatingRoot.GroupTransparency = state.get("FloatingButtonInvisible") == true and 1 or 0
     end
@@ -405,7 +329,6 @@ function Window.create(declarations, api)
         togglePanel()
       end
     end)
-
     refs.configPanel = inst("CanvasGroup", {
       Name = "ExodusPanel",
       Active = true,
@@ -421,12 +344,7 @@ function Window.create(declarations, api)
     refs.panelScale = inst("UIScale", { Scale = 1 }, refs.configPanel)
     kit.corner(refs.configPanel, Theme.RADIUS.Panel)
     kit.blur(refs.configPanel)
-    kit.stroke(refs.configPanel) -- CanvasGroup surface: generic outer outline
-
-    -- Panel particles: ambient dots rising and fading inside the
-    -- panel. Not UI animation -- every state change stays instant;
-    -- the dots themselves drift on their own clock while the panel
-    -- is visible, pause while it is hidden, and never take input.
+    kit.stroke(refs.configPanel)
     refs.particleLayer = inst("Frame", {
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
@@ -506,7 +424,6 @@ function Window.create(declarations, api)
     buildScope.add(function()
       table.clear(particles)
     end)
-
     yieldWork()
     refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Spec.TITLE_H), BackgroundColor3 = T.TitleBar, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, Theme.RADIUS.TitleBar)
@@ -539,7 +456,6 @@ function Window.create(declarations, api)
         return instance.panelOpen and not closing and not kit.suspended
       end,
     })
-
     local function headerButton(name, layoutOrder, icon, zIndex)
       local item = inst("TextButton", {
         Name = name,
@@ -590,7 +506,6 @@ function Window.create(declarations, api)
       toggle = togglePanel,
     })
     nav.addHeaderButtons(declarations.headerButtons)
-
     inst("Frame", {
       Name = "FooterLine",
       Size = UDim2.new(1, -28, 0, 1),
@@ -613,7 +528,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(kill, Theme.RADIUS.CloseButton)
     kit.blur(kill)
-    kit.stroke(kill) -- generic outline
+    kit.stroke(kill)
     kit.feedback(buildScope, kill, function(active, pressed)
       kill:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)
@@ -641,7 +556,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(reload, Theme.RADIUS.ReloadButton)
     kit.blur(reload)
-    kit.stroke(reload) -- generic outline
+    kit.stroke(reload)
     kit.feedback(buildScope, reload, function(active, pressed)
       reload:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)
@@ -655,10 +570,7 @@ function Window.create(declarations, api)
         end
       end
     end)
-
     nav.mountPageControls()
-
-    -- Pages + floating ------------------------------------------------------
     local pageDefs = Locale.localize(declarations.pages or {})
     if #pageDefs == 0 then
       pageDefs = { { id = "__empty", title = "", columns = 1, sections = {} } }
@@ -719,8 +631,6 @@ function Window.create(declarations, api)
     })
     instance.floating.suspend()
     updateResponsiveScale()
-
-    -- Information overlay + readout details --------------------------------
     if declarations.readouts and #declarations.readouts > 0 then
       local gui = inst("ScreenGui", {
         Name = "ExodusInformationOverlay",
@@ -839,8 +749,6 @@ function Window.create(declarations, api)
         end
       end)
     end
-
-    -- Input: shortcuts + primary hold; gamepad goes to ui/nav first ---
     local primary = inputDefinition.primary
     local function controlFn(name)
       if type(name) == "function" then
@@ -931,10 +839,7 @@ function Window.create(declarations, api)
     buildScope.connect(UIS.WindowFocusReleased, releaseHeld)
     buildScope.connect(UIS.GamepadDisconnected, releaseHeld)
     buildScope.add(releaseHeld)
-
     nav.bindFocus()
-
-    -- Sync on config / external state ---------------------------------------
     buildScope.add(state.observe(function()
       instance.floating.sync()
       kit.refreshStates()
@@ -958,8 +863,6 @@ function Window.create(declarations, api)
         buildScope.add(disconnect)
       end
     end
-
-    -- Rebuild triggers: language, desktop forcing, input mode --------------
     buildScope.add(Locale.observe(function()
       if current == instance and presented then
         rebuild()
@@ -1023,8 +926,6 @@ function Window.create(declarations, api)
       end
     end
     buildScope.connect(UIS.LastInputTypeChanged, updateInputMode)
-
-    -- Icon ------------------------------------------------------------------
     local floatingIcon = inst("ImageLabel", {
       Name = "HubIcon",
       AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1056,9 +957,6 @@ function Window.create(declarations, api)
         refs.floatingButton.Text = value and "" or brand.name:sub(1, 1)
         header.setIcon(value, tint)
       end
-      -- Default mark is the ghost logo (original colors, no tint);
-      -- the letter only appears when the logo asset cannot resolve.
-      -- setIcon(nil) returns here, not to the letter.
       local function applyDefault()
         apply(Logo.resolve())
       end
@@ -1114,9 +1012,6 @@ function Window.create(declarations, api)
     instance.setIcon = setIcon
     yieldWork()
     setIcon(iconOverride and configuredIcon or declarations.icon)
-
-    -- Present: appears directly at final size/position, no
-    -- entrance animation; minis sync right after.
     function instance.present(beforePresent)
       if not buildScope.alive or closing then
         return false
@@ -1135,10 +1030,6 @@ function Window.create(declarations, api)
       instance.floating.resume()
       return true
     end
-
-    -- Close/reload are the same thing and run immediately: no
-    -- waiting. done() fires exactly once; the action --
-    -- teardown or reload -- runs right after it.
     local retired, retireDone, retireCallbacks = false, false, {}
     function instance.closeAnimated(done)
       done = done or function() end
@@ -1165,13 +1056,11 @@ function Window.create(declarations, api)
         pcall(callback)
       end
     end
-
     if preview and preview.snapshot then
       instance.pages.restore(preview.snapshot)
     end
     return instance
   end
-
   rebuild = function(reset)
     if rebuildQueued or destroyed or closing or not current then
       return
@@ -1199,7 +1088,6 @@ function Window.create(declarations, api)
     end)
   end
   handle.rebuild = rebuild
-
   local ok, instance = pcall(build, nil)
   if not ok then
     scope.destroy()
@@ -1207,7 +1095,6 @@ function Window.create(declarations, api)
   end
   current = instance
   handle.kit, handle.pages = instance.kit, instance.pages
-
   function handle.present()
     if presented then
       return true
@@ -1217,7 +1104,6 @@ function Window.create(declarations, api)
     presented = shown == true
     return shown
   end
-
   function handle.closeAnimated(done)
     done = done or function() end
     closing = true
@@ -1225,7 +1111,6 @@ function Window.create(declarations, api)
       pcall(done)
     end
   end
-
   function handle.destroy()
     if destroyed then
       return
@@ -1233,7 +1118,6 @@ function Window.create(declarations, api)
     destroyed = true
     scope.destroy()
   end
-
   function handle.notify(title, body, opts)
     return notifySystem.show(title, body, opts)
   end

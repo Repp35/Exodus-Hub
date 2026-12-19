@@ -1,5 +1,6 @@
 -- [[ games/ball/blitz-ball/prediction ]]
 --!optimize 2
+
 local BlitzPrediction = {}
 function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
   local function finite(x)
@@ -18,7 +19,7 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
     local kind = s.ability and s.ability.Kind
     if kind then
       return false
-    end -- Native predictDeflect waits for scripted flight release.
+    end
     local pos, direction, speed, sim = s.p, s.d, s.s, s.t
     local center = me.Position
     local isClash = (s.clash or 0) > 0
@@ -49,7 +50,6 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
       return false
     end
     local previousAim = s.aim
-    -- Do not treat an old snapshot as a current contact before simulating its age.
     local bend = vec(s.bend) and s.bend or Vector3.zero
     local release = s.abilityRelease or 0
     local fastCatchUsed, tornadoApproach = s.fastCatchUsed, s.tornadoApproach
@@ -60,7 +60,6 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
         break
       end
       local when = sim + dt
-      -- RallyClient advances every received snapshot toward the current root, not extrapolated player motion.
       local aim = center
       local age = when - launched
       local steer = Rules.steerPoint(aim, bend, age, (aim - pos).Magnitude)
@@ -100,4 +99,5 @@ function BlitzPrediction.create(T, Flight, Rules, AbilityFlight, root, uid)
   end
   return predict
 end
+
 return BlitzPrediction

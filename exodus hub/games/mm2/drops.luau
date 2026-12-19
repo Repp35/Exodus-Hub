@@ -1,11 +1,11 @@
---!optimize 2
 -- [[ shared dropped gun index ]]
+--!optimize 2
+
 local function create(API)
   local workspace, collection = API.Roblox.Workspace, API.Roblox.CollectionService
   local runtime, players = API.Runtime, API.Roblox.Players
   local records, tagged, listeners = {}, {}, {}
   local Drops = {}
-
   local function characterSet()
     local set = {}
     for _, target in ipairs(players:GetPlayers()) do
@@ -15,7 +15,6 @@ local function create(API)
     end
     return set
   end
-
   local function held(object, characters)
     local ancestor = object.Parent
     while ancestor and ancestor ~= workspace do
@@ -26,7 +25,6 @@ local function create(API)
     end
     return false
   end
-
   local function add(object)
     if records[object] or not object.Parent or (object.Name ~= "GunDrop" and not tagged[object]) then
       return
@@ -41,7 +39,6 @@ local function create(API)
       end
     end
   end
-
   function Drops:GetPart(object)
     if not object or not object.Parent then
       return nil
@@ -54,7 +51,6 @@ local function create(API)
     end
     return object:FindFirstChildWhichIsA("BasePart", true)
   end
-
   function Drops:GetAll()
     local characters = characterSet()
     local result = {}
@@ -67,7 +63,6 @@ local function create(API)
     end
     return result
   end
-
   function Drops:ObserveAdded(callback)
     local connection = { Connected = true }
     listeners[connection] = callback
@@ -77,7 +72,6 @@ local function create(API)
     end
     return connection
   end
-
   runtime:Track(workspace.DescendantAdded:Connect(add))
   runtime:Track(workspace.DescendantRemoving:Connect(function(object)
     records[object] = nil
@@ -103,4 +97,5 @@ local function create(API)
   end)
   return Drops
 end
+
 return { create = create }

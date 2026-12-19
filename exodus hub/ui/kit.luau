@@ -1,26 +1,5 @@
--- [[ ui/kit: construction primitives, bindings, capture; kit.create ]]
+-- [[ ui/kit ]]
 --!optimize 2
---
--- Primitives every surface builds from (instance, the one generic
--- outline, instant apply/applyTransparency, text, layout helpers)
--- plus the per-window session kit.create wires: state bindings,
--- keybind capture, shortcut registry, commit, modal glue and the
--- component factories (ui/components/* install into kit.Components).
--- The component shell (card, title/description, disclosure, joined
--- `with` parts, locked/enabled) is ui/control; world markers and
--- pointer drag are ui/markers. Both are re-exported here, so the
--- Kit.* / kit.* surface consumers already use does not change.
--- kit.create(options) -> kit. options: scope, parent (window ScreenGui),
--- api, state (ui/state adapter), desktop, inputMode,
--- notify(message, important, event), choices(source), onCapture(active),
--- miniScale/miniLocked/miniAllowed ({read, observe}), abilitiesEnabled(),
--- write(key, value) override (ability gate), validateShortcut(key, binding).
--- Every component handle is { Root, scope, enabled, locked,
--- lockedChildren, setEnabled, setVisible, destroy, isAlive, setValue?,
--- getValue?, activate?, ... }.
--- This is also the api.ui surface handed to kind="custom" components,
--- together with ui/theme (color) and ui/spec (fixed UI). No animations:
--- every state change applies instantly to its final state.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -31,16 +10,13 @@ local Locale = import("ui/localization")
 local Control = import("ui/control")
 local Markers = import("ui/markers")
 local UIS = game:GetService("UserInputService")
-
 local Kit = {}
 local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
-
 local function finite(value)
   local number = tonumber(value)
   return number and number == number and number > -math.huge and number < math.huge and number or nil
 end
 Kit.finite = finite
-
 local function equal(left, right)
   if left == right then
     return true
@@ -61,14 +37,9 @@ local function equal(left, right)
   return true
 end
 Kit.equal = equal
-
--- Instant state application: there are no animations. Every state
--- change lands on its final values immediately, in one place.
 function Kit.apply(object, goals, onComplete)
   if object then
     for key, value in pairs(goals) do
-      -- GroupTransparency exists only on CanvasGroup; writing it
-      -- to a Frame/TextButton root errors and takes startup down.
       if key ~= "GroupTransparency" or object:IsA("CanvasGroup") then
         object[key] = value
       end
@@ -78,15 +49,10 @@ function Kit.apply(object, goals, onComplete)
     onComplete()
   end
 end
--- Instant transparency of a whole root object (CanvasGroup carries
--- background, outline, text and children together).
 function Kit.applyTransparency(root, alpha, onComplete)
   if root and root:IsA("CanvasGroup") then
     root.GroupTransparency = alpha
   elseif root then
-    -- Lone label/button/image root: dim its own text/image only.
-    -- BackgroundTransparency is never written here -- a layout
-    -- container's resting 1 must not become an opaque background.
     for _, field in ipairs({ "TextTransparency", "TextStrokeTransparency", "ImageTransparency" }) do
       pcall(function()
         root[field] = alpha
@@ -97,16 +63,13 @@ function Kit.applyTransparency(root, alpha, onComplete)
     onComplete()
   end
 end
-
 function Kit.choiceValue(choice)
   return type(choice) == "table" and choice.value or choice
 end
-
 function Kit.choiceLabel(choice, localize)
   local value = type(choice) == "table" and (choice.label or choice.value) or choice
   return tostring(localize ~= false and Locale.translate(value) or value)
 end
-
 local KEY_NAMES = {
   MouseButton1 = "M1",
   MouseButton2 = "M2",
@@ -141,8 +104,6 @@ function Kit.keyName(value)
   local name = typeof(value) == "EnumItem" and value.Name or tostring(value)
   return KEY_NAMES[name] or name
 end
-
--- Normalize a keybind value/default: EnumItem stays, "F" -> Enum.KeyCode.F.
 function Kit.keyBinding(value)
   if typeof(value) == "EnumItem" then
     return value
@@ -157,9 +118,6 @@ function Kit.keyBinding(value)
   end
   return Enum.KeyCode.Unknown
 end
-
--- Normalize a color value/default to { r, g, b, a } in 0..1. Accepts
--- Color3, { r, g, b, a } and the SPEC array form { 255, 0, 0 }.
 function Kit.colorValue(value)
   if typeof(value) == "Color3" then
     return { r = value.R, g = value.G, b = value.B, a = 1 }
@@ -178,12 +136,7 @@ function Kit.colorValue(value)
   end
   return { r = channel("r", 1), g = channel("g", 2), b = channel("b", 3), a = channel("a", 4) }
 end
-
 Kit.isVisible = State.isVisible
-
--- Shell statics and markers/drag live in ui/control and ui/markers;
--- re-exported so the Kit.* surface does not change. Kit.markers keeps
--- exactly the marker constructors (drag is Kit.drag, not a marker).
 Kit.isLockedDefinition = Control.isLockedDefinition
 Kit.WITH_PART_KINDS = Control.WITH_PART_KINDS
 Kit.WITH_HOST_KINDS = Control.WITH_HOST_KINDS
@@ -195,7 +148,6 @@ Kit.markers = {
 }
 Kit.drag = Markers.drag
 Kit.makeDraggable = Markers.makeDraggable
-
 function Kit.create(options)
   local scope = assert(options.scope, "kit scope required")
   local api, state = options.api, assert(options.state, "kit state required")
@@ -217,7 +169,7 @@ function Kit.create(options)
     state = state,
     suspended = false,
     confirming = false,
-    modal = nil, -- { scope, close, root, depth } while a modal is open
+    modal = nil,
   }
   kit.apply, kit.applyTransparency = Kit.apply, Kit.applyTransparency
   kit.icon = Icons.create
@@ -227,7 +179,6 @@ function Kit.create(options)
   kit.isVisible = State.isVisible
   kit.finite, kit.equal, kit.keyName, kit.keyBinding, kit.colorValue = finite, equal, Kit.keyName, Kit.keyBinding, Kit.colorValue
   kit.choiceValue, kit.choiceLabel = Kit.choiceValue, Kit.choiceLabel
-
   function kit.isDesktop()
     return desktop
   end
@@ -238,10 +189,6 @@ function Kit.create(options)
     if not kit.suspended then
       return false
     end
-    -- Suspension only exists while a modal owns it. A suspended kit
-    -- with no live modal (open/close threw halfway, modal root was
-    -- destroyed) is an invisible blocker on every toggle: heal it
-    -- here instead of staying stuck until restart.
     local modal = kit.modal
     if not modal or not modal.scope.alive or modal.presented and (not modal.root or not modal.root.Parent) then
       kit.modal = nil
@@ -272,7 +219,6 @@ function Kit.create(options)
       return options.notify(...)
     end
   end
-
   local function read(key, fallback)
     return state.get(key, fallback)
   end
@@ -286,7 +232,6 @@ function Kit.create(options)
   function kit.writePatch(patch)
     return state.setPatch(patch)
   end
-
   function kit.observe(callback)
     changedListeners[callback] = true
     local subscription = { Connected = true }
@@ -299,7 +244,6 @@ function Kit.create(options)
     scope.add(subscription)
     return subscription
   end
-
   local function bind(handle, key, refresh)
     if not key then
       return
@@ -315,7 +259,6 @@ function Kit.create(options)
     end)
   end
   kit.bind = bind
-
   function kit.refresh(changes)
     if changes then
       for key in pairs(changes) do
@@ -342,7 +285,6 @@ function Kit.create(options)
     end
   end
   scope.add(state.observe(kit.refresh))
-
   function kit.instance(class, properties, parent)
     local object = Instance.new(class)
     local ok, reason = pcall(function()
@@ -353,9 +295,6 @@ function Kit.create(options)
       if object:IsA("GuiButton") then
         object.AutoButtonColor = false
       end
-      -- Non-interactive surfaces never sink input: a full-screen
-      -- layer or an outline frame over a button must not eat the
-      -- click meant for it. Explicit Active in properties wins.
       if (class == "Frame" or class == "CanvasGroup" or class == "ImageLabel" or class == "TextLabel") and not (properties and properties.Active ~= nil) then
         object.Active = false
       end
@@ -383,8 +322,6 @@ function Kit.create(options)
         ancestor = ancestor.Parent
       end
     end
-    -- Interaction feedback is outline-only: gamepad selection
-    -- strengthens the generic outline, nothing scales or lightens.
     if class == "TextButton" and object.SelectionGained then
       scope.connect(object.SelectionGained, function()
         object:SetAttribute("ExodusBorderHover", 2)
@@ -399,15 +336,6 @@ function Kit.create(options)
   end
   local inst = kit.instance
   kit.inst = inst
-
-  -- ONE outline system (theme Outline): the same thickness,
-  -- gradient algorithm and behavior on a component and on the
-  -- outer border of a surface. A CanvasGroup root is a surface by
-  -- construction; a floating surface that is not a CanvasGroup
-  -- passes kind = "edge". The only difference: the outer border
-  -- is a little less bright. The system never needs to know what
-  -- the surface or component is. Interaction (hover/press)
-  -- brightens only this outline, never the fill.
   local function observeVisibility(object, callback)
     local function visible()
       local current = object
@@ -462,15 +390,13 @@ function Kit.create(options)
       local radius = root:FindFirstChildOfClass("UICorner")
       kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Theme.RADIUS.Control)
     end
-    local automatic = true -- one generic algorithm; color arg kept for API compatibility and ignored
+    local automatic = true
     local line = inst("UIStroke", {
       Color = automatic and Theme.borderColor(root.BackgroundColor3, outer) or color,
       Thickness = width,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
     if root:IsA("CanvasGroup") then
-      -- Inside the root object: the group transparency carries the
-      -- outline with everything else in the root.
       line.Transparency = 0
     else
       line.Transparency = 0
@@ -490,13 +416,9 @@ function Kit.create(options)
     end
     return line
   end
-
-  -- Backdrop blur behind a transparent surface (ui/blur). The
-  -- surface transparency itself is never changed by this.
   function kit.blur(surface)
     return Blur.apply(surface, scope)
   end
-
   local function text(parent, value, properties)
     local props = {
       BackgroundTransparency = 1,
@@ -514,7 +436,6 @@ function Kit.create(options)
     return inst("TextLabel", props, parent)
   end
   kit.text = text
-
   function kit.typography(parent, value, role, properties)
     local style = assert(Spec.TYPOGRAPHY[role], "Unknown text role: " .. tostring(role))
     local transparency = Theme.TRANSPARENCY[role:sub(1, 1):upper() .. role:sub(2) .. "Text"]
@@ -524,7 +445,6 @@ function Kit.create(options)
     end
     return text(parent, value, props)
   end
-
   function kit.heading(parent, definition, role, alignment)
     local root = inst("Frame", {
       Name = "Heading",
@@ -553,7 +473,6 @@ function Kit.create(options)
           TextYAlignment = Enum.TextYAlignment.Top,
         })
         if field == "title" and role == "section" then
-          -- Accent bar riding the section title, Fluent-style.
           local bar = inst("Frame", {
             Name = "SectionAccent",
             Size = UDim2.fromOffset(2, 11),
@@ -568,7 +487,6 @@ function Kit.create(options)
     end
     return root
   end
-
   local function button(parent, label, properties)
     local props = {
       Text = tostring(Locale.translate(label)),
@@ -589,7 +507,6 @@ function Kit.create(options)
       if type(props.BackgroundTransparency) == "number" and props.BackgroundTransparency > 0 then
         kit.blur(root)
       end
-      -- Hover/press changes only the generic outline.
       kit.feedback(scope, root, function(active, pressed)
         root:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
       end)
@@ -597,8 +514,6 @@ function Kit.create(options)
     return root
   end
   kit.button = button
-
-  -- Hover/press feedback. paint(active, pressed); returns refresh, reset.
   function kit.feedback(lifetime, target, paint, enabled)
     local hovered, held = false, nil
     local function lockedTarget()
@@ -666,8 +581,6 @@ function Kit.create(options)
       reset()
     end
   end)
-
-  -- Focus transition for text inputs: original border hover strength.
   function kit.focusable(lifetime, input)
     lifetime.connect(input.Focused, function()
       if not kit.isLocked(input) then
@@ -688,8 +601,6 @@ function Kit.create(options)
       end)
     end
   end
-
-  -- Keybind capture ---------------------------------------------------------
   function kit.isCapturing(input)
     return capture ~= nil or (input ~= nil and capturedInput == input)
   end
@@ -785,9 +696,6 @@ function Kit.create(options)
     end
   end)
   scope.connect(UIS.WindowFocusReleased, kit.cancelCapture)
-
-  -- Resolve a definition callback: function(api, value) or action name in
-  -- api.actions / api.controls. Returns the callback or nil.
   function kit.resolveCallback(definition, field)
     local callback = definition[field or "onClick"] or definition.action
     if type(callback) == "function" then
@@ -800,7 +708,6 @@ function Kit.create(options)
     end
     return nil
   end
-
   local function actionContext()
     local context = { desktop = desktop, notify = kit.notify }
     if options.actionContext then
@@ -811,7 +718,6 @@ function Kit.create(options)
     return context
   end
   kit.actionContext = actionContext
-
   local function actionTable(definition)
     if type(definition.action) ~= "string" or not api then
       return nil
@@ -819,7 +725,6 @@ function Kit.create(options)
     local found = (api.actions and api.actions[definition.action]) or (api.controls and api.controls[definition.action])
     return type(found) == "table" and found or nil
   end
-
   function kit.getStateOf(definition)
     local getState = definition.getState
     if type(getState) == "function" then
@@ -847,8 +752,6 @@ function Kit.create(options)
   function kit.setStates(nextStates)
     states = nextStates or {}
   end
-
-  -- Write a component value: config first (verified), then onChange.
   local function commit(handle, definition, value)
     if not handle.enabled or handle.locked or definition.locked or kit.isLocked(handle) or (kit.isBlocked(handle) and not kit.confirming) then
       return false
@@ -872,7 +775,6 @@ function Kit.create(options)
         return false
       end
     end
-    -- Declarative action protocol: { onToggle(api, enabled, context) }.
     local action = actionTable(definition)
     if action and type(action.onToggle) == "function" then
       if action.onToggle(api, value, actionContext()) == false then
@@ -887,7 +789,6 @@ function Kit.create(options)
     return true
   end
   kit.commit = commit
-
   local function shortcut(handle, key, xOffset, topAligned)
     if not key or not desktop then
       return
@@ -948,8 +849,6 @@ function Kit.create(options)
     return cap
   end
   kit.shortcut = shortcut
-
-  -- Shortcut registry -------------------------------------------------------
   function kit.attach(definition, handle)
     if definition.shortcutKey then
       local entry = { definition = definition, handle = handle }
@@ -974,7 +873,6 @@ function Kit.create(options)
       end)
     end
   end
-
   function kit.validateShortcut(key, binding)
     if binding == Enum.KeyCode.Unknown then
       return true
@@ -989,7 +887,6 @@ function Kit.create(options)
     end
     return true
   end
-
   function kit.triggerShortcut(binding, priorityOnly)
     if binding == nil or binding == Enum.KeyCode.Unknown then
       return false
@@ -1018,7 +915,6 @@ function Kit.create(options)
     end
     return false
   end
-
   function kit.refreshStates()
     for name, readState in pairs(states) do
       local handle = actionHandles[name]
@@ -1027,8 +923,6 @@ function Kit.create(options)
       end
     end
   end
-
-  -- Modal / color (lazy: modal and color import nothing from kit) ----------
   function kit.openModal(definition, renderBody)
     return import("ui/modal").open(kit, definition, renderBody)
   end
@@ -1046,8 +940,6 @@ function Kit.create(options)
   function kit.openColorModal(initial, onCommit)
     return components.__openColorModal(initial, onCommit)
   end
-
-  -- Components --------------------------------------------------------------
   local context = {
     kit = kit,
     api = api,
@@ -1114,14 +1006,12 @@ function Kit.create(options)
     assert(desktop, "Keybind controls are unavailable in mobile mode; enable PC UI in settings")
     return components.button(parent, definition)
   end
-  -- Wrap factories: one child scope per component, failures clean up.
   for name, factory in pairs(components) do
     if type(factory) == "function" and name:sub(1, 2) ~= "__" then
       components[name] = function(parent, definition)
         assert(scope.alive and parent, "Component parent and live kit required")
         definition = table.clone(definition or {})
         definition.kind = definition.kind or name
-        -- Legacy colorEditable is a joined color part (same config key).
         local syntheticColorKey
         if name ~= "mini" and definition.colorEditable and definition.colorKey then
           syntheticColorKey = definition.colorKey
@@ -1199,7 +1089,6 @@ function Kit.create(options)
       end
     end
   end
-
   return kit
 end
 

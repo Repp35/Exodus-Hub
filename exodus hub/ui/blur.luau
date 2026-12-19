@@ -1,17 +1,8 @@
--- [[ ui/blur: backdrop blur behind transparent surfaces. Every
--- surface whose resting BackgroundTransparency is between 0 and 1
--- carries a UIBlur modifier so the transparency always has blur
--- behind it; the surface transparency itself never changes. The
--- modifier Transparency mirrors the surface transparency, so no
--- blurred patch survives after the surface hides. Clients without the
--- UIBlur modifier simply get no blur -- there is no scene BlurEffect
--- fallback here (the modal keeps its own). Strength/color/enabled
--- are theme definitions (Theme.BLUR). ]]
+-- [[ ui/blur ]]
 --!optimize 2
 
 local Theme = import("ui/theme")
 local Blur = {}
-
 function Blur.apply(surface, scope)
   if not surface or not surface:IsA("GuiObject") or Theme.BLUR.Enabled == false then
     return nil
@@ -24,9 +15,6 @@ function Blur.apply(surface, scope)
   if not created then
     return nil
   end
-  -- Resting blur transparency is the surface transparency; under a
-  -- dimmed CanvasGroup the effective transparency starts higher so
-  -- the entrance does not flash a blurred patch.
   local resting = surface.BackgroundTransparency
   local groupAlpha = surface:IsA("CanvasGroup") and surface.GroupTransparency or 0
   local ok = pcall(function()
@@ -41,9 +29,6 @@ function Blur.apply(surface, scope)
     modifier:Destroy()
     return nil
   end
-  -- The blur belongs to the root object: it mirrors the root's own
-  -- transparency and, for a CanvasGroup root, group transparency --
-  -- from this one place, so no blurred patch survives the surface.
   local function sync()
     if not modifier.Parent then
       return

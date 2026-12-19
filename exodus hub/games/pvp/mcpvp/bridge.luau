@@ -1,5 +1,6 @@
 -- [[ games/pvp/mcpvp/bridge ]]
 --!optimize 2
+
 local Bridge = {}
 local envGet
 local utils, owner, nextScan = nil, nil, 0
@@ -143,8 +144,6 @@ function Bridge.get(key)
       functions[field] = entry
     end
   end
-  -- Executors may never expose every native closure. Back off full GC scans
-  -- while keeping the cheap signal-based discovery responsive.
   scanDelay = math.min(8, scanDelay * 2)
   return functions[key] and functions[key].fn
 end
@@ -233,8 +232,6 @@ local function silenceConnection(scope, connection, fn, env)
       return true
     end
   end
-  -- Some executors expose a callback but cannot disable its connection. Hook
-  -- that exact automatic callback, not the shared attack or input event.
   return silenceFunction(scope, fn, env)
 end
 local function autoKind(fn, attack, smash, controller, charge, scripts, controllerSource, player)
@@ -267,16 +264,11 @@ local function autoKind(fn, attack, smash, controller, charge, scripts, controll
       emitsInput = emitsInput or controller ~= nil and value.Event == controller.InputBegan
     end
   end
-  -- Dump: VoxelCombatClient Heartbeat at 1482 calls autoSmashTarget. The
-  -- charged-touch Heartbeat at 1418 has only timer/controller/charge/attack;
-  -- the manual InputBegan listener has many more upvalues and stays intact.
   if combat and hasSmash then
     return "mace", source
   elseif combat and hasAttack and hasController and hasCharge and count <= 4 then
     return "charged", source
   elseif source == controllerSource and hasController and emitsInput and hasPlayer and count == 4 then
-    -- ControllerInput's attack-repeat Heartbeat at 491 emits InputBegan.
-    -- Its menu/navigation Heartbeat at 393 has no such emitter.
     return "repeated", source
   end
   return nil
@@ -323,8 +315,6 @@ function Bridge.suspendAuto(scope)
       and origin.scope == scope
       and (origin.source == controllerSource or origin.source.Name == "VoxelCombatClient" and origin.source.Parent == scripts)
   end
-  -- Retain confirmed hooks between discovery scans; absence from a connection
-  -- listing is not evidence that a previously hooked producer became active.
   for fn, origin in pairs(automatic) do
     if currentOrigin(origin) and suppressed[fn] then
       state[origin.kind] = true
@@ -353,8 +343,6 @@ function Bridge.suspendAuto(scope)
     if not kind then
       return
     end
-    -- Also deny these origins at the shared attack gate if an executor fails
-    -- to stop a connection. Hub dispatch and the manual listener bypass this list.
     watchAutomatic(scope, fn, kind, source)
     local stopped
     if connection then
@@ -417,4 +405,5 @@ function Bridge.teardown()
   nextAutoScan = 0
   owner, functions, probes, nextScan, scanDelay = nil, {}, {}, 0, 1
 end
+
 return Bridge
