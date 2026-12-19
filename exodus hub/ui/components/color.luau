@@ -46,6 +46,7 @@ function Color.install(context)
         ZIndex = 6,
       }, parent)
       kit.corner(square)
+      kit.stroke(square)
       local camera = workspace.CurrentCamera
       local function fitSquare()
         local height = camera and camera.ViewportSize.Y or 720
@@ -206,13 +207,13 @@ function Color.install(context)
     definition = definition or {}
     local handle = context.control(parent, definition, definition.description and context.Theme.CARD_H + 22 or context.Theme.CARD_H)
     context.title(handle, definition, 110, handle.Root.Size.Y.Offset)
-    local swatch = context.button(handle.Root, "", { Name = "Color", Size = UDim2.fromOffset(86, 28), Position = UDim2.new(1, -100, 0.5, -14), ZIndex = 14 })
+    local swatch = context.button(handle.Root, "", { Name = "Color", Size = UDim2.fromOffset(86, 32), Position = UDim2.new(1, -100, 0.5, -16), ZIndex = 14 })
     local value
     function handle.setValue(nextValue)
       local first = value == nil
       value = normalized(nextValue)
       local color = Color3.new(value.r, value.g, value.b)
-      local textColor = color.R * 0.299 + color.G * 0.587 + color.B * 0.114 > 0.6 and Color3.new(0, 0, 0) or C.text
+      local textColor = color.R * 0.299 + color.G * 0.587 + color.B * 0.114 > 0.6 and C.bg or C.text
       swatch.Text = "#" .. color:ToHex():upper()
       if first then
         swatch.BackgroundColor3, swatch.TextColor3 = color, textColor

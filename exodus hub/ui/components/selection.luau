@@ -26,8 +26,8 @@ function Selection.install(context)
     title(handle, definition, 0, 24)
     local track = inst("Frame", {
       Name = "Track",
-      Size = UDim2.new(1, -20, 0, 30),
-      Position = UDim2.fromOffset(10, 28),
+      Size = UDim2.new(1, -20, 0, 32),
+      Position = UDim2.fromOffset(10, 26),
       BackgroundColor3 = C.inputBg,
       ZIndex = 8,
     }, handle.Root)
@@ -35,6 +35,7 @@ function Selection.install(context)
     kit.stroke(track)
     local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.toggleOn, ZIndex = 9 }, track)
     kit.corner(thumb)
+    kit.stroke(thumb)
     local buttons, value = {}, nil
     function handle.setValue(nextValue)
       if value == nextValue then
@@ -58,11 +59,11 @@ function Selection.install(context)
           handle.motion.play(thumb, "control", {
             Position = UDim2.new((index - 1) / #choices, 2, 0, 2),
             BackgroundColor3 = color,
-            BackgroundTransparency = explicit and (Theme.glassTransparency(color) or Theme.GLASS.action) or 0,
+            BackgroundTransparency = explicit and (Theme.glassTransparency(color) or Theme.GLASS.action) or Theme.GLASS.on,
           })
         end
         handle.motion.play(buttons[index], "control", {
-          TextColor3 = selected and not explicit and C.bg or C.text,
+          TextColor3 = C.text,
           TextTransparency = selected and 0 or Theme.SUBTEXT_TRANSPARENCY,
         })
       end
@@ -108,11 +109,11 @@ function Selection.install(context)
       with = definition.with,
     })
     local updateMode = handle.setValue
-    handle.Root:FindFirstChild("Track").Size = UDim2.new(1, -88, 0, 30)
+    handle.Root:FindFirstChild("Track").Size = UDim2.new(1, -88, 0, 32)
     local input = inst("TextBox", {
       Name = "ValueInput",
-      Size = UDim2.fromOffset(58, 30),
-      Position = UDim2.new(1, -68, 0, 28),
+      Size = UDim2.fromOffset(58, 32),
+      Position = UDim2.new(1, -68, 0, 26),
       BackgroundColor3 = C.inputBg,
       TextColor3 = C.text,
       TextSize = TEXT.control,

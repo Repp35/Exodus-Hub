@@ -29,7 +29,7 @@ function Toggle.install(context)
     title(handle, definition, definition.shortcutKey and 102 or 58, height)
     local checkbox = definition.kind == "checkbox"
     -- No colored function state by default (owner): the on track is
-    -- the neutral light fill; only an explicit definition.color (or
+    -- mid lavender-gray glass; only an explicit definition.color (or
     -- setColor) paints it a hue.
     local custom = definition.color ~= nil
     local tint = definition.color or C.toggleOn
@@ -49,18 +49,11 @@ function Toggle.install(context)
     if checkbox then
       thumb = inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 9 }, track)
       kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
-      -- Dark check on the neutral light on-track; an explicit color
-      -- keeps the light check.
-      if not custom then
-        for _, line in ipairs(thumb:GetDescendants()) do
-          if line:IsA("Frame") and line.BackgroundTransparency == 0 then
-            line.BackgroundColor3 = C.bg
-          end
-        end
-      end
+      -- Light check on the mid-tone on-track, custom color or not.
     else
       thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.thumb, BackgroundTransparency = Theme.GLASS.thumb, ZIndex = 9 }, track)
       kit.corner(thumb, Theme.RADIUS.pill)
+      kit.stroke(thumb)
     end
     local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
     local value
@@ -79,13 +72,13 @@ function Toggle.install(context)
       end
       local first = value == nil
       value = nextValue
-      -- Thumb inverts on the neutral light track (dark on light);
-      -- explicit colors keep the near-white thumb.
-      local thumbColor = value and not custom and C.bg or C.thumb
-      local thumbTransparency = value and not custom and 0 or Theme.GLASS.thumb
+      -- Thumb stays near-white tinted in both states (owner: no
+      -- dry white/black); the on track lifts under it instead.
+      local thumbColor, thumbTransparency = C.thumb, Theme.GLASS.thumb
+      local trackTransparency = value and (custom and 1 - tintAlpha or Theme.GLASS.on) or Theme.GLASS.off
       if first then
         track.BackgroundColor3 = value and tint or C.toggleOff
-        track.BackgroundTransparency = value and 1 - tintAlpha or Theme.GLASS.off
+        track.BackgroundTransparency = trackTransparency
         if checkbox then
           thumb.GroupTransparency = value and 0 or 1
           checkScale.Scale = value and 1 or 0.9
@@ -97,7 +90,7 @@ function Toggle.install(context)
       end
       handle.motion.play(track, "control", {
         BackgroundColor3 = value and tint or C.toggleOff,
-        BackgroundTransparency = value and 1 - tintAlpha or Theme.GLASS.off,
+        BackgroundTransparency = trackTransparency,
       })
       if checkbox then
         handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })

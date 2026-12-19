@@ -357,17 +357,22 @@ function Window.create(declarations, api)
     end
 
     -- Floating button + panel ---------------------------------------------
+    -- Saved positions (hub config): panel and floating button restore
+    -- where they were left, clamped into the current viewport so a
+    -- resolution change never loses them offscreen.
     local function btnPos()
       local x, y = state.get("BtnX"), state.get("BtnY")
       if type(x) == "number" and type(y) == "number" then
-        return UDim2.new(0, x, 0, y)
+        local view = viewport()
+        return UDim2.new(0, math.clamp(x, 0, math.max(0, view.X - Theme.BTN_SIZE)), 0, math.clamp(y, 0, math.max(0, view.Y - Theme.BTN_SIZE)))
       end
       return UDim2.new(1, -70, 0.5, -28)
     end
     local function panelPos()
       local x, y = state.get("PanelX"), state.get("PanelY")
       if type(x) == "number" and type(y) == "number" then
-        return UDim2.new(0, x, 0, y)
+        local view = viewport()
+        return UDim2.new(0, math.clamp(x, 0, math.max(0, view.X - panelW)), 0, math.clamp(y, 0, math.max(0, view.Y - panelH)))
       end
       return UDim2.new(0.5, -panelW / 2, 0.5, -panelH / 2)
     end
@@ -521,6 +526,9 @@ function Window.create(declarations, api)
       Size = UDim2.fromOffset(panelW, panelH),
       Position = panelPos(),
       BackgroundColor3 = C.bg,
+      -- The menu itself is naturally translucent; components on it
+      -- are solid (Theme system).
+      BackgroundTransparency = math.clamp(tonumber(state.get("MenuTransparency")) or Theme.PANEL_TRANSPARENCY, 0, 0.6),
       GroupTransparency = 0,
       Visible = false,
       ZIndex = Theme.LAYERS.panel,
@@ -592,7 +600,7 @@ function Window.create(declarations, api)
       table.clear(particles)
     end)
 
-    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundColor3 = C.surface, Active = true, ZIndex = 6 }, refs.configPanel)
+    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundTransparency = 1, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, 16)
     local header = Header.create(kit, refs.titleBar, brand, buildScope)
     header.setWidth(panelW)
@@ -802,7 +810,7 @@ function Window.create(declarations, api)
       end
       kit.feedback(buildScope, item, function(active, pressed)
         kit.hover(item, active and (pressed and 2 or 1) or 0)
-        motion.play(item, "feedback", { BackgroundTransparency = active and Theme.GLASS.hover or Theme.GLASS.raised })
+        motion.play(item, "feedback", { BackgroundColor3 = active and C.cardHover or C.btnDark })
       end)
       return item
     end
@@ -832,16 +840,16 @@ function Window.create(declarations, api)
 
     local kill = inst("TextButton", {
       Name = "CloseWindow",
-      Size = UDim2.new(0, 124, 0, 26),
-      Position = UDim2.new(1, -Theme.PAD - 124, 1, -Theme.PAD - 26),
+      Size = UDim2.new(0, 124, 0, 30),
+      Position = UDim2.new(1, -Theme.PAD - 124, 1, -Theme.PAD - 30),
       BackgroundColor3 = C.redDark,
       Text = Locale.translate(declarations.closeText or "Fechar"),
       TextColor3 = C.text,
-      TextSize = 11,
+      TextSize = 12,
       Font = Theme.FONT.strong,
       ZIndex = 7,
     }, refs.configPanel)
-    kit.corner(kill, 6)
+    kit.corner(kill, 8)
     kit.stroke(kill)
     buildScope.connect(kill.Activated, function()
       if api.onClose then
@@ -854,12 +862,12 @@ function Window.create(declarations, api)
     end)
     local reload = inst("TextButton", {
       Name = "ReloadWindow",
-      Size = UDim2.new(0, 124, 0, 26),
-      Position = UDim2.new(1, -Theme.PAD - 256, 1, -Theme.PAD - 26),
+      Size = UDim2.new(0, 124, 0, 30),
+      Position = UDim2.new(1, -Theme.PAD - 256, 1, -Theme.PAD - 30),
       BackgroundColor3 = C.btnBlue,
       Text = Locale.translate("Reiniciar"),
       TextColor3 = C.text,
-      TextSize = 13,
+      TextSize = 12,
       Font = Theme.FONT.strong,
       ZIndex = 7,
       Visible = type(api.onReload) == "function",
@@ -879,16 +887,16 @@ function Window.create(declarations, api)
 
     local previous = inst("TextButton", {
       Name = "PreviousPage",
-      Size = UDim2.new(0, 32, 0, 26),
-      Position = UDim2.new(0, Theme.PAD, 1, -Theme.PAD - 26),
+      Size = UDim2.new(0, 36, 0, 30),
+      Position = UDim2.new(0, Theme.PAD, 1, -Theme.PAD - 30),
       BackgroundColor3 = C.btnDark,
       Text = "",
       ZIndex = 7,
     }, refs.configPanel)
     local pageLabel = inst("TextLabel", {
       Name = "PageLabel",
-      Size = UDim2.new(0, 82, 0, 26),
-      Position = UDim2.new(0, Theme.PAD + 34, 1, -Theme.PAD - 26),
+      Size = UDim2.new(0, 82, 0, 30),
+      Position = UDim2.new(0, Theme.PAD + 38, 1, -Theme.PAD - 30),
       BackgroundTransparency = 1,
       Text = "",
       TextColor3 = C.text,
@@ -899,14 +907,14 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     local nextPage = inst("TextButton", {
       Name = "NextPage",
-      Size = UDim2.new(0, 32, 0, 26),
-      Position = UDim2.new(0, Theme.PAD + 118, 1, -Theme.PAD - 26),
+      Size = UDim2.new(0, 36, 0, 30),
+      Position = UDim2.new(0, Theme.PAD + 122, 1, -Theme.PAD - 30),
       BackgroundColor3 = C.btnDark,
       Text = "",
       ZIndex = 7,
     }, refs.configPanel)
-    kit.corner(previous, 6)
-    kit.corner(nextPage, 6)
+    kit.corner(previous, 8)
+    kit.corner(nextPage, 8)
     local navStrokes = { [previous] = kit.stroke(previous), [nextPage] = kit.stroke(nextPage) }
     local previousIcon = kit.icon(previous, "chevron", { Rotation = 90 })
     local nextIcon = kit.icon(nextPage, "chevron", { Rotation = -90 })
@@ -1350,6 +1358,11 @@ function Window.create(declarations, api)
       end
       if changes and changes.AllowOffscreenUI == false then
         updateResponsiveScale()
+      end
+      if changes and changes.MenuTransparency ~= nil then
+        motion.play(refs.configPanel, "feedback", {
+          BackgroundTransparency = math.clamp(tonumber(changes.MenuTransparency) or Theme.PANEL_TRANSPARENCY, 0, 0.6),
+        })
       end
     end))
     if api.onStateChanged then

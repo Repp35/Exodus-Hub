@@ -3,30 +3,35 @@
 
 local Theme = {}
 
--- One base color under every standard surface. Menu components are
--- glass: a pale lavender-white at high BackgroundTransparency, so the
--- base (and the particles behind the cards) shows through instead of
--- a solid fill. Elevation is only how much glass: surface < card <
--- raised < hover. Outside the menu (notifications, minis, readouts,
--- modal) surfaces stay opaque at Theme.opaqueSurface of the same
--- token -- glass is a menu-only treatment, per the owner. Function
--- state is never colored by default (owner): on/selected reads by
--- position and neutral contrast; saturated color is decoration only
--- (page title, brand, particles), an explicit definition color, or
--- the tinted Reiniciar/Fechar action identity.
+-- THE SYSTEM (one UI lib, owner 19/12): the panel itself is naturally
+-- translucent over the game; every component on it is SOLID. Surface
+-- tokens below are the exact effective colors the old glass wash had
+-- over the base, baked opaque -- same look, no see-through components.
+-- Elevation is only lightness: surface < card < raised < hover, input
+-- recessed between surface and card. Transparency exists only where
+-- it means something: the panel, notifications and minis (glass over
+-- the game, minis configurable), the modal backdrop, and transient
+-- animation/locked/disabled fades. Function state is never colored by
+-- default: on/selected reads by position and neutral contrast;
+-- saturated color is decoration only (page title, brand, particles),
+-- an explicit definition color, or the tinted Reiniciar/Fechar
+-- action identity. Every solid surface carries the one standardized
+-- outline (Theme.STROKE) -- no surface ships without it.
 local BASE = Color3.fromRGB(10, 6, 20)
 local ELEVATION_TOP = Color3.fromRGB(178, 140, 255)
 local function elevate(amount)
   return BASE:Lerp(ELEVATION_TOP, amount)
 end
-local SURFACE = Color3.fromRGB(224, 205, 255)
-local CARD = Color3.fromRGB(232, 214, 255)
-local RAISED = Color3.fromRGB(238, 220, 255)
-local HOVER = Color3.fromRGB(244, 228, 255)
-local INPUT = Color3.fromRGB(228, 210, 255)
-local OFF = Color3.fromRGB(236, 218, 255)
--- Primary text is never pure white: a minuscule pink/gray tint
--- (owner), natural against the purple base.
+-- Bake a pale tint at an alpha over the base into a solid token.
+local function solid(red, green, blue, alpha)
+  return BASE:Lerp(Color3.fromRGB(red, green, blue), alpha)
+end
+local SURFACE = solid(224, 205, 255, 0.05)
+local CARD = solid(232, 214, 255, 0.09)
+local RAISED = solid(238, 220, 255, 0.11)
+local HOVER = solid(244, 228, 255, 0.14)
+local INPUT = solid(228, 210, 255, 0.07)
+local OFF = solid(236, 218, 255, 0.12)
 local TEXT = Color3.fromRGB(244, 239, 243)
 -- Colored action buttons (close red, restart navy) are never the pure
 -- sampled color: a fifth of the ghost pink/magenta accent is mixed
@@ -67,10 +72,11 @@ Theme.COLORS = {
   border = elevate(0.38),
   btnBlue = tintAction(Color3.fromRGB(42, 51, 120)),
   btnDark = RAISED,
-  -- Neutral on/selected fill: tinted light gray, never a hue. State
-  -- reads by thumb position + this contrast against the dark glass
-  -- off track; the thumb/check on it goes dark (see toggle).
-  toggleOn = Color3.fromRGB(214, 208, 220),
+  -- Neutral on/selected fill: solid mid lavender-gray, never a hue
+  -- and never dry white/black (owner). Clearly lighter than the off
+  -- track, soft enough that the near-white thumb/check/text stays on
+  -- top. State reads by position + that lift.
+  toggleOn = solid(206, 190, 228, 0.48),
   toggleOff = OFF,
   darkOn = Color3.fromRGB(219, 39, 119),
   darkOff = OFF,
@@ -80,26 +86,24 @@ Theme.COLORS = {
   hold = Color3.fromRGB(236, 72, 153),
   inputBg = INPUT,
 }
--- Glass transparency per elevation, menu components only.
--- kit.instance injects the matching value whenever a standard surface
--- color is created without an explicit BackgroundTransparency;
--- animations that move a menu surface between states goal these same
--- numbers, never 0. Outside-menu surfaces pass an explicit opaque
--- color (Theme.opaqueSurface) and transparency 0.
--- Level 3 glass tint, saturation brought back (owner: components
--- read desaturated), then one step more transparent (owner) while
--- text and outline stay legible over the base.
+-- Transparency tokens. Menu components are solid: every menu entry
+-- is 0, kept so state animations goal a named token instead of a
+-- magic number. Only the panel (Theme.PANEL_TRANSPARENCY), outside
+-- glass (notification/mini over the game) and the modal backdrop are
+-- see-through, by design.
+Theme.PANEL_TRANSPARENCY = 0.16
 Theme.GLASS = {
-  surface = 0.95,
-  card = 0.91,
-  raised = 0.89,
-  hover = 0.86,
-  input = 0.93,
-  off = 0.88,
-  action = 0.12,
-  thumb = 0.06,
+  surface = 0,
+  card = 0,
+  raised = 0,
+  hover = 0,
+  input = 0,
+  off = 0,
+  on = 0,
+  action = 0,
+  thumb = 0,
   -- Outside-menu glass (notification, minis): see-through dark tint
-  -- over the game, legible, never the menu's level-3 wash.
+  -- over the game, legible. Minis override per-mini via config.
   outside = 0.3,
 }
 local GLASS_BY_COLOR = {
@@ -109,6 +113,7 @@ local GLASS_BY_COLOR = {
   { HOVER, Theme.GLASS.hover },
   { INPUT, Theme.GLASS.input },
   { OFF, Theme.GLASS.off },
+  { Theme.COLORS.toggleOn, Theme.GLASS.on },
   { Theme.COLORS.btnBlue, Theme.GLASS.action },
   { Theme.COLORS.redDark, Theme.GLASS.action },
 }
@@ -124,15 +129,14 @@ function Theme.glassTransparency(color)
   end
   return nil
 end
--- What a glass surface actually looks like over the hub base: the
--- outline algorithm contrasts against this, not the pale glass color.
+-- What a translucent surface actually looks like over the hub base:
+-- the outline algorithm contrasts against this.
 function Theme.effectiveSurface(color, transparency)
   local alpha = 1 - math.clamp(transparency or Theme.glassTransparency(color) or 0, 0, 1)
   return BASE:Lerp(color, alpha)
 end
--- The opaque twin of a glass token: same visual color over the base,
--- zero transparency. Outside-menu surfaces use this so they read as
--- the same family without letting the game show through.
+-- Surface tokens are already solid; this stays as the named way to
+-- ask for the opaque twin of a token (outside-menu surfaces).
 function Theme.opaqueSurface(color)
   return Theme.effectiveSurface(color)
 end
@@ -277,7 +281,7 @@ Theme.MOTION = {
 -- Hierarchical cascade (motion.cascade): short per-node stagger, capped so
 -- long lists never trail far behind their parent. Reduced motion skips it.
 Theme.CASCADE = { step = 0.035, max = 0.28 }
-Theme.DROPDOWN = { gap = 5, margin = 6, rowHeight = 32, rowGap = 3, padding = 4, selectionDelay = 0.18 }
+Theme.DROPDOWN = { gap = 6, rowHeight = 34, padding = 4, selectionDelay = 0.18 }
 Theme.PAGE_OFFSET = 70
 Theme.PAGE_TOP_OFFSET = 56
 Theme.SCROLLBAR = 3
@@ -292,9 +296,13 @@ Theme.SCREEN_LAYERS = { window = 1, information = 2, notifications = 3, popup = 
 -- flag or hand-tuned thickness). Dark surface -> light outline, light
 -- surface -> dark outline, hue preserved, and the WCAG contrast ratio
 -- against the surface is guaranteed by construction: the color walks
--- toward white/black until it reaches the target, so it can never land
+-- lighter/darker until it reaches the target, so it can never land
 -- on (or near) the surface color. Hover/focus only raises the target.
-Theme.STROKE = { thickness = 1, contrast = { [0] = 1.25, [1] = 1.5, [2] = 1.9 } }
+-- The walk never reaches white/black or dry gray (owner: no black or
+-- white outline was ever asked for): saturation has a floor and
+-- near-neutral surfaces borrow the base hue, so every outline stays
+-- derived from its component with the theme's violet-pink tint.
+Theme.STROKE = { thickness = 1, contrast = { [0] = 1.5, [1] = 1.8, [2] = 2.2 } }
 -- Independent/disclosure children read a little smaller as a whole:
 -- card, text and inner control scale by the same factor (ui/pages).
 Theme.CHILD_SCALE = { under = 0.88, disclosure = 0.92 }
@@ -318,26 +326,34 @@ function Theme.borderColor(background, strength, transparency)
   end
   local target = Theme.STROKE.contrast[math.clamp(strength or 0, 0, 2)]
   local hue, saturation, value = background:ToHSV()
-  -- Neutral surfaces have no hue to preserve: stay neutral (soft
-  -- white/black), never invent a tint.
-  if saturation < 0.08 then
-    saturation = 0
+  -- Near-neutral surfaces borrow the base hue and every surface keeps
+  -- a saturation floor: the outline is always tinted, never dry
+  -- white/black/gray.
+  if saturation < 0.25 then
+    local baseHue = BASE:ToHSV()
+    if saturation < 0.08 then
+      hue = baseHue
+    else
+      local delta = ((baseHue - hue + 0.5) % 1) - 0.5
+      hue = (hue + delta * (0.25 - saturation) / 0.25) % 1
+    end
+    saturation = math.max(saturation, 0.22)
   end
-  -- Direction: whichever extreme (white/black) contrasts more with the
-  -- surface; the crossover luminance is ~0.183.
+  -- Direction: whichever side contrasts more with the surface; the
+  -- crossover luminance is ~0.183.
   local lighten = Theme.luminance(background) <= 0.1833
   local function at(k)
     if lighten then
-      -- Saturation drains fully by k=1: a saturated blue at full value
-      -- still is not luminous enough for the hover target on its own.
-      return Color3.fromHSV(hue, saturation * (1 - 0.55 * k - 0.45 * k ^ 3), value + (1 - value) * k)
+      -- Saturation eases but never drains: the floor keeps the tint
+      -- visible even at the hover target.
+      return Color3.fromHSV(hue, math.max(0.14, saturation * (1 - 0.65 * k)), value + (1 - value) * k)
     end
-    return Color3.fromHSV(hue, math.min(0.9, saturation * (1 + 0.15 * k)), value * (1 - k) + 0.04 * k)
+    return Color3.fromHSV(hue, math.min(0.85, math.max(saturation, 0.24) * (1 + 0.2 * k)), value * (1 - k) + 0.09 * k)
   end
   -- Binary search the smallest step that reaches the target ratio.
-  -- The end of the walk is near-white/near-black, whose ratio against
-  -- any surface on its side of the luminance split exceeds every
-  -- target above, so the search always lands.
+  -- The end of the walk is a tinted near-white/near-black whose ratio
+  -- against any surface on its side of the luminance split exceeds
+  -- every target above, so the search always lands.
   local low, high = 0, 1
   for _ = 1, 24 do
     local mid = (low + high) / 2

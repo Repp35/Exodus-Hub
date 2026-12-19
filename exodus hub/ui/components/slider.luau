@@ -37,15 +37,18 @@ function Slider.install(context)
     }, handle.Root)
     kit.corner(track, Theme.RADIUS.pill)
     kit.stroke(track)
-    -- Neutral fill: a colored slider reads as a feature/mode color
-    -- (owner); only an explicit definition.color paints it.
+    -- Neutral fill: mid lavender-gray glass like the on toggle --
+    -- themed tint, never a feature/mode hue (owner); only an
+    -- explicit definition.color paints it.
     local fill = inst("Frame", {
       Name = "Fill",
-      BackgroundColor3 = definition.color or C.thumb,
+      BackgroundColor3 = definition.color or C.toggleOn,
+      BackgroundTransparency = definition.color and 0 or Theme.GLASS.on,
       Size = UDim2.new(),
       ZIndex = 9,
     }, track)
     kit.corner(fill, Theme.RADIUS.pill)
+    kit.stroke(fill)
     local knob = inst("Frame", {
       Name = "Thumb",
       AnchorPoint = Vector2.new(0.5, 0.5),
@@ -54,10 +57,11 @@ function Slider.install(context)
       ZIndex = 10,
     }, track)
     kit.corner(knob, Theme.RADIUS.pill)
+    kit.stroke(knob)
     local hit = button(handle.Root, "", {
       Name = "SliderHitbox",
-      Size = UDim2.new(1, 0, 0, 28),
-      Position = UDim2.new(0, 0, 1, -28),
+      Size = UDim2.new(1, 0, 0, 36),
+      Position = UDim2.new(0, 0, 1, -36),
       BackgroundTransparency = 1,
       ZIndex = 11,
     })
@@ -91,7 +95,7 @@ function Slider.install(context)
         if gradientOn then
           gradientOn = false
           fill.Visible = true
-          handle.motion.play(fill, "feedback", { BackgroundTransparency = 0 })
+          handle.motion.play(fill, "feedback", { BackgroundTransparency = definition.color and 0 or Theme.GLASS.on })
         end
       end
     end

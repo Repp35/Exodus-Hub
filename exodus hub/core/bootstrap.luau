@@ -103,6 +103,7 @@ function Bootstrap.start(bundle, profile, transport)
         -- the generated ones; derivation only fills the gaps.
         generated[mini.invisibleKey] = false
         generated[mini.movableKey] = true
+        generated[mini.transparencyKey] = 0
         -- Position keys have no default (nil until the user moves the
         -- mini); register their kind so config.get/set accept them.
         if mini.xKey then

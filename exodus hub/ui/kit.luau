@@ -1710,7 +1710,8 @@ function Kit.create(options)
         bind(partHandle, part.key, partHandle.setValue)
       elseif part.kind == "toggle" or part.kind == "checkbox" then
         local checkbox = part.kind == "checkbox"
-        -- Neutral on fill by default; only an explicit part.color hues it.
+        -- Mid lavender-gray glass on fill by default; only an
+        -- explicit part.color hues it.
         local custom = part.color ~= nil
         local tint = part.color or C.toggleOn
         local track = inst("Frame", {
@@ -1727,13 +1728,6 @@ function Kit.create(options)
           thumb =
             inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 22 }, track)
           kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
-          if not custom then
-            for _, line in ipairs(thumb:GetDescendants()) do
-              if line:IsA("Frame") and line.BackgroundTransparency == 0 then
-                line.BackgroundColor3 = C.bg
-              end
-            end
-          end
         else
           thumb = inst(
             "Frame",
@@ -1741,6 +1735,7 @@ function Kit.create(options)
             track
           )
           kit.corner(thumb, Theme.RADIUS.pill)
+          kit.stroke(thumb)
         end
         local value
         local function thumbPosition(on)
@@ -1755,11 +1750,11 @@ function Kit.create(options)
           end
           local first = value == nil
           value = nextValue
-          local thumbColor = value and not custom and C.bg or C.thumb
-          local thumbTransparency = value and not custom and 0 or Theme.GLASS.thumb
+          local thumbColor, thumbTransparency = C.thumb, Theme.GLASS.thumb
+          local trackTransparency = value and (custom and 0 or Theme.GLASS.on) or Theme.GLASS.off
           if first then
             track.BackgroundColor3 = value and tint or C.toggleOff
-            track.BackgroundTransparency = value and 0 or Theme.GLASS.off
+            track.BackgroundTransparency = trackTransparency
             if checkbox then
               thumb.GroupTransparency = value and 0 or 1
             else
@@ -1770,7 +1765,7 @@ function Kit.create(options)
           end
           handle.motion.play(track, "control", {
             BackgroundColor3 = value and tint or C.toggleOff,
-            BackgroundTransparency = value and 0 or Theme.GLASS.off,
+            BackgroundTransparency = trackTransparency,
           })
           if checkbox then
             handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })

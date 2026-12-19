@@ -204,6 +204,9 @@ function Floating.create(ctx)
     end
     handle.setInvisible(readKey(d.invisibleKey, false, d.invisibleDerived) == true)
     handle.setMovable(readKey(d.movableKey, true, d.movableDerived) ~= false)
+    if handle.setTransparency then
+      handle.setTransparency(readKey(d.transparencyKey, 0, d.transparencyDerived))
+    end
   end
 
   function controller.add(definition)
@@ -217,6 +220,9 @@ function Floating.create(ctx)
     end
     if type(d.movableKey) ~= "string" or d.movableKey == "" then
       d.movableKey, d.movableDerived = base .. "MiniMovable", true
+    end
+    if type(d.transparencyKey) ~= "string" or d.transparencyKey == "" then
+      d.transparencyKey, d.transparencyDerived = base .. "MiniTransparency", true
     end
     assert(not entries[id], "Duplicate Mini UI: " .. id)
     local function color(value)

@@ -53,6 +53,7 @@ Pages.system = {
     PanelWidth = 640,
     PanelHeight = 460,
     MiniUIScale = 1,
+    MenuTransparency = 0.16,
     MiniUIsAllowed = true,
     ExpandedControls = {},
     MiniUILocked = false,
@@ -139,6 +140,16 @@ Pages.system = {
               title = "Permitir UI fora da tela",
               key = "AllowOffscreenUI",
               description = "Permite arrastar o menu e as Mini UIs para fora da tela. Desligado: ficam presos dentro da tela.",
+            },
+            {
+              kind = "slider",
+              title = "Transparência do menu",
+              key = "MenuTransparency",
+              min = 0,
+              max = 0.6,
+              step = 0.02,
+              increment = 0.02,
+              description = "Quanto o fundo do painel deixa o jogo aparecer. Componentes continuam sólidos.",
             },
             {
               kind = "toggle",
@@ -379,6 +390,10 @@ Pages.translations = {
     ["Mostra o botão flutuante."] = "Show the floating button.",
     ["Mini UI invisível"] = "Invisible Mini UI",
     ["O botão some, mas continua clicável no mesmo lugar."] = "The button disappears but stays clickable in the same place.",
+    ["Transparência do menu"] = "Menu transparency",
+    ["Quanto o fundo do painel deixa o jogo aparecer. Componentes continuam sólidos."] = "How much the panel background lets the game show through. Components stay solid.",
+    ["Transparência da Mini UI"] = "Mini UI transparency",
+    ["Quanto o fundo da Mini UI deixa o jogo aparecer."] = "How much the Mini UI background lets the game show through.",
     ["Permitir mover"] = "Allow moving",
     ["Permite arrastar a Mini UI para outra posição."] = "Drag the Mini UI to another position.",
     ["Tamanho da Mini UI"] = "Mini UI size",
@@ -564,6 +579,9 @@ function Pages.deriveMiniKeys(mini)
   if type(mini.movableKey) ~= "string" or mini.movableKey == "" then
     mini.movableKey = base .. "MiniMovable"
   end
+  if type(mini.transparencyKey) ~= "string" or mini.transparencyKey == "" then
+    mini.transparencyKey = base .. "MiniTransparency"
+  end
   return mini
 end
 
@@ -694,6 +712,18 @@ local function nativeMiniControls(mini, owner, declared)
     default = false,
   })
   add({
+    kind = "slider",
+    title = "Transparência da Mini UI",
+    description = "Quanto o fundo da Mini UI deixa o jogo aparecer.",
+    key = mini.transparencyKey,
+    default = 0,
+    min = 0,
+    max = 0.9,
+    step = 0.05,
+    increment = 0.05,
+    valueName = "",
+  })
+  add({
     kind = "toggle",
     title = "Permitir mover",
     description = "Permite arrastar a Mini UI para outra posição.",
@@ -733,7 +763,7 @@ end
 -- the action toggle). Returns page, entries, owner entry.
 local function findMiniOwner(pages, mini)
   local nativeKeys = {}
-  for _, key in ipairs({ mini.scaleKey, mini.invisibleKey, mini.squareKey, miniLockKey(mini), mini.visibleKey }) do
+  for _, key in ipairs({ mini.scaleKey, mini.invisibleKey, mini.squareKey, miniLockKey(mini), mini.visibleKey, mini.transparencyKey }) do
     if key then
       nativeKeys[#nativeKeys + 1] = key
     end

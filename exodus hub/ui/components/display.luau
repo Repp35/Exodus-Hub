@@ -165,8 +165,15 @@ function Display.install(context)
     definition = definition or {}
     local handle = control(parent, definition, 8)
     handle.Root.ClipsDescendants = true
-    local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.thumb, Size = UDim2.fromScale(0, 1), ZIndex = 8 }, handle.Root)
+    local fill = inst("Frame", {
+      Name = "Fill",
+      BackgroundColor3 = definition.color or C.toggleOn,
+      BackgroundTransparency = definition.color and 0 or Theme.GLASS.on,
+      Size = UDim2.fromScale(0, 1),
+      ZIndex = 8,
+    }, handle.Root)
     kit.corner(fill)
+    kit.stroke(fill)
     local value
     function handle.setValue(nextValue)
       nextValue = math.clamp(finite(nextValue) or 0, 0, 1)

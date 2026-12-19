@@ -44,7 +44,7 @@ local function escape(value)
   local text = tostring(value):gsub("&", "&amp;")
   text = text:gsub("<", "&lt;")
   text = text:gsub(">", "&gt;")
-  text = text:gsub("\"", "&quot;")
+  text = text:gsub('"', "&quot;")
   return text
 end
 
@@ -63,17 +63,17 @@ local function render(message)
       local attrs = {}
       if typeof(part.color) == "Color3" then
         local color = part.color
-        attrs[#attrs + 1] = string.format("color=\"rgb(%d,%d,%d)\"", math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
+        attrs[#attrs + 1] = string.format('color="rgb(%d,%d,%d)"', math.round(color.R * 255), math.round(color.G * 255), math.round(color.B * 255))
       end
       local size = tonumber(part.size)
       if size and size == size then
         size = math.clamp(math.round(size), 8, 24)
         largest = math.max(largest or 0, size)
-        attrs[#attrs + 1] = string.format("size=\"%d\"", size)
+        attrs[#attrs + 1] = string.format('size="%d"', size)
       end
       local transparency = tonumber(part.transparency)
       if transparency and transparency == transparency then
-        attrs[#attrs + 1] = string.format("transparency=\"%.2f\"", math.clamp(transparency, 0, 1))
+        attrs[#attrs + 1] = string.format('transparency="%.2f"', math.clamp(transparency, 0, 1))
       end
       if #attrs > 0 then
         text = "<font " .. table.concat(attrs, " ") .. ">" .. text .. "</font>"
@@ -159,9 +159,9 @@ local function stroke(root)
 end
 
 -- Notifications are transparent glass, as they always were: the
--- effective surface color at GLASS.outside, game showing through,
--- text legible. Never black/pink/a loose tint; status color lives
--- only in the corner card's timer line.
+-- theme surface at GLASS.outside, game showing through, text
+-- legible. Severity NEVER paints the background (owner): status
+-- color lives only in the accent line and the title/text.
 local STANDARD = Theme.opaqueSurface(C.surface)
 local STATUS_TINTS = { info = C.border, success = C.green, warning = C.warning, critical = C.redDark }
 
@@ -327,12 +327,19 @@ function Notify.create(options)
     end
     local owner = scope.child()
     local tint = STATUS_TINTS[opts.kind] or STATUS_TINTS.info
-    local background = typeof(opts.color) == "Color3" and opts.color or STANDARD
+    -- Background is always the theme glass, any severity; an
+    -- explicit opts.color only recolors line/text, never the fill.
+    if typeof(opts.color) == "Color3" then
+      tint = opts.color
+    end
+    local background = STANDARD
     local root = inst("CanvasGroup", {
       Name = "Notice",
       AnchorPoint = channel == "toast" and Vector2.new(0.5, 1) or Vector2.new(1, 1),
       BackgroundColor3 = background,
-      BackgroundTransparency = Theme.GLASS.outside,
+      -- Owner transparency map: only the bubble (toast) is glass;
+      -- the corner card is solid.
+      BackgroundTransparency = channel == "toast" and Theme.GLASS.outside or 0,
       GroupTransparency = 1,
       ClipsDescendants = true,
       ZIndex = 110,
@@ -348,7 +355,7 @@ function Notify.create(options)
         Size = UDim2.new(1, -48, 0, 20),
         BackgroundTransparency = 1,
         Text = tostring(title or ""),
-        TextColor3 = C.text,
+        TextColor3 = opts.kind and opts.kind ~= "info" and tint or C.text,
         Font = Theme.FONT.strong,
         TextSize = 13,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -432,6 +439,18 @@ function Notify.create(options)
         ZIndex = 112,
       }, body)
       gradient.Color = Theme.borderGradient(background)
+      if opts.kind and opts.kind ~= "info" then
+        card.line = inst("Frame", {
+          Name = "AccentLine",
+          AnchorPoint = Vector2.new(0.5, 1),
+          Position = UDim2.new(0.5, 0, 1, -3),
+          Size = UDim2.new(1, -24, 0, 2),
+          BackgroundColor3 = tint,
+          Active = false,
+          ZIndex = 112,
+        }, root)
+        corner(card.line, 2)
+      end
     end
     return card
   end

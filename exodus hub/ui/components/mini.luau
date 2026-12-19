@@ -61,7 +61,7 @@ local function surface(context, parent, definition)
     Size = UDim2.fromOffset(context.Theme.MINI_W, context.Theme.MINI_H),
     -- Transparent glass over the game, like the notification.
     BackgroundColor3 = context.Theme.opaqueSurface(C.surface),
-    BackgroundTransparency = context.Theme.GLASS.outside,
+    BackgroundTransparency = 0,
     ZIndex = 15,
   }, parent)
   local radius = kit.corner(root, 14)
@@ -79,7 +79,7 @@ local function surface(context, parent, definition)
   local header = inst("Frame", {
     Size = UDim2.new(1, 0, 0.22, 0),
     BackgroundColor3 = context.Theme.opaqueSurface(C.card),
-    BackgroundTransparency = context.Theme.GLASS.outside,
+    BackgroundTransparency = 0,
     ZIndex = 16,
   }, root)
   kit.corner(header, 14)
@@ -116,6 +116,7 @@ local function surface(context, parent, definition)
     ZIndex = 16,
   }, root)
   kit.corner(button, 10)
+  kit.stroke(button)
   inst("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 12 }, button)
   return root, button, header, radius, outline
 end
@@ -164,6 +165,23 @@ function Mini.install(context)
       clickScale = button == root and groupScale or context.inst("UIScale", { Scale = 1 }, button)
     end
     local current, shown, invisible, revision = nil, false, false, 0
+    -- Configurable background transparency (native mini control);
+    -- solid by default (owner), transparency only via its slider.
+    -- Text/icon stay solid either way.
+    local transparency = math.clamp(tonumber(definition.transparency) or 0, 0, 0.95)
+    function handle.setTransparency(value)
+      transparency = math.clamp(tonumber(value) or 0, 0, 0.95)
+      if definition.panel then
+        root.BackgroundTransparency = transparency
+        header.BackgroundTransparency = transparency
+        button.BackgroundTransparency = transparency
+      elseif shown and not invisible then
+        button.BackgroundTransparency = transparency
+      end
+    end
+    function handle.getTransparency()
+      return transparency
+    end
     local requestedVisible = false
     local shape
     local width = definition.panel and context.Theme.MINI_W or (definition.size or context.Theme.CLASH_SIZE)
@@ -171,10 +189,11 @@ function Mini.install(context)
     local target = definition.position or UDim2.fromOffset(14, 160)
     local hiddenX = definition.panel and ((workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1920) + 30) or -width - 40
     root.Position = UDim2.fromOffset(hiddenX, target.Y.Offset)
-    -- Neutral by default (owner): on is the light fill, off the dark
+    -- Neutral by default (owner): on is the mid lavender-gray fill
+    -- (opaque twin, minis live outside the menu), off the dark
     -- surface; only explicit definition colors hue a mini.
     local tintCustom = definition.color ~= nil or definition.onColor ~= nil
-    local tint = definition.color or definition.onColor or C.toggleOn
+    local tint = definition.color or definition.onColor or context.Theme.opaqueSurface(C.toggleOn)
     local offColor = definition.offColor or (actionButton and definition.color) or context.Theme.opaqueSurface(C.surface)
     local caption = definition.text or definition.title or ""
     local onText = definition.onText or (actionButton and caption or (caption ~= "" and caption .. "\nON" or "ON"))
@@ -236,7 +255,7 @@ function Mini.install(context)
           * sizeScale
       end
       local color = current and tint or offColor
-      local textColor = current and not tintCustom and C.bg or C.text
+      local textColor = C.text
       if immediate then
         button.BackgroundColor3, button.TextColor3 = color, textColor
       else
@@ -328,7 +347,7 @@ function Mini.install(context)
       end
       return motion.play(button, "panel", {
         TextTransparency = alpha,
-        BackgroundTransparency = value and not invisible and context.Theme.GLASS.outside or 1,
+        BackgroundTransparency = value and not invisible and transparency or 1,
       })
     end
     function handle.setInvisible(value)
@@ -343,6 +362,13 @@ function Mini.install(context)
     end
     function handle.getInvisible()
       return invisible
+    end
+    if definition.transparencyKey then
+      local function refreshTransparency()
+        handle.setTransparency(context.read(definition.transparencyKey, 0))
+      end
+      context.bind(handle, definition.transparencyKey, refreshTransparency)
+      refreshTransparency()
     end
     if definition.invisibleKey then
       local function refreshInvisible()
