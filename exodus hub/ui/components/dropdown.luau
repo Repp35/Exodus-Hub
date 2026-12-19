@@ -78,8 +78,8 @@ function Dropdown.install(context)
           return
         end
         closing = true
-        menuMotion.play(menu, "exit", { Position = menu.Position + UDim2.fromOffset(0, menuUpward and 6 or -6) })
-        menuMotion.group(menu, "exit", { GroupTransparency = 1 }, function()
+        menuMotion.play(menu, "surface", { Position = menu.Position + UDim2.fromOffset(0, menuUpward and 6 or -6) })
+        menuMotion.group(menu, "surface", { GroupTransparency = 1 }, function()
           finishClose(owner)
         end)
         owner.delay(0.5, function()
@@ -167,7 +167,7 @@ function Dropdown.install(context)
       popup.root = menu
       kit.corner(menu)
       kit.blur(menu)
-      kit.stroke(menu)
+      kit.stroke(menu) -- CanvasGroup surface: generic edge border
       menuScale = inst("UIScale", { Scale = 1 }, menu)
       menuEnter = inst("NumberValue", { Name = "MenuEnter", Value = -6 }, menu)
       menuOpenedAt = os.clock()
@@ -392,9 +392,9 @@ function Dropdown.install(context)
       if menuEnter then
         menuEnter.Value = menuUpward and 6 or -6
         position()
-        menuMotion.play(menuEnter, "control", { Value = 0 })
+        menuMotion.play(menuEnter, "surface", { Value = 0 })
       end
-      menuMotion.group(menu, "control", { GroupTransparency = 0 })
+      menuMotion.group(menu, "surface", { GroupTransparency = 0 })
 
       handle.motion.play(arrow, "feedback", { Rotation = 180 })
       openScope.connect(RunService.Heartbeat, position)

@@ -683,9 +683,17 @@ function Kit.create(options)
   local inst = kit.instance
   kit.inst = inst
 
-  -- Original outline: only where kit.stroke is called. Automatic
-  -- strokes carry the animated hue gradient from the original
-  -- appearance module; explicit colors stay plain.
+  -- One outline system, two generic kinds (theme Outline): the
+  -- EDGE border of a surface and the INNER outline of a component.
+  -- A CanvasGroup root is a surface, so it gets the edge kind by
+  -- construction; anything else is a component and gets the inner
+  -- kind. A floating surface that is not a CanvasGroup declares
+  -- kind = "edge" explicitly. The system never needs to know what
+  -- the surface or component is. Both kinds share the same
+  -- gradient algorithm derived from the surface's own background;
+  -- they differ in thickness (and the edge frame inset that comes
+  -- with it), never in luminosity logic. Interaction (hover/press)
+  -- brightens only this outline, never the fill.
   local function observeVisibility(object, callback)
     local function visible()
       local current = object
@@ -723,10 +731,12 @@ function Kit.create(options)
   function kit.corner(root, radius)
     return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.Control) }, root)
   end
-  function kit.stroke(root, color, thickness, light)
+  function kit.stroke(root, color, thickness, light, kind)
+    local edge = kind == "edge" or (kind == nil and root:IsA("CanvasGroup"))
+    local width = thickness or (edge and Theme.OUTLINE.EdgeThickness or Theme.OUTLINE.InnerThickness)
     local surface = root
     if root:IsA("CanvasGroup") then
-      local inset = thickness or Theme.OUTLINE.Thickness
+      local inset = width
       surface = inst("Frame", {
         Name = "Outline",
         BackgroundTransparency = 1,
@@ -741,7 +751,7 @@ function Kit.create(options)
     local automatic = true -- one generic algorithm; color arg kept for API compatibility and ignored
     local line = inst("UIStroke", {
       Color = automatic and Theme.borderColor(root.BackgroundColor3) or color,
-      Thickness = thickness or Theme.OUTLINE.Thickness,
+      Thickness = width,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
     if root:IsA("CanvasGroup") then

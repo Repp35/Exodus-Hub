@@ -13,10 +13,13 @@
 -- child: always visible/editable, structurally below its parent in the
 -- hub tree but visually a normal child row, same size as its parent,
 -- no indent/scale/guides; mutually exclusive with parent*),
--- sectionChild = true (visual child of the SECTION: always active,
--- indented like a child, for an option subordinate to 2+ options
--- above that cannot hang off a single parent; real children may
--- still parentKey onto it; mutually exclusive with parent*/under),
+-- sectionChild = true (child of the option above it, or of the
+-- whole group/section above it -- e.g. an option serving every
+-- option in that group; placed after what it serves, indented
+-- like a child, and ALWAYS VISIBLE: the only difference from a
+-- normal child is that it never collapses under the ^ disclosure;
+-- real children may still parentKey onto it; mutually exclusive
+-- with parent*/under),
 -- childrenExpanded?,
 -- visibleWhen?
 -- (config key | function(api) -> boolean), abilityOnly?, mobileOnly?,
@@ -58,8 +61,8 @@
 --   utility -> normal: the utility sheet dismisses downward and
 --     the normal page rises back from below.
 -- Page crossfade carries the entrance. Row visibility fades
--- on "control"; disclosure children slide -14y while the container
--- height tweens.
+-- on "control"; disclosure children slide -10y on "surface" while
+-- the container height tweens on the same preset.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -884,7 +887,7 @@ function Pages.create(kit, parent, definitions, context)
       end
       owner.children.Visible = true
     end
-    owner.disclosureSlide = motion.play(owner.childContent, "control", { Position = UDim2.fromOffset(0, expanded and 0 or -10) })
+    owner.disclosureSlide = motion.play(owner.childContent, "surface", { Position = UDim2.fromOffset(0, expanded and 0 or -10) })
     local function finish()
       if not alive or revision ~= owner.revision then
         return
@@ -893,7 +896,7 @@ function Pages.create(kit, parent, definitions, context)
       owner.children.Visible = expanded
       owner.disclosureTween, owner.disclosureSlide = nil, nil
     end
-    owner.disclosureTween = motion.play(owner.children, "control", { Size = UDim2.new(1, -12, 0, targetHeight) }, finish)
+    owner.disclosureTween = motion.play(owner.children, "surface", { Size = UDim2.new(1, -12, 0, targetHeight) }, finish)
     if not owner.disclosureTween then
       finish()
     else

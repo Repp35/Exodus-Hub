@@ -763,10 +763,14 @@ end
 -- controls that nobody declared join as a "Mini UI" group that is the
 -- owner's LAST child. Owners without children keep the old behavior
 -- (addMiniLocks below, no group). Exception: an undeclared mini
--- visibility toggle is a companion of the section, not a config detail
--- of the owner, so for a top-level owner it is generated as a
--- sectionChild right after the owner's subtree (same shape as a
--- declared "Mini X UI" toggle) and the group hangs off it instead.
+-- visibility toggle is an always-visible companion of the feature it
+-- serves, not fine tuning of the owner, so for a top-level owner it
+-- is generated as a section child immediately below the owner --
+-- before the owner's other companions and before any other option,
+-- never after another option's subtree or at the end of the section
+-- (same shape as a declared "Mini X UI" toggle) -- and the group
+-- hangs off it instead. The owner's collapsible children render
+-- inside the owner, above the mini toggle.
 local function addMiniGroups(pages, minis)
   for _, mini in ipairs(minis) do
     Pages.deriveMiniKeys(mini)
@@ -835,7 +839,11 @@ local function addMiniGroups(pages, minis)
                 group.parentId = component.id
               end
             end
-            local slot = lastDescendantSlot(entries, owner)
+            -- A generated mini toggle goes right after its owner;
+            -- only the group-only shape (mini toggle already
+            -- declared, group collapses inside it) waits for the
+            -- owner's last descendant so it stays the last child.
+            local slot = visibleControl and owner or lastDescendantSlot(entries, owner)
             local insertAt = slot.topIndex + 1
             if visibleControl then
               table.insert(slot.section.components, insertAt, visibleControl)
@@ -963,13 +971,23 @@ end
 -- every child stays editable and its value counts. Collapsing via
 -- the ^ is screen organization; a declaration's own enabled/locked
 -- apply to itself (locked without lockedChildren only keeps the
--- disclosure shut). Three kinds of child: disclosure
--- (parentKey/parentId/parentAction or inline children: grouped under
--- the parent's ^, shown/hidden only by that collapse), independent
--- (`under = "<key>"`: always visible and editable, only structurally
--- below its parent) and section child (`sectionChild = true`: visual
--- child of the section, always active, for options subordinate to 2+
--- options above). Each
+-- disclosure shut). The child model: a normal child and a section
+-- child are both children of what is above them, with the same
+-- visual; the only difference is that the section child is always
+-- visible while the normal child collapses under the parent's ^.
+-- Normal child = disclosure (parentKey/parentId/parentAction or
+-- inline children: grouped under the parent's ^, shown/hidden only
+-- by that collapse) -- fine tuning that may be tucked away. Section
+-- child (`sectionChild = true`) = always-visible child, placed
+-- right after what it serves: the option immediately above, or the
+-- whole group/section above when it serves the set rather than one
+-- option (its parent may be the conjunto). Position is the
+-- meaning, so a section child never sits after an unrelated option:
+-- it reads as a child of whatever is above it. The choice between
+-- the two is only "always visible, or may it collapse?": important
+-- companions (e.g. a feature's Mini UI toggle) stay visible right
+-- below their owner; fine tuning collapses. (`under = "<key>"` is
+-- the older always-visible form with an explicit parent key.) Each
 -- definition is annotated with `hierarchy` (level, indent, relation,
 -- parent identity, order, sibling position, guide state) so the UI
 -- never recomputes parentage. `under` and parent* are mutually

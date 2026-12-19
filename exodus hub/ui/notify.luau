@@ -1,11 +1,16 @@
 -- [[ ui/notify: corner card + toast/persistent surface.
--- Corner: card, progress tint line, newest first, same id
--- recreates. Toast: severity-colored bubble (transparency 0.12
--- with backdrop blur behind it, radius 10, no accent line), oldest
--- first, same id updates in place. The outline is a flat stroke in
--- the theme border color -- no darkened glass border. Cards are
--- born at their final measured size, transparent, and only fade/
--- slide in; size and position never jump mid-entrance. ]]
+-- Both channels are the same material as the menu panel: Panel
+-- base color, Panel transparency with backdrop blur behind it,
+-- and the generic EDGE border (theme Outline EdgeThickness, inset
+-- by that thickness, gradient derived from the Panel base by the
+-- one borderGradient algorithm -- exactly the panel's border).
+-- No bubble: no severity-tinted bright outline, no extra
+-- translucency, no pill radius, no scale pop. Severity only tints
+-- the corner progress line. Corner: newest first, same id
+-- recreates. Toast: oldest first, same id updates in place.
+-- Cards are born at their final measured size, transparent, a
+-- short offset from rest, and only fade/slide in; size and
+-- position never jump mid-entrance. ]]
 --!optimize 2
 --
 -- notify.create({ scope, api, state, desktop = fn() -> boolean,
@@ -27,7 +32,7 @@
 --         { text = "Murder Mystery", size = 13, bold = true },
 --       }
 --     Text is always escaped; measurement uses the largest part size so
---     the card/bubble never cuts text. toast/persistent accept the same
+--     the card never cuts text. toast/persistent accept the same
 --     string-or-segments message.
 --   toast(message, important?, event?, duration?)  -- interaction balloon
 --   persistent(message, id?, kind?, duration?)     -- toast channel, by id
@@ -150,20 +155,6 @@ local function corner(root, radius)
   return inst("UICorner", { CornerRadius = UDim.new(0, radius) }, root)
 end
 
--- Severity accent palette: the card surface is always the Exodus
--- base color (Theme Panel); severity only tints the outline/accent.
-local function toastPalette(kind)
-  if kind == "critical" then
-    return T.ToastError
-  end
-  if kind == "success" then
-    return T.ToastSuccess
-  end
-  if kind == "warning" then
-    return T.ToastWarning
-  end
-  return T.ToastInfo
-end
 -- Original corner progress tint: explicit color wins, then
 -- warning/success, accent otherwise.
 local function cornerTint(opts)
@@ -217,7 +208,7 @@ function Notify.create(options)
       -- the plain text at the largest segment size in a bold face is
       -- the conservative bound. Deterministic from the first frame --
       -- never re-measure from laid-out TextBounds mid-entrance, which
-      -- made the bubble jump/grow while it was still fading in.
+      -- made the card jump/grow while it was still fading in.
       local bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, maxWidth - 20), 100000))
       local width = math.min(maxWidth, math.max(math.min(80, maxWidth), math.ceil(bounds.X) + 22))
       bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, width - 20), 100000))
@@ -241,7 +232,7 @@ function Notify.create(options)
   -- position and fade share the "panel" preset in one call, so the
   -- card never resizes on a different clock than it fades. Toast
   -- stack: oldest first from offset 24, size instant (final from
-  -- birth), position/fade on "control" only when the target
+  -- birth), position/fade on "surface" only when the target
   -- actually changes.
   local function reflow()
     local offset = 14
@@ -264,7 +255,7 @@ function Notify.create(options)
         local target = targetPosition(card, offset)
         if card.targetPosition ~= target or card.Root.GroupTransparency > 0 then
           card.targetPosition = target
-          motion.group(card.Root, "control", { Position = target, GroupTransparency = 0 })
+          motion.group(card.Root, "surface", { Position = target, GroupTransparency = 0 })
         end
         offset += height + 8
       end
@@ -281,7 +272,7 @@ function Notify.create(options)
     if not card.duration then
       return
     end
-    local enter = card.channel == "toast" and Spec.MOTION.control.duration or Spec.MOTION.panel.duration
+    local enter = card.channel == "toast" and Spec.MOTION.surface.duration or Spec.MOTION.panel.duration
     local timer = task.delay(enter, function()
       card.scope.forget("timer")
       if cards[card.id] ~= card or card.exiting then
@@ -330,7 +321,7 @@ function Notify.create(options)
     local exitPosition = fadeOnly and card.Root.Position
       or card.channel == "toast" and card.Root.Position + UDim2.fromOffset(0, 10)
       or UDim2.new(1, 10, 1, card.Root.Position.Y.Offset)
-    local preset = fadeOnly and "panel" or card.channel == "toast" and "control" or "panel"
+    local preset = fadeOnly and "panel" or card.channel == "toast" and "surface" or "panel"
     local done = false
     local function complete()
       if not done and card.exiting then
@@ -342,38 +333,44 @@ function Notify.create(options)
       end
     end
     motion.group(card.Root, preset, { Position = exitPosition, GroupTransparency = 1 }, complete)
-    card.scope.delay((preset == "control" and Spec.MOTION.control.duration or Spec.MOTION.panel.duration) + 0.1, complete)
+    card.scope.delay((preset == "surface" and Spec.MOTION.surface.duration or Spec.MOTION.panel.duration) + 0.1, complete)
     if not fadeOnly then
       reflow()
     end
     return true
   end
 
-  -- Generic outline: same borderGradient algorithm as every other
-  -- surface, derived from the severity accent over the Exodus base.
-  -- The stroke
-  -- is marked so ui/motion syncs it with the card group fade (a
+  -- The generic EDGE border, built exactly as kit.stroke builds it
+  -- for any surface: an inset frame (inset = edge thickness) whose
+  -- stroke gradient comes from borderGradient over the surface's
+  -- own background -- here the Panel base, so the notification
+  -- border is the menu border, same thickness, same gradient,
+  -- same luminosity. (The old bubble derived the gradient from a
+  -- bright severity accent at inner-outline thickness/inset, which
+  -- is why it read as a pale glowing contour.) The stroke is
+  -- marked so ui/motion syncs it with the card group fade (a
   -- nested UIStroke does not follow GroupTransparency on its own:
   -- unsynced it stayed at full strength, then vanished at the end).
-  local function outline(root, radius, accent)
+  local function outline(root, radius)
+    local inset = Theme.OUTLINE.EdgeThickness
     local frame = inst("Frame", {
       Name = "Outline",
-      Size = UDim2.new(1, -Theme.OUTLINE.NotificationInset * 2, 1, -Theme.OUTLINE.NotificationInset * 2),
-      Position = UDim2.fromOffset(Theme.OUTLINE.NotificationInset, Theme.OUTLINE.NotificationInset),
+      Size = UDim2.new(1, -inset * 2, 1, -inset * 2),
+      Position = UDim2.fromOffset(inset, inset),
       BackgroundTransparency = 1,
       Active = false,
       ZIndex = 114,
     }, root)
-    corner(frame, math.max(0, radius - Theme.OUTLINE.NotificationInset))
+    corner(frame, math.max(0, radius - inset))
     local line = inst("UIStroke", {
       Color = Color3.new(1, 1, 1),
-      Thickness = Theme.OUTLINE.ThicknessEmphasis,
+      Thickness = Theme.OUTLINE.EdgeThickness,
       Transparency = root.GroupTransparency,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, frame)
-    local gradient = inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation, Color = Theme.borderGradient(accent or root.BackgroundColor3) }, line)
+    inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation, Color = Theme.borderGradient(root.BackgroundColor3) }, line)
     line:SetAttribute("ExodusGroupOutline", true)
-    return line, gradient
+    return line
   end
 
   local function buildCard(channel, title, bodyText, plain, rich, opts)
@@ -389,17 +386,14 @@ function Notify.create(options)
       Name = "Notice",
       AnchorPoint = channel == "toast" and Vector2.new(0.5, 1) or Vector2.new(1, 1),
       BackgroundColor3 = background,
-      BackgroundTransparency = channel == "toast" and Theme.TRANSPARENCY.Toast or 0,
+      BackgroundTransparency = Theme.TRANSPARENCY.Panel,
       GroupTransparency = 1,
       Visible = false,
       ClipsDescendants = true,
       ZIndex = 110,
     }, parent)
     owner.add(root)
-    if channel == "toast" then
-      Blur.apply(root, owner)
-    end
-    local cardScale = inst("UIScale", { Name = "NoticeScale", Scale = 1 }, root)
+    Blur.apply(root, owner)
     corner(root, radius)
     local card = {
       Root = root,
@@ -412,9 +406,8 @@ function Notify.create(options)
       height = 0,
       kind = opts.kind,
       outline = nil,
-      scale = cardScale,
     }
-    card.outline, card.outlineGradient = outline(root, radius, channel == "toast" and toastPalette(opts.kind) or tint)
+    card.outline = outline(root, radius)
     if channel == "corner" then
       inst("TextLabel", {
         Name = "Title",
@@ -521,10 +514,7 @@ function Notify.create(options)
     card.bodyLabel.Text = text
     card.bodyLabel.RichText = rich
     card.Root.BackgroundColor3 = T.Panel
-    if card.outlineGradient then
-      card.outlineGradient.Color = Theme.borderGradient(toastPalette(card.kind))
-    end
-    card.Root.BackgroundTransparency = Theme.TRANSPARENCY.Toast
+    card.Root.BackgroundTransparency = Theme.TRANSPARENCY.Panel
     card.Root.Visible = true
     card.duration = durationOf(opts.duration, 2.5)
     card.manual = card.duration == false
@@ -598,9 +588,10 @@ function Notify.create(options)
     local width, height = measure(card)
     card.width, card.height = width, height
     card.Root.Size = UDim2.fromOffset(width, height)
-    -- Born below the edge at full measured size, transparent, then
-    -- rise + fade in (original toast entrance); never born oversized.
-    card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, 10) or UDim2.new(1, 10, 1, -14)
+    -- Born a short offset from rest at full measured size,
+    -- transparent, then slide + fade in; never born oversized and
+    -- never travelling in from off-screen.
+    card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, -14) or UDim2.new(1, -4, 1, -14)
     card.Root.Visible = true
     cards[id] = card
     table.insert(order, 1, id)
@@ -623,12 +614,7 @@ function Notify.create(options)
         card.bodyLabel.RichText = nextRich
         if nextKind then
           card.kind = nextKind
-          if card.channel == "toast" then
-            card.Root.BackgroundColor3 = T.Panel
-            if card.outlineGradient then
-              card.outlineGradient.Color = Theme.borderGradient(toastPalette(nextKind))
-            end
-          elseif card.line then
+          if card.channel ~= "toast" and card.line then
             local tint = cornerTint({ kind = nextKind })
             card.line.BackgroundColor3 = tint
             if card.track then

@@ -43,6 +43,7 @@ for _, mini in ipairs(miniBalls) do
     kind = "toggle",
     title = "Mini UI " .. mini.title,
     key = mini.visibleKey,
+    sectionChild = true,
     mobileOnly = true,
   }
   miniControls[#miniControls + 1] = {
@@ -117,14 +118,27 @@ local definition = {
         },
       },
     },
-    {
-      id = "per-mini",
-      title = "Mini UI",
-      columns = 1,
-      sections = { { title = "Botões flutuantes", components = miniControls } },
-    },
   },
 }
+-- Each Mini UI toggle sits immediately below the feature it serves
+-- as its always-visible section child, before the next feature; its
+-- own fine tuning (Tamanho/Formato) collapses inside it via
+-- parentKey. There is no separate Mini UI page.
+do
+  local section = definition.pages[1].sections[1]
+  local components = {}
+  for _, component in ipairs(section.components) do
+    components[#components + 1] = component
+    for index, mini in ipairs(miniBalls) do
+      if (mini.key and component.key == mini.key) or component.title == mini.title then
+        for offset = 0, 2 do
+          components[#components + 1] = miniControls[(index - 1) * 3 + offset + 1]
+        end
+      end
+    end
+  end
+  section.components = components
+end
 local translations = {
   ["en-US"] = {
     ["Combate"] = "Combat",

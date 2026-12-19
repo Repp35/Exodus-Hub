@@ -376,7 +376,7 @@ ShiftLock.components = {
     kind = "toggle",
     title = "Ativado",
     key = "UniversalShiftLockActive",
-    under = "UniversalShiftLockEnabled",
+    sectionChild = true,
     desktopOnly = true,
   },
   { kind = "label", title = "Controles", parentKey = "UniversalShiftLockEnabled", desktopOnly = true },

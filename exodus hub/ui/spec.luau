@@ -98,22 +98,28 @@ Spec.TYPOGRAPHY = {
   body = { size = Spec.TEXT.body, font = Spec.FONT.body },
   description = { size = 11, font = Spec.FONT.body },
 }
--- Motion system: simple, smooth, visible fades. Curves are Cubic
--- InOut/Out on purpose -- Quint/Exponential Out spend almost the
--- whole change in the first frames and Cubic In keeps exits opaque
--- until they vanish, both of which read as dry/no fade. InOut
--- spreads the fade evenly from start to finish.
+-- Motion system: two families, nothing dry, nothing dragged.
+-- Large movement (page, panel, modal/dropdown/disclosure/mini/toast
+-- surfaces) is genuinely dynamic: Quint InOut -- slow start, fast
+-- middle, slow landing -- at the same fast durations as before, so
+-- the fade is real from the first frame to the last instead of
+-- spending itself up front (Quart/Quint Out) or holding opaque
+-- until it vanishes (In). Small controls (toggle, thumb, hover,
+-- press) stay agile: short Cubic Out, immediate response, soft end.
 Spec.MOTION = {
   press = { duration = 0.06, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
   hover = { duration = 0.12, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
-  feedback = { duration = 0.14, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
-  pop = { duration = 0.18, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
-  control = { duration = 0.22, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
-  exit = { duration = 0.2, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  page = { duration = 0.32, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
-  pageExit = { duration = 0.26, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
-  panel = { duration = 0.36, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.Out },
-  panelExit = { duration = 0.28, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.InOut },
+  feedback = { duration = 0.14, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  pop = { duration = 0.18, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  control = { duration = 0.22, style = Enum.EasingStyle.Cubic, direction = Enum.EasingDirection.Out },
+  exit = { duration = 0.2, style = Enum.EasingStyle.Quart, direction = Enum.EasingDirection.InOut },
+  -- One preset for every floating surface entrance/exit (modal,
+  -- dropdown, disclosure, mini, toast): fade + short travel.
+  surface = { duration = 0.3, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
+  page = { duration = 0.32, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
+  pageExit = { duration = 0.26, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
+  panel = { duration = 0.36, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
+  panelExit = { duration = 0.28, style = Enum.EasingStyle.Quint, direction = Enum.EasingDirection.InOut },
 }
 -- Small cascade cap for the few places that still stagger.
 Spec.MOTION_STAGGER = 0.012

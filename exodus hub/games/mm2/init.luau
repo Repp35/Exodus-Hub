@@ -202,7 +202,7 @@ local definition = {
               kind = "toggle",
               title = "Evitar o Murderer ao pegar a arma",
               key = "GunPickupSafety",
-              under = "AutoGunPickup",
+              sectionChild = true,
               description = "Evita coletar a arma sob ameaça do assassino.",
             },
           },
@@ -219,8 +219,8 @@ local definition = {
           title = "Coleta de moedas",
           components = {
             { kind = "toggle", title = "Auto Farm", key = "AutoFarm" },
-            { kind = "toggle", title = "Evitar moedas perto do Murderer", key = "AvoidMurdererCoins", under = "AutoFarm" },
-            { kind = "toggle", title = "Reset com a bolsa cheia (inocente)", key = "ResetWhenBagFull", under = "AutoFarm" },
+            { kind = "toggle", title = "Evitar moedas perto do Murderer", key = "AvoidMurdererCoins", sectionChild = true },
+            { kind = "toggle", title = "Reset com a bolsa cheia (inocente)", key = "ResetWhenBagFull", sectionChild = true },
             {
               kind = "slider",
               title = "Velocidade do Auto Farm",
@@ -325,6 +325,7 @@ local definition = {
             {
               kind = "button",
               title = "Teleport para o player",
+              sectionChild = true,
               shortcutKey = "MM2mm2PlayerKeybind",
               action = function()
                 return actions.mm2Player()
@@ -333,6 +334,7 @@ local definition = {
             {
               kind = "button",
               title = "Andar até o player",
+              sectionChild = true,
               shortcutKey = "MM2mm2WalkKeybind",
               action = function()
                 return actions.mm2Walk()

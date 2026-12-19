@@ -431,7 +431,7 @@ function Window.create(declarations, api)
     }, refs.screenGui)
     kit.corner(refs.floatingButton, Theme.RADIUS.Pill)
     kit.blur(refs.floatingButton)
-    refs.floatingOutline = kit.stroke(refs.floatingButton, nil, Theme.OUTLINE.ThicknessStrong, true)
+    refs.floatingOutline = kit.stroke(refs.floatingButton, nil, nil, true, "edge")
     refs.floatingOutline.Transparency = 1
     buildScope.connect(refs.floatingButton:GetPropertyChangedSignal("BackgroundTransparency"), function()
       refs.floatingOutline.Transparency = refs.floatingButton.BackgroundTransparency
@@ -470,7 +470,7 @@ function Window.create(declarations, api)
     }, refs.screenGui)
     kit.corner(refs.configPanel, Theme.RADIUS.Panel)
     kit.blur(refs.configPanel)
-    kit.stroke(refs.configPanel, nil, Theme.OUTLINE.ThicknessStrong)
+    kit.stroke(refs.configPanel) -- CanvasGroup surface: generic edge border
     refs.particleLayer = inst("Frame", {
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
@@ -615,7 +615,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(kill, Theme.RADIUS.CloseButton)
     kit.blur(kill)
-    kit.stroke(kill, nil, Theme.OUTLINE.ThicknessEmphasis)
+    kit.stroke(kill) -- component: generic inner outline, same as Reload
     kit.feedback(buildScope, kill, function(active, pressed)
       kill:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)
@@ -643,7 +643,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(reload, Theme.RADIUS.ReloadButton)
     kit.blur(reload)
-    kit.stroke(reload, nil, Theme.OUTLINE.ThicknessEmphasis)
+    kit.stroke(reload) -- component: generic inner outline, same as Close
     kit.feedback(buildScope, reload, function(active, pressed)
       reload:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
     end)

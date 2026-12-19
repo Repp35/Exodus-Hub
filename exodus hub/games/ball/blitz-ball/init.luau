@@ -80,7 +80,6 @@ local definition = {
           column = 1,
           components = {
             { kind = "toggle", title = "Auto Parry", key = "BlitzAutoParry", shortcutKey = "BlitzAutoParryKeybind" },
-            { kind = "toggle", title = "Religar AP ao morrer", key = "BlitzParryOnDeath", under = "BlitzAutoParry" },
             { kind = "toggle", title = "Mini Parry UI", key = "BlitzParryMiniVisible", mobileOnly = true, sectionChild = true },
             {
               kind = "slider",
@@ -94,6 +93,7 @@ local definition = {
               valueName = "x",
             },
             { kind = "toggle", title = "Formato quadrado", key = "BlitzParryMiniSquare", mobileOnly = true, parentKey = "BlitzParryMiniVisible" },
+            { kind = "toggle", title = "Religar AP ao morrer", key = "BlitzParryOnDeath", sectionChild = true },
             { kind = "toggle", title = "Dynamic Parry", key = "BlitzDynamicParry" },
             {
               kind = "segmented",

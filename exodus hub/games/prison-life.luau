@@ -198,7 +198,7 @@ local definition = {
               action = function()
                 return Clock.restart()
               end,
-              under = "PrisonTimeEnabled",
+              sectionChild = true,
             },
             {
               kind = "button",
@@ -206,7 +206,7 @@ local definition = {
               action = function()
                 return Clock.setPreset("day")
               end,
-              under = "PrisonTimeEnabled",
+              sectionChild = true,
             },
             {
               kind = "button",
@@ -214,7 +214,7 @@ local definition = {
               action = function()
                 return Clock.setPreset("night")
               end,
-              under = "PrisonTimeEnabled",
+              sectionChild = true,
             },
           },
         },

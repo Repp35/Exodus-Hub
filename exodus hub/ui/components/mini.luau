@@ -36,7 +36,8 @@ local function surface(context, parent, definition)
       ZIndex = 8,
     }, parent)
     local radius = kit.corner(button, T.Radius.Pill)
-    local outline = kit.stroke(button, nil, T.Outline.ThicknessStrong)
+    local outline = kit.stroke(button, nil, nil, nil, "edge")
+    kit.blur(button)
     outline.Transparency = 1
     return button, button, button, radius, outline
   end
@@ -59,7 +60,8 @@ local function surface(context, parent, definition)
     }, root),
     T.Radius.MiniGlow
   )
-  local outline = kit.stroke(root, nil, T.Outline.ThicknessEmphasis)
+  local outline = kit.stroke(root) -- CanvasGroup surface: generic edge border
+  kit.blur(root)
   local header = inst("Frame", {
     Size = UDim2.new(1, 0, 0.22, 0),
     BackgroundColor3 = T.MiniHeader,
@@ -121,7 +123,7 @@ function Mini.install(context)
     scope.add(root)
     local handle = { Root = root, Header = header, Button = button, scope = scope, enabled = true }
     local groupScale = context.inst("UIScale", { Name = "MiniScale", Scale = 1 }, root)
-    local groupFactor = 1
+    local groupFactor, scaleReady = 1, false
     function handle.getScale()
       return groupFactor
     end
@@ -131,7 +133,11 @@ function Mini.install(context)
       scale = math.clamp(scale or 1, 0.5, 2)
       if groupFactor ~= scale then
         groupFactor = scale
-        motion.play(groupScale, "control", { Scale = scale })
+        if scaleReady then
+          motion.play(groupScale, "control", { Scale = scale })
+        else
+          groupScale.Scale = scale
+        end
         if definition.onScaleChanged then
           definition.onScaleChanged()
         end
@@ -142,6 +148,7 @@ function Mini.install(context)
       scope.add(source.observe(refreshScale))
     end
     refreshScale()
+    scaleReady = true
     local current, shown, invisible, revision = nil, false, false, 0
     -- Kept for handle compatibility; minis have no transparency control.
     function handle.setTransparency() end
@@ -153,8 +160,13 @@ function Mini.install(context)
     local width = definition.panel and context.Spec.MINI_W or (definition.size or context.Spec.CLASH_SIZE)
     local height = definition.panel and context.Spec.MINI_H or width
     local target = definition.position or UDim2.fromOffset(14, 160)
-    local hiddenX = definition.panel and ((workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1920) + 30) or -width - 40
-    root.Position = UDim2.fromOffset(hiddenX, target.Y.Offset)
+    -- Entrance/exit travel is a short 12px rise/sink with the fade,
+    -- never a flight in from off-screen: the mini is born at its
+    -- final size, transparent, just below its resting place.
+    local function offsetPosition()
+      return UDim2.new(target.X.Scale, target.X.Offset, target.Y.Scale, target.Y.Offset + 12)
+    end
+    root.Position = offsetPosition()
     local tint = definition.color or definition.onColor or T.MiniButtonOn
     local offColor = definition.offColor or (actionButton and definition.color) or T.MiniButtonOff
     local caption = definition.text or definition.title or ""
@@ -217,7 +229,7 @@ function Mini.install(context)
           * sizeScale
       end
       local color = current and tint or offColor
-      if immediate then
+      if immediate or not root.Visible then
         button.BackgroundColor3 = color
       else
         motion.play(button, "control", { BackgroundColor3 = color })
@@ -265,7 +277,11 @@ function Mini.install(context)
       end
       width, height = x, y
       sizeScale = width / (definition.size or context.Spec.CLASH_SIZE)
-      motion.play(root, "feedback", { Size = UDim2.fromOffset(width, height) })
+      if root.Visible then
+        motion.play(root, "feedback", { Size = UDim2.fromOffset(width, height) })
+      else
+        root.Size = UDim2.fromOffset(width, height)
+      end
       paint(false)
     end
     function handle.setSize(value)
@@ -279,7 +295,11 @@ function Mini.install(context)
         return
       end
       shape = value
-      motion.play(radius, "control", { CornerRadius = shape == "round" and UDim.new(0.5, 0) or UDim.new(0.25, 0) })
+      if root.Visible then
+        motion.play(radius, "control", { CornerRadius = shape == "round" and UDim.new(0.5, 0) or UDim.new(0.25, 0) })
+      else
+        radius.CornerRadius = shape == "round" and UDim.new(0.5, 0) or UDim.new(0.25, 0)
+      end
     end
     function handle.setAppearance(scale, square)
       scale = math.clamp(tonumber(scale) or 1, 0.5, 2)
@@ -292,7 +312,7 @@ function Mini.install(context)
     end
     local function fade(value, instant)
       local alpha = value and not invisible and 0 or 1
-      local preset = instant and 0 or "panel"
+      local preset = instant and 0 or "surface"
       if definition.panel then
         return motion.group(root, preset, { GroupTransparency = alpha })
       end
@@ -319,16 +339,20 @@ function Mini.install(context)
       context.bind(handle, definition.invisibleKey, refreshInvisible)
       refreshInvisible()
     end
-    function handle.setPosition(position, offscreenX)
-      if target == position and hiddenX == offscreenX then
+    -- offscreenX is accepted for call compatibility only: minis no
+    -- longer park off-screen, they fade/rise in place.
+    function handle.setPosition(position, _offscreenX)
+      if target == position then
         return
       end
-      target, hiddenX = position, offscreenX or hiddenX
+      target = position
       if shown then
         motion.play(root, "feedback", { Position = target })
-      else
-        root.Position = UDim2.fromOffset(hiddenX, target.Y.Offset)
+      elseif not root.Visible then
+        root.Position = offsetPosition()
       end
+      -- Mid-exit (visible but not shown): leave the running exit
+      -- alone; the new target applies on the next entrance.
     end
     function handle.setVisible(value, instant)
       requestedVisible = value == true
@@ -339,12 +363,24 @@ function Mini.install(context)
       end
       shown, revision = value, revision + 1
       local version = revision
-      if value then
+      if value and not root.Visible then
+        -- Fresh entrance: start transparent at the short offset.
+        -- Interrupting an exit skips this snap, so reversing
+        -- mid-fade never jumps in position, size or opacity.
+        root.Position = offsetPosition()
+        if definition.panel then
+          root.GroupTransparency = 1
+        else
+          button.BackgroundTransparency, button.TextTransparency, outline.Transparency = 1, 1, 1
+        end
         root.Visible = true
       end
       -- Instant is for the global hub fade: snap to the resting
       -- state so the one global fade is the only animation.
-      motion.play(root, instant and 0 or "panel", { Position = value and target or UDim2.fromOffset(hiddenX, target.Y.Offset) })
+      -- Position and fade share the surface preset and start
+      -- together; the outline and backdrop blur are synced to the
+      -- same fade by ui/motion (group) / ui/blur (ball).
+      motion.play(root, instant and 0 or "surface", { Position = value and target or offsetPosition() })
       local tween = fade(value, instant)
       local function complete()
         if revision == version and root.Parent then
