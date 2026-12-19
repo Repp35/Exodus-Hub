@@ -343,12 +343,12 @@ local function entryURL()
   return "https://raw.githubusercontent.com/" .. config.repository .. "/" .. config.branch .. "/" .. config.projectPath .. config.entryPoint
 end
 local function liveSession()
-  if session and session.active then
-    return session
-  end
   local global = _G.ExodusSession
   if type(global) == "table" and global.active then
     return global
+  end
+  if session and session.active then
+    return session
   end
   return nil
 end
