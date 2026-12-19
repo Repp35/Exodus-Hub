@@ -13,14 +13,14 @@ local Toggle = {}
 
 function Toggle.install(context)
   local kit, components, C, inst = context.kit, context.components, context.C, context.inst
-  local Theme, control, title = context.Theme, context.control, context.title
+  local Spec, control, title = context.Spec, context.control, context.title
   local hitbox, commit, shortcut, bind, read = context.hitbox, context.commit, context.shortcut, context.bind, context.read
 
   local function heightOf(definition)
     if definition.expandedDescription and definition.description then
-      return Theme.CARD_H + 40
+      return Spec.CARD_H + 40
     end
-    return definition.description and Theme.CARD_H + 22 or Theme.CARD_H
+    return definition.description and Spec.CARD_H + 22 or Spec.CARD_H
   end
 
   function components.toggle(parent, definition)
@@ -40,7 +40,7 @@ function Toggle.install(context)
     if definition.expandedDescription and definition.description then
       track.Position = UDim2.new(1, checkbox and -46 or -62, 0, 8)
     end
-    kit.corner(track, checkbox and 8 or Theme.RADIUS.pill)
+    kit.corner(track, checkbox and 8 or Spec.RADIUS.pill)
     local trackOutline = kit.stroke(track, checkbox and tint or nil)
     local thumb
     if checkbox then
@@ -48,7 +48,7 @@ function Toggle.install(context)
       kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
     else
       thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.text, ZIndex = 9 }, track)
-      kit.corner(thumb, Theme.RADIUS.pill)
+      kit.corner(thumb, Spec.RADIUS.pill)
     end
     local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
     local value
@@ -136,7 +136,7 @@ function Toggle.install(context)
 
   function components.button(parent, definition)
     definition = definition or {}
-    local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H
+    local height = definition.description and Spec.CARD_H + 22 or Spec.CARD_H
     local handle = control(parent, definition, height)
     title(handle, definition, definition.shortcutKey and 64 or 0, height)
     function handle.activate()
@@ -168,7 +168,7 @@ function Toggle.install(context)
 
   function components.group(parent, definition)
     definition = definition or {}
-    local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H
+    local height = definition.description and Spec.CARD_H + 22 or Spec.CARD_H
     local handle = control(parent, definition, height)
     title(handle, definition, 0, height)
     return handle
@@ -177,7 +177,7 @@ function Toggle.install(context)
   -- Empty host for joined `with` parts: title/description card only.
   function components.row(parent, definition)
     definition = definition or {}
-    local height = definition.description and Theme.CARD_H + 22 or Theme.CARD_H
+    local height = definition.description and Spec.CARD_H + 22 or Spec.CARD_H
     local handle = control(parent, definition, height)
     title(handle, definition, 0, height)
     return handle

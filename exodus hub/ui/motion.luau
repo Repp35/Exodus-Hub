@@ -2,7 +2,7 @@
 --!optimize 2
 --
 -- motion.create(scope, { reduced = boolean }) -> motion with:
---   play(object, preset, goals, onComplete?)   preset = theme name | seconds | {duration, style?, direction?}
+--   play(object, preset, goals, onComplete?)   preset = spec name | seconds | {duration, style?, direction?}
 --   group(canvasGroup, preset, goals, onComplete?)  like play, for CanvasGroup roots
 --   fade(root, preset, alpha, onComplete?)     per-descendant transparency fade (non-CanvasGroup roots)
 --   cancel(tween) cancelAll(preserve?) pause() resume()
@@ -10,7 +10,7 @@
 -- onComplete fires only on natural completion (never on cancel); when the
 -- animation is instant (reduced motion, no change, dead scope) it fires now.
 
-local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local TweenService = game:GetService("TweenService")
 
 local Motion = {}
@@ -24,6 +24,13 @@ local fadeFields = setmetatable({}, { __mode = "k" })
 -- "this goal came from a fade" flag must be too, or another instance's
 -- fade goal becomes the baseline and text never comes back.
 local applyingFade = false
+-- Resting Transparency of UIStroke/UIBlur modifiers, shared across
+-- motion instances like the fade baselines: a direct Transparency
+-- goal on a stroke is its new resting value (dropdown item borders
+-- rest transparent until hovered/selected), while group sync goals
+-- are alpha-combined and must never become the baseline.
+local modifierBase = setmetatable({}, { __mode = "k" })
+local applyingGroupSync = false
 
 local function fieldsFor(object)
   local fields = fadeFields[object]
@@ -49,6 +56,11 @@ local function fieldsFor(object)
   if object:IsA("UIStroke") then
     fields[#fields + 1] = "Transparency"
   end
+  -- Backdrop blur fades with its surface: no blurred patch may
+  -- survive after the surface itself is gone.
+  if object:IsA("UIBlur") then
+    fields[#fields + 1] = "Transparency"
+  end
   fadeFields[object] = fields
   return fields
 end
@@ -57,7 +69,7 @@ local function profileOf(preset)
   if type(preset) == "table" then
     return preset
   end
-  local profile = Theme.MOTION[type(preset) == "string" and preset or "control"]
+  local profile = Spec.MOTION[type(preset) == "string" and preset or "control"]
   assert(profile, "Unknown motion preset: " .. tostring(preset))
   return profile
 end
@@ -142,6 +154,9 @@ function Motion.create(scope, options)
         end
       end
     end
+    if not applyingGroupSync and not applyingFade and object:IsA("UIStroke") and goals.Transparency ~= nil then
+      modifierBase[object] = goals.Transparency
+    end
     local profile = profileOf(preset)
     local duration = reduced and 0 or (type(preset) == "number" and preset or profile.duration or 0.32)
     local properties = owners[object] or {}
@@ -220,37 +235,57 @@ function Motion.create(scope, options)
   end
 
   -- CanvasGroup fade: GroupTransparency carries every descendant,
-  -- but NOT the stroke on the group root itself -- left alone it
+  -- but NOT UIStroke/UIBlur modifiers -- left alone the outline
   -- stays at full strength while the contents fade and only vanishes
   -- when Visible flips at the end (owner: outline disappears after
-  -- the rest). Sync the root stroke in the same call, same preset,
-  -- same start/end, linked so cancelling the group tween cancels it.
-  local strokeBase = setmetatable({}, { __mode = "k" })
+  -- the rest), and the backdrop blur leaves a blurred patch behind.
+  -- The outlines are nested (kit.stroke/notify put the stroke inside
+  -- an inset Outline frame, control borders sit deep in the panel),
+  -- so sync every UIStroke and UIBlur among the descendants in the
+  -- same call,
+  -- same preset, same start/end, linked so cancelling the group
+  -- tween cancels them. They snap to the current alpha first, so an
+  -- entrance never flashes outline/blur over a still-faded group,
+  -- and they end at their resting transparency (outline: 0).
   function motion.group(object, preset, goals, onComplete)
     local alpha = goals and goals.GroupTransparency
-    local strokeTweens = {}
+    local modifierTweens = {}
     if alpha ~= nil and object and object:IsA("CanvasGroup") then
       local current = object.GroupTransparency
-      for _, child in ipairs(object:GetChildren()) do
-        if child:IsA("UIStroke") then
-          local base = strokeBase[child]
+      local descendants = object:GetDescendants()
+      table.insert(descendants, 1, object)
+      for _, child in ipairs(descendants) do
+        if child:IsA("UIStroke") or child:IsA("UIBlur") then
+          local base = modifierBase[child]
           if base == nil then
-            -- Recover the resting transparency from the current
-            -- value at the current group alpha; a stroke created
-            -- under a fully faded group rests opaque, as the original outline did.
-            base = current < 1 and math.clamp((child.Transparency - current) / (1 - current), 0, 1) or 0
-            strokeBase[child] = base
+            local declared = child:GetAttribute("ExodusBlurBase")
+            if type(declared) == "number" then
+              base = math.clamp(declared, 0, 1)
+            elseif current < 1 then
+              -- Recover the resting transparency from the current
+              -- value at the current group alpha.
+              base = math.clamp((child.Transparency - current) / (1 - current), 0, 1)
+            else
+              -- Created under a fully faded group: outlines rest
+              -- opaque (a stroke that rests transparent declares it
+              -- through a direct Transparency goal, recorded above).
+              base = 0
+            end
+            modifierBase[child] = base
           end
+          child.Transparency = base + (1 - base) * current
+          applyingGroupSync = true
           local tween = motion.play(child, preset, { Transparency = base + (1 - base) * alpha })
+          applyingGroupSync = false
           if tween then
-            strokeTweens[#strokeTweens + 1] = tween
+            modifierTweens[#modifierTweens + 1] = tween
           end
         end
       end
     end
     local tween = motion.play(object, preset, goals, onComplete)
-    if tween and #strokeTweens > 0 then
-      linked[tween] = strokeTweens
+    if tween and #modifierTweens > 0 then
+      linked[tween] = modifierTweens
     end
     return tween
   end

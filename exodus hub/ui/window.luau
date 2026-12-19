@@ -33,15 +33,19 @@
 -- createMini(definition), getControl(key), setReadout(info, text),
 -- snapshot(), restore(snapshot), isInputCaptured(), destroy(),
 -- kit, pages, markers, native { ability, mouseLock }.
--- Original visual behavior: fixed 540x380 panel (saved PanelWidth/
+-- Visual behavior: fixed 540x380 panel (saved PanelWidth/
 -- PanelHeight/MenuTransparency are ignored; no resize), panel
--- background transparency 0.03, original particles, open/close at
--- 97% scale + fade with the floating button shrinking to 44 at 0.6
--- background transparency (text/icon opaque), present() only raises
--- and grows the floating button, close/reload clone the UI layers
--- and drop them 22px while fading as teardown proceeds.
+-- background transparency 0.03 with backdrop blur behind every
+-- transparent surface, particles, open/close at 97% scale + fade
+-- with the floating button shrinking to 44 at 0.6 background
+-- transparency (text/icon opaque), present() only raises and grows
+-- the floating button. Close and reload are the same thing: the
+-- whole live UI (panel, floating button, minis, notifications,
+-- modal, information overlay) fades out globally first, and only
+-- then does the action (teardown/reload) run.
 
 local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local State = import("ui/state")
 local Kit = import("ui/kit")
 local Pages = import("ui/pages")
@@ -49,6 +53,7 @@ local Header = import("ui/header")
 local Floating = import("ui/floating")
 local Notify = import("ui/notify")
 local Motion = import("ui/motion")
+local Logo = import("ui/logo")
 local Locale = import("ui/localization")
 local C = Theme.COLORS
 local UIS = game:GetService("UserInputService")
@@ -159,18 +164,18 @@ function Window.create(declarations, api)
       refs = {},
     }
     local refs = instance.refs
-    local panelW, panelH = Theme.PANEL_W, Theme.PANEL_H
+    local panelW, panelH = Spec.PANEL_W, Spec.PANEL_H
     local inst
     refs.screenGui = Instance.new("ScreenGui")
     refs.screenGui.Name = "ExodusUISystem"
     refs.screenGui.Enabled = false
-    refs.screenGui.DisplayOrder = Theme.DISPLAY_ORDER
+    refs.screenGui.DisplayOrder = Spec.DISPLAY_ORDER
     refs.screenGui.ResetOnSpawn = false
     refs.screenGui.IgnoreGuiInset = true
     refs.screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     refs.screenGui.Parent = playerGui
     buildScope.add(refs.screenGui)
-    buildScope.add(State.mountLayer(buildScope, refs.screenGui, playerGui, Theme.SCREEN_LAYERS.window))
+    buildScope.add(State.mountLayer(buildScope, refs.screenGui, playerGui, Spec.SCREEN_LAYERS.window))
 
     local kit = Kit.create({
       scope = buildScope,
@@ -275,7 +280,7 @@ function Window.create(declarations, api)
       local x, y = state.get("BtnX"), state.get("BtnY")
       if type(x) == "number" and type(y) == "number" then
         local view = viewport()
-        return UDim2.new(0, math.clamp(x, 0, math.max(0, view.X - Theme.BTN_SIZE)), 0, math.clamp(y, 0, math.max(0, view.Y - Theme.BTN_SIZE)))
+        return UDim2.new(0, math.clamp(x, 0, math.max(0, view.X - Spec.BTN_SIZE)), 0, math.clamp(y, 0, math.max(0, view.Y - Spec.BTN_SIZE)))
       end
       return UDim2.new(1, -70, 0.5, -28)
     end
@@ -360,7 +365,7 @@ function Window.create(declarations, api)
         btnTween = motion.play(refs.floatingButton, "control", {
           BackgroundTransparency = 0.1,
           TextTransparency = 0,
-          Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
+          Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE),
         })
       end
       if refreshParticles then
@@ -378,7 +383,7 @@ function Window.create(declarations, api)
     refs.floatingButton = inst("TextButton", {
       Name = "ExodusFloatingButton",
       Visible = false,
-      Size = UDim2.fromOffset(Theme.BTN_SIZE * 0.7, Theme.BTN_SIZE * 0.7),
+      Size = UDim2.fromOffset(Spec.BTN_SIZE * 0.7, Spec.BTN_SIZE * 0.7),
       Position = btnPos(),
       BackgroundColor3 = C.header,
       BackgroundTransparency = 1,
@@ -391,6 +396,7 @@ function Window.create(declarations, api)
       ZIndex = 10,
     }, refs.screenGui)
     kit.corner(refs.floatingButton, 999)
+    kit.blur(refs.floatingButton)
     refs.floatingOutline = kit.stroke(refs.floatingButton, nil, 2, true)
     refs.floatingOutline.Transparency = 1
     buildScope.connect(refs.floatingButton:GetPropertyChangedSignal("BackgroundTransparency"), function()
@@ -417,13 +423,14 @@ function Window.create(declarations, api)
       Size = UDim2.fromOffset(panelW, panelH),
       Position = panelPos(),
       BackgroundColor3 = C.bg,
-      BackgroundTransparency = Theme.PANEL_TRANSPARENCY,
+      BackgroundTransparency = Spec.PANEL_TRANSPARENCY,
       GroupTransparency = 0,
       Visible = false,
-      ZIndex = Theme.LAYERS.panel,
+      ZIndex = Spec.LAYERS.panel,
       ClipsDescendants = true,
     }, refs.screenGui)
     kit.corner(refs.configPanel, 16)
+    kit.blur(refs.configPanel)
     kit.stroke(refs.configPanel, nil, 1.5)
     refs.particleLayer = inst("Frame", {
       Name = "ParticleLayer",
@@ -468,13 +475,13 @@ function Window.create(declarations, api)
       table.clear(particles)
     end)
 
-    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Theme.TITLE_H), BackgroundColor3 = C.header, Active = true, ZIndex = 6 }, refs.configPanel)
+    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Spec.TITLE_H), BackgroundColor3 = C.header, Active = true, ZIndex = 6 }, refs.configPanel)
     kit.corner(refs.titleBar, 16)
     local header = Header.create(kit, refs.titleBar, brand, buildScope)
     header.setWidth(panelW)
     instance.header = header
     local dragHandles = { header.title }
-    local edge = Theme.DRAG_EDGE
+    local edge = Spec.DRAG_EDGE
     for _, border in ipairs({
       { "Top", UDim2.new(), UDim2.new(1, 0, 0, edge) },
       { "Bottom", UDim2.new(0, 0, 1, -edge), UDim2.new(1, 0, 0, edge) },
@@ -512,6 +519,7 @@ function Window.create(declarations, api)
         LayoutOrder = layoutOrder,
       }, header.buttons)
       kit.corner(item, 8)
+      kit.blur(item)
       kit.stroke(item, nil, 1)
       if icon then
         kit.icon(item, icon)
@@ -551,7 +559,7 @@ function Window.create(declarations, api)
     local kill = inst("TextButton", {
       Name = "CloseWindow",
       Size = UDim2.new(0, 124, 0, 26),
-      Position = UDim2.new(1, -Theme.PAD - 124, 1, -Theme.PAD - 26),
+      Position = UDim2.new(1, -Spec.PAD - 124, 1, -Spec.PAD - 26),
       BackgroundColor3 = C.redDark,
       BackgroundTransparency = 0.15,
       Text = Locale.translate(declarations.closeText or "Fechar"),
@@ -561,6 +569,7 @@ function Window.create(declarations, api)
       ZIndex = 7,
     }, refs.configPanel)
     kit.corner(kill, 6)
+    kit.blur(kill)
     kit.stroke(kill, nil, 1)
     buildScope.connect(kill.Activated, function()
       if api.onClose then
@@ -574,7 +583,7 @@ function Window.create(declarations, api)
     local reload = inst("TextButton", {
       Name = "ReloadWindow",
       Size = UDim2.new(0, 124, 0, 26),
-      Position = UDim2.new(1, -Theme.PAD - 256, 1, -Theme.PAD - 26),
+      Position = UDim2.new(1, -Spec.PAD - 256, 1, -Spec.PAD - 26),
       BackgroundColor3 = C.btnBlue,
       BackgroundTransparency = 0.1,
       Text = Locale.translate("Reiniciar"),
@@ -585,6 +594,7 @@ function Window.create(declarations, api)
       Visible = type(api.onReload) == "function",
     }, refs.configPanel)
     kit.corner(reload, 8)
+    kit.blur(reload)
     kit.stroke(reload, nil, 1)
     buildScope.connect(reload.Activated, function()
       if api.onReload then
@@ -600,7 +610,7 @@ function Window.create(declarations, api)
     local previous = inst("TextButton", {
       Name = "PreviousPage",
       Size = UDim2.new(0, 32, 0, 26),
-      Position = UDim2.new(0, Theme.PAD, 1, -Theme.PAD - 26),
+      Position = UDim2.new(0, Spec.PAD, 1, -Spec.PAD - 26),
       BackgroundColor3 = C.btnDark,
       Text = "",
       TextColor3 = C.text,
@@ -611,7 +621,7 @@ function Window.create(declarations, api)
     local pageLabel = inst("TextLabel", {
       Name = "PageLabel",
       Size = UDim2.new(0, 82, 0, 26),
-      Position = UDim2.new(0, Theme.PAD + 34, 1, -Theme.PAD - 26),
+      Position = UDim2.new(0, Spec.PAD + 34, 1, -Spec.PAD - 26),
       BackgroundTransparency = 1,
       Text = "",
       TextColor3 = C.text,
@@ -622,7 +632,7 @@ function Window.create(declarations, api)
     local nextPage = inst("TextButton", {
       Name = "NextPage",
       Size = UDim2.new(0, 32, 0, 26),
-      Position = UDim2.new(0, Theme.PAD + 118, 1, -Theme.PAD - 26),
+      Position = UDim2.new(0, Spec.PAD + 118, 1, -Spec.PAD - 26),
       BackgroundColor3 = C.btnDark,
       Text = "",
       TextColor3 = C.text,
@@ -713,13 +723,13 @@ function Window.create(declarations, api)
     if declarations.readouts and #declarations.readouts > 0 then
       local gui = inst("ScreenGui", {
         Name = "ExodusInformationOverlay",
-        DisplayOrder = Theme.DISPLAY_ORDER,
+        DisplayOrder = Spec.DISPLAY_ORDER,
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
         ZIndexBehavior = Enum.ZIndexBehavior.Global,
       }, playerGui)
       buildScope.add(gui)
-      buildScope.add(State.mountLayer(buildScope, gui, playerGui, Theme.SCREEN_LAYERS.information))
+      buildScope.add(State.mountLayer(buildScope, gui, playerGui, Spec.SCREEN_LAYERS.information))
       refs.informationGui = gui
       local entries = {}
       for _, definition in ipairs(declarations.readouts) do
@@ -732,7 +742,7 @@ function Window.create(declarations, api)
           Text = "",
           TextColor3 = C.text,
           TextSize = 14,
-          Font = Theme.FONT.label,
+          Font = Spec.FONT.label,
           TextXAlignment = Enum.TextXAlignment.Left,
           TextYAlignment = Enum.TextYAlignment.Top,
           TextTransparency = 1,
@@ -741,6 +751,7 @@ function Window.create(declarations, api)
           ZIndex = 100,
         }, gui)
         kit.corner(label, 8)
+        kit.blur(label)
         inst("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, label)
         entries[#entries + 1] = { label = label, definition = definition, shown = false, revision = 0 }
       end
@@ -1093,7 +1104,7 @@ function Window.create(declarations, api)
       Position = UDim2.fromScale(0.5, 0.5),
       Size = UDim2.fromScale(0.68, 0.68),
       BackgroundTransparency = 1,
-      ImageColor3 = C.icon,
+      ImageColor3 = Color3.new(1, 1, 1),
       ScaleType = Enum.ScaleType.Fit,
       Visible = false,
       ZIndex = 11,
@@ -1113,17 +1124,24 @@ function Window.create(declarations, api)
       iconGeneration += 1
       iconPending = type(image) == "string" and image ~= ""
       local generation = iconGeneration
-      local function apply(value)
+      local function apply(value, tint)
         floatingIcon.Image, floatingIcon.Visible = value or "", value ~= nil
-        floatingIcon.ImageColor3, header.icon.ImageColor3 = C.icon, C.icon
+        floatingIcon.ImageColor3 = tint or Color3.new(1, 1, 1)
         floatingIcon.ImageTransparency = refs.floatingButton.TextTransparency
         refs.floatingButton.Text = value and "" or brand.name:sub(1, 1)
-        header.setIcon(value)
+        header.setIcon(value, tint)
       end
-      apply(nil)
+      -- Default mark is the ghost logo (original colors, no tint);
+      -- the letter only appears when the logo asset cannot resolve.
+      -- setIcon(nil) returns here, not to the letter.
+      local function applyDefault()
+        apply(Logo.resolve())
+      end
       if not iconPending then
+        applyDefault()
         return
       end
+      applyDefault()
       floatingIcon.Image, header.icon.Image = image, image
       local failed, ready = false, false
       local function success()
@@ -1131,7 +1149,7 @@ function Window.create(declarations, api)
           return
         end
         ready, iconPending = true, false
-        apply(image)
+        apply(image, C.icon)
         if instance.initializing then
           header.icon.ImageTransparency = 0
           return
@@ -1145,7 +1163,7 @@ function Window.create(declarations, api)
           return
         end
         failed, iconPending = true, false
-        apply(nil)
+        applyDefault()
         state.recordError("UI.Icon", "Image failed to load: " .. image)
         notifySystem.toast("Ícone: não foi possível carregar a imagem.", true)
       end
@@ -1175,7 +1193,7 @@ function Window.create(declarations, api)
       end)
     end
     instance.setIcon = setIcon
-    setIcon(iconOverride and configuredIcon or declarations.icon or Theme.ICON)
+    setIcon(iconOverride and configuredIcon or declarations.icon)
 
     -- Present: only the floating button rises 12px and grows from
     -- 70% while fading in; minis sync after it lands.
@@ -1190,7 +1208,7 @@ function Window.create(declarations, api)
         beforePresent()
       end
       local button = refs.floatingButton
-      button.Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE)
+      button.Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE)
       button.Visible = true
       RunService.Heartbeat:Wait()
       if not buildScope.alive then
@@ -1199,13 +1217,13 @@ function Window.create(declarations, api)
       updateResponsiveScale()
       local position = button.Position
       button.Position = position + UDim2.fromOffset(0, 12)
-      button.Size = UDim2.fromOffset(Theme.BTN_SIZE * 0.7, Theme.BTN_SIZE * 0.7)
+      button.Size = UDim2.fromOffset(Spec.BTN_SIZE * 0.7, Spec.BTN_SIZE * 0.7)
       button.BackgroundTransparency, button.TextTransparency = 1, 1
       refs.screenGui.Enabled = true
       refreshParticles()
       btnTween = motion.play(button, "panel", {
         Position = position,
-        Size = UDim2.fromOffset(Theme.BTN_SIZE, Theme.BTN_SIZE),
+        Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE),
         BackgroundTransparency = 0.1,
         TextTransparency = 0,
       })
@@ -1220,32 +1238,47 @@ function Window.create(declarations, api)
       return true
     end
 
-    -- Close/reload: visual clones of the hub layers drop 22px and
-    -- fade on the panel preset while the live session tears down
-    -- immediately (done fires right after the clones spawn).
-    local retired = false
+    -- Close/reload are the same thing: one global fade-out of the
+    -- live UI (panel, floating button, minis, notifications, modal,
+    -- dropdown popup, information overlay) on the panel preset, no
+    -- clone and no drop, input blocked throughout, and done() fires
+    -- exactly once only after the fade ends (safety timeout aside).
+    -- The action -- teardown or reload -- runs after done().
+    local retired, retireDone, retireCallbacks = false, false, {}
     function instance.closeAnimated(done)
       done = done or function() end
-      if retired then
+      if retireDone then
         pcall(done)
         return
       end
-      retired = true
-      pcall(kit.dismiss)
-      pcall(instance.releaseHeld)
-      motion.cancel(panelTween)
-      motion.cancel(btnTween)
-      instance.panelOpen = false
-      if instance.pages then
-        pcall(instance.pages.suspend)
+      retireCallbacks[#retireCallbacks + 1] = done
+      if retired then
+        return
       end
+      retired = true
+      local function finish()
+        if retireDone then
+          return
+        end
+        retireDone = true
+        local callbacks = retireCallbacks
+        retireCallbacks = {}
+        for _, callback in ipairs(callbacks) do
+          pcall(callback)
+        end
+      end
+      pcall(kit.cancelCapture)
+      pcall(instance.releaseHeld)
       if instance.floating then
         instance.floating.suspend()
       end
       if instance.initializing or not refs.screenGui.Enabled then
-        pcall(done)
+        finish()
         return
       end
+      -- Notifications fade on their own motion, same preset/time,
+      -- outline and blur synced by motion.group.
+      pcall(notifySystem.exitAll)
       local sources, seen = {}, {}
       local function addSource(gui)
         if gui and gui.Parent and gui.Enabled and not seen[gui] then
@@ -1255,9 +1288,19 @@ function Window.create(declarations, api)
       end
       addSource(refs.screenGui)
       addSource(refs.informationGui)
-      addSource(notifySystem.root and notifySystem.root())
       if kit.modal and kit.modal.root and kit.modal.root.Parent then
         addSource(kit.modal.root.Parent)
+      end
+      if kit.getFocusRoot then
+        local focusRoot = kit.getFocusRoot()
+        if focusRoot and focusRoot ~= refs.screenGui and not (kit.modal and focusRoot == kit.modal.root) then
+          -- Dropdown popup portal (its menu is a CanvasGroup).
+          local ancestor = focusRoot
+          while ancestor.Parent and not ancestor:IsA("ScreenGui") do
+            ancestor = ancestor.Parent
+          end
+          addSource(ancestor)
+        end
       end
       if instance.floating then
         for _, root in pairs(instance.floating.refs) do
@@ -1270,41 +1313,47 @@ function Window.create(declarations, api)
           end
         end
       end
-      -- Independent lifetime: the clone tween must outlive the
-      -- session scope that teardown destroys right after done().
-      local retirement = import("core/lifetime").scope()
-      local retireMotion = Motion.create(retirement)
-      local profile = Theme.MOTION.panel
+      -- Block input everywhere and stop every competing tween, then
+      -- fade each top-level live root once.
+      local roots, rootSeen = {}, {}
       for _, source in ipairs(sources) do
-        local ok, copy = pcall(function()
-          return source:Clone()
-        end)
-        if ok and copy then
-          copy.Name = "ExodusRetiringUI"
-          local group = Instance.new("CanvasGroup")
-          group.Size = UDim2.fromScale(1, 1)
-          group.BackgroundTransparency = 1
-          group.GroupTransparency = 0
-          for _, child in ipairs(copy:GetChildren()) do
-            child.Parent = group
+        for _, object in ipairs(source:GetDescendants()) do
+          if object:IsA("GuiObject") then
+            object.Active, object.Selectable = false, false
           end
-          group.Parent = copy
-          for _, object in ipairs(copy:GetDescendants()) do
-            if object:IsA("GuiObject") then
-              object.Active, object.Selectable = false, false
-            end
+          if object:IsA("TextBox") then
+            object.TextEditable = false
           end
-          copy.Parent = source.Parent
-          retireMotion.play(group, "panel", { GroupTransparency = 1, Position = UDim2.fromOffset(0, 22) })
-          task.delay(profile.duration, function()
-            copy:Destroy()
-          end)
+        end
+        for _, child in ipairs(source:GetChildren()) do
+          if child:IsA("GuiObject") and child.Visible and not rootSeen[child] then
+            rootSeen[child] = true
+            roots[#roots + 1] = child
+          end
         end
       end
-      task.delay(profile.duration + 0.1, function()
-        retirement.destroy()
-      end)
-      pcall(done)
+      pcall(kit.cancelMotions)
+      instance.panelOpen = false
+      if #roots == 0 then
+        finish()
+        return
+      end
+      local remaining = #roots
+      local function rootDone()
+        remaining -= 1
+        if remaining <= 0 then
+          finish()
+        end
+      end
+      for _, root in ipairs(roots) do
+        if root:IsA("CanvasGroup") then
+          motion.group(root, "panel", { GroupTransparency = 1 }, rootDone)
+        else
+          motion.fade(root, "panel", 1, rootDone)
+        end
+      end
+      -- Safety: a tween that never completes must not hang teardown.
+      task.delay(Spec.MOTION.panel.duration + 0.25, finish)
     end
 
     if preview and preview.snapshot then
@@ -1361,10 +1410,6 @@ function Window.create(declarations, api)
 
   function handle.closeAnimated(done)
     done = done or function() end
-    if closing then
-      pcall(done)
-      return
-    end
     closing = true
     if not pcall(current.closeAnimated, done) then
       pcall(done)

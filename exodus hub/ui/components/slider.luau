@@ -9,7 +9,7 @@ local Slider = {}
 local UIS = game:GetService("UserInputService")
 
 function Slider.install(context)
-  local kit, components, Theme, C, TEXT = context.kit, context.components, context.Theme, context.C, context.TEXT
+  local kit, components, Spec, C, TEXT = context.kit, context.components, context.Spec, context.C, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
 
@@ -18,7 +18,7 @@ function Slider.install(context)
     local minimum, maximum = finite(definition.min) or 0, finite(definition.max) or 100
     local step = finite(definition.increment or definition.step) or 1
     assert(maximum > minimum and step > 0, "slider requires max > min and step > 0")
-    local height = definition.description and 88 or (definition.compact and Theme.CARD_H or Theme.SLIDER_H)
+    local height = definition.description and 88 or (definition.compact and Spec.CARD_H or Spec.SLIDER_H)
     local handle = control(parent, definition, height)
     title(handle, definition, 72, math.min(height - 24, 70))
     local label = text(handle.Root, "", {
@@ -35,9 +35,9 @@ function Slider.install(context)
       BackgroundColor3 = C.inputBg,
       ZIndex = 8,
     }, handle.Root)
-    kit.corner(track, Theme.RADIUS.pill)
+    kit.corner(track, Spec.RADIUS.pill)
     local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.accent, Size = UDim2.new(), ZIndex = 9 }, track)
-    kit.corner(fill, Theme.RADIUS.pill)
+    kit.corner(fill, Spec.RADIUS.pill)
     local knob = inst("Frame", {
       Name = "Thumb",
       AnchorPoint = Vector2.new(0.5, 0.5),
@@ -45,7 +45,7 @@ function Slider.install(context)
       BackgroundColor3 = C.text,
       ZIndex = 10,
     }, track)
-    kit.corner(knob, Theme.RADIUS.pill)
+    kit.corner(knob, Spec.RADIUS.pill)
     local hit = button(handle.Root, "", {
       Name = "SliderHitbox",
       Size = UDim2.new(1, 0, 0, 28),

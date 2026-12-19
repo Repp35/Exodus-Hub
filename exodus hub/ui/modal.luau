@@ -14,9 +14,10 @@
 -- Returning false from onAction/onConfirm keeps the modal open.
 
 local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local State = import("ui/state")
 local Locale = import("ui/localization")
-local C, FONT, TEXT = Theme.COLORS, Theme.FONT, Theme.TEXT
+local C, FONT, TEXT = Theme.COLORS, Spec.FONT, Spec.TEXT
 
 local Modal = {}
 
@@ -171,11 +172,11 @@ function Modal.open(kit, definition, renderBody)
       Name = definition.name or "ExodusModal",
       ResetOnSpawn = false,
       IgnoreGuiInset = true,
-      DisplayOrder = Theme.DISPLAY_ORDER,
+      DisplayOrder = Spec.DISPLAY_ORDER,
       ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     }, playerGui)
     owner.add(portal)
-    owner.add(State.mountLayer(owner, portal, playerGui, Theme.SCREEN_LAYERS.modal + depth))
+    owner.add(State.mountLayer(owner, portal, playerGui, Spec.SCREEN_LAYERS.modal + depth))
     backdrop = inst("TextButton", {
       Name = "ModalBlocker",
       Size = UDim2.fromScale(1, 1),
@@ -227,7 +228,7 @@ function Modal.open(kit, definition, renderBody)
         closeModal(false)
       end
     end)
-    kit.corner(panel, Theme.RADIUS.panel)
+    kit.corner(panel, Spec.RADIUS.panel)
     kit.stroke(panel)
     kit.typography(panel, Locale.translate(definition.title or "Modal"), "page", {
       Name = "Title",
@@ -251,7 +252,7 @@ function Modal.open(kit, definition, renderBody)
     local content = inst("ScrollingFrame", {
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
-      ScrollBarThickness = Theme.SCROLLBAR,
+      ScrollBarThickness = Spec.SCROLLBAR,
       ScrollBarImageColor3 = C.accent,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       Name = "Content",
@@ -274,7 +275,7 @@ function Modal.open(kit, definition, renderBody)
     if definition.description or definition.components or renderBody then
       inst("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, content)
       contentLayout = inst("UIListLayout", {
-        Padding = UDim.new(0, Theme.CARD_GAP),
+        Padding = UDim.new(0, Spec.CARD_GAP),
         SortOrder = Enum.SortOrder.LayoutOrder,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
       }, content)

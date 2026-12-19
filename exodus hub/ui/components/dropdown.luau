@@ -12,7 +12,7 @@ local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
 function Dropdown.install(context)
-  local kit, components, Theme, C, TEXT = context.kit, context.components, context.Theme, context.C, context.TEXT
+  local kit, components, Spec, C, TEXT = context.kit, context.components, context.Spec, context.C, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
   local commit, bind, read = context.commit, context.bind, context.read
   local choiceValue, choiceLabel, popup = context.choiceValue, context.choiceLabel, context.popup
@@ -30,9 +30,9 @@ function Dropdown.install(context)
     definition = definition or {}
     local choices = resolveChoices(definition)
     local multi = definition.multi == true
-    local handle = control(parent, definition, Theme.RATE_CARD_H)
+    local handle = control(parent, definition, Spec.RATE_CARD_H)
     local hasDescription = type(definition.description) == "string" and definition.description ~= ""
-    local _, description = title(handle, definition, 0, hasDescription and Theme.RATE_CARD_H or 24)
+    local _, description = title(handle, definition, 0, hasDescription and Spec.RATE_CARD_H or 24)
     local trigger = button(handle.Root, "", { Name = "Select", Size = UDim2.new(1, -20, 0, 28), Position = UDim2.fromOffset(10, 29) })
     if description then
       description.AutomaticSize = Enum.AutomaticSize.Y
@@ -153,13 +153,14 @@ function Dropdown.install(context)
         Name = "ExodusDropdown",
         ResetOnSpawn = false,
         IgnoreGuiInset = true,
-        DisplayOrder = Theme.DISPLAY_ORDER,
+        DisplayOrder = Spec.DISPLAY_ORDER,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
       }, kit.parent.Parent)
       openScope.add(context.state.mountLayer(openScope, portal, kit.parent.Parent, kit.getPopupLayer()))
       menu = inst("CanvasGroup", { BackgroundColor3 = C.card, GroupTransparency = 1, ZIndex = 1 }, portal)
       popup.root = menu
       kit.corner(menu)
+      kit.blur(menu)
       kit.stroke(menu)
       menuScale = inst("UIScale", { Scale = 0.96 }, menu)
       local list = inst("ScrollingFrame", {
@@ -167,7 +168,7 @@ function Dropdown.install(context)
         BackgroundTransparency = 1,
         Active = true,
         CanvasSize = UDim2.new(),
-        ScrollBarThickness = Theme.SCROLLBAR,
+        ScrollBarThickness = Spec.SCROLLBAR,
         ScrollBarImageColor3 = C.accent,
         ScrollingDirection = Enum.ScrollingDirection.Y,
         ZIndex = 2,
@@ -186,7 +187,7 @@ function Dropdown.install(context)
           ClearTextOnFocus = false,
           BackgroundColor3 = C.inputBg,
           TextColor3 = C.text,
-          PlaceholderColor3 = C.subtext,
+          PlaceholderColor3 = C.text,
           Font = context.FONT.body,
           TextSize = TEXT.body,
           Position = UDim2.fromOffset(6, 4),
@@ -236,7 +237,7 @@ function Dropdown.install(context)
           return
         end
         lastGeometry = geometry
-        local layout = Theme.DROPDOWN
+        local layout = Spec.DROPDOWN
         local scale = math.max(0.1, size.Y / 28)
         local row, gap, pad = layout.rowHeight * scale, layout.rowGap * scale, layout.padding * scale
         local visibleRows = math.clamp(tonumber(definition.maxVisible) or 4, 1, #choices)
@@ -280,7 +281,7 @@ function Dropdown.install(context)
           if matches then
             shown += 1
           end
-          item.Size = UDim2.new(1, -pad * 2 - Theme.SCROLLBAR, 0, row)
+          item.Size = UDim2.new(1, -pad * 2 - Spec.SCROLLBAR, 0, row)
           item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap))
           item.TextSize = math.max(10, TEXT.body * scale)
         end
@@ -300,10 +301,12 @@ function Dropdown.install(context)
           LayoutOrder = index,
           BackgroundColor3 = C.card,
           BackgroundTransparency = 1,
-          TextColor3 = selected and C.text or C.subtext,
+          TextColor3 = C.text,
+          TextTransparency = selected and 0 or Spec.SECONDARY_TEXT_TRANSPARENCY,
           ZIndex = 3,
         })
         items[#items + 1] = item
+        kit.blur(item)
         local border = kit.stroke(item)
         border.Transparency = 1
         local reset
@@ -323,7 +326,8 @@ function Dropdown.install(context)
           menuMotion.play(item, "feedback", {
             BackgroundTransparency = selectedNow and 0.1 or 1,
             BackgroundColor3 = C.card,
-            TextColor3 = (active or selectedNow) and C.text or C.subtext,
+            TextColor3 = C.text,
+            TextTransparency = (active or selectedNow) and 0 or Spec.SECONDARY_TEXT_TRANSPARENCY,
           })
         end, function()
           return not selecting and not closing
@@ -353,7 +357,7 @@ function Dropdown.install(context)
           end
           selecting = true
           local owner = openScope
-          owner.delay(Theme.DROPDOWN.selectionDelay, function()
+          owner.delay(Spec.DROPDOWN.selectionDelay, function()
             if owner.alive and openScope == owner then
               close(true)
             end

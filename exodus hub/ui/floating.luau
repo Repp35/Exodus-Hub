@@ -28,6 +28,7 @@
 -- write(key, value), notify(message, important).
 
 local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local State = import("ui/state")
 local Locale = import("ui/localization")
 
@@ -71,7 +72,7 @@ function Floating.create(ctx)
       IgnoreGuiInset = true,
       ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
       Enabled = ctx.screenGui.Enabled,
-      DisplayOrder = Theme.DISPLAY_ORDER - 1,
+      DisplayOrder = Spec.DISPLAY_ORDER - 1,
     })
     miniParent:SetAttribute("ExodusLayer", true)
     miniParent.Parent = ctx.playerGui
@@ -87,7 +88,7 @@ function Floating.create(ctx)
       end
       miniParent.Enabled = ctx.screenGui.Enabled
       local covered = panelVisible()
-      miniParent.DisplayOrder = covered and math.max(-2147483648, occludingScreen.DisplayOrder - 1) or Theme.DISPLAY_ORDER - 1
+      miniParent.DisplayOrder = covered and math.max(-2147483648, occludingScreen.DisplayOrder - 1) or Spec.DISPLAY_ORDER - 1
     end
     local function bindScreen()
       if not layerScope.alive then
@@ -331,7 +332,7 @@ function Floating.create(ctx)
     function entry.layout()
       local factor = math.clamp(d.scaleKey and tonumber(state.get(d.scaleKey)) or 1, 0.5, 2)
       local multiplier = handle.getScale()
-      local size = math.clamp((d.size or Theme.CLASH_SIZE) * factor, 28, 384) * multiplier
+      local size = math.clamp((d.size or Spec.CLASH_SIZE) * factor, 28, 384) * multiplier
       local scale = math.max(0.01, ctx.responsiveScale.Scale)
       local view = ctx.viewport() / scale
       local index = table.find(order, entry) or 1
@@ -340,8 +341,8 @@ function Floating.create(ctx)
       local width, height = size, size
       local defaultX, defaultY, offscreen = 14, 0, -size - 40
       if d.panel then
-        width = math.min(Theme.MINI_W * factor * multiplier * (d.widthKey and state.get(d.widthKey) or 1), view.X)
-        height = math.min(Theme.MINI_H * factor * multiplier * (d.heightKey and state.get(d.heightKey) or 1), view.Y)
+        width = math.min(Spec.MINI_W * factor * multiplier * (d.widthKey and state.get(d.widthKey) or 1), view.X)
+        height = math.min(Spec.MINI_H * factor * multiplier * (d.heightKey and state.get(d.heightKey) or 1), view.Y)
         defaultX, defaultY, offscreen = view.X - width - 14, view.Y / 2 - height / 2, view.X + 30
         handle.setDimensions(width / multiplier, height / multiplier)
       elseif d.defaultX then

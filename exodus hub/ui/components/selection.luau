@@ -10,7 +10,7 @@ local Selection = {}
 local UIS = game:GetService("UserInputService")
 
 function Selection.install(context)
-  local kit, components, Theme, C, FONT, TEXT = context.kit, context.components, context.Theme, context.C, context.FONT, context.TEXT
+  local kit, components, Theme, Spec, C, FONT, TEXT = context.kit, context.components, context.Theme, context.Spec, context.C, context.FONT, context.TEXT
   local inst, control, title, button = context.inst, context.control, context.title, context.button
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
   local choiceValue, choiceLabel = context.choiceValue, context.choiceLabel
@@ -22,7 +22,7 @@ function Selection.install(context)
       choices = choices(context.api) or {}
     end
     assert(#choices > 0, "segmented requires options")
-    local handle = control(parent, definition, Theme.RATE_CARD_H)
+    local handle = control(parent, definition, Spec.RATE_CARD_H)
     title(handle, definition, 0, 24)
     local track = inst("Frame", {
       Name = "Track",
@@ -47,7 +47,7 @@ function Selection.install(context)
           color = color or (value ~= nil and definition.colors and definition.colors[value]) or (value ~= nil and Theme.SELECTOR_COLORS[value]) or C.accent
           handle.motion.play(thumb, "control", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
         end
-        handle.motion.play(buttons[index], "control", { TextColor3 = selected and C.text or C.subtext })
+        handle.motion.play(buttons[index], "control", { TextColor3 = C.text, TextTransparency = selected and 0 or Spec.SECONDARY_TEXT_TRANSPARENCY })
       end
     end
     function handle.getValue()

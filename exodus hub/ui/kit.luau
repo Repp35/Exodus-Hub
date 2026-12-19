@@ -33,17 +33,19 @@
 -- `with` parts like `children` (key+default), so a part default registers
 -- its key; Pages.validate and indeed/validate.py mirror this contract.
 -- This is also the api.ui surface handed to kind="custom" components,
--- together with ui/motion and ui/theme.
+-- together with ui/motion, ui/theme (color) and ui/spec (fixed UI).
 
 local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local Motion = import("ui/motion")
 local State = import("ui/state")
 local Icons = import("ui/icons")
+local Blur = import("ui/blur")
 local Locale = import("ui/localization")
 local UIS = game:GetService("UserInputService")
 
 local Kit = {}
-local C, FONT, TEXT = Theme.COLORS, Theme.FONT, Theme.TEXT
+local C, FONT, TEXT = Theme.COLORS, Spec.FONT, Spec.TEXT
 
 local function finite(value)
   local number = tonumber(value)
@@ -279,7 +281,7 @@ function Kit.markers.label(name, parent)
   label.Name = name
   label.BackgroundTransparency = 1
   label.BorderSizePixel = 0
-  Theme.applyFont(label, "strong")
+  Spec.applyFont(label, "strong")
   label.TextColor3 = C.text
   label.TextTruncate = Enum.TextTruncate.None
   label.TextWrapped = false
@@ -392,7 +394,7 @@ function Kit.makeDraggable(scope, handles, target, opts)
       return
     end
     local dx, dy = input.Position.X - startX, input.Position.Y - startY
-    if state == "Pressed" and dx * dx + dy * dy >= Theme.DRAG_THRESHOLD_SQ then
+    if state == "Pressed" and dx * dx + dy * dy >= Spec.DRAG_THRESHOLD_SQ then
       state, wasDragged = "Dragging", true
     end
     if state == "Dragging" then
@@ -460,6 +462,7 @@ function Kit.create(options)
   local constructing
   local kit = {
     Theme = Theme,
+    Spec = Spec,
     Components = components,
     scope = scope,
     parent = options.parent,
@@ -532,7 +535,7 @@ function Kit.create(options)
   end
   kit.isLockedDefinition = Kit.isLockedDefinition
   function kit.getPopupLayer()
-    return kit.modal and Theme.SCREEN_LAYERS.modal + (kit.modal.depth or 0) + 0.5 or Theme.SCREEN_LAYERS.popup
+    return kit.modal and Spec.SCREEN_LAYERS.modal + (kit.modal.depth or 0) + 0.5 or Spec.SCREEN_LAYERS.popup
   end
   function kit.getFocusRoot()
     if popup.root and popup.root.Parent then
@@ -713,7 +716,7 @@ function Kit.create(options)
     return Theme.interactionColor(background, pressed)
   end
   function kit.corner(root, radius)
-    return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.control) }, root)
+    return inst("UICorner", { CornerRadius = UDim.new(0, radius or Spec.RADIUS.control) }, root)
   end
   function kit.stroke(root, color, thickness, light)
     local surface = root
@@ -725,10 +728,10 @@ function Kit.create(options)
         Active = false,
         Position = UDim2.fromOffset(inset, inset),
         Size = UDim2.new(1, -inset * 2, 1, -inset * 2),
-        ZIndex = Theme.LAYERS.outline,
+        ZIndex = Spec.LAYERS.outline,
       }, root)
       local radius = root:FindFirstChildOfClass("UICorner")
-      kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Theme.RADIUS.control)
+      kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Spec.RADIUS.control)
     end
     local automatic = color == nil or color == C.border
     local line = inst("UIStroke", {
@@ -736,7 +739,15 @@ function Kit.create(options)
       Thickness = thickness or 1,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
-    line.Transparency = 0
+    if root:IsA("CanvasGroup") then
+      -- Nested inside the group: ui/motion syncs marked outlines
+      -- with the group fade; start at the group's current alpha so
+      -- the outline never flashes over a still-faded surface.
+      line:SetAttribute("ExodusGroupOutline", true)
+      line.Transparency = root.GroupTransparency
+    else
+      line.Transparency = 0
+    end
     if automatic then
       line.Color = Color3.new(1, 1, 1)
       local gradient = inst("UIGradient", { Rotation = 20 }, line)
@@ -780,6 +791,12 @@ function Kit.create(options)
     return line
   end
 
+  -- Backdrop blur behind a transparent surface (ui/blur). The
+  -- surface transparency itself is never changed by this.
+  function kit.blur(surface)
+    return Blur.apply(surface, scope)
+  end
+
   local function text(parent, value, properties)
     local props = {
       BackgroundTransparency = 1,
@@ -799,8 +816,8 @@ function Kit.create(options)
   kit.text = text
 
   function kit.typography(parent, value, role, properties)
-    local style = assert(Theme.TYPOGRAPHY[role], "Unknown text role: " .. tostring(role))
-    local props = { TextColor3 = style.color, TextTransparency = style.transparency, TextSize = style.size, Font = style.font }
+    local style = assert(Spec.TYPOGRAPHY[role], "Unknown text role: " .. tostring(role))
+    local props = { TextColor3 = C.text, TextTransparency = style.transparency, TextSize = style.size, Font = style.font }
     for key, property in pairs(properties or {}) do
       props[key] = property
     end
@@ -815,8 +832,8 @@ function Kit.create(options)
       BackgroundTransparency = 1,
       ZIndex = 7,
     }, parent)
-    inst("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, Theme.HEADING_GAP) }, root)
-    inst("UIPadding", { PaddingTop = UDim.new(0, Theme.HEADING_TOP), PaddingBottom = UDim.new(0, Theme.HEADING_BOTTOM) }, root)
+    inst("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, Spec.HEADING_GAP) }, root)
+    inst("UIPadding", { PaddingTop = UDim.new(0, Spec.HEADING_TOP), PaddingBottom = UDim.new(0, Spec.HEADING_BOTTOM) }, root)
     for index, field in ipairs({ "title", "description" }) do
       local value = definition[field]
       if type(value) == "string" and value:match("%S") then
@@ -852,6 +869,9 @@ function Kit.create(options)
     kit.corner(root)
     if props.BackgroundTransparency ~= 1 then
       kit.stroke(root)
+      if type(props.BackgroundTransparency) == "number" and props.BackgroundTransparency > 0 then
+        kit.blur(root)
+      end
     end
     return root
   end
@@ -975,6 +995,13 @@ function Kit.create(options)
       popup.close()
     end
     kit.cancelCapture()
+  end
+  -- Cancel every kit-owned tween without pausing: the global
+  -- close/reload fade then owns every transparency it animates.
+  function kit.cancelMotions()
+    for owned in pairs(motions) do
+      pcall(owned.cancelAll)
+    end
   end
   -- Suspend/resume never throw: a dismiss/pause/refresh failure must
   -- not leave kit.suspended stuck with no modal to close it.
@@ -1101,7 +1128,8 @@ function Kit.create(options)
       BackgroundTransparency = 0.1,
       ZIndex = 6,
     }, parent)
-    kit.corner(root, Theme.RADIUS.card)
+    kit.corner(root, Spec.RADIUS.card)
+    kit.blur(root)
     local border = kit.stroke(root)
     local childScope = kit.childScope()
     local locked = definition.locked == true
@@ -1641,7 +1669,7 @@ function Kit.create(options)
           Active = false,
           ZIndex = 21,
         }, slot)
-        kit.corner(track, checkbox and 8 or Theme.RADIUS.pill)
+        kit.corner(track, checkbox and 8 or Spec.RADIUS.pill)
         local thumb
         if checkbox then
           thumb =
@@ -1649,7 +1677,7 @@ function Kit.create(options)
           kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
         else
           thumb = inst("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.thumb, BackgroundTransparency = 0, Active = false, ZIndex = 22 }, track)
-          kit.corner(thumb, Theme.RADIUS.pill)
+          kit.corner(thumb, Spec.RADIUS.pill)
         end
         local value
         local function thumbPosition(on)
@@ -1772,6 +1800,7 @@ function Kit.create(options)
           Font = FONT.strong,
           ClearTextOnFocus = false,
           PlaceholderText = part.placeholder or "",
+          PlaceholderColor3 = C.text,
           ZIndex = 21,
         }, slot)
         kit.corner(input)
@@ -1865,6 +1894,7 @@ function Kit.create(options)
     options = options,
     components = components,
     Theme = Theme,
+    Spec = Spec,
     C = C,
     FONT = FONT,
     TEXT = TEXT,

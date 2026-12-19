@@ -1,8 +1,11 @@
--- [[ ui/notify: original corner card + toast/persistent surface.
--- Corner: solid card, progress tint line, newest first, same id
--- recreates. Toast: severity-colored bubble (transparency 0.12,
--- radius 10, no accent line), oldest first, same id updates in
--- place. State lives in Lua tables, never in instance attributes. ]]
+-- [[ ui/notify: corner card + toast/persistent surface.
+-- Corner: card, progress tint line, newest first, same id
+-- recreates. Toast: severity-colored bubble (transparency 0.12
+-- with backdrop blur behind it, radius 10, no accent line), oldest
+-- first, same id updates in place. The outline is a flat stroke in
+-- the theme border color -- no darkened glass border. Cards are
+-- born at their final measured size, transparent, and only fade/
+-- slide in; size and position never jump mid-entrance. ]]
 --!optimize 2
 --
 -- notify.create({ scope, api, state, desktop = fn() -> boolean,
@@ -36,7 +39,9 @@
 -- also DesktopShortcutNotifications on desktop).
 
 local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local Motion = import("ui/motion")
+local Blur = import("ui/blur")
 local State = import("ui/state")
 local C = Theme.COLORS
 local TextService = game:GetService("TextService")
@@ -194,11 +199,11 @@ function Notify.create(options)
       Name = "ExodusPersistentNotifications",
       ResetOnSpawn = false,
       IgnoreGuiInset = true,
-      DisplayOrder = Theme.DISPLAY_ORDER,
+      DisplayOrder = Spec.DISPLAY_ORDER,
       ZIndexBehavior = Enum.ZIndexBehavior.Global,
     }, parent)
     scope.add(gui)
-    scope.add(State.mountLayer(scope, gui, parent, Theme.SCREEN_LAYERS.notifications))
+    scope.add(State.mountLayer(scope, gui, parent, Spec.SCREEN_LAYERS.notifications))
     layerFrame = inst("Frame", { Name = "NotificationLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 110 }, gui)
     return layerFrame
   end
@@ -208,25 +213,20 @@ function Notify.create(options)
     if card.channel == "toast" then
       local textSize = math.max(11, card.textSize or 11)
       local maxWidth = math.max(24, math.min(280, view.X - 24))
-      local bounds = TextService:GetTextSize(card.plain, textSize, Theme.measureFont("medium"), Vector2.new(math.max(1, maxWidth - 20), 100000))
+      -- Measure with the strong face: rich segments may be bold, and
+      -- the plain text at the largest segment size in a bold face is
+      -- the conservative bound. Deterministic from the first frame --
+      -- never re-measure from laid-out TextBounds mid-entrance, which
+      -- made the bubble jump/grow while it was still fading in.
+      local bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, maxWidth - 20), 100000))
       local width = math.min(maxWidth, math.max(math.min(80, maxWidth), math.ceil(bounds.X) + 22))
-      bounds = TextService:GetTextSize(card.plain, textSize, Theme.measureFont("medium"), Vector2.new(math.max(1, width - 20), 100000))
+      bounds = TextService:GetTextSize(card.plain, textSize, Spec.measureFont("strong"), Vector2.new(math.max(1, width - 20), 100000))
       local height = math.max(26, math.ceil(bounds.Y) + 14)
-      -- Rich segments wrap differently from the plain text at one size;
-      -- the laid-out label is the truth, never let the bubble cut it.
-      -- Only once the root has a real size, though: measured at width 0
-      -- the label wraps per character and TextBounds.Y explodes, which
-      -- made the bubble be born giant and shrink into place (owner).
-      local label = card.bodyLabel
-      if label and card.Root.AbsoluteSize.X >= 40 and label.TextBounds.Y > 0 then
-        height = math.max(height, math.ceil(label.TextBounds.Y) + 14)
-        width = math.min(maxWidth, math.max(width, math.ceil(label.TextBounds.X) + 22))
-      end
       return width, math.min(math.max(26, view.Y - 48), height)
     end
     local width = math.max(1, math.min(286, view.X - 28))
     local bounds =
-      TextService:GetTextSize(card.plain, math.max(12, card.textSize or 12), Theme.measureFont("body"), Vector2.new(math.max(1, width - 30), 10000))
+      TextService:GetTextSize(card.plain, math.max(12, card.textSize or 12), Spec.measureFont("strong"), Vector2.new(math.max(1, width - 30), 10000))
     return width, math.clamp(bounds.Y + 42, 64, 108)
   end
 
@@ -237,10 +237,12 @@ function Notify.create(options)
     return UDim2.new(1, -14, 1, -offset)
   end
 
-  -- Original reflow. Corner stack: newest first from offset 14,
-  -- size on "control", position/fade on "panel". Toast stack:
-  -- oldest first from offset 24, size instant, position/fade on
-  -- "control" (0.32s) only when the target actually changes.
+  -- Reflow. Corner stack: newest first from offset 14; size,
+  -- position and fade share the "panel" preset in one call, so the
+  -- card never resizes on a different clock than it fades. Toast
+  -- stack: oldest first from offset 24, size instant (final from
+  -- birth), position/fade on "control" only when the target
+  -- actually changes.
   local function reflow()
     local offset = 14
     for _, id in ipairs(order) do
@@ -248,8 +250,7 @@ function Notify.create(options)
       if card and card.channel == "corner" and not card.exiting then
         local width, height = measure(card)
         card.width, card.height = width, height
-        motion.play(card.Root, "control", { Size = UDim2.fromOffset(width, height) })
-        motion.group(card.Root, "panel", { Position = targetPosition(card, offset), GroupTransparency = 0 })
+        motion.group(card.Root, "panel", { Size = UDim2.fromOffset(width, height), Position = targetPosition(card, offset), GroupTransparency = 0 })
         offset += height + 8
       end
     end
@@ -280,7 +281,7 @@ function Notify.create(options)
     if not card.duration then
       return
     end
-    local enter = card.channel == "toast" and Theme.MOTION.control.duration or Theme.MOTION.panel.duration
+    local enter = card.channel == "toast" and Spec.MOTION.control.duration or Spec.MOTION.panel.duration
     local timer = task.delay(enter, function()
       card.scope.forget("timer")
       if cards[card.id] ~= card or card.exiting then
@@ -341,17 +342,19 @@ function Notify.create(options)
       end
     end
     motion.group(card.Root, preset, { Position = exitPosition, GroupTransparency = 1 }, complete)
-    card.scope.delay((preset == "control" and Theme.MOTION.control.duration or Theme.MOTION.panel.duration) + 0.1, complete)
+    card.scope.delay((preset == "control" and Spec.MOTION.control.duration or Spec.MOTION.panel.duration) + 0.1, complete)
     if not fadeOnly then
       reflow()
     end
     return true
   end
 
-  -- Original outline: inset frame, white stroke, hue gradient from
-  -- the card background. Corner animates the gradient rotation like
-  -- kit.stroke; the toast surface kept it static at 20 degrees.
-  local function outline(root, radius, background, animated)
+  -- Flat outline: inset frame with a plain stroke in the theme
+  -- border color. No gradient, no darkened glass edge. The stroke
+  -- is marked so ui/motion syncs it with the card group fade (a
+  -- nested UIStroke does not follow GroupTransparency on its own:
+  -- unsynced it stayed at full strength, then vanished at the end).
+  local function outline(root, radius)
     local frame = inst("Frame", {
       Name = "Outline",
       Size = UDim2.new(1, -2, 1, -2),
@@ -362,21 +365,13 @@ function Notify.create(options)
     }, root)
     corner(frame, math.max(0, radius - 1))
     local line = inst("UIStroke", {
-      Color = Color3.new(1, 1, 1),
+      Color = C.border,
       Thickness = 1,
+      Transparency = root.GroupTransparency,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, frame)
-    local gradient = inst("UIGradient", { Color = Theme.borderGradient(background), Rotation = 20 }, line)
-    if animated then
-      motion.play(gradient, {
-        duration = 8,
-        style = Enum.EasingStyle.Sine,
-        direction = Enum.EasingDirection.InOut,
-        repeatCount = -1,
-        reverses = true,
-      }, { Rotation = 40 })
-    end
-    return gradient
+    line:SetAttribute("ExodusGroupOutline", true)
+    return line
   end
 
   local function buildCard(channel, title, bodyText, plain, rich, opts)
@@ -394,10 +389,14 @@ function Notify.create(options)
       BackgroundColor3 = background,
       BackgroundTransparency = channel == "toast" and 0.12 or 0,
       GroupTransparency = 1,
+      Visible = false,
       ClipsDescendants = true,
       ZIndex = 110,
     }, parent)
     owner.add(root)
+    if channel == "toast" then
+      Blur.apply(root, owner)
+    end
     corner(root, radius)
     local card = {
       Root = root,
@@ -409,7 +408,7 @@ function Notify.create(options)
       width = 0,
       height = 0,
       kind = opts.kind,
-      gradient = outline(root, radius, background, channel == "corner"),
+      outline = outline(root, radius),
     }
     if channel == "corner" then
       inst("TextLabel", {
@@ -419,7 +418,7 @@ function Notify.create(options)
         BackgroundTransparency = 1,
         Text = tostring(title or ""),
         TextColor3 = Color3.new(1, 1, 1),
-        Font = Theme.FONT.strong,
+        Font = Spec.FONT.strong,
         TextSize = 13,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -442,7 +441,7 @@ function Notify.create(options)
         Text = bodyText,
         RichText = rich,
         TextColor3 = C.text,
-        Font = Theme.FONT.body,
+        Font = Spec.FONT.body,
         TextSize = 12,
         TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -464,7 +463,8 @@ function Notify.create(options)
         Size = UDim2.fromOffset(26, 26),
         BackgroundTransparency = 1,
         Text = "×",
-        TextColor3 = C.subtext,
+        TextColor3 = C.text,
+        TextTransparency = Spec.SECONDARY_TEXT_TRANSPARENCY,
         TextSize = 20,
         ZIndex = 113,
       }, root)
@@ -495,7 +495,7 @@ function Notify.create(options)
         Text = bodyText,
         RichText = rich,
         TextColor3 = Color3.new(1, 1, 1),
-        Font = Theme.FONT.medium,
+        Font = Spec.FONT.medium,
         TextSize = 11,
         TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Center,
@@ -518,7 +518,7 @@ function Notify.create(options)
     local background = toastPalette(card.kind)
     card.Root.BackgroundColor3 = background
     card.Root.BackgroundTransparency = 0.12
-    card.gradient.Color = Theme.borderGradient(background)
+    card.Root.Visible = true
     card.duration = durationOf(opts.duration, 2.5)
     card.manual = card.duration == false
     if not table.find(order, card.id) then
@@ -594,6 +594,7 @@ function Notify.create(options)
     -- Born below the edge at full measured size, transparent, then
     -- rise + fade in (original toast entrance); never born oversized.
     card.Root.Position = channel == "toast" and UDim2.new(0.5, 0, 1, 18) or UDim2.new(1, width + 16, 1, -14)
+    card.Root.Visible = true
     cards[id] = card
     table.insert(order, 1, id)
     card.handle = {
@@ -618,7 +619,6 @@ function Notify.create(options)
           if card.channel == "toast" then
             local background = toastPalette(nextKind)
             card.Root.BackgroundColor3 = background
-            card.gradient.Color = Theme.borderGradient(background)
           elseif card.line then
             local tint = cornerTint({ kind = nextKind })
             card.line.BackgroundColor3 = tint
@@ -633,15 +633,6 @@ function Notify.create(options)
     }
     armTimer(card)
     reflow()
-    if channel == "toast" and card.bodyLabel then
-      -- First layout may land after measure(); grow once if the real
-      -- text needs more room than the bubble got.
-      card.scope.connect(card.bodyLabel:GetPropertyChangedSignal("TextBounds"), function()
-        if cards[id] == card and not card.exiting and math.ceil(card.bodyLabel.TextBounds.Y) + 14 > (card.height or 0) + 1 then
-          reflow()
-        end
-      end)
-    end
     return card.handle
   end
 
@@ -705,7 +696,7 @@ function Notify.create(options)
       end
       if onComplete then
         if any and scope.alive then
-          scope.delay(Theme.MOTION.panel.duration, onComplete)
+          scope.delay(Spec.MOTION.panel.duration, onComplete)
         else
           pcall(onComplete)
         end

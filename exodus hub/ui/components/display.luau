@@ -11,7 +11,7 @@ local Display = {}
 local TextService = game:GetService("TextService")
 
 function Display.install(context)
-  local kit, components, Theme, C, TEXT, inst, text = context.kit, context.components, context.Theme, context.C, context.TEXT, context.inst, context.text
+  local kit, components, C, TEXT, inst, text = context.kit, context.components, context.C, context.TEXT, context.inst, context.text
   local control, bind, read, finite = context.control, context.bind, context.read, context.finite
   local Locale = import("ui/localization")
 
@@ -190,7 +190,6 @@ function Display.install(context)
       TextWrapped = true,
       TextTruncate = Enum.TextTruncate.None,
       TextYAlignment = Enum.TextYAlignment.Top,
-      TextColor3 = C.subtext,
     })
     local function resize()
       local width = math.max(40, handle.Root.AbsoluteSize.X / scaleOf(handle.Root) - 28)

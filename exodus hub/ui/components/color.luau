@@ -49,7 +49,7 @@ function Color.install(context)
       local camera = workspace.CurrentCamera
       local function fitSquare()
         local height = camera and camera.ViewportSize.Y or 720
-        local fixedHeight = 130 + 32 + context.Theme.CARD_H * 2 + 52 + context.Theme.CARD_GAP * 3
+        local fixedHeight = 130 + 32 + context.Spec.CARD_H * 2 + 52 + context.Spec.CARD_GAP * 3
         square.Size = UDim2.new(1, -8, 0, math.clamp(height - fixedHeight, 56, 108))
       end
       if camera then
@@ -127,7 +127,7 @@ function Color.install(context)
         ClearTextOnFocus = false,
         Text = "",
         PlaceholderText = "#RRGGBB",
-        PlaceholderColor3 = C.subtext,
+        PlaceholderColor3 = C.text,
         Font = context.FONT.strong,
         TextSize = context.TEXT.control,
         TextColor3 = C.text,
@@ -195,7 +195,7 @@ function Color.install(context)
 
   function components.colorPicker(parent, definition)
     definition = definition or {}
-    local handle = context.control(parent, definition, definition.description and context.Theme.CARD_H + 22 or context.Theme.CARD_H)
+    local handle = context.control(parent, definition, definition.description and context.Spec.CARD_H + 22 or context.Spec.CARD_H)
     context.title(handle, definition, 110, handle.Root.Size.Y.Offset)
     local swatch = context.button(handle.Root, "", { Name = "Color", Size = UDim2.fromOffset(86, 28), Position = UDim2.new(1, -100, 0.5, -14), ZIndex = 14 })
     local value

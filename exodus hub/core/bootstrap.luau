@@ -4,7 +4,7 @@
 -- -> pages composed -> window built hidden -> present + welcome.
 -- The api handed to games/universal is permission by construction: only
 -- the fields built here exist, UI internals never leave this module
--- (except the kind="custom" valve, which gets kit/motion/theme).
+-- (except the kind="custom" valve, which gets kit/motion/theme/spec).
 --!optimize 2
 
 local Config = import("core/config")
@@ -300,6 +300,7 @@ function Bootstrap.start(bundle, profile, transport)
         kit = importModule("ui/kit"),
         motion = importModule("ui/motion"),
         theme = importModule("ui/theme"),
+        spec = importModule("ui/spec"),
         nativeAbility = importModule("ui/native/ability"),
         nativeMouseLock = importModule("ui/native/mouse_lock"),
         isInputCaptured = function()
@@ -404,6 +405,7 @@ function Bootstrap.start(bundle, profile, transport)
           kit = importModule("ui/kit"),
           motion = importModule("ui/motion"),
           theme = importModule("ui/theme"),
+          spec = importModule("ui/spec"),
         }
       end
       local clone = table.clone(api)

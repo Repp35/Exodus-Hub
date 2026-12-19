@@ -9,7 +9,7 @@
 -- ability.editButton(scope, button) -> { setState(active), destroy() }
 -- ability.reveal(ability)
 
-local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local Ability = {}
 local function create(scope, ability, options)
   options = options or {}
@@ -88,7 +88,7 @@ local function create(scope, ability, options)
   local state = button:FindFirstChild("Label")
   if not state or not state:IsA("TextLabel") then
     state = Instance.new("TextLabel")
-    Theme.applyFont(state, "strong")
+    Spec.applyFont(state, "strong")
     state.Parent = button
   end
   state.Name = "DynamicState"
@@ -201,7 +201,7 @@ function Ability.createStateIndicator(scope, button)
   label.Size = UDim2.fromScale(0.8, 0.35)
   label.Position = UDim2.fromScale(0.5, 0.5)
   label.AnchorPoint = Vector2.new(0.5, 0.5)
-  Theme.applyFont(label, "strong")
+  Spec.applyFont(label, "strong")
   label.TextScaled = true
   label.TextStrokeTransparency = 0.2
   label.Active = false
@@ -245,7 +245,7 @@ function Ability.editButton(scope, button)
     caption.AnchorPoint = Vector2.new(0.5, 0.5)
     caption.Position = UDim2.fromScale(0.5, 0.5)
     caption.Size = UDim2.fromScale(0.8, 0.58)
-    Theme.applyFont(caption, "strong")
+    Spec.applyFont(caption, "strong")
     caption.TextScaled = true
     caption.TextWrapped = true
     caption.TextStrokeTransparency = 0.45

@@ -9,13 +9,13 @@
 local Keybind = {}
 
 function Keybind.install(context)
-  local kit, components, Theme = context.kit, context.components, context.Theme
+  local kit, components, Spec = context.kit, context.components, context.Spec
   local control, title, shortcut = context.control, context.title, context.shortcut
 
   function components.keybind(parent, definition)
     assert(kit.isDesktop(), "Keybind controls are unavailable in mobile mode; enable PC UI in settings")
     definition = definition or {}
-    local height = Theme.CARD_H
+    local height = Spec.CARD_H
     local handle = control(parent, definition, height)
     title(handle, definition, 64, height)
     shortcut(handle, definition.shortcutKey or definition.key, -64)

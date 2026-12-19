@@ -9,13 +9,13 @@ local Input = {}
 local UIS = game:GetService("UserInputService")
 
 function Input.install(context)
-  local kit, components, Theme, C, FONT, TEXT = context.kit, context.components, context.Theme, context.C, context.FONT, context.TEXT
+  local kit, components, Spec, C, FONT, TEXT = context.kit, context.components, context.Spec, context.C, context.FONT, context.TEXT
   local inst, control, title = context.inst, context.control, context.title
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
 
   function components.textInput(parent, definition)
     definition = definition or {}
-    local height = definition.fullWidth and 82 or (definition.description and Theme.CARD_H + 22 or Theme.CARD_H)
+    local height = definition.fullWidth and 82 or (definition.description and Spec.CARD_H + 22 or Spec.CARD_H)
     local handle = control(parent, definition, height)
     local _, description = title(handle, definition, definition.fullWidth and 0 or 76, definition.fullWidth and 28 or height)
     local input = inst("TextBox", {
@@ -30,7 +30,7 @@ function Input.install(context)
       Font = FONT.strong,
       ClearTextOnFocus = false,
       PlaceholderText = definition.placeholder or "",
-      PlaceholderColor3 = C.subtext,
+      PlaceholderColor3 = C.text,
       ZIndex = 11,
     }, handle.Root)
     if definition.fullWidth and description then

@@ -13,7 +13,7 @@
 -- state.every(scope, interval, fn): one shared Heartbeat for all pollers.
 -- state.isVisible(object): ancestor Visible/Enabled chain.
 
-local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
@@ -165,14 +165,14 @@ local function watchGameLayer(gui)
   local scope = layerScope.child()
   gameLayers[gui] = scope
   scope.connect(gui:GetPropertyChangedSignal("DisplayOrder"), function()
-    if gui.DisplayOrder >= Theme.DISPLAY_ORDER then
+    if gui.DisplayOrder >= Spec.DISPLAY_ORDER then
       reorderLayers()
     end
   end)
   scope.add(function()
     gameLayers[gui] = nil
   end)
-  if gui.DisplayOrder >= Theme.DISPLAY_ORDER then
+  if gui.DisplayOrder >= Spec.DISPLAY_ORDER then
     reorderLayers()
   end
 end
@@ -204,7 +204,7 @@ function State.mountLayer(scope, gui, parent, rank)
   local entry = { gui = gui, rank = rank, sequence = layerSequence, Connected = true }
   layers[gui] = entry
   gui:SetAttribute("ExodusLayer", true)
-  gui.DisplayOrder = Theme.DISPLAY_ORDER
+  gui.DisplayOrder = Spec.DISPLAY_ORDER
   local entryScope = layerScope.child()
   function entry:Disconnect()
     if not self.Connected then
@@ -220,8 +220,8 @@ function State.mountLayer(scope, gui, parent, rank)
     entry:Disconnect()
   end)
   entryScope.connect(gui:GetPropertyChangedSignal("DisplayOrder"), function()
-    if gui.DisplayOrder ~= Theme.DISPLAY_ORDER then
-      gui.DisplayOrder = Theme.DISPLAY_ORDER
+    if gui.DisplayOrder ~= Spec.DISPLAY_ORDER then
+      gui.DisplayOrder = Spec.DISPLAY_ORDER
     end
     reorderLayers()
   end)

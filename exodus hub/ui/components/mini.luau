@@ -19,7 +19,7 @@ local Mini = {}
 local function surface(context, parent, definition)
   local inst, kit, C = context.inst, context.kit, context.C
   if not definition.panel then
-    local size = definition.size or context.Theme.CLASH_SIZE
+    local size = definition.size or context.Spec.CLASH_SIZE
     local button = inst("TextButton", {
       Name = definition.name or "MiniUI",
       Size = UDim2.fromOffset(size, size),
@@ -30,7 +30,7 @@ local function surface(context, parent, definition)
       Text = "",
       TextColor3 = Color3.new(1, 1, 1),
       TextSize = definition.textSize or 14,
-      Font = context.Theme.FONT.strong,
+      Font = context.Spec.FONT.strong,
       Active = true,
       Visible = false,
       ZIndex = 8,
@@ -44,7 +44,7 @@ local function surface(context, parent, definition)
     Name = definition.name or "MiniPanel",
     Visible = false,
     GroupTransparency = 1,
-    Size = UDim2.fromOffset(context.Theme.MINI_W, context.Theme.MINI_H),
+    Size = UDim2.fromOffset(context.Spec.MINI_W, context.Spec.MINI_H),
     BackgroundColor3 = C.header,
     ZIndex = 15,
   }, parent)
@@ -67,23 +67,25 @@ local function surface(context, parent, definition)
     ZIndex = 16,
   }, root)
   kit.corner(header, 14)
-  inst("Frame", {
+  kit.blur(header)
+  kit.blur(inst("Frame", {
     Size = UDim2.new(1, 0, 0, 12),
     Position = UDim2.new(0, 0, 1, -12),
     BackgroundColor3 = C.card,
     BackgroundTransparency = 0.05,
     ZIndex = 16,
-  }, header)
+  }, header))
   kit.corner(inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = C.accentPink, ZIndex = 17 }, header), 1)
   inst("TextLabel", {
     Size = UDim2.new(1, -16, 1, 0),
     Position = UDim2.fromOffset(8, 0),
     BackgroundTransparency = 1,
     Text = definition.title or "Ação",
-    TextColor3 = C.subtext,
+    TextColor3 = C.text,
+    TextTransparency = context.Spec.SECONDARY_TEXT_TRANSPARENCY,
     TextScaled = true,
     TextXAlignment = Enum.TextXAlignment.Center,
-    Font = context.Theme.FONT.strong,
+    Font = context.Spec.FONT.strong,
     ZIndex = 17,
   }, header)
   local button = inst("TextButton", {
@@ -94,7 +96,7 @@ local function surface(context, parent, definition)
     Text = "OFF",
     TextColor3 = Color3.new(1, 1, 1),
     TextScaled = true,
-    Font = context.Theme.FONT.strong,
+    Font = context.Spec.FONT.strong,
     ZIndex = 16,
   }, root)
   kit.corner(button, 10)
@@ -153,8 +155,8 @@ function Mini.install(context)
     end
     local requestedVisible = false
     local shape
-    local width = definition.panel and context.Theme.MINI_W or (definition.size or context.Theme.CLASH_SIZE)
-    local height = definition.panel and context.Theme.MINI_H or width
+    local width = definition.panel and context.Spec.MINI_W or (definition.size or context.Spec.CLASH_SIZE)
+    local height = definition.panel and context.Spec.MINI_H or width
     local target = definition.position or UDim2.fromOffset(14, 160)
     local hiddenX = definition.panel and ((workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1920) + 30) or -width - 40
     root.Position = UDim2.fromOffset(hiddenX, target.Y.Offset)
@@ -274,14 +276,14 @@ function Mini.install(context)
         return
       end
       width, height = x, y
-      sizeScale = width / (definition.size or context.Theme.CLASH_SIZE)
+      sizeScale = width / (definition.size or context.Spec.CLASH_SIZE)
       motion.play(root, "feedback", { Size = UDim2.fromOffset(width, height) })
       paint(false)
     end
     function handle.setSize(value)
       assert(type(value) == "number" and value == value and math.abs(value) < math.huge, "Invalid Mini UI size")
       value = math.clamp(value, 28, 384)
-      handle.setDimensions(value, definition.panel and value * context.Theme.MINI_H / context.Theme.MINI_W or value)
+      handle.setDimensions(value, definition.panel and value * context.Spec.MINI_H / context.Spec.MINI_W or value)
     end
     function handle.setShape(value)
       assert(value == "square" or value == "round", "Mini UI shape must be square or round")
@@ -295,9 +297,9 @@ function Mini.install(context)
       scale = math.clamp(tonumber(scale) or 1, 0.5, 2)
       handle.setShape(square == true and "square" or "round")
       if definition.panel then
-        handle.setDimensions(context.Theme.MINI_W * scale, context.Theme.MINI_H * scale)
+        handle.setDimensions(context.Spec.MINI_W * scale, context.Spec.MINI_H * scale)
       else
-        handle.setSize((definition.size or context.Theme.CLASH_SIZE) * scale)
+        handle.setSize((definition.size or context.Spec.CLASH_SIZE) * scale)
       end
     end
     local function fade(value, instant)
@@ -400,7 +402,7 @@ function Mini.install(context)
           return
         end
         local delta = input.Position - dragStart
-        if delta.X * delta.X + delta.Y * delta.Y < context.Theme.DRAG_THRESHOLD_SQ and not dragged then
+        if delta.X * delta.X + delta.Y * delta.Y < context.Spec.DRAG_THRESHOLD_SQ and not dragged then
           return
         end
         dragged = true

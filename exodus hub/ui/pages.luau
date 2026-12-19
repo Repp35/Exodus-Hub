@@ -35,6 +35,7 @@
 -- -14y while the container height tweens. No cascades.
 
 local Theme = import("ui/theme")
+local Spec = import("ui/spec")
 local Locale = import("ui/localization")
 local Kit = import("ui/kit")
 
@@ -233,15 +234,15 @@ end
 function Pages.create(kit, parent, definitions, context)
   context = context or {}
   Pages.validate(definitions, kit)
-  local T, inst, read = Theme, kit.instance, kit.read
+  local inst, read = kit.instance, kit.read
   -- Fixed 540x380 panel; any panelWidth/panelHeight passed in is
   -- ignored so saved sizes can never stretch the layout.
-  local panelWidth, panelHeight = T.PANEL_W, T.PANEL_H
-  local width = panelWidth - T.PAD * 2
-  local height = panelHeight - T.TITLE_H - 60
-  local edge = math.min(10, math.max(0, T.PAD - T.DRAG_EDGE - 2))
+  local panelWidth, panelHeight = Spec.PANEL_W, Spec.PANEL_H
+  local width = panelWidth - Spec.PAD * 2
+  local height = panelHeight - Spec.TITLE_H - 60
+  local edge = math.min(10, math.max(0, Spec.PAD - Spec.DRAG_EDGE - 2))
   local frameWidth = width + edge * 2
-  local origin = UDim2.fromOffset(T.PAD - edge, T.TITLE_H + T.PAD)
+  local origin = UDim2.fromOffset(Spec.PAD - edge, Spec.TITLE_H + Spec.PAD)
   local registry, normal, rows, bindings, readouts = {}, {}, {}, {}, {}
   local readoutRows, sections, blocks = {}, {}, {}
   local active, returnId, generation = nil, nil, 0
@@ -249,7 +250,7 @@ function Pages.create(kit, parent, definitions, context)
   local controller = {}
   local lifetime = kit.scope.child()
   local motion = kit.createMotion(lifetime)
-  local bleed = T.CONTROL_BLEED
+  local bleed = Spec.CONTROL_BLEED
   local refreshDisclosure
 
   -- A locked owner without lockedChildren never expands: saved
@@ -279,14 +280,14 @@ function Pages.create(kit, parent, definitions, context)
   local function list(listParent, gap)
     return inst("UIListLayout", {
       SortOrder = Enum.SortOrder.LayoutOrder,
-      Padding = UDim.new(0, gap or T.CARD_GAP),
+      Padding = UDim.new(0, gap or Spec.CARD_GAP),
       HorizontalAlignment = Enum.HorizontalAlignment.Center,
     }, listParent)
   end
   local function stack(stackParent, name, row)
     local root =
       inst("Frame", { Name = name, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 6 }, stackParent)
-    list(root, row and math.max(0, T.CARD_GAP - bleed) or math.max(0, T.CARD_GAP - bleed * 2))
+    list(root, row and math.max(0, Spec.CARD_GAP - bleed) or math.max(0, Spec.CARD_GAP - bleed * 2))
     if row then
       inst("UIPadding", { PaddingTop = UDim.new(0, bleed), PaddingBottom = UDim.new(0, bleed) }, root)
     end
@@ -303,12 +304,12 @@ function Pages.create(kit, parent, definitions, context)
   end
 
   local function createCustom(row, definition)
-    local handle = kit.control(row, definition, definition.height or T.CARD_H)
+    local handle = kit.control(row, definition, definition.height or Spec.CARD_H)
     if definition.title then
-      kit.title(handle, definition, 0, definition.height or T.CARD_H)
+      kit.title(handle, definition, 0, definition.height or Spec.CARD_H)
     end
     local customApi = table.clone(context.api or {})
-    customApi.ui = { kit = kit, motion = kit.motion, theme = Theme, components = kit.Components }
+    customApi.ui = { kit = kit, motion = kit.motion, theme = Theme, spec = Spec, components = kit.Components }
     local result = definition.create(customApi, handle.Root)
     if type(result) == "function" then
       handle.scope.add(result)
@@ -348,22 +349,22 @@ function Pages.create(kit, parent, definitions, context)
       BackgroundTransparency = 1,
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
-      ScrollBarThickness = T.SCROLLBAR,
-      ScrollBarImageColor3 = T.COLORS.accent,
+      ScrollBarThickness = Spec.SCROLLBAR,
+      ScrollBarImageColor3 = Theme.COLORS.accent,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       ClipsDescendants = true,
       Active = true,
       ZIndex = 6,
     }, root)
-    inst("UIPadding", { PaddingBottom = UDim.new(0, T.CARD_GAP) }, scroll)
-    list(scroll, T.BLOCK_GAP)
+    inst("UIPadding", { PaddingBottom = UDim.new(0, Spec.CARD_GAP) }, scroll)
+    list(scroll, Spec.BLOCK_GAP)
     page.scrolls[1] = scroll
     local keyed, pending = {}, {}
     for blockIndex, block in ipairs(pageBlocks(definition)) do
       if included(block) then
         local columnCount = context.compactColumns and 1 or (block.columns or 1)
-        local pageWidth = columnCount == 1 and math.min(width, T.SINGLE_COLUMN_W) or width
-        local columnWidth = (pageWidth - T.GAP * (columnCount - 1)) / columnCount
+        local pageWidth = columnCount == 1 and math.min(width, Spec.SINGLE_COLUMN_W) or width
+        local columnWidth = (pageWidth - Spec.GAP * (columnCount - 1)) / columnCount
         local blockRoot = inst(
           "Frame",
           { Name = "Block" .. blockIndex, Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, LayoutOrder = blockIndex, ZIndex = 6 },
@@ -381,7 +382,7 @@ function Pages.create(kit, parent, definitions, context)
           local top = math.ceil(heading.AbsoluteSize.Y / scale) + 4
           local contentHeight = 0
           for column, frame in ipairs(columns) do
-            frame.Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + T.GAP), top)
+            frame.Position = UDim2.fromOffset(edge + (width - pageWidth) / 2 + (column - 1) * (columnWidth + Spec.GAP), top)
             if frame.Visible then
               contentHeight = math.max(contentHeight, frame.AbsoluteSize.Y / scale)
             end
@@ -401,9 +402,9 @@ function Pages.create(kit, parent, definitions, context)
             PaddingLeft = UDim.new(0, 2),
             PaddingRight = UDim.new(0, 6),
             PaddingTop = UDim.new(0, 4),
-            PaddingBottom = UDim.new(0, T.CARD_GAP),
+            PaddingBottom = UDim.new(0, Spec.CARD_GAP),
           }, frame)
-          list(frame, math.max(0, T.CARD_GAP - bleed * 2))
+          list(frame, math.max(0, Spec.CARD_GAP - bleed * 2))
           columns[column] = frame
           page.columns[#page.columns + 1] = frame
           lifetime.connect(frame:GetPropertyChangedSignal("AbsoluteSize"), layoutBlock)
@@ -573,7 +574,9 @@ function Pages.create(kit, parent, definitions, context)
     for id, page in pairs(registry) do
       page.Root.Visible = id == active
       page.Root.Position = origin
-      page.Root.GroupTransparency = id == active and 0 or 1
+      -- Instant group set through motion so nested outlines/blur
+      -- land at their resting transparency with the page.
+      motion.group(page.Root, 0, { GroupTransparency = id == active and 0 or 1 })
     end
     transitioning = false
     shield.Visible = false
@@ -626,13 +629,13 @@ function Pages.create(kit, parent, definitions, context)
     local revision = generation
     local incoming = registry[active].Root
     if not incoming.Visible then
-      incoming.Position = UDim2.fromOffset(origin.X.Offset + T.PAGE_OFFSET * direction, origin.Y.Offset + 8)
+      incoming.Position = UDim2.fromOffset(origin.X.Offset + Spec.PAGE_OFFSET * direction, origin.Y.Offset + 8)
       incoming.GroupTransparency = 1
     end
     incoming.Visible = true
     local exit = motion.group(outgoing, "page", {
       GroupTransparency = 1,
-      Position = UDim2.fromOffset(origin.X.Offset - T.PAGE_OFFSET * direction, origin.Y.Offset - 8),
+      Position = UDim2.fromOffset(origin.X.Offset - Spec.PAGE_OFFSET * direction, origin.Y.Offset - 8),
     })
     if exit then
       tweens[#tweens + 1] = exit
@@ -703,7 +706,7 @@ function Pages.create(kit, parent, definitions, context)
         local nested = entry.children and isExpanded(entry) and disclosureHeight(entry) or 0
         if nested > 0 then
           if rowHeight > 0 then
-            rowHeight += T.CARD_GAP - bleed
+            rowHeight += Spec.CARD_GAP - bleed
           end
           rowHeight += nested
         end
