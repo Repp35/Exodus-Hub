@@ -84,7 +84,7 @@ function Session.create(profile, transport)
     end
     closing = true
     reason = reason or "close"
-    if reason == "close" then
+    if reason == "close" or reason == "close-teardown" then
       _G.ExodusSessionSettings = nil
     elseif session.config then
       _G.ExodusSessionSettings = {
@@ -94,16 +94,19 @@ function Session.create(profile, transport)
         values = session.config.snapshot(),
       }
     end
-    local ok, err = pcall(function()
-      if session.view then
-        local close = session.view.close or session.view.fade or session.view.destroy
-        if close then
-          close(session.view)
-        end
+    -- User close: closing animation first, teardown only after it ends.
+    -- Restart/update/reload stay synchronous so the next session can start.
+    if reason == "close" and session.view and session.view.closeAnimated then
+      local view = session.view
+      local okAnim, errAnim = pcall(view.closeAnimated, function()
+        session.view = view
+        closing = false
+        session.close("close-teardown")
+      end)
+      if okAnim then
+        return true
       end
-    end)
-    if not ok then
-      session.diagnostics.record("UI", err)
+      session.diagnostics.record("UI", errAnim)
     end
     if session.notifyHandle and session.notifyHandle.exitAll then
       pcall(session.notifyHandle.exitAll)
@@ -135,7 +138,7 @@ function Session.create(profile, transport)
       _G.ExodusStop = nil
     end
     session.setPhase("stopped")
-    if reason == "close" and type(print) == "function" then
+    if (reason == "close" or reason == "close-teardown") and type(print) == "function" then
       print("[Exodus] Closed.")
     end
     closing = false

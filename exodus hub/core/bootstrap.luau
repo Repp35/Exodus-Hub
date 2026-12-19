@@ -405,25 +405,81 @@ function Bootstrap.start(bundle, profile, transport)
       end
     end
 
-    local model = { miniVisibility = {}, readouts = {}, choices = {} }
-    for _, owner in ipairs(owners) do
-      local declaration = owner.declaration
-      for key, rule in pairs(declaration.miniVisibility or {}) do
-        model.miniVisibility[key] = function()
-          return rule(owner.api)
+    -- Window wiring: everything ui/window reads must be delivered here, in
+    -- the place it reads it (api.* / declarations.*). The reload button was
+    -- invisible for exactly this reason (controls.onReload delivered,
+    -- api.onReload read); validate.py now checks the contract statically.
+    local readouts, abilityKeys = {}, {}
+    local actions, miniVisibility = {}, {}
+    local getAbilityAvailability, areAbilitiesEnabled, observeState
+    local inputDefinition, miniOccluder, icon, closeText, effectsEnabled, reducedMotion
+    for _, owner in ipairs({ universalOwner, gameOwner }) do
+      if owner then
+        local declaration = owner.declaration
+        for name, action in pairs(declaration.actions or {}) do
+          actions[name] = action
+        end
+        for key, rule in pairs(declaration.miniVisibility or {}) do
+          miniVisibility[key] = function()
+            return rule(owner.api)
+          end
+        end
+        for _, readout in ipairs(declaration.readouts or {}) do
+          readouts[#readouts + 1] = readout
+        end
+        for key, ability in pairs(declaration.abilityKeys or {}) do
+          abilityKeys[key] = ability
+        end
+        getAbilityAvailability = getAbilityAvailability or declaration.getAbilityAvailability
+        areAbilitiesEnabled = areAbilitiesEnabled or declaration.areAbilitiesEnabled
+        observeState = observeState or declaration.observeState
+        inputDefinition = declaration.input or inputDefinition
+        miniOccluder = declaration.miniOccluder or miniOccluder
+        icon = declaration.icon or icon
+        closeText = declaration.closeText or closeText
+        if declaration.effectsEnabled ~= nil then
+          effectsEnabled = declaration.effectsEnabled
+        end
+        if declaration.reducedMotion ~= nil then
+          reducedMotion = declaration.reducedMotion
         end
       end
-      for key, readout in pairs(declaration.readouts or {}) do
-        model.readouts[key] = readout
+    end
+    local controls = {
+      onClose = function()
+        return session.close("close")
+      end,
+      onReload = transport.reload,
+      onResetCharacter = services.resetCharacter,
+      onRejoin = function()
+        services.rejoin(function(message)
+          notify(message, nil, { topic = "server_navigation", duration = 5 })
+        end)
+      end,
+      onServerHop = function()
+        services.serverHop(function(message)
+          notify(message, nil, { topic = "server_navigation", duration = 5 })
+        end)
+      end,
+    }
+    -- String actions (keybinds, toggles, minis, primary read/write) resolve
+    -- through api.actions / api.controls in the UI kit.
+    systemApi.actions = actions
+    systemApi.controls = setmetatable(controls, { __index = actions })
+    systemApi.availability = getAbilityAvailability
+    systemApi.conditionsEnabled = areAbilitiesEnabled
+    systemApi.onStateChanged = observeState
+    systemApi.visibility = function()
+      local rules = {}
+      for key, rule in pairs(miniVisibility) do
+        local okRule, visible = pcall(rule)
+        rules[key] = okRule and visible == true or false
       end
-      if declaration.getChoices then
-        model.choices[owner.id] = declaration.getChoices
-      end
-      model.getAbilityAvailability = model.getAbilityAvailability or declaration.getAbilityAvailability
-      model.areAbilitiesEnabled = model.areAbilitiesEnabled or declaration.areAbilitiesEnabled
-      model.observeState = model.observeState or declaration.observeState
-      model.getJumpButton = model.getJumpButton or declaration.getJumpButton
-      model.hasClashPrediction = model.hasClashPrediction or declaration.hasClashPrediction
+      return rules
+    end
+    systemApi.yieldWork = yieldWork
+    systemApi.onError = function(source, reason)
+      session.diagnostics.record(source, reason)
     end
 
     local window = importModule("ui/window")
@@ -432,35 +488,20 @@ function Bootstrap.start(bundle, profile, transport)
       name = session.name,
       author = session.author,
       version = profile.id == "universal" and session.version or profile.version,
-      profile = profile,
       pages = pages,
       minis = minis,
       tree = tree,
       headerButtons = Pages.headerButtons,
-      api = systemApi,
-      config = config,
-      session = session,
-      services = services,
       information = services.info,
-      model = model,
-      controls = {
-        onClose = function()
-          return session.close("close")
-        end,
-        onReload = transport.reload,
-        onResetCharacter = services.resetCharacter,
-        onRejoin = function()
-          services.rejoin(function(message)
-            notify(message, nil, { topic = "server_navigation", duration = 5 })
-          end)
-        end,
-        onServerHop = function()
-          services.serverHop(function(message)
-            notify(message, nil, { topic = "server_navigation", duration = 5 })
-          end)
-        end,
-      },
-      yieldWork = yieldWork,
+      readouts = readouts,
+      abilityKeys = abilityKeys,
+      input = inputDefinition,
+      miniOccluder = miniOccluder,
+      icon = icon,
+      closeText = closeText,
+      effectsEnabled = effectsEnabled,
+      reducedMotion = reducedMotion,
+      translationCatalogs = catalogs,
     }, systemApi)
     assert(type(view) == "table", "ui/window.create must return a view table")
     session.view = view

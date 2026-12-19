@@ -697,7 +697,9 @@ function Kit.create(options)
       local strength = 0
       local function update(nextStrength)
         strength = nextStrength or strength
-        gradient.Color = Theme.borderGradient(root.BackgroundColor3, strength)
+        -- light: surfaces over the world / dark header need the hover-level
+        -- border at rest or the outline is invisible against the background.
+        gradient.Color = Theme.borderGradient(root.BackgroundColor3, math.max(strength, light and 1 or 0))
       end
       update(0)
       local updaters = hoverUpdaters[root] or {}

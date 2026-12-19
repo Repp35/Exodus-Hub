@@ -757,11 +757,12 @@ function Window.create(declarations, api)
         LayoutOrder = layoutOrder,
       }, header.buttons)
       kit.corner(item, 8)
-      kit.stroke(item, nil, 1)
+      kit.stroke(item, nil, 1.5, true)
       if icon then
         kit.icon(item, icon)
       end
-      kit.feedback(buildScope, item, function(active)
+      kit.feedback(buildScope, item, function(active, pressed)
+        kit.hover(item, active and (pressed and 2 or 1) or 0)
         motion.play(item, "feedback", { BackgroundTransparency = active and 0 or 0.3 })
       end)
       return item
@@ -868,6 +869,7 @@ function Window.create(declarations, api)
     }, refs.configPanel)
     kit.corner(previous, 6)
     kit.corner(nextPage, 6)
+    local navStrokes = { [previous] = kit.stroke(previous, nil, 1, true), [nextPage] = kit.stroke(nextPage, nil, 1, true) }
     local previousIcon = kit.icon(previous, "chevron", { Rotation = 90 })
     local nextIcon = kit.icon(nextPage, "chevron", { Rotation = -90 })
     local navRevision = 0
@@ -888,6 +890,7 @@ function Window.create(declarations, api)
         if navVisible then
           navButton.Visible = true
         end
+        motion.play(navStrokes[navButton], "feedback", { Transparency = navVisible and 0 or 1 })
         motion.play(navButton, "feedback", { BackgroundTransparency = navVisible and 0 or 1 }, function()
           if navRevision == revision and not navVisible then
             navButton.Visible = false
@@ -995,8 +998,10 @@ function Window.create(declarations, api)
           ZIndex = 100,
         }, gui)
         kit.corner(label, 8)
+        local outline = kit.stroke(label, nil, 1.5, true)
+        outline.Transparency = 1
         inst("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, label)
-        entries[#entries + 1] = { label = label, definition = definition, shown = false, revision = 0 }
+        entries[#entries + 1] = { label = label, outline = outline, definition = definition, shown = false, revision = 0 }
       end
       local function refreshReadouts()
         for _, entry in ipairs(entries) do
@@ -1025,6 +1030,7 @@ function Window.create(declarations, api)
             if shown then
               label.Visible = true
             end
+            motion.play(entry.outline, "control", { Transparency = shown and 0 or 1 })
             motion.play(label, "control", { TextTransparency = shown and 0 or 1, BackgroundTransparency = shown and 0.2 or 1 }, function()
               if revision == entry.revision and label.Parent then
                 label.Visible = shown

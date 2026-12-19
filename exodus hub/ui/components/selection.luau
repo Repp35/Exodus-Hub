@@ -32,6 +32,7 @@ function Selection.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track)
+    kit.stroke(track)
     local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.accent, ZIndex = 9 }, track)
     kit.corner(thumb)
     local buttons, value = {}, nil

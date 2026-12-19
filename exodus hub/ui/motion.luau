@@ -35,6 +35,10 @@ local faded = setmetatable({}, { __mode = "k" }) -- object -> { field = baseline
 local fadeAlpha = setmetatable({}, { __mode = "k" }) -- root -> alpha 0..1
 local strokeBase = setmetatable({}, { __mode = "k" }) -- UIStroke -> baseline Transparency
 local fadeFields = setmetatable({}, { __mode = "k" })
+-- Shared across motion instances: baselines above are global, so the
+-- "this goal came from a fade" flag must be too, or another instance's
+-- fade goal becomes the baseline and text never comes back.
+local applyingFade = false
 
 local function fieldsFor(object)
   local fields = fadeFields[object]
@@ -77,7 +81,7 @@ function Motion.create(scope, options)
   local active = {} -- tween -> { object, goals, connection }
   local linked = {} -- tween -> { child tweens } (fade descendants, group strokes)
   local cascades = {} -- cascade handle -> true
-  local paused, applyingFade = false, false
+  local paused = false
   local motion = { reduced = reduced }
 
   local function release(tween)
@@ -269,7 +273,17 @@ function Motion.create(scope, options)
         local opacity = opacityOf(object)
         for _, field in ipairs(fields) do
           if saved[field] == nil then
-            saved[field] = object[field]
+            -- First seen under an already-faded ancestor: the current
+            -- value is the faded one, not the baseline. Invert it so
+            -- restoring opacity brings the original back.
+            local ancestorOpacity = opacityOf(object.Parent)
+            if ancestorOpacity > 0 and ancestorOpacity < 1 then
+              saved[field] = math.clamp((object[field] - (1 - ancestorOpacity)) / ancestorOpacity, 0, 1)
+            elseif ancestorOpacity == 0 then
+              saved[field] = field == "BackgroundTransparency" and object[field] or 0
+            else
+              saved[field] = object[field]
+            end
           end
           goals[field] = saved[field] + (1 - saved[field]) * (1 - opacity)
         end

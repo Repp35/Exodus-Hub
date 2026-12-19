@@ -36,6 +36,7 @@ function Slider.install(context)
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track, Theme.RADIUS.pill)
+    kit.stroke(track)
     local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.accent, Size = UDim2.new(), ZIndex = 9 }, track)
     kit.corner(fill, Theme.RADIUS.pill)
     local knob = inst("Frame", {

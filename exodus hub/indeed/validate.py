@@ -22,6 +22,11 @@ Groups:
                  part, part keys unique and defaulted like components)
   FRONTEIRA UI   GUI/Drawing creation outside ui/; TweenService outside
                  ui/motion.luau
+  FIAÇÃO         every api.*/declarations.* field the UI reads is
+                 delivered by core/bootstrap in the place it is read
+                 (the reload button was invisible: controls.onReload
+                 delivered, api.onReload read); delivered-but-unread
+                 declaration fields warn
   GERADOS        dist/runtime.json + dist/index.json match the sources
   STARTUP        every module returns a table, top-level import graph is
                  acyclic, game declarations are well-formed, place/
@@ -71,6 +76,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -81,7 +87,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from layout import module_files  # noqa: E402
 GROUPS = ("SINTAXE", "GLOBAL ROBLOX", "GLOBAL EXECUTOR", "API INTERNA",
-          "CONFIG/UI", "FRONTEIRA UI", "GERADOS", "STARTUP")
+          "CONFIG/UI", "FRONTEIRA UI", "FIAÇÃO", "GERADOS", "STARTUP")
 API_FIELDS = {"config", "notify", "scope", "character", "scheduler",
               "services", "player", "env", "import", "ui", "log", "isActive"}
 API_SUBFIELDS = {"config": {"get", "set", "observe"},
@@ -886,6 +892,56 @@ def load_catalog_module(root):
     return None
 
 
+# Fields the UI reads defensively with a real fallback (config source,
+# always-true, empty table), so absence is a design choice, not dead wiring.
+WIRING_OPTIONAL_API = {"desktop", "choices", "states", "miniScale",
+                       "miniLocked", "miniAllowed", "capabilities",
+                       "beforePresent", "translationCatalogs"}
+WIRING_OPTIONAL_DECLARATIONS = {"defaults", "translations", "icon",
+                                "closeText", "effectsEnabled",
+                                "reducedMotion", "beforePresent",
+                                "translationCatalogs", "title", "miniBalls"}
+
+
+def _strip_comments(source):
+    source = re.sub(r"--\[\[.*?\]\]", "", source, flags=re.S)
+    return re.sub(r"--[^\n]*", "", source)
+
+
+def check_wiring(report, root, modules):
+    """bootstrap <-> UI contract: read fields must be delivered."""
+    bootstrap = _strip_comments(
+        (root / "core" / "bootstrap.luau").read_text(encoding="utf-8"))
+    delivered_api = set(re.findall(r"\b(?:api|systemApi)\.(\w+)\s*=", bootstrap))
+    delivered_api |= set(re.findall(r"\bapi\.(\w+)\s*=", bootstrap))
+    create = bootstrap[bootstrap.index("createWindow({"):]
+    create = create[:create.index("}, systemApi)")]
+    delivered_declarations = set(re.findall(r"^\s{6}(\w+)\s*=", create, re.M))
+    for module_id, path in sorted(modules.items()):
+        if not module_id.startswith("ui/"):
+            continue
+        source = _strip_comments(path.read_text(encoding="utf-8"))
+        for field in sorted(set(re.findall(r"\bapi\.(\w+)", source))):
+            if field not in delivered_api and field not in WIRING_OPTIONAL_API:
+                report.error("FIAÇÃO", f"{module_id}.luau reads api.{field} "
+                                       "but core/bootstrap never delivers it")
+        for field in sorted(set(re.findall(r"\bdeclarations\.(\w+)", source))):
+            if field not in delivered_declarations \
+                    and field not in WIRING_OPTIONAL_DECLARATIONS:
+                report.error("FIAÇÃO", f"{module_id}.luau reads "
+                                       f"declarations.{field} but "
+                                       "core/bootstrap never delivers it")
+    read_declarations = set()
+    for module_id, path in modules.items():
+        if module_id.startswith("ui/"):
+            read_declarations |= set(re.findall(
+                r"\bdeclarations\.(\w+)",
+                _strip_comments(path.read_text(encoding="utf-8"))))
+    for field in sorted(delivered_declarations - read_declarations):
+        report.warn("FIAÇÃO", f"core/bootstrap delivers declarations.{field} "
+                              "but no UI module reads it")
+
+
 def check_generated_and_startup(report, root, modules, facts, top_imports,
                                 skip_generated):
     for fact in facts.values():
@@ -1108,6 +1164,7 @@ def main():
         check_globals_and_boundary(report, facts, roblox, executor, services)
         top_imports = check_api(report, facts, modules)
         check_config(report, facts, game_scopes(modules))
+        check_wiring(report, root, modules)
         check_generated_and_startup(report, root, modules, facts, top_imports,
                                     args.skip_generated)
     if modules:

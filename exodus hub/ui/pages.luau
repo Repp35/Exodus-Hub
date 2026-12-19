@@ -160,7 +160,7 @@ function Pages.validate(definitions, kit)
     assert(type(page.id) == "string" and page.id ~= "" and not ids[page.id], "UI page id must be unique")
     assert(type(page.title) == "string", "UI page requires a title: " .. page.id)
     assert(type(page.sections) == "table" or type(page.blocks) == "table", "UI page requires sections or blocks: " .. page.id)
-    assert(page.transition == nil or page.transition == "top", "UI page transition must be \"top\": " .. page.id)
+    assert(page.transition == nil or page.transition == "top", 'UI page transition must be "top": ' .. page.id)
     ids[page.id] = true
     if not page.utility then
       normal += 1
@@ -508,23 +508,31 @@ function Pages.create(kit, parent, definitions, context)
                 local hierarchy = source.hierarchy
                   or { level = source.under and 1 or 0, indent = source.under and 1 or 0, relation = source.under and "under" or "component", order = index }
                 local entry = { Root = row, handle = handle, definition = source, parentKey = parentKeyOf(source), hierarchy = hierarchy }
-                if hierarchy.indent and hierarchy.indent > 0 then
-                  local indent = hierarchy.indent * T.HIERARCHY_INDENT
+                -- Visual indent: independent children indent by their tree
+                -- level; disclosure children indent one step inside their
+                -- parent's container (nesting accumulates). The card width
+                -- shrinks by the same amount, otherwise padding alone pushes
+                -- the full-width card against the right edge.
+                local visualIndent = hierarchy.relation == "disclosure" and T.HIERARCHY_INDENT or (hierarchy.indent or 0) * T.HIERARCHY_INDENT
+                if visualIndent > 0 then
+                  local indent = visualIndent
                   local rowPadding = row:FindFirstChildOfClass("UIPadding")
                   if rowPadding then
                     rowPadding.PaddingLeft = UDim.new(0, indent)
                   end
-                  -- Independent children read smaller than their parent.
                   local cardSize = handle.Root.Size
-                  if cardSize.Y.Offset >= T.CARD_H then
-                    handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset, cardSize.Y.Scale, cardSize.Y.Offset - 6)
-                  end
-                  for _, labelName in ipairs({ "Title", "Description" }) do
-                    local label = handle.Root:FindFirstChild(labelName)
-                    if label and label:IsA("TextLabel") then
-                      label.TextSize = math.max(9, label.TextSize - 1)
+                  local cardHeight = cardSize.Y.Offset
+                  if hierarchy.relation == "under" and cardHeight >= T.CARD_H then
+                    -- Independent children read smaller than their parent.
+                    cardHeight -= 6
+                    for _, labelName in ipairs({ "Title", "Description" }) do
+                      local label = handle.Root:FindFirstChild(labelName)
+                      if label and label:IsA("TextLabel") then
+                        label.TextSize = math.max(9, label.TextSize - 1)
+                      end
                     end
                   end
+                  handle.Root.Size = UDim2.new(cardSize.X.Scale, cardSize.X.Offset - indent, cardSize.Y.Scale, cardHeight)
                   if hierarchy.relation == "under" then
                     -- Tree guides (folder lines), drawn only when
                     -- ShowHierarchyLines is on; the tree itself always
@@ -629,7 +637,7 @@ function Pages.create(kit, parent, definitions, context)
         page.disclosures[#page.disclosures + 1] = owner
         owner.children = inst("Frame", {
           Name = "Children",
-          Size = UDim2.new(1, -12, 0, 0),
+          Size = UDim2.new(1, -8, 0, 0),
           BackgroundTransparency = 1,
           Visible = false,
           ClipsDescendants = true,
@@ -875,7 +883,7 @@ function Pages.create(kit, parent, definitions, context)
       end
     end
     if immediate then
-      owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
+      owner.children.Size = UDim2.new(1, -8, 0, targetHeight)
       owner.children.Visible = expanded
       owner.childContent.Position = UDim2.fromOffset(0, 0)
       for _, node in ipairs(rowNodes) do
@@ -902,7 +910,7 @@ function Pages.create(kit, parent, definitions, context)
       if pending > 0 then
         return
       end
-      owner.children.Size = UDim2.new(1, -12, 0, targetHeight)
+      owner.children.Size = UDim2.new(1, -8, 0, targetHeight)
       owner.children.Visible = expanded
       owner.disclosureTween, owner.disclosureSlide, owner.disclosureCascade = nil, nil, nil
     end
@@ -912,7 +920,7 @@ function Pages.create(kit, parent, definitions, context)
       settleOnCancel = true,
       onComplete = finish,
     })
-    owner.disclosureTween = motion.play(owner.children, "control", { Size = UDim2.new(1, -12, 0, targetHeight) }, finish)
+    owner.disclosureTween = motion.play(owner.children, "control", { Size = UDim2.new(1, -8, 0, targetHeight) }, finish)
     if not owner.disclosureTween then
       finish()
     end
