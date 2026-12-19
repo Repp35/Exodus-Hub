@@ -68,12 +68,10 @@ jobs:
         run: python3 'exodus hub/indeed/formatter.py' --in-place 'exodus hub'
       - name: Generate bundle
         run: |
-          python3 'exodus hub/indeed/tools/build_notification_surface.py'
-          python3 'exodus hub/indeed/tools/build_ui_icons.py'
-          python3 'exodus hub/indeed/tools/build_hub_catalog.py'
+          python3 'exodus hub/indeed/build/hub_catalog.py'
       - name: Validate everything
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        run: python3 'exodus hub/indeed/tools/run_tests.py' --hub all --require-tools
+        run: python3 'exodus hub/indeed/validate.py' --require-tools
       - name: Save validated generated files on main
         if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
