@@ -398,6 +398,13 @@ function Window.create(declarations, api)
           Position = panelHome or refs.configPanel.Position,
           GroupTransparency = 0,
         })
+        buildScope.delay(Spec.MOTION.panel.duration * 2 + 0.3, function()
+          if instance.panelOpen and refs.configPanel.Parent then
+            refs.configPanel.Visible = true
+            refs.configPanel.GroupTransparency = 0
+            refs.panelScale.Scale = 1
+          end
+        end)
         local openSize = floatingOpenSize()
         btnTween = motion.play(refs.floatingRoot, "control", { Size = UDim2.fromOffset(openSize, openSize) })
         motion.play(refs.floatingButton, "control", {
@@ -420,6 +427,14 @@ function Window.create(declarations, api)
             if refreshParticles then
               refreshParticles()
             end
+          end
+        end)
+        buildScope.delay(Spec.MOTION.panelExit.duration * 2 + 0.3, function()
+          if not instance.panelOpen and refs.configPanel.Parent then
+            refs.configPanel.Visible = false
+            refs.panelScale.Scale = 1
+            refs.configPanel.Position = home
+            refs.configPanel.GroupTransparency = 0
           end
         end)
         local size = floatingSize()
@@ -448,6 +463,7 @@ function Window.create(declarations, api)
       Position = btnPos(),
       BackgroundTransparency = 1,
       GroupTransparency = 1,
+      Active = false,
       ZIndex = 10,
     }, refs.screenGui)
     refs.floatingButton = inst("TextButton", {
@@ -509,6 +525,7 @@ function Window.create(declarations, api)
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
       BackgroundTransparency = 1,
+      Active = false,
       ZIndex = 4,
       ClipsDescendants = true,
     }, refs.configPanel)
@@ -881,6 +898,7 @@ function Window.create(declarations, api)
           TextYAlignment = Enum.TextYAlignment.Top,
           TextTransparency = 1,
           BackgroundTransparency = 1,
+          Active = false,
           Visible = false,
           ZIndex = 100,
         }, gui)
@@ -1388,7 +1406,17 @@ function Window.create(declarations, api)
         GroupTransparency = 0,
       })
       if btnTween then
-        btnTween.Completed:Wait()
+        -- Bounded wait: startup must never hang on an animation.
+        -- If the spring has not landed in time, snap to rest and
+        -- present anyway (minis + notifications wait behind this).
+        local deadline = os.clock() + Spec.MOTION.panel.duration * 2 + 0.5
+        while not btnTween.done and os.clock() < deadline and buildScope.alive do
+          RunService.Heartbeat:Wait()
+        end
+        if not btnTween.done then
+          motion.cancel(btnTween)
+          button.Position, button.Size, button.GroupTransparency = position, UDim2.fromOffset(size, size), 0
+        end
       end
       if not buildScope.alive then
         return false

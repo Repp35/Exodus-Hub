@@ -34,7 +34,12 @@ local stepperConnection = nil
 local lastRenderStep = 0
 local function stepSteppers(dt)
   for fn in pairs(steppers) do
-    fn(dt)
+    -- One broken job must never freeze every other surface's
+    -- animation (and with it the state waiting on completion).
+    local ok, reason = pcall(fn, dt)
+    if not ok then
+      warn("[Exodus Motion] " .. tostring(reason))
+    end
   end
 end
 local function registerStepper(step)
@@ -60,6 +65,15 @@ end
 -- Resting transparency of a non-CanvasGroup root faded directly
 -- (a lone label/button whose text is the object itself).
 local ownBase = setmetatable({}, { __mode = "k" })
+-- Every live motion instance, so a drag can cancel the Position
+-- spring on its root no matter which instance owns it.
+local instances = setmetatable({}, { __mode = "k" })
+
+function Motion.cancelProperty(object, key)
+  for instance in pairs(instances) do
+    instance.cancelProperty(object, key)
+  end
+end
 
 local function profileOf(preset)
   if type(preset) == "table" then
@@ -127,6 +141,7 @@ function Motion.create(scope, options)
   local jobs = {} -- job -> true
   local paused = false
   local motion = { reduced = reduced }
+  instances[motion] = true
   local stepping = false
 
   local function finishJob(job, completed)
@@ -134,6 +149,7 @@ function Motion.create(scope, options)
       return
     end
     job.done = true
+    job.state = completed and Enum.PlaybackState.Completed or Enum.PlaybackState.Cancelled
     jobs[job] = nil
     for key in pairs(job.goals) do
       local props = states[job.object]
@@ -159,6 +175,27 @@ function Motion.create(scope, options)
 
   function motion.cancel(job)
     if job and jobs[job] then
+      finishJob(job, false)
+    end
+  end
+
+  -- Drop one property's spring without touching the object's
+  -- other properties: direct manipulation (drag) owns it now.
+  function motion.cancelProperty(object, key)
+    local props = states[object]
+    local state = props and props[key]
+    if not state or not state.job then
+      return
+    end
+    local job = state.job
+    state.job = nil
+    state.velocity = table.create(#state.velocity, 0)
+    local live = componentsOf(object[key])
+    if live then
+      state.value, state.written = live, table.clone(live)
+    end
+    job.goals[key] = nil
+    if next(job.goals) == nil then
       finishJob(job, false)
     end
   end
@@ -197,7 +234,17 @@ function Motion.create(scope, options)
       end
       local object = job.object
       if not object.Parent then
-        finished[#finished + 1] = job
+        finished[#finished + 1] = { job, true }
+        continue
+      end
+      job.age += dt
+      if job.age > job.maxAge then
+        -- A spring must never hold state hostage: snap to the
+        -- goal and complete, whatever kept it from settling.
+        for key, goal in pairs(job.goals) do
+          object[key] = goal
+        end
+        finished[#finished + 1] = { job, true }
         continue
       end
       local props = states[object]
@@ -207,17 +254,31 @@ function Motion.create(scope, options)
         if not state or state.job ~= job then
           continue
         end
-        -- Adopt external writes (drag, layout) instead of fighting
-        -- them: if the live value moved away from what the spring
-        -- last wrote, the outside world owns it now.
+        -- External writes WIN (drag, layout clamp): if the live
+        -- value moved away from what the spring last wrote, the
+        -- outside world owns the property now and the spring lets
+        -- go. Adopting the value but keeping the old target pulled
+        -- dragged minis straight back to where they were.
         local live = componentsOf(object[key])
+        local external = false
         if live then
           for i = 1, #live do
             if math.abs(live[i] - state.written[i]) > state.epsilon[i] * 8 then
-              state.value[i] = live[i]
-              state.velocity[i] = 0
+              external = true
+              break
             end
           end
+        end
+        if external then
+          state.value, state.written = live, table.clone(live)
+          state.velocity = table.create(#live, 0)
+          state.job = nil
+          job.goals[key] = nil
+          job.external = true
+          if next(job.goals) == nil then
+            finished[#finished + 1] = { job, false }
+          end
+          continue
         end
         local omega = state.omega
         if state.linear then
@@ -256,11 +317,13 @@ function Motion.create(scope, options)
             state.written = table.clone(state.value)
           end
         end
-        finished[#finished + 1] = job
+        if next(job.goals) ~= nil or not job.external then
+          finished[#finished + 1] = { job, true }
+        end
       end
     end
-    for _, job in ipairs(finished) do
-      finishJob(job, true)
+    for _, entry in ipairs(finished) do
+      finishJob(entry[1], entry[2])
     end
   end
 
@@ -327,6 +390,8 @@ function Motion.create(scope, options)
       goals = goals,
       onComplete = onComplete,
       delay = reduced and 0 or profile.delay or 0,
+      age = 0,
+      maxAge = profile.linear and duration + 2 or duration * 4 + 0.5,
       paused = false,
       done = false,
       listeners = {},
@@ -336,7 +401,7 @@ function Motion.create(scope, options)
     job.Completed = {
       Connect = function(_, callback)
         if job.done then
-          task.spawn(callback, Enum.PlaybackState.Completed)
+          task.spawn(callback, job.state or Enum.PlaybackState.Completed)
         else
           job.listeners[#job.listeners + 1] = callback
         end
@@ -351,7 +416,7 @@ function Motion.create(scope, options)
       end,
       Wait = function()
         if job.done then
-          return Enum.PlaybackState.Completed
+          return job.state or Enum.PlaybackState.Completed
         end
         if not coroutine.isyieldable() or lastRenderStep == 0 then
           -- Non-yieldable caller (headless validation): step the

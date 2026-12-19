@@ -678,6 +678,7 @@ function Pages.create(kit, parent, definitions, context)
     end
     transitioning = false
     shield.Visible = false
+    shield.Active = false
   end
   local function notify()
     if context.onNavigate then
@@ -753,6 +754,7 @@ function Pages.create(kit, parent, definitions, context)
     end
     transitioning = true
     shield.Visible = true
+    shield.Active = true
     notify()
     local revision = generation
     local incoming = registry[active].Root

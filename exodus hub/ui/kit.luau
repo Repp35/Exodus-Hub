@@ -379,6 +379,9 @@ function Kit.makeDraggable(scope, handles, target, opts)
       end
       activeHandle = handle
       state, wasDragged, dragInput = "Pressed", false, input
+      -- Direct manipulation owns Position from the press on: no
+      -- spring may pull the target back while it is being dragged.
+      Motion.cancelProperty(target, "Position")
       local abs, anchor = target.AbsolutePosition, target.AnchorPoint
       dragOffX, dragOffY = input.Position.X - abs.X - target.AbsoluteSize.X * anchor.X, input.Position.Y - abs.Y - target.AbsoluteSize.Y * anchor.Y
       startX, startY = input.Position.X, input.Position.Y
@@ -641,6 +644,12 @@ function Kit.create(options)
       end
       if object:IsA("GuiButton") then
         object.AutoButtonColor = false
+      end
+      -- Non-interactive surfaces never sink input: a full-screen
+      -- layer or an outline frame over a button must not eat the
+      -- click meant for it. Explicit Active in properties wins.
+      if (class == "Frame" or class == "CanvasGroup" or class == "ImageLabel" or class == "TextLabel") and not (properties and properties.Active ~= nil) then
+        object.Active = false
       end
       for key, value in pairs(properties or {}) do
         if key == "Font" and (typeof(value) == "FontFace" or typeof(value) == "Font") then

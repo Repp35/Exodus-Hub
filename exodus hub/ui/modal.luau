@@ -413,6 +413,12 @@ function Modal.open(kit, definition, renderBody)
       modalMotion.play(sceneBlur, "surface", { Size = definition.blurSize or Theme.BLUR.ModalSceneSize })
     end
     modalMotion.group(panel, "surface", { GroupTransparency = 0 })
+    owner.delay(Spec.MOTION.surface.duration * 2 + 0.3, function()
+      if not closed and panel.Parent then
+        panel.GroupTransparency = 0
+        backdrop.BackgroundTransparency = overlay
+      end
+    end)
     modalMotion.play(entrance, "surface", { Value = 1 })
     presented = true
     if kit.modal and kit.modal.scope == owner then

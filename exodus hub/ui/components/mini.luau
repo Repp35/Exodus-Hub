@@ -28,6 +28,7 @@ local function surface(context, parent, definition)
       Position = UDim2.fromOffset(-size - 40, 0),
       BackgroundTransparency = 1,
       GroupTransparency = 1,
+      Active = false,
       Visible = false,
       ZIndex = 8,
     }, parent)
@@ -51,6 +52,7 @@ local function surface(context, parent, definition)
   end
   local root = inst("CanvasGroup", {
     Name = definition.name or "MiniPanel",
+    Active = false,
     Visible = false,
     GroupTransparency = 1,
     Size = UDim2.fromOffset(context.Spec.MINI_W, context.Spec.MINI_H),
@@ -350,7 +352,7 @@ function Mini.install(context)
         return
       end
       target = position
-      if shown then
+      if shown and not (handle.isDragging and handle.isDragging()) then
         motion.play(root, "feedback", { Position = target })
       elseif not root.Visible then
         root.Position = offsetPosition()
@@ -394,6 +396,17 @@ function Mini.install(context)
             complete()
           end
         end)
+        -- Safety: an entrance/exit spring that never lands must
+        -- not leave the mini stuck invisible or half-faded.
+        scope.delay(context.Spec.MOTION.surface.duration * 2 + 0.3, function()
+          if revision == version and root.Parent then
+            root.GroupTransparency = value and not invisible and 0 or 1
+            if value and not (handle.isDragging and handle.isDragging()) then
+              root.Position = target
+            end
+            complete()
+          end
+        end)
       else
         complete()
       end
@@ -428,6 +441,7 @@ function Mini.install(context)
     if definition.draggable ~= false then
       kit.drag(scope, header, function(input)
         if not dragStart then
+          motion.cancelProperty(root, "Position")
           dragStart, initial, dragged = input.Position, root.Position, false
           return
         end

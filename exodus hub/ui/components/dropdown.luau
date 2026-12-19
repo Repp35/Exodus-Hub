@@ -392,6 +392,12 @@ function Dropdown.install(context)
         menuMotion.play(menuEnter, "surface", { Value = 0 })
       end
       menuMotion.group(menu, "surface", { GroupTransparency = 0 })
+      openScope.delay(Spec.MOTION.surface.duration * 2 + 0.3, function()
+        if openScope and menu and not closing then
+          menu.Visible = true
+          menu.GroupTransparency = 0
+        end
+      end)
 
       handle.motion.play(arrow, "feedback", { Rotation = 180 })
       openScope.connect(RunService.Heartbeat, position)

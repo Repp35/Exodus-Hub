@@ -196,7 +196,10 @@ function Notify.create(options)
     }, parent)
     scope.add(gui)
     scope.add(State.mountLayer(scope, gui, parent, Spec.SCREEN_LAYERS.notifications))
-    layerFrame = inst("CanvasGroup", { Name = "NotificationLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 110 }, gui)
+    -- Full-screen layer must never sink input meant for minis,
+    -- the panel or the game: cards are the only interactive part.
+    layerFrame =
+      inst("CanvasGroup", { Name = "NotificationLayer", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Active = false, ZIndex = 110 }, gui)
     return layerFrame
   end
 
@@ -259,6 +262,21 @@ function Notify.create(options)
           motion.group(card.Root, "surface", { Position = target, GroupTransparency = 0 })
         end
         offset += height + 8
+      end
+    end
+    -- Safety: a card whose entrance spring never lands must
+    -- still appear, not sit at GroupTransparency 1 until expiry.
+    for _, id in ipairs(order) do
+      local card = cards[id]
+      if card and not card.exiting and card.Root.GroupTransparency > 0 then
+        card.snapToken = (card.snapToken or 0) + 1
+        local token = card.snapToken
+        card.scope.delay(Spec.MOTION.panel.duration * 2 + 0.3, function()
+          if cards[card.id] == card and not card.exiting and card.snapToken == token then
+            card.Root.Visible = true
+            card.Root.GroupTransparency = 0
+          end
+        end)
       end
     end
   end
@@ -383,6 +401,7 @@ function Notify.create(options)
       BackgroundColor3 = background,
       BackgroundTransparency = Theme.TRANSPARENCY.Notification,
       GroupTransparency = 1,
+      Active = false,
       Visible = false,
       ClipsDescendants = true,
       ZIndex = 110,
@@ -477,7 +496,7 @@ function Notify.create(options)
         ScrollBarThickness = 0,
         ScrollBarImageColor3 = T.NotificationScrollbar,
         ScrollingDirection = Enum.ScrollingDirection.Y,
-        Active = true,
+        Active = false,
         ClipsDescendants = true,
         ZIndex = 111,
       }, root)

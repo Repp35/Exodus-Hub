@@ -330,6 +330,11 @@ function Floating.create(ctx)
       end,
     })
     function entry.layout()
+      -- Layout/sync never fights a live drag: the dragged
+      -- position is the truth until release saves it.
+      if handle.isDragging and handle.isDragging() then
+        return
+      end
       local factor = math.clamp(d.scaleKey and tonumber(state.get(d.scaleKey)) or 1, 0.5, 2)
       local multiplier = handle.getScale()
       local size = math.clamp((d.size or Spec.CLASH_SIZE) * factor, 28, 384) * multiplier
