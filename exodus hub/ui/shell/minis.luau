@@ -53,6 +53,7 @@ function Minis.create(ctx)
     })
     miniParent:SetAttribute("ExodusLayer", true)
     miniParent.Parent = ctx.playerGui
+    ctx.refs.miniLayer = miniParent
     local layerScope = scope.child()
     local scale = kit.instance("UIScale", { Scale = ctx.responsiveScale.Scale, Parent = miniParent })
     layerScope.connect(ctx.responsiveScale:GetPropertyChangedSignal("Scale"), function()
@@ -310,6 +311,9 @@ function Minis.create(ctx)
         return handle.isMovable()
           and not handle.isLocked()
           and not occluded(input and input.Position or handle.Root.AbsolutePosition + handle.Root.AbsoluteSize / 2)
+      end,
+      canContinue = function()
+        return handle.isMovable() and not handle.isLocked()
       end,
     })
 

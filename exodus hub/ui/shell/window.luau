@@ -174,6 +174,9 @@ function Window.create(declarations, api)
     local compactColumns = viewport().X < 600
     local function updateResponsiveScale()
       local size = viewport()
+      if size.X <= 0 or size.Y <= 0 then
+        return
+      end
       if current == instance and presented and not closing and (size.X < 600) ~= compactColumns then
         rebuild()
         return
@@ -554,6 +557,26 @@ function Window.create(declarations, api)
   end
   current = instance
   handle.kit, handle.pages = instance.kit, instance.pages
+
+  -- recovery
+  local function recover()
+    if not presented or closing or destroyed or rebuildQueued or not current then
+      return
+    end
+    local playerGui = api.player:FindFirstChildOfClass("PlayerGui")
+    if not playerGui then
+      return
+    end
+    local screenGui = current.refs.screenGui
+    local miniLayer = current.refs.miniLayer
+    if screenGui.Parent ~= playerGui or not screenGui.Enabled or miniLayer and miniLayer.Parent ~= playerGui then
+      rebuild()
+    else
+      current.updateResponsiveScale()
+    end
+  end
+  scope.connect(UIS.WindowFocused, recover)
+  State.every(scope, 1, recover)
 
   -- handle
   function handle.present()

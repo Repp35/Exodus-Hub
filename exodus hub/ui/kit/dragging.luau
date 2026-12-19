@@ -111,7 +111,7 @@ function Dragging.makeDraggable(scope, handles, target, opts)
     if state == "Idle" or not dragInput then
       return
     end
-    if not activeHandle or not State.isVisible(activeHandle) or opts.canDrag and not opts.canDrag(input) then
+    if not activeHandle or not State.isVisible(activeHandle) or opts.canContinue and not opts.canContinue(input) or not opts.canContinue and opts.canDrag and not opts.canDrag(input) then
       state, dragInput, wasDragged, activeHandle = "Idle", nil, false, nil
       return
     end

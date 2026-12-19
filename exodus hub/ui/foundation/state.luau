@@ -160,6 +160,9 @@ local function watchGameLayer(gui)
 end
 function State.mountLayer(scope, gui, parent, rank)
   assert(parent:IsA("PlayerGui"), "Hub layers must remain in PlayerGui")
+  if layerScope and layerScope.alive and layerParent ~= parent then
+    layerScope.destroy()
+  end
   if not layerScope or not layerScope.alive then
     local Lifetime = import("core/runtime/lifetime")
     layerParent, layerScope = parent, Lifetime.scope()
@@ -174,7 +177,6 @@ function State.mountLayer(scope, gui, parent, rank)
       watchGameLayer(child)
     end
   end
-  assert(parent == layerParent, "Mixed PlayerGui layer owners")
   if gameLayers[gui] then
     gameLayers[gui].destroy()
   end
