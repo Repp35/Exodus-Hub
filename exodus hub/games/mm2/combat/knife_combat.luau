@@ -76,11 +76,17 @@ local function create(API)
 
   -- melee
   local function melee(character, root, knife, profiles)
-    local _, _, container = Match:GetRoundContext()
     local origin, best, shortest = originOf(root, knife), nil, MELEE_RANGE
     for _, entry in ipairs(targets(root, profiles, Combat.AttackTargets)) do
-      if entry.Distance > 0 and entry.Distance <= shortest and Match:ClearRay(origin, entry.Torso, { character, container }) then
-        best, shortest = entry, entry.Distance
+      local delta = entry.Torso.Position - origin
+      local distance = delta.Magnitude
+      if
+        distance > 0
+        and distance <= shortest
+        and root.CFrame.LookVector:Dot(delta.Unit) >= 0.6
+        and Match:ClearRay(origin, entry.Torso, { character, knife })
+      then
+        best, shortest = entry, distance
       end
     end
     if best then
@@ -95,7 +101,6 @@ local function create(API)
     if not camera then
       return nil
     end
-    local _, _, container = Match:GetRoundContext()
     local origin = originOf(root, knife)
     local cone = math.rad(math.clamp(tonumber(API.Get("KnifeCone")) or 35, 5, 85))
     local best, bestKey
@@ -108,8 +113,8 @@ local function create(API)
         if
           onScreen
           and (angle <= cone or sheriff)
-          and Match:ClearRay(camera.CFrame.Position, entry.Torso, { character, container })
-          and Match:ClearRay(origin, entry.Torso, { character, container })
+          and Match:ClearRay(camera.CFrame.Position, entry.Torso, { character, knife })
+          and Match:ClearRay(origin, entry.Torso, { character, knife })
         then
           local velocity = entry.Root.AssemblyLinearVelocity
           local aim = entry.Torso.Position + Vector3.new(velocity.X, 0, velocity.Z) * (entry.Distance / KNIFE_SPEED)
@@ -129,8 +134,21 @@ local function create(API)
     if not remote or not remote:IsA("RemoteEvent") or not handle or not handle:IsA("BasePart") or (aim - handle.Position).Magnitude < 1 then
       return false
     end
-    remote:FireServer(handle.CFrame, CFrame.new(aim))
-    return true
+    local ok = pcall(function()
+      remote:FireServer(handle.CFrame, CFrame.new(aim))
+    end)
+    if ok then
+      local character = knife.Parent
+      local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+      local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+      local animation = knife:FindFirstChild("ThrowAnimation", true) or knife:FindFirstChild("Throw", true)
+      if animator and animation and animation:IsA("Animation") then
+        pcall(function()
+          animator:LoadAnimation(animation):Play(0.05)
+        end)
+      end
+    end
+    return ok
   end
   local function cancelThrow()
     Combat.PendingThrow = nil
@@ -151,9 +169,13 @@ local function create(API)
     end
     local charge = tonumber(knife:GetAttribute("ThrowSpeed"))
     charge = charge and charge > 0 and charge <= 5 and math.clamp(charge, 0, 1.5) or 0
-    self.NextThrowAt = now + math.max(charge * 2, 1)
+    self.NextThrowAt = now + math.max(charge, 0.45)
     if charge == 0 then
-      return fireThrow(knife, aim)
+      local fired = fireThrow(knife, aim)
+      if not fired then
+        self.NextThrowAt = 0
+      end
+      return fired
     end
     self.PendingThrow = { Character = character, Knife = knife, ReleaseAt = now + charge, Automatic = automatic == true }
     return true

@@ -200,6 +200,7 @@ local function buildContext(api)
     { "MapTools", "match/map_travel" },
     { "MurderCombat", "combat/knife_combat" },
     { "ShootMurder", "combat/shoot_murderer" },
+    { "Hitbox", "combat/hitbox" },
     { "Alerts", "match/alerts" },
   }) do
     features[entry[1]] = api.import("games/mm2/" .. entry[2]).create(internal)
@@ -257,6 +258,12 @@ local function onLoad(api)
     end,
     AutoKnifeAttack = function(v)
       f.MurderCombat:SetAutoAttack(v)
+    end,
+    HitboxEnabled = function(v)
+      toggle(f.Hitbox, v)
+    end,
+    HitboxExtra = function(v)
+      f.Hitbox:SetExtra(v)
     end,
     AutoKnifeAttackTargets = function(v)
       f.MurderCombat:SetAttackTargets(v)

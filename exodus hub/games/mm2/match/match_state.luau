@@ -134,7 +134,7 @@ local function create(API)
     if polling or runtime.ShuttingDown or self.RoundEnded or now < nextAttempt then
       return
     end
-    if self.Data and now - self.DataAt < 5 then
+    if self.Data and now - self.DataAt < 1.5 then
       return
     end
     local remote = self:GetRemote({ "GetCurrentPlayerData", "GetPlayerData" }, "RemoteFunction")

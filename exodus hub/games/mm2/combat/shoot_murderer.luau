@@ -48,11 +48,10 @@ local function create(API)
     if not gun or gun:GetAttribute("Disabled") == true or not remote or not remote:IsA("RemoteEvent") then
       return false
     end
-    local _, _, container = Match:GetRoundContext()
     local aim, aimPart
     for _, name in ipairs(AIM_PARTS) do
       local part = murdererCharacter:FindFirstChild(name)
-      if part and part:IsA("BasePart") and Match:ClearRay(root.Position + Vector3.new(0, 1.2, 0), part, { character, gun, container }) then
+      if part and part:IsA("BasePart") and Match:ClearRay(root.Position + Vector3.new(0, 1.2, 0), part, { character, gun }) then
         aim, aimPart = part.Position, part
         break
       end

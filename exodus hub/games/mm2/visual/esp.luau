@@ -139,28 +139,26 @@ local function create(API)
   end
 
   -- players
-  local function refreshPlayers(inMatch, roleData)
-    local keep = {}
-    for _, target in ipairs(Services.Players:GetPlayers()) do
+  local function refreshPlayer(target, inMatch, roleData)
       local isSelf = target == Player
       if isSelf and not ESP.ShowSelf then
-        continue
+        return false
       end
       local character = target.Character
       local humanoid = character and character:FindFirstChildOfClass("Humanoid")
       local root = character and character:FindFirstChild("HumanoidRootPart")
       if not character or not character:IsDescendantOf(Workspace) or not humanoid or humanoid.Health <= 0 or not root then
-        continue
+        return false
       end
       local profile = inMatch and roleData and roleData[target.Name] or nil
       local dead = type(profile) == "table" and (profile.Dead == true or profile.Killed == true)
       if dead or (inMatch and target:GetAttribute("Alive") == false) then
-        continue
+        return false
       end
       local role = type(profile) == "table" and profile.Role or nil
       local category = isSelf and "Self" or ROLE_CATEGORY[role] or "Player"
       if not ESP.Filters[category] then
-        continue
+        return false
       end
       local roleLabel = ROLE_LABEL[role]
       local identity = isSelf and (roleLabel and "Você · " .. roleLabel or "Você") or roleLabel or "Sem papel"
@@ -171,11 +169,11 @@ local function create(API)
         if marker then
           destroyMarker(marker)
         end
-        marker = makeMarker("ExodusPlayer", adornee, root, ESP.Colors[category], true, character)
+        local parent = isSelf and Player:FindFirstChildOfClass("PlayerGui") or root
+        marker = makeMarker("ExodusPlayer", adornee, parent or root, ESP.Colors[category], true, character)
         marker.Character, marker.Root = character, root
         ESP.PlayerMarkers[target] = marker
       end
-      keep[target] = true
       marker.Category, marker.Identity = category, identity
       if marker.Top.Text ~= target.Name then
         marker.Top.Text = target.Name
@@ -192,6 +190,20 @@ local function create(API)
       end
       applyColor(marker, ESP.Colors[category])
       composeMain(marker)
+      return true
+  end
+  local function refreshPlayers(inMatch, roleData)
+    local keep = {}
+    for _, target in ipairs(Services.Players:GetPlayers()) do
+      local ok, visible = pcall(refreshPlayer, target, inMatch, roleData)
+      if ok then
+        keep[target] = visible
+      else
+        keep[target] = ESP.PlayerMarkers[target] ~= nil
+      end
+      if not ok then
+        reportError("jogador " .. target.Name, visible)
+      end
     end
     sweep(ESP.PlayerMarkers, keep)
   end
@@ -412,6 +424,14 @@ local function create(API)
     end
     clearAll()
   end
+  Runtime:Track(Services.Players.PlayerAdded:Connect(function(target)
+    Runtime:Track(target.CharacterAdded:Connect(requestRefresh))
+    requestRefresh()
+  end))
+  for _, target in ipairs(Services.Players:GetPlayers()) do
+    Runtime:Track(target.CharacterAdded:Connect(requestRefresh))
+  end
+  Runtime:Track(Services.Players.PlayerRemoving:Connect(requestRefresh))
   Runtime:OnShutdown(function()
     ESP:Stop()
   end)
