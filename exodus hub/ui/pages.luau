@@ -773,7 +773,12 @@ function Pages.create(kit, parent, definitions, context)
       if entry.shown ~= visible then
         layoutChanged = true
         entry.shown = visible
-        entry.Root.GroupTransparency = visible and (entry.handle.enabled and not entry.handle.locked and 0 or Theme.TRANSPARENCY.Disabled) or 1
+        -- entry.Root is the Row_ layout container (a Frame): it has
+        -- no GroupTransparency and carries no visuals of its own.
+        -- Visibility is Visible; the disabled/locked dim lives on
+        -- the card itself (handle.Root, a CanvasGroup) through
+        -- handle.setEnabled, so disclosure children in the row are
+        -- never dimmed by their parent.
         entry.Root.Visible = visible
       end
     end
@@ -868,11 +873,9 @@ function Pages.create(kit, parent, definitions, context)
     end
   end
   function controller.suspend()
-    for _, entry in ipairs(rows) do
-      if entry.shown ~= false and entry.handle.enabled and not entry.handle.locked then
-        entry.Root.GroupTransparency = 0
-      end
-    end
+    -- Nothing to reset on the rows: state is instant, the Row_
+    -- container is a plain Frame, and each card already sits at
+    -- its final transparency via setEnabled.
     settle()
     for _, page in pairs(registry) do
       for _, owner in ipairs(page.disclosures) do

@@ -681,6 +681,12 @@ local function newInstance(className, parent)
     return props._children
   end
   mt.__newindex = function(self, k, v)
+    -- Mirror Roblox class members that startup code has actually
+    -- tripped on: GroupTransparency exists only on CanvasGroup,
+    -- and writing it to a Frame errors at runtime.
+    if k == "GroupTransparency" and className ~= "CanvasGroup" then
+      error("GroupTransparency is not a valid member of " .. className, 0)
+    end
     if k == "Parent" then
       local old = rawget(props, "Parent")
       if old then
@@ -701,6 +707,9 @@ local function newInstance(className, parent)
     end
   end
   mt.__index = function(self, k)
+    if k == "GroupTransparency" and className ~= "CanvasGroup" then
+      error("GroupTransparency is not a valid member of " .. className, 0)
+    end
     local v = rawget(props, k)
     if v ~= nil then
       return v
@@ -807,6 +816,9 @@ local function newInstance(className, parent)
     end
     if k == "GetPropertyChangedSignal" then
       return function(_, name)
+        if name == "GroupTransparency" and className ~= "CanvasGroup" then
+          error("GroupTransparency is not a valid member of " .. className, 0)
+        end
         if not rawget(props, "_signals")[name] then
           rawget(props, "_signals")[name] = signal()
         end

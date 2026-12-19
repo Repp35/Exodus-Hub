@@ -83,7 +83,11 @@ Kit.equal = equal
 function Kit.apply(object, goals, onComplete)
   if object then
     for key, value in pairs(goals) do
-      object[key] = value
+      -- GroupTransparency exists only on CanvasGroup; writing it
+      -- to a Frame/TextButton root errors and takes startup down.
+      if key ~= "GroupTransparency" or object:IsA("CanvasGroup") then
+        object[key] = value
+      end
     end
   end
   if onComplete then
@@ -96,7 +100,10 @@ function Kit.applyTransparency(root, alpha, onComplete)
   if root and root:IsA("CanvasGroup") then
     root.GroupTransparency = alpha
   elseif root then
-    for _, field in ipairs({ "BackgroundTransparency", "TextTransparency", "TextStrokeTransparency", "ImageTransparency" }) do
+    -- Lone label/button/image root: dim its own text/image only.
+    -- BackgroundTransparency is never written here -- a layout
+    -- container's resting 1 must not become an opaque background.
+    for _, field in ipairs({ "TextTransparency", "TextStrokeTransparency", "ImageTransparency" }) do
       pcall(function()
         root[field] = alpha
       end)
