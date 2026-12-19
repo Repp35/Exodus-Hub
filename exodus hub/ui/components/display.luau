@@ -11,7 +11,7 @@ local Display = {}
 local TextService = game:GetService("TextService")
 
 function Display.install(context)
-  local kit, components, C, TEXT, inst, text = context.kit, context.components, context.C, context.TEXT, context.inst, context.text
+  local kit, components, T, TEXT, inst, text = context.kit, context.components, context.T, context.TEXT, context.inst, context.text
   local control, bind, read, finite = context.control, context.bind, context.read, context.finite
   local Locale = import("ui/localization")
 
@@ -74,8 +74,13 @@ function Display.install(context)
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
       if value.Text ~= content then
+        local first = value.Text == ""
         value.Text = content
         resize()
+        if not first then
+          value.TextTransparency = 0.6
+          handle.motion.play(value, "feedback", { TextTransparency = 0 })
+        end
       end
     end
     function handle.getValue()
@@ -120,8 +125,13 @@ function Display.install(context)
     function handle.setValue(nextValue)
       local content = tostring(nextValue or "")
       if body.Text ~= content then
+        local first = body.Text == ""
         body.Text = content
         resize()
+        if not first then
+          body.TextTransparency = 0.6
+          handle.motion.play(body, "feedback", { TextTransparency = T.Transparency.DescriptionText })
+        end
       end
     end
     function handle.setText(nextValue)
@@ -153,7 +163,7 @@ function Display.install(context)
     handle.Root.ClipsDescendants = true
     local fill = inst("Frame", {
       Name = "Fill",
-      BackgroundColor3 = definition.color or C.accent,
+      BackgroundColor3 = definition.color or T.ProgressFill,
       Size = UDim2.fromScale(0, 1),
       ZIndex = 8,
     }, handle.Root)
@@ -216,9 +226,9 @@ function Display.install(context)
   function components.alert(parent, definition)
     definition = definition or {}
     local handle = components.paragraph(parent, definition)
-    local tone = ({ info = C.accent, success = C.green, warning = C.warning, error = C.red })[definition.severity or "info"] or C.accent
+    local tone = ({ info = T.Accent, success = T.Success, warning = T.Warning, error = T.Error })[definition.severity or "info"] or T.Accent
     local stripe = inst("Frame", { Size = UDim2.new(0, 3, 1, -20), Position = UDim2.fromOffset(4, 10), BackgroundColor3 = tone, ZIndex = 8 }, handle.Root)
-    kit.corner(stripe, 2)
+    kit.corner(stripe, T.Radius.DisplayStripe)
     handle.Root:FindFirstChild("Title").TextColor3 = tone
     return handle
   end
@@ -227,7 +237,7 @@ function Display.install(context)
     local handle = components.label(parent, definition or {})
     handle.Root.Size = UDim2.new(1, -8, 0, 1)
     handle.Root.BackgroundTransparency = 0
-    handle.Root.BackgroundColor3 = C.border
+    handle.Root.BackgroundColor3 = T.Divider
     return handle
   end
 end

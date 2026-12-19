@@ -10,7 +10,7 @@ local Selection = {}
 local UIS = game:GetService("UserInputService")
 
 function Selection.install(context)
-  local kit, components, Theme, Spec, C, FONT, TEXT = context.kit, context.components, context.Theme, context.Spec, context.C, context.FONT, context.TEXT
+  local kit, components, Theme, Spec, T, FONT, TEXT = context.kit, context.components, context.Theme, context.Spec, context.T, context.FONT, context.TEXT
   local inst, control, title, button = context.inst, context.control, context.title, context.button
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
   local choiceValue, choiceLabel = context.choiceValue, context.choiceLabel
@@ -28,11 +28,11 @@ function Selection.install(context)
       Name = "Track",
       Size = UDim2.new(1, -20, 0, 30),
       Position = UDim2.fromOffset(10, 28),
-      BackgroundColor3 = C.inputBg,
+      BackgroundColor3 = T.SelectionTrack,
       ZIndex = 8,
     }, handle.Root)
     kit.corner(track)
-    local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = C.accent, ZIndex = 9 }, track)
+    local thumb = inst("Frame", { Name = "Thumb", Size = UDim2.new(1 / #choices, -4, 1, -4), BackgroundColor3 = T.SelectionThumb, ZIndex = 9 }, track)
     kit.corner(thumb)
     local buttons, value = {}, nil
     function handle.setValue(nextValue)
@@ -44,10 +44,13 @@ function Selection.install(context)
         local selected = choiceValue(choice) == value
         if selected then
           local color = type(choice) == "table" and choice.color or nil
-          color = color or (value ~= nil and definition.colors and definition.colors[value]) or (value ~= nil and Theme.SELECTOR_COLORS[value]) or C.accent
-          handle.motion.play(thumb, "control", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
+          color = color
+            or (value ~= nil and definition.colors and definition.colors[value])
+            or (value ~= nil and Theme.SELECTOR_COLORS[value])
+            or T.SelectionThumb
+          handle.motion.play(thumb, "pop", { Position = UDim2.new((index - 1) / #choices, 2, 0, 2), BackgroundColor3 = color })
         end
-        handle.motion.play(buttons[index], "control", { TextColor3 = C.text, TextTransparency = selected and 0 or Spec.SECONDARY_TEXT_TRANSPARENCY })
+        handle.motion.play(buttons[index], "control", { TextColor3 = T.Text, TextTransparency = selected and 0 or T.Transparency.SecondaryText })
       end
     end
     function handle.getValue()
@@ -61,6 +64,13 @@ function Selection.install(context)
         ZIndex = 10,
       })
       buttons[index] = item
+      kit.feedback(handle.scope, item, function(active)
+        if choiceValue(choice) ~= value then
+          handle.motion.play(item, "hover", { TextTransparency = active and 0.1 or T.Transparency.SecondaryText })
+        end
+      end, function()
+        return handle.enabled and not kit.isBlocked(handle)
+      end)
       handle.scope.connect(item.Activated, function()
         local nextValue = choiceValue(choice)
         if nextValue ~= value and handle.enabled and not kit.isBlocked(handle) and commit(handle, definition, nextValue) then
@@ -96,8 +106,8 @@ function Selection.install(context)
       Name = "ValueInput",
       Size = UDim2.fromOffset(58, 30),
       Position = UDim2.new(1, -68, 0, 28),
-      BackgroundColor3 = C.inputBg,
-      TextColor3 = C.text,
+      BackgroundColor3 = T.Input,
+      TextColor3 = T.InputText,
       TextSize = TEXT.control,
       Font = FONT.strong,
       ClearTextOnFocus = false,

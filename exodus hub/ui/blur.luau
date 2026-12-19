@@ -6,13 +6,15 @@
 -- ui/motion syncs it through group/fade animations), so no blurred
 -- patch survives after the surface fades out. Clients without the
 -- UIBlur modifier simply get no blur -- there is no scene BlurEffect
--- fallback here (the modal keeps its own). ]]
+-- fallback here (the modal keeps its own). Strength/color/enabled
+-- are theme definitions (Theme.BLUR). ]]
 --!optimize 2
 
+local Theme = import("ui/theme")
 local Blur = {}
 
 function Blur.apply(surface, scope)
-  if not surface or not surface:IsA("GuiObject") then
+  if not surface or not surface:IsA("GuiObject") or Theme.BLUR.Enabled == false then
     return nil
   end
   local existing = surface:FindFirstChildOfClass("UIBlur")
@@ -30,8 +32,8 @@ function Blur.apply(surface, scope)
   local groupAlpha = surface:IsA("CanvasGroup") and surface.GroupTransparency or 0
   local ok = pcall(function()
     modifier.Name = "ExodusBlur"
-    modifier.Strength = Enum.UIBlurStrength.Heavy
-    modifier.Color = Color3.new(1, 1, 1)
+    modifier.Strength = Theme.BLUR.Strength
+    modifier.Color = Theme.BLUR.Color
     modifier.Transparency = 1 - (1 - resting) * (1 - groupAlpha)
     modifier:SetAttribute("ExodusBlurBase", resting)
     modifier.Parent = surface

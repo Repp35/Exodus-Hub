@@ -12,7 +12,7 @@ local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
 function Dropdown.install(context)
-  local kit, components, Spec, C, TEXT = context.kit, context.components, context.Spec, context.C, context.TEXT
+  local kit, components, Spec, T, TEXT = context.kit, context.components, context.Spec, context.T, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
   local commit, bind, read = context.commit, context.bind, context.read
   local choiceValue, choiceLabel, popup = context.choiceValue, context.choiceLabel, context.popup
@@ -52,7 +52,7 @@ function Dropdown.install(context)
       ZIndex = 11,
     })
     local arrow = kit.icon(trigger, "chevron", { Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(14, 14) })
-    local value, openScope, menu, menuMotion, menuScale
+    local value, openScope, menu, menuMotion, menuScale, menuUpward, menuEnter, menuOpenedAt
     local selecting, closing, optionViews = false, false, {}
     local close
     local function finishClose(owner)
@@ -63,7 +63,7 @@ function Dropdown.install(context)
         popup.close = nil
         popup.root = nil
       end
-      openScope, menu, menuMotion, menuScale = nil, nil, nil, nil
+      openScope, menu, menuMotion, menuScale, menuEnter = nil, nil, nil, nil, nil
       selecting, closing, optionViews = false, false, {}
       owner.destroy()
     end
@@ -78,8 +78,9 @@ function Dropdown.install(context)
           return
         end
         closing = true
-        menuMotion.play(menuScale, "feedback", { Scale = 0.96 })
-        menuMotion.group(menu, "feedback", { GroupTransparency = 1 }, function()
+        menuMotion.play(menuScale, "exit", { Scale = 0.96 })
+        menuMotion.play(menu, "exit", { Position = menu.Position + UDim2.fromOffset(0, menuUpward and 8 or -8) })
+        menuMotion.group(menu, "exit", { GroupTransparency = 1 }, function()
           finishClose(owner)
         end)
         owner.delay(0.5, function()
@@ -118,7 +119,13 @@ function Dropdown.install(context)
         end
         label = #labels > 0 and table.concat(labels, ", ") or definition.placeholder or "Selecionar"
       end
-      selectedLabel.Text = label
+      if selectedLabel.Text ~= label and selectedLabel.Text ~= "" then
+        selectedLabel.TextTransparency = 1
+        selectedLabel.Text = label
+        handle.motion.play(selectedLabel, "feedback", { TextTransparency = 0 })
+      else
+        selectedLabel.Text = label
+      end
       for _, refresh in ipairs(optionViews) do
         refresh()
       end
@@ -157,19 +164,21 @@ function Dropdown.install(context)
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
       }, kit.parent.Parent)
       openScope.add(context.state.mountLayer(openScope, portal, kit.parent.Parent, kit.getPopupLayer()))
-      menu = inst("CanvasGroup", { BackgroundColor3 = C.card, GroupTransparency = 1, ZIndex = 1 }, portal)
+      menu = inst("CanvasGroup", { BackgroundColor3 = T.DropdownFrame, GroupTransparency = 1, ZIndex = 1 }, portal)
       popup.root = menu
       kit.corner(menu)
       kit.blur(menu)
       kit.stroke(menu)
       menuScale = inst("UIScale", { Scale = 0.96 }, menu)
+      menuEnter = inst("NumberValue", { Name = "MenuEnter", Value = -8 }, menu)
+      menuOpenedAt = os.clock()
       local list = inst("ScrollingFrame", {
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         Active = true,
         CanvasSize = UDim2.new(),
         ScrollBarThickness = Spec.SCROLLBAR,
-        ScrollBarImageColor3 = C.accent,
+        ScrollBarImageColor3 = T.Scrollbar,
         ScrollingDirection = Enum.ScrollingDirection.Y,
         ZIndex = 2,
       }, menu)
@@ -185,9 +194,9 @@ function Dropdown.install(context)
           Text = "",
           PlaceholderText = Locale.translate("Buscar..."),
           ClearTextOnFocus = false,
-          BackgroundColor3 = C.inputBg,
-          TextColor3 = C.text,
-          PlaceholderColor3 = C.text,
+          BackgroundColor3 = T.DropdownSearch,
+          TextColor3 = T.InputText,
+          PlaceholderColor3 = T.InputPlaceholder,
           Font = context.FONT.body,
           TextSize = TEXT.body,
           Position = UDim2.fromOffset(6, 4),
@@ -195,6 +204,8 @@ function Dropdown.install(context)
           ZIndex = 4,
         }, menu)
         kit.corner(search)
+        kit.stroke(search)
+        kit.focusable(openScope, search, kit.motion)
       end
       local ensureRoom = true
       local lastGeometry
@@ -233,7 +244,7 @@ function Dropdown.install(context)
             break
           end
         end
-        if unchanged and not ensureRoom then
+        if unchanged and not ensureRoom and (not menuOpenedAt or os.clock() - menuOpenedAt > 0.5) and (not menuEnter or math.abs(menuEnter.Value) < 0.01) then
           return
         end
         lastGeometry = geometry
@@ -269,12 +280,18 @@ function Dropdown.install(context)
         end
         local width = math.min(size.X, math.max(1, view.X - margin * 2))
         menu.Visible = true
-        menu.AnchorPoint = Vector2.zero
+        menuUpward = upward
+        -- Origin logic: the menu is anchored to the trigger edge it
+        -- grows from (top edge below the trigger, bottom edge above
+        -- it) and slides out of the trigger, never from nowhere.
+        menu.AnchorPoint = Vector2.new(0.5, upward and 1 or 0)
         menu.Size = UDim2.fromOffset(width, height)
-        menu.Position =
-          UDim2.fromOffset(math.clamp(pos.X, margin, math.max(margin, view.X - width - margin)), upward and pos.Y - spacing - height or bottom + spacing)
+        local menuX = math.clamp(pos.X, margin, math.max(margin, view.X - width - margin)) + width / 2
+        local menuY = upward and pos.Y - spacing or bottom + spacing
+        menu.Position = UDim2.fromOffset(menuX, menuY + (menuEnter and menuEnter.Value or 0))
         list.Position, list.Size = UDim2.fromOffset(0, searchHeight), UDim2.new(1, 0, 1, -searchHeight)
         local shown = 0
+        local elapsed = menuOpenedAt and os.clock() - menuOpenedAt or 1
         for index, item in ipairs(items) do
           local matches = not search or item.Text:lower():find(search.Text:lower(), 1, true) ~= nil
           item.Visible = matches
@@ -282,7 +299,10 @@ function Dropdown.install(context)
             shown += 1
           end
           item.Size = UDim2.new(1, -pad * 2 - Spec.SCROLLBAR, 0, row)
-          item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap))
+          -- Options cascade away from the trigger edge.
+          local stagger = math.clamp((elapsed - (shown - 1) * Spec.MOTION_STAGGER) / 0.18, 0, 1)
+          local staggerOffset = (1 - stagger) * (1 - stagger) * 8 * (upward and -1 or 1)
+          item.Position = UDim2.fromOffset(pad, pad + (shown - 1) * (row + gap) + staggerOffset)
           item.TextSize = math.max(10, TEXT.body * scale)
         end
         list.CanvasSize = UDim2.fromOffset(0, shown * (row + gap) + pad * 2)
@@ -299,10 +319,10 @@ function Dropdown.install(context)
         local selected = multi and table.find(value, choiceValue(choice)) ~= nil or not multi and choiceValue(choice) == value
         local item = button(list, choiceLabel(choice, not definition.choiceSource), {
           LayoutOrder = index,
-          BackgroundColor3 = C.card,
+          BackgroundColor3 = T.DropdownOption,
           BackgroundTransparency = 1,
-          TextColor3 = C.text,
-          TextTransparency = selected and 0 or Spec.SECONDARY_TEXT_TRANSPARENCY,
+          TextColor3 = T.DropdownOptionText,
+          TextTransparency = selected and 0 or T.Transparency.SecondaryText,
           ZIndex = 3,
         })
         items[#items + 1] = item
@@ -324,10 +344,10 @@ function Dropdown.install(context)
           item:SetAttribute("ExodusBorderHover", active and (pressed and 2 or 1) or 0)
           menuMotion.play(border, "feedback", { Transparency = (active or selectedNow) and 0 or 1 })
           menuMotion.play(item, "feedback", {
-            BackgroundTransparency = selectedNow and 0.1 or 1,
-            BackgroundColor3 = C.card,
-            TextColor3 = C.text,
-            TextTransparency = (active or selectedNow) and 0 or Spec.SECONDARY_TEXT_TRANSPARENCY,
+            BackgroundTransparency = selectedNow and T.Transparency.DropdownSelected or 1,
+            BackgroundColor3 = T.DropdownSelected,
+            TextColor3 = T.DropdownOptionText,
+            TextTransparency = (active or selectedNow) and 0 or T.Transparency.SecondaryText,
           })
         end, function()
           return not selecting and not closing
@@ -368,8 +388,13 @@ function Dropdown.install(context)
       if not openScope then
         return
       end
+      if menuEnter then
+        menuEnter.Value = menuUpward and 8 or -8
+        position()
+        menuMotion.play(menuEnter, "control", { Value = 0 })
+      end
       menuMotion.group(menu, "control", { GroupTransparency = 0 })
-      menuMotion.play(menuScale, "control", { Scale = 1 })
+      menuMotion.play(menuScale, "pop", { Scale = 1 })
       handle.motion.play(arrow, "feedback", { Rotation = 180 })
       openScope.connect(RunService.Heartbeat, position)
       openScope.connect(UIS.InputBegan, function(input)

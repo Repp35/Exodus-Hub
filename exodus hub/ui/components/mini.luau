@@ -17,26 +17,26 @@
 
 local Mini = {}
 local function surface(context, parent, definition)
-  local inst, kit, C = context.inst, context.kit, context.C
+  local inst, kit, T = context.inst, context.kit, context.T
   if not definition.panel then
     local size = definition.size or context.Spec.CLASH_SIZE
     local button = inst("TextButton", {
       Name = definition.name or "MiniUI",
       Size = UDim2.fromOffset(size, size),
       Position = UDim2.fromOffset(-size - 40, 0),
-      BackgroundColor3 = C.red,
+      BackgroundColor3 = T.MiniButtonOff,
       BackgroundTransparency = 1,
       TextTransparency = 1,
       Text = "",
-      TextColor3 = Color3.new(1, 1, 1),
+      TextColor3 = T.MiniText,
       TextSize = definition.textSize or 14,
       Font = context.Spec.FONT.strong,
       Active = true,
       Visible = false,
       ZIndex = 8,
     }, parent)
-    local radius = kit.corner(button, 999)
-    local outline = kit.stroke(button, nil, 2)
+    local radius = kit.corner(button, T.Radius.Pill)
+    local outline = kit.stroke(button, nil, T.Outline.ThicknessStrong)
     outline.Transparency = 1
     return button, button, button, radius, outline
   end
@@ -45,44 +45,47 @@ local function surface(context, parent, definition)
     Visible = false,
     GroupTransparency = 1,
     Size = UDim2.fromOffset(context.Spec.MINI_W, context.Spec.MINI_H),
-    BackgroundColor3 = C.header,
+    BackgroundColor3 = T.MiniPanel,
     ZIndex = 15,
   }, parent)
-  local radius = kit.corner(root, 14)
+  local radius = kit.corner(root, T.Radius.MiniPanel)
   kit.corner(
     inst("Frame", {
       Size = UDim2.new(1, 8, 1, 8),
       Position = UDim2.fromOffset(-4, -4),
-      BackgroundColor3 = C.accent,
-      BackgroundTransparency = 0.92,
+      BackgroundColor3 = T.MiniGlow,
+      BackgroundTransparency = T.Transparency.MiniGlow,
       ZIndex = 14,
     }, root),
-    18
+    T.Radius.MiniGlow
   )
-  local outline = kit.stroke(root, nil, 1.5)
+  local outline = kit.stroke(root, nil, T.Outline.ThicknessEmphasis)
   local header = inst("Frame", {
     Size = UDim2.new(1, 0, 0.22, 0),
-    BackgroundColor3 = C.card,
-    BackgroundTransparency = 0.05,
+    BackgroundColor3 = T.MiniHeader,
+    BackgroundTransparency = T.Transparency.MiniHeader,
     ZIndex = 16,
   }, root)
-  kit.corner(header, 14)
+  kit.corner(header, T.Radius.MiniPanel)
   kit.blur(header)
   kit.blur(inst("Frame", {
     Size = UDim2.new(1, 0, 0, 12),
     Position = UDim2.new(0, 0, 1, -12),
-    BackgroundColor3 = C.card,
-    BackgroundTransparency = 0.05,
+    BackgroundColor3 = T.MiniHeader,
+    BackgroundTransparency = T.Transparency.MiniHeader,
     ZIndex = 16,
   }, header))
-  kit.corner(inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = C.accentPink, ZIndex = 17 }, header), 1)
+  kit.corner(
+    inst("Frame", { Size = UDim2.new(0.5, 0, 0, 2), Position = UDim2.new(0.25, 0, 0, 0), BackgroundColor3 = T.MiniAccentLine, ZIndex = 17 }, header),
+    T.Radius.MiniAccentLine
+  )
   inst("TextLabel", {
     Size = UDim2.new(1, -16, 1, 0),
     Position = UDim2.fromOffset(8, 0),
     BackgroundTransparency = 1,
     Text = definition.title or "Ação",
-    TextColor3 = C.text,
-    TextTransparency = context.Spec.SECONDARY_TEXT_TRANSPARENCY,
+    TextColor3 = T.Text,
+    TextTransparency = T.Transparency.SecondaryText,
     TextScaled = true,
     TextXAlignment = Enum.TextXAlignment.Center,
     Font = context.Spec.FONT.strong,
@@ -92,21 +95,21 @@ local function surface(context, parent, definition)
     Name = "ActionButton",
     Size = UDim2.new(1, -12, 0.78, -8),
     Position = UDim2.new(0, 6, 0.22, 3),
-    BackgroundColor3 = C.red,
+    BackgroundColor3 = T.MiniButtonOff,
     Text = "OFF",
-    TextColor3 = Color3.new(1, 1, 1),
+    TextColor3 = T.MiniText,
     TextScaled = true,
     Font = context.Spec.FONT.strong,
     ZIndex = 16,
   }, root)
-  kit.corner(button, 10)
+  kit.corner(button, T.Radius.MiniButton)
   inst("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 12 }, button)
   return root, button, header, radius, outline
 end
 function Mini.install(context)
   function context.components.mini(parent, definition)
     definition = definition or {}
-    local kit, C = context.kit, context.C
+    local kit, T = context.kit, context.T
     local actionButton = definition.action == true
       or (
         definition.action == nil
@@ -160,8 +163,8 @@ function Mini.install(context)
     local target = definition.position or UDim2.fromOffset(14, 160)
     local hiddenX = definition.panel and ((workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X or 1920) + 30) or -width - 40
     root.Position = UDim2.fromOffset(hiddenX, target.Y.Offset)
-    local tint = definition.color or definition.onColor or C.green
-    local offColor = definition.offColor or (actionButton and definition.color) or C.red
+    local tint = definition.color or definition.onColor or T.MiniButtonOn
+    local offColor = definition.offColor or (actionButton and definition.color) or T.MiniButtonOff
     local caption = definition.text or definition.title or ""
     local onText = definition.onText or (actionButton and caption or (caption ~= "" and caption .. "\nON" or "ON"))
     local offText = definition.offText or (actionButton and caption or (caption ~= "" and caption .. "\nOFF" or "OFF"))
@@ -384,6 +387,7 @@ function Mini.install(context)
     function handle.setEnabled(value)
       handle.enabled = value == true
       button.Active, button.Selectable = handle.enabled, handle.enabled
+      motion.play(button, "feedback", { TextTransparency = handle.enabled and 0 or 0.45 })
     end
     function handle.setText(value)
       onText, offText = tostring(value), tostring(value)
@@ -395,6 +399,17 @@ function Mini.install(context)
     local function available()
       return handle.enabled and not kit.isBlocked(handle) and shown
     end
+    -- Hover lift: fill brightens through the theme interaction
+    -- logic and settles back to the state color on leave.
+    kit.feedback(scope, button, function(active, pressed)
+      if active then
+        motion.play(button, "hover", { BackgroundColor3 = kit.interactionColor(current and tint or offColor, pressed) })
+      else
+        paint(false)
+      end
+    end, function()
+      return available()
+    end)
     if definition.draggable ~= false then
       kit.drag(scope, header, function(input)
         if not dragStart then

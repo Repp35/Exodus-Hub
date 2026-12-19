@@ -25,14 +25,25 @@
 -- resize(panelWidth, panelHeight), suspend(), snapshot(), restore(s),
 -- getControl(key), getReadout(info), setReadout(info, text), destroy() }.
 -- ctx: api, desktop, touchEnabled, capabilities, compactColumns,
+-- utilityOrder (utility page ids left-to-right as in the header),
 -- panelWidth/panelHeight (initial panel size), tree (core/pages
 -- organization tree; declarations carry its `hierarchy` annotation),
 -- yieldWork,
 -- onError(name, reason, title), onNavigate(state), abilitiesEnabled(),
 -- initialPage.
--- Original motion: page transition slides +-70x with +8y in / -8y
--- out; row visibility fades on "control"; disclosure children slide
--- -14y while the container height tweens. No cascades.
+-- Directional navigation model (spatial, Fluent-style): normal
+-- pages live on a horizontal strip in declaration order; utility
+-- pages (config/info) live on a layer above, reached from the
+-- header, ordered left-to-right as their header buttons are.
+--   normal -> normal: slide horizontally with the order.
+--   normal -> utility: the utility drops in from the top (it came
+--     from the header), pushing the normal page down and out.
+--   utility -> utility: slide horizontally with header order.
+--   utility -> normal: the utility sheet dismisses downward and
+--     the normal page rises back from below.
+-- Rows cascade in behind the incoming page. Row visibility fades
+-- on "control"; disclosure children slide -14y while the container
+-- height tweens.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
@@ -350,7 +361,7 @@ function Pages.create(kit, parent, definitions, context)
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
       ScrollBarThickness = Spec.SCROLLBAR,
-      ScrollBarImageColor3 = Theme.COLORS.accent,
+      ScrollBarImageColor3 = Theme.current.Scrollbar,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       ClipsDescendants = true,
       Active = true,
@@ -359,6 +370,28 @@ function Pages.create(kit, parent, definitions, context)
     inst("UIPadding", { PaddingBottom = UDim.new(0, Spec.CARD_GAP) }, scroll)
     list(scroll, Spec.BLOCK_GAP)
     page.scrolls[1] = scroll
+    -- Scrollbar only shows itself while scrolling, then rests faint.
+    scroll.ScrollBarImageTransparency = 0.55
+    local scrollRevision = 0
+    lifetime.connect(scroll:GetPropertyChangedSignal("CanvasPosition"), function()
+      scrollRevision += 1
+      local revision = scrollRevision
+      motion.play(scroll, "feedback", { ScrollBarImageTransparency = 0 })
+      lifetime.delay(0.9, function()
+        if revision == scrollRevision then
+          motion.play(scroll, "control", { ScrollBarImageTransparency = 0.55 })
+        end
+      end)
+    end)
+    page.empty = kit.typography(root, "Nada por aqui", "description", {
+      Name = "EmptyState",
+      AnchorPoint = Vector2.new(0.5, 0.5),
+      Position = UDim2.fromScale(0.5, 0.5),
+      Size = UDim2.fromOffset(220, 20),
+      TextXAlignment = Enum.TextXAlignment.Center,
+      Visible = false,
+      ZIndex = 7,
+    })
     local keyed, pending = {}, {}
     for blockIndex, block in ipairs(pageBlocks(definition)) do
       if included(block) then
@@ -494,6 +527,11 @@ function Pages.create(kit, parent, definitions, context)
                 if entry.parentKey then
                   pending[#pending + 1] = entry
                 end
+                if ok and (handle.enabled == false or handle.locked) then
+                  -- Children exist now: apply the disabled treatment
+                  -- to the whole card, not just its shell.
+                  handle.setEnabled(handle.enabled)
+                end
                 if ok then
                   kit.attach(options, handle)
                   if context.onComponent then
@@ -574,6 +612,7 @@ function Pages.create(kit, parent, definitions, context)
     for id, page in pairs(registry) do
       page.Root.Visible = id == active
       page.Root.Position = origin
+      page.Root.ZIndex = 6
       -- Instant group set through motion so nested outlines/blur
       -- land at their resting transparency with the page.
       motion.group(page.Root, 0, { GroupTransparency = id == active and 0 or 1 })
@@ -597,6 +636,46 @@ function Pages.create(kit, parent, definitions, context)
       transitioning = transitioning,
     }
   end
+  local utilityOrder = {}
+  for _, id in ipairs(context.utilityOrder or {}) do
+    if registry[id] and registry[id].definition.utility then
+      utilityOrder[#utilityOrder + 1] = id
+    end
+  end
+  for id, page in pairs(registry) do
+    if page.definition.utility and not table.find(utilityOrder, id) then
+      utilityOrder[#utilityOrder + 1] = id
+    end
+  end
+
+  -- Rows of the incoming page cascade in behind it: each top-level
+  -- row fades up in declaration order, capped so a long page never
+  -- feels like it is loading. Disclosure children ride their owner.
+  local cascadeGeneration = 0
+  function controller.cascade(pageId)
+    cascadeGeneration += 1
+    local revision = cascadeGeneration
+    local page = registry[pageId or active]
+    if not page or kit.suspended then
+      return
+    end
+    local index = 0
+    for _, entry in ipairs(page.rows) do
+      if not entry.parentKey and entry.shown ~= false and entry.Root.Visible and entry.handle.enabled and not entry.handle.locked then
+        index += 1
+        if index > 10 then
+          break
+        end
+        motion.fade(entry.Root, 0, 1)
+        motion.fade(entry.Root, motion.delayed("control", (index - 1) * Spec.MOTION_STAGGER), 0, function()
+          if revision ~= cascadeGeneration then
+            motion.fade(entry.Root, 0, 0)
+          end
+        end)
+      end
+    end
+  end
+
   function controller.select(id, animated, directionOverride)
     assert(registry[id], "Unknown UI page: " .. tostring(id))
     if not alive or kit.suspended or (id == active and animated ~= false) then
@@ -604,12 +683,27 @@ function Pages.create(kit, parent, definitions, context)
     end
     kit.dismiss()
     cancel()
+    cascadeGeneration += 1
     local old = active
-    local oldIndex, nextIndex = table.find(normal, old), table.find(normal, id)
-    local direction = directionOverride and (directionOverride < 0 and -1 or 1)
-      or (oldIndex and nextIndex and (nextIndex < oldIndex and -1 or 1) or (oldIndex and 1 or -1))
-    if oldIndex and not nextIndex then
+    local oldNormal, nextNormal = table.find(normal, old), table.find(normal, id)
+    local oldUtility, nextUtility = table.find(utilityOrder, old), table.find(utilityOrder, id)
+    if oldNormal and nextUtility then
       returnId = old
+    end
+    -- Spatial vector from the old page to the new one.
+    local enterX, enterY, exitX, exitY = 0, 0, 0, 0
+    if oldNormal and nextNormal then
+      local direction = directionOverride and (directionOverride < 0 and -1 or 1) or (nextNormal < oldNormal and -1 or 1)
+      enterX, exitX = Spec.PAGE_OFFSET * direction, -Spec.PAGE_OFFSET * direction
+    elseif oldUtility and nextUtility then
+      local direction = nextUtility < oldUtility and -1 or 1
+      enterX, exitX = Spec.PAGE_OFFSET * direction, -Spec.PAGE_OFFSET * direction
+    elseif nextUtility then
+      -- From the header: drops in from above, old page pushed down.
+      enterY, exitY = -Spec.PAGE_OFFSET_Y, Spec.PAGE_OFFSET_Y * 0.55
+    elseif oldUtility then
+      -- Sheet dismisses downward; normal page rises from below.
+      enterY, exitY = Spec.PAGE_OFFSET_Y * 0.7, Spec.PAGE_OFFSET_Y
     end
     local outgoing = old and registry[old].Root
     for _, page in pairs(registry) do
@@ -629,13 +723,15 @@ function Pages.create(kit, parent, definitions, context)
     local revision = generation
     local incoming = registry[active].Root
     if not incoming.Visible then
-      incoming.Position = UDim2.fromOffset(origin.X.Offset + Spec.PAGE_OFFSET * direction, origin.Y.Offset + 8)
+      incoming.Position = UDim2.fromOffset(origin.X.Offset + enterX, origin.Y.Offset + enterY)
       incoming.GroupTransparency = 1
     end
     incoming.Visible = true
-    local exit = motion.group(outgoing, "page", {
+    incoming.ZIndex = 7
+    outgoing.ZIndex = 6
+    local exit = motion.group(outgoing, "pageExit", {
       GroupTransparency = 1,
-      Position = UDim2.fromOffset(origin.X.Offset - Spec.PAGE_OFFSET * direction, origin.Y.Offset - 8),
+      Position = UDim2.fromOffset(origin.X.Offset + exitX, origin.Y.Offset + exitY),
     })
     if exit then
       tweens[#tweens + 1] = exit
@@ -650,6 +746,7 @@ function Pages.create(kit, parent, definitions, context)
     if enter then
       tweens[#tweens + 1] = enter
     end
+    controller.cascade(id)
     lifetime.delay(0.8, function()
       if alive and revision == generation and transitioning then
         cancel()
@@ -756,6 +853,17 @@ function Pages.create(kit, parent, definitions, context)
     if expanded then
       if not owner.children.Visible then
         owner.childContent.Position = UDim2.fromOffset(0, -14)
+        -- Children cascade in under their owner, top to bottom.
+        local index = 0
+        for _, entry in ipairs(owner.childRows) do
+          if entry.Root.Visible and entry.handle.enabled and not entry.handle.locked then
+            index += 1
+            if index <= 8 then
+              motion.fade(entry.Root, 0, 1)
+              motion.fade(entry.Root, motion.delayed("control", (index - 1) * Spec.MOTION_STAGGER), 0)
+            end
+          end
+        end
       end
       owner.children.Visible = true
     end
@@ -802,11 +910,16 @@ function Pages.create(kit, parent, definitions, context)
         if visible then
           entry.Root.Visible = true
         end
-        motion.fade(entry.Root, "control", visible and 0 or 1, function()
-          if alive and revision == entry.visibilityRevision then
-            entry.Root.Visible = visible
+        motion.fade(
+          entry.Root,
+          visible and "control" or "exit",
+          visible and (entry.handle.enabled and not entry.handle.locked and 0 or Theme.TRANSPARENCY.Disabled) or 1,
+          function()
+            if alive and revision == entry.visibilityRevision then
+              entry.Root.Visible = visible
+            end
           end
-        end)
+        )
       end
     end
     if layoutChanged then
@@ -836,6 +949,20 @@ function Pages.create(kit, parent, definitions, context)
       end
     end
     for _, page in pairs(registry) do
+      local anyShown = false
+      for _, entry in ipairs(page.rows) do
+        if entry.shown ~= false then
+          anyShown = true
+          break
+        end
+      end
+      if page.empty and page.empty.Visible ~= not anyShown then
+        page.empty.Visible = not anyShown
+        if not anyShown then
+          page.empty.TextTransparency = 1
+          motion.play(page.empty, "control", { TextTransparency = Theme.TRANSPARENCY.DescriptionText })
+        end
+      end
       for _, owner in ipairs(page.disclosures) do
         refreshDisclosure(owner, owner.expanded == nil)
       end
@@ -890,6 +1017,12 @@ function Pages.create(kit, parent, definitions, context)
   end
   function controller.suspend()
     cancel()
+    cascadeGeneration += 1
+    for _, entry in ipairs(rows) do
+      if entry.shown ~= false and entry.handle.enabled and not entry.handle.locked then
+        motion.fade(entry.Root, 0, 0)
+      end
+    end
     settle()
     for _, page in pairs(registry) do
       for _, owner in ipairs(page.disclosures) do

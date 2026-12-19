@@ -2,7 +2,7 @@
 --!optimize 2
 --
 -- motion.create(scope, { reduced = boolean }) -> motion with:
---   play(object, preset, goals, onComplete?)   preset = spec name | seconds | {duration, style?, direction?}
+--   play(object, preset, goals, onComplete?)   preset = spec name | seconds | {duration, style?, direction?, delay?}
 --   group(canvasGroup, preset, goals, onComplete?)  like play, for CanvasGroup roots
 --   fade(root, preset, alpha, onComplete?)     per-descendant transparency fade (non-CanvasGroup roots)
 --   cancel(tween) cancelAll(preserve?) pause() resume()
@@ -179,22 +179,25 @@ function Motion.create(scope, options)
       end
       return nil
     end
-    local cacheKey = profile
+    local delay = reduced and 0 or profile.delay or 0
+    local cacheKey = tostring(profile.style) .. "/" .. tostring(profile.direction) .. "/" .. tostring(profile.repeatCount) .. "/" .. tostring(profile.reverses)
     local infos = tweenInfos[cacheKey]
     if not infos then
       infos = {}
       tweenInfos[cacheKey] = infos
     end
-    local info = infos[duration]
+    local infoKey = duration .. "/" .. delay
+    local info = infos[infoKey]
     if not info then
       info = TweenInfo.new(
         duration,
         profile.style or Enum.EasingStyle.Cubic,
         profile.direction or Enum.EasingDirection.Out,
         profile.repeatCount or 0,
-        profile.reverses == true
+        profile.reverses == true,
+        delay
       )
-      infos[duration] = info
+      infos[infoKey] = info
     end
     local tween = TweenService:Create(object, info, goals)
     local entry = { object = object, goals = goals }
@@ -329,18 +332,19 @@ function Motion.create(scope, options)
         local opacity = opacityOf(object)
         for _, field in ipairs(fields) do
           if saved[field] == nil then
-            -- First seen under an already-faded ancestor: the current
-            -- value is the faded one, not the baseline. Invert it so
-            -- restoring opacity brings the original back.
+            -- Creators always write resting transparency, even under
+            -- a faded ancestor (a card built while its row is hidden,
+            -- a control disabled before its children exist): the
+            -- current value IS the baseline. Only modifiers created
+            -- alpha-combined (outline/blur under a faded group) need
+            -- inverting, and a fully transparent text/image field
+            -- under a fully faded ancestor is an entrance state
+            -- resting at opaque.
             local ancestorOpacity = opacityOf(object.Parent, true)
-            if ancestorOpacity > 0 and ancestorOpacity < 1 then
+            if (object:IsA("UIStroke") or object:IsA("UIBlur")) and ancestorOpacity > 0 and ancestorOpacity < 1 then
               saved[field] = math.clamp((object[field] - (1 - ancestorOpacity)) / ancestorOpacity, 0, 1)
-            elseif ancestorOpacity == 0 then
-              -- Created under a fully faded ancestor: a resting value
-              -- below 1 is the creator's baseline (white-transparent
-              -- text must stay transparent); only a fully transparent
-              -- field is an entrance state resting at opaque.
-              saved[field] = object[field] < 1 and object[field] or field == "BackgroundTransparency" and object[field] or 0
+            elseif ancestorOpacity == 0 and field ~= "BackgroundTransparency" and object[field] >= 1 then
+              saved[field] = 0
             else
               saved[field] = object[field]
             end
@@ -364,6 +368,19 @@ function Motion.create(scope, options)
       onComplete()
     end
     return rootTween
+  end
+
+  -- A named preset with a start delay, for cascades: rows/cards
+  -- enter one after another without any of them waiting on a timer
+  -- the caller has to manage. Reduced motion zeroes the delay too.
+  function motion.delayed(preset, delay)
+    local profile = profileOf(preset)
+    return {
+      duration = type(preset) == "number" and preset or profile.duration,
+      style = profile.style,
+      direction = profile.direction,
+      delay = math.min(delay or 0, Spec.MOTION_STAGGER_MAX),
+    }
   end
 
   scope.add(motion.cancelAll)

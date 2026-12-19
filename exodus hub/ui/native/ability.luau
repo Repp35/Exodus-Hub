@@ -10,6 +10,8 @@
 -- ability.reveal(ability)
 
 local Spec = import("ui/spec")
+local Theme = import("ui/theme")
+local T = Theme.current
 local Ability = {}
 local function create(scope, ability, options)
   options = options or {}
@@ -97,7 +99,7 @@ local function create(scope, ability, options)
   state.Position = UDim2.fromScale(0.5, 0.5)
   state.Size = UDim2.fromScale(0.8, 0.5)
   state.TextScaled = true
-  state.TextColor3 = Color3.new(1, 1, 1)
+  state.TextColor3 = T.AbilityText
   state.Text = "OFF"
   state.ZIndex, state.Visible = button.ZIndex + 5, true
   local animations = options.animations
@@ -163,12 +165,12 @@ local function create(scope, ability, options)
     requestedMobile = mobile == true
     refreshVisibility()
     state.Text = active and "ON" or "OFF"
-    state.TextColor3 = Color3.new(1, 1, 1)
+    state.TextColor3 = T.AbilityText
     image.Image, image.Visible = "", false
-    local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
-    button.ImageColor3 = button.ImageColor3:Lerp(color, 0.65)
+    local color = active and T.AbilityOn or T.AbilityOff
+    button.ImageColor3 = button.ImageColor3:Lerp(color, Theme.EFFECTS.AbilityLerp)
     if button.BackgroundTransparency < 1 then
-      button.BackgroundColor3 = button.BackgroundColor3:Lerp(color, 0.65)
+      button.BackgroundColor3 = button.BackgroundColor3:Lerp(color, Theme.EFFECTS.AbilityLerp)
     end
   end
   function handle.destroy()
@@ -203,7 +205,7 @@ function Ability.createStateIndicator(scope, button)
   label.AnchorPoint = Vector2.new(0.5, 0.5)
   Spec.applyFont(label, "strong")
   label.TextScaled = true
-  label.TextStrokeTransparency = 0.2
+  label.TextStrokeTransparency = Theme.TRANSPARENCY.AbilityStateStroke
   label.Active = false
   label.ZIndex = button.ZIndex + 5
   label.Parent = button
@@ -212,7 +214,7 @@ function Ability.createStateIndicator(scope, button)
   function handle.setState(active)
     if scope.alive then
       label.Text = active and "ON" or "OFF"
-      label.TextColor3 = active and Color3.fromRGB(60, 230, 115) or Color3.fromRGB(255, 100, 100)
+      label.TextColor3 = active and T.AbilityStateOn or T.AbilityStateOff
     end
   end
   function handle.destroy()
@@ -248,7 +250,7 @@ function Ability.editButton(scope, button)
     Spec.applyFont(caption, "strong")
     caption.TextScaled = true
     caption.TextWrapped = true
-    caption.TextStrokeTransparency = 0.45
+    caption.TextStrokeTransparency = Theme.TRANSPARENCY.AbilityCaptionStroke
     caption.Active = false
     caption.ZIndex = button.ZIndex + 2
     caption.Parent = button
@@ -261,13 +263,13 @@ function Ability.editButton(scope, button)
     if destroyed or not scope.alive or not button.Parent then
       return
     end
-    local color = active and Color3.fromRGB(24, 157, 73) or Color3.fromRGB(180, 34, 46)
-    button.BackgroundColor3, button.BackgroundTransparency = color, math.min(wasTransparency, 0.3)
+    local color = active and T.AbilityOn or T.AbilityOff
+    button.BackgroundColor3, button.BackgroundTransparency = color, math.min(wasTransparency, Theme.TRANSPARENCY.AbilityButton)
     if imageButton then
       imageButton.ImageColor3 = color
     end
     caption.Text = active and "DYNAMIC\nON" or "DYNAMIC\nOFF"
-    caption.TextColor3 = Color3.new(1, 1, 1)
+    caption.TextColor3 = T.AbilityText
     caption.Visible = true
   end
   scope.add(function()

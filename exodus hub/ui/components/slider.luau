@@ -9,7 +9,7 @@ local Slider = {}
 local UIS = game:GetService("UserInputService")
 
 function Slider.install(context)
-  local kit, components, Spec, C, TEXT = context.kit, context.components, context.Spec, context.C, context.TEXT
+  local kit, components, Spec, T, TEXT = context.kit, context.components, context.Spec, context.T, context.TEXT
   local inst, text, control, title, button = context.inst, context.text, context.control, context.title, context.button
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
 
@@ -32,20 +32,20 @@ function Slider.install(context)
       Name = "Track",
       Size = UDim2.new(1, -28, 0, 6),
       Position = UDim2.new(0, 14, 1, -17),
-      BackgroundColor3 = C.inputBg,
+      BackgroundColor3 = T.SliderRail,
       ZIndex = 8,
     }, handle.Root)
-    kit.corner(track, Spec.RADIUS.pill)
-    local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or C.accent, Size = UDim2.new(), ZIndex = 9 }, track)
-    kit.corner(fill, Spec.RADIUS.pill)
+    kit.corner(track, T.Radius.Pill)
+    local fill = inst("Frame", { Name = "Fill", BackgroundColor3 = definition.color or T.SliderFill, Size = UDim2.new(), ZIndex = 9 }, track)
+    kit.corner(fill, T.Radius.Pill)
     local knob = inst("Frame", {
       Name = "Thumb",
       AnchorPoint = Vector2.new(0.5, 0.5),
       Size = UDim2.fromOffset(14, 14),
-      BackgroundColor3 = C.text,
+      BackgroundColor3 = T.SliderThumb,
       ZIndex = 10,
     }, track)
-    kit.corner(knob, Spec.RADIUS.pill)
+    kit.corner(knob, T.Radius.Pill)
     local hit = button(handle.Root, "", {
       Name = "SliderHitbox",
       Size = UDim2.new(1, 0, 0, 28),
@@ -69,19 +69,37 @@ function Slider.install(context)
         if gradient then
           gradient.Enabled = false
         end
-        track.BackgroundColor3, fill.Visible = C.inputBg, true
+        track.BackgroundColor3, fill.Visible = T.SliderRail, true
       end
     end
     handle.setGradient(definition.gradient, definition.gradientTransparency)
-    local value
+    local value, dragging = nil, false
+    local knobScale = inst("UIScale", { Scale = 1 }, knob)
+    kit.feedback(handle.scope, hit, function(active, pressed)
+      handle.motion.play(knobScale, pressed and "press" or "feedback", {
+        Scale = pressed and 1.35 or active and 1.2 or 1,
+      })
+      handle.motion.play(track, "hover", { Size = UDim2.new(1, -28, 0, active and 8 or 6) })
+    end, function()
+      return handle.enabled and not handle.locked
+    end)
     local function normalize(nextValue)
       return math.clamp(minimum + math.floor(((finite(nextValue) or minimum) - minimum) / step + 0.5) * step, minimum, maximum)
     end
     function handle.setValue(nextValue)
+      local first = value == nil
       value = normalize(nextValue)
       local alpha = (value - minimum) / (maximum - minimum)
-      fill.Size = UDim2.fromScale(alpha, 1)
-      knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+      if first or dragging then
+        -- Direct manipulation and first paint are instant; values
+        -- arriving from config/presets glide to their place.
+        fill.Size = UDim2.fromScale(alpha, 1)
+        knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+      else
+        handle.motion.play(fill, "control", { Size = UDim2.fromScale(alpha, 1) })
+        handle.motion.play(knob, "control", { Position = UDim2.new(alpha, 0, 0.5, 0) })
+        handle.motion.play(label, "feedback", { TextTransparency = 0 })
+      end
       label.Text = definition.format and tostring(definition.format(value))
         or tostring(math.floor(value * 1000 + 0.5) / 1000) .. (definition.valueName and " " .. definition.valueName or "")
     end
@@ -96,7 +114,9 @@ function Slider.install(context)
     end
     local cancelDrag = kit.drag(handle.scope, hit, function(input)
       if handle.enabled and not handle.locked and not kit.isLocked(handle) and track.AbsoluteSize.X > 0 then
+        dragging = true
         change(minimum + math.clamp((input.Position.X - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1) * (maximum - minimum))
+        dragging = false
       end
     end, function()
       return handle.enabled and not handle.locked and not kit.isLocked(handle) and not kit.isBlocked(handle)

@@ -9,7 +9,7 @@ local Input = {}
 local UIS = game:GetService("UserInputService")
 
 function Input.install(context)
-  local kit, components, Spec, C, FONT, TEXT = context.kit, context.components, context.Spec, context.C, context.FONT, context.TEXT
+  local kit, components, Spec, T, FONT, TEXT = context.kit, context.components, context.Spec, context.T, context.FONT, context.TEXT
   local inst, control, title = context.inst, context.control, context.title
   local commit, bind, read, finite = context.commit, context.bind, context.read, context.finite
 
@@ -24,13 +24,13 @@ function Input.install(context)
       Active = true,
       Size = definition.fullWidth and UDim2.new(1, -28, 0, 34) or UDim2.fromOffset(62, 30),
       Position = definition.fullWidth and UDim2.fromOffset(14, 34) or UDim2.new(1, -76, 0.5, -15),
-      BackgroundColor3 = C.inputBg,
-      TextColor3 = C.text,
+      BackgroundColor3 = T.Input,
+      TextColor3 = T.InputText,
       TextSize = TEXT.control,
       Font = FONT.strong,
       ClearTextOnFocus = false,
       PlaceholderText = definition.placeholder or "",
-      PlaceholderColor3 = C.text,
+      PlaceholderColor3 = T.InputPlaceholder,
       ZIndex = 11,
     }, handle.Root)
     if definition.fullWidth and description then
@@ -97,6 +97,14 @@ function Input.install(context)
         value = nextValue
       elseif reason then
         kit.notify(tostring(reason), true)
+        -- Invalid input shakes in place, Fluent-style.
+        local home = input.Position
+        local shake = handle.motion
+        shake.play(input, "press", { Position = home + UDim2.fromOffset(-4, 0) }, function()
+          shake.play(input, "press", { Position = home + UDim2.fromOffset(4, 0) }, function()
+            shake.play(input, "feedback", { Position = home })
+          end)
+        end)
       end
       handle.setValue(read(definition.key, value))
       if definition.onSubmit then

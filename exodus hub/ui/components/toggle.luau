@@ -12,7 +12,7 @@
 local Toggle = {}
 
 function Toggle.install(context)
-  local kit, components, C, inst = context.kit, context.components, context.C, context.inst
+  local kit, components, T, inst = context.kit, context.components, context.T, context.inst
   local Spec, control, title = context.Spec, context.control, context.title
   local hitbox, commit, shortcut, bind, read = context.hitbox, context.commit, context.shortcut, context.bind, context.read
 
@@ -29,26 +29,26 @@ function Toggle.install(context)
     local handle = control(parent, definition, height)
     title(handle, definition, definition.shortcutKey and 102 or 58, height)
     local checkbox = definition.kind == "checkbox"
-    local tint = definition.color or C.toggleOn
+    local tint = definition.color or (checkbox and T.CheckboxOn or T.ToggleToggled)
     local tintAlpha = 1
     local track = inst("Frame", {
       Size = checkbox and UDim2.fromOffset(28, 28) or UDim2.fromOffset(48, 30),
       Position = checkbox and UDim2.new(1, -46, 0.5, -14) or UDim2.new(1, -62, 0.5, -15),
-      BackgroundColor3 = C.toggleOff,
+      BackgroundColor3 = checkbox and T.CheckboxOff or T.ToggleSlider,
       ZIndex = 8,
     }, handle.Root)
     if definition.expandedDescription and definition.description then
       track.Position = UDim2.new(1, checkbox and -46 or -62, 0, 8)
     end
-    kit.corner(track, checkbox and 8 or Spec.RADIUS.pill)
-    local trackOutline = kit.stroke(track, checkbox and tint or nil)
+    kit.corner(track, checkbox and T.Radius.Checkbox or T.Radius.Pill)
+    local trackOutline = kit.stroke(track, checkbox and (definition.color or T.CheckboxBorder) or nil)
     local thumb
     if checkbox then
       thumb = inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 9 }, track)
-      kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
+      kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) }).ImageColor3 = T.Checkmark
     else
-      thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = C.text, ZIndex = 9 }, track)
-      kit.corner(thumb, Spec.RADIUS.pill)
+      thumb = inst("Frame", { Size = UDim2.fromOffset(20, 20), BackgroundColor3 = T.ToggleThumb, ZIndex = 9 }, track)
+      kit.corner(thumb, T.Radius.Pill)
     end
     local checkScale = checkbox and inst("UIScale", { Scale = 0.8 }, track) or nil
     local value
@@ -68,7 +68,7 @@ function Toggle.install(context)
       local first = value == nil
       value = nextValue
       if first then
-        track.BackgroundColor3 = value and tint or C.toggleOff
+        track.BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider)
         if checkbox then
           thumb.GroupTransparency = value and 0 or 1
           checkScale.Scale = value and 1 or 0.9
@@ -77,12 +77,15 @@ function Toggle.install(context)
         end
         return
       end
-      handle.motion.play(track, "control", { BackgroundColor3 = value and tint or C.toggleOff })
+      handle.motion.play(track, "control", { BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider) })
       if checkbox then
         handle.motion.group(thumb, "control", { GroupTransparency = value and 0 or 1 })
-        handle.motion.play(checkScale, "feedback", { Scale = value and 1 or 0.9 })
+        handle.motion.play(checkScale, value and "pop" or "feedback", { Scale = value and 1 or 0.9 })
       else
-        handle.motion.play(thumb, "control", { Position = thumbPosition(value) })
+        -- Thumb stretches toward its destination, then settles round.
+        handle.motion.play(thumb, "control", { Position = thumbPosition(value), Size = UDim2.fromOffset(26, 20) }, function()
+          handle.motion.play(thumb, "pop", { Size = UDim2.fromOffset(20, 20), Position = thumbPosition(value) })
+        end)
       end
     end
     function handle.setColor(color)

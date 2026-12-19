@@ -11,7 +11,7 @@ local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local Header = {}
 function Header.create(kit, parent, brand, scope)
-  local C, inst = Theme.COLORS, kit.instance
+  local T, inst = Theme.current, kit.instance
   local context = { brand = brand, scope = scope }
   local gap, buttonGap, buttonSize = 12, 6, 30
   local icon = inst("ImageLabel", {
@@ -34,7 +34,7 @@ function Header.create(kit, parent, brand, scope)
     BackgroundTransparency = 1,
     Text = mainName,
     RichText = false,
-    TextColor3 = C.text,
+    TextColor3 = T.Text,
     TextSize = Spec.TITLE_TEXT_SIZE,
     Font = Spec.FONT.body,
     TextXAlignment = Enum.TextXAlignment.Left,
@@ -45,8 +45,8 @@ function Header.create(kit, parent, brand, scope)
     Name = "BrandSlash",
     BackgroundTransparency = 1,
     Text = "/",
-    TextColor3 = C.text,
-    TextTransparency = Spec.HUB_TRANSPARENCY,
+    TextColor3 = T.Text,
+    TextTransparency = Theme.TRANSPARENCY.HubText,
     TextSize = Spec.HUB_TEXT_SIZE,
     Font = Spec.FONT.body,
     TextXAlignment = Enum.TextXAlignment.Left,
@@ -57,8 +57,8 @@ function Header.create(kit, parent, brand, scope)
     Name = "BrandHub",
     BackgroundTransparency = 1,
     Text = hubName or "",
-    TextColor3 = C.text,
-    TextTransparency = Spec.HUB_TRANSPARENCY,
+    TextColor3 = T.Text,
+    TextTransparency = Theme.TRANSPARENCY.HubText,
     TextSize = Spec.HUB_TEXT_SIZE,
     Font = Spec.FONT.body,
     TextXAlignment = Enum.TextXAlignment.Left,
@@ -70,8 +70,8 @@ function Header.create(kit, parent, brand, scope)
     Name = "Author",
     BackgroundTransparency = 1,
     Text = tostring(context.brand.author or ""),
-    TextColor3 = C.text,
-    TextTransparency = Spec.AUTHOR_TRANSPARENCY,
+    TextColor3 = T.Text,
+    TextTransparency = Theme.TRANSPARENCY.AuthorText,
     TextSize = Spec.AUTHOR_TEXT_SIZE,
     Font = Spec.FONT.body,
     TextXAlignment = Enum.TextXAlignment.Left,
@@ -88,8 +88,8 @@ function Header.create(kit, parent, brand, scope)
     CanvasSize = UDim2.new(),
     ScrollingDirection = Enum.ScrollingDirection.X,
     ScrollBarThickness = 0,
-    ScrollBarImageColor3 = C.text,
-    ScrollBarImageTransparency = Spec.SECONDARY_TEXT_TRANSPARENCY,
+    ScrollBarImageColor3 = T.Text,
+    ScrollBarImageTransparency = Theme.TRANSPARENCY.SecondaryText,
     Active = true,
     ClipsDescendants = true,
     ZIndex = 9,

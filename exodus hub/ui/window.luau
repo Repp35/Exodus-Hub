@@ -55,7 +55,7 @@ local Notify = import("ui/notify")
 local Motion = import("ui/motion")
 local Logo = import("ui/logo")
 local Locale = import("ui/localization")
-local C = Theme.COLORS
+local T = Theme.current
 local UIS = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
@@ -302,18 +302,19 @@ function Window.create(declarations, api)
       if not refs.particleLayer or not refs.particleLayer.Parent then
         return
       end
-      local isFar = math.random() < 0.6
-      local size = isFar and math.random(2, 3) or math.random(4, 6)
+      local P = Theme.EFFECTS.Particles
+      local isFar = math.random() < P.FarChance
+      local size = isFar and math.random(P.FarSizeMin, P.FarSizeMax) or math.random(P.NearSizeMin, P.NearSizeMax)
       local dot = inst("Frame", {
         Size = UDim2.new(0, size, 0, size),
         Position = UDim2.new(math.random(), 0, 1, 0),
         BackgroundColor3 = Theme.PARTICLE_COLORS[math.random(1, #Theme.PARTICLE_COLORS)],
-        BackgroundTransparency = isFar and 0.5 or 0.2,
+        BackgroundTransparency = isFar and Theme.TRANSPARENCY.ParticleFar or Theme.TRANSPARENCY.ParticleNear,
         ZIndex = 4,
       }, refs.particleLayer)
-      kit.corner(dot, 999)
-      local duration = isFar and math.random(5, 9) or math.random(3, 5)
-      local endX = math.clamp(dot.Position.X.Scale + (math.random() - 0.5) * 0.15, 0, 1)
+      kit.corner(dot, Theme.RADIUS.Pill)
+      local duration = isFar and math.random(P.FarDurationMin, P.FarDurationMax) or math.random(P.NearDurationMin, P.NearDurationMax)
+      local endX = math.clamp(dot.Position.X.Scale + (math.random() - 0.5) * P.Drift, 0, 1)
       local travel
       travel = motion.play(dot, duration, { Position = UDim2.new(endX, 0, -0.1, 0), BackgroundTransparency = 1 }, function()
         particles[travel] = nil
@@ -327,10 +328,24 @@ function Window.create(declarations, api)
     end
 
     local panelTween, btnTween
+    local panelHome
     local refreshParticles -- forward: defined with the particle layer below
-    -- Original open/close: panel scales 97% <-> 100% with fade on
-    -- "panel"; floating button shrinks to 44 with background 0.6
-    -- while open, back to 56 at 0.1 closed; text/icon stay opaque.
+    -- Open/close origin logic: the panel grows out of the floating
+    -- button's direction (slides from that side while scaling
+    -- 94% -> 100% and fading) and shrinks back toward it on close.
+    -- The button itself shrinks to 44 at 0.6 transparency while
+    -- open, back to 56 at 0.1 closed; text/icon stay opaque.
+    local function panelOriginOffset()
+      local button, panel = refs.floatingButton, refs.configPanel
+      local dx = button.AbsolutePosition.X + button.AbsoluteSize.X / 2 - (panel.AbsolutePosition.X + panel.AbsoluteSize.X / 2)
+      local dy = button.AbsolutePosition.Y + button.AbsoluteSize.Y / 2 - (panel.AbsolutePosition.Y + panel.AbsoluteSize.Y / 2)
+      local length = math.sqrt(dx * dx + dy * dy)
+      if length < 1 then
+        return Vector2.new(0, 18)
+      end
+      local travel = math.min(42, length * 0.22)
+      return Vector2.new(dx / length * travel, dy / length * travel)
+    end
     local function setPanel(open)
       if closing or instance.initializing or not refs.configPanel.Parent or not refs.floatingButton.Parent then
         return false
@@ -344,18 +359,40 @@ function Window.create(declarations, api)
       end
       if open then
         if not refs.configPanel.Visible then
+          panelHome = refs.configPanel.Position
+          local offset = panelOriginOffset()
           refs.configPanel.GroupTransparency = 1
-          refs.configPanel.Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97)
+          refs.configPanel.Size = UDim2.fromOffset(panelW * 0.94, panelH * 0.94)
+          refs.configPanel.Position = UDim2.fromOffset(panelHome.X.Offset + offset.X, panelHome.Y.Offset + offset.Y)
         end
         refs.configPanel.Visible = true
         updateResponsiveScale()
-        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW, panelH), GroupTransparency = 0 })
-        btnTween = motion.play(refs.floatingButton, "control", { BackgroundTransparency = 0.6, TextTransparency = 0, Size = UDim2.fromOffset(44, 44) })
+        panelTween = motion.group(refs.configPanel, "panel", {
+          Size = UDim2.fromOffset(panelW, panelH),
+          Position = panelHome or refs.configPanel.Position,
+          GroupTransparency = 0,
+        })
+        if instance.pages then
+          instance.pages.cascade()
+        end
+        btnTween = motion.play(
+          refs.floatingButton,
+          "control",
+          { BackgroundTransparency = Theme.TRANSPARENCY.FloatingButtonOpen, TextTransparency = 0, Size = UDim2.fromOffset(44, 44) }
+        )
       else
-        panelTween = motion.group(refs.configPanel, "panel", { Size = UDim2.fromOffset(panelW * 0.97, panelH * 0.97), GroupTransparency = 1 }, function()
+        panelHome = panelHome or refs.configPanel.Position
+        local offset = panelOriginOffset()
+        local home = panelHome
+        panelTween = motion.group(refs.configPanel, "panelExit", {
+          Size = UDim2.fromOffset(panelW * 0.94, panelH * 0.94),
+          Position = UDim2.fromOffset(home.X.Offset + offset.X, home.Y.Offset + offset.Y),
+          GroupTransparency = 1,
+        }, function()
           if not instance.panelOpen then
             refs.configPanel.Visible = false
             refs.configPanel.Size = UDim2.fromOffset(panelW, panelH)
+            refs.configPanel.Position = home
             refs.configPanel.GroupTransparency = 0
             if refreshParticles then
               refreshParticles()
@@ -363,7 +400,7 @@ function Window.create(declarations, api)
           end
         end)
         btnTween = motion.play(refs.floatingButton, "control", {
-          BackgroundTransparency = 0.1,
+          BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton,
           TextTransparency = 0,
           Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE),
         })
@@ -385,22 +422,30 @@ function Window.create(declarations, api)
       Visible = false,
       Size = UDim2.fromOffset(Spec.BTN_SIZE * 0.7, Spec.BTN_SIZE * 0.7),
       Position = btnPos(),
-      BackgroundColor3 = C.header,
+      BackgroundColor3 = T.FloatingButton,
       BackgroundTransparency = 1,
       Text = brand.name:sub(1, 1),
-      TextColor3 = C.text,
+      TextColor3 = T.Text,
       TextTransparency = 1,
       TextSize = 26,
       Font = Enum.Font.GothamBold,
       Active = true,
       ZIndex = 10,
     }, refs.screenGui)
-    kit.corner(refs.floatingButton, 999)
+    kit.corner(refs.floatingButton, Theme.RADIUS.Pill)
     kit.blur(refs.floatingButton)
-    refs.floatingOutline = kit.stroke(refs.floatingButton, nil, 2, true)
+    refs.floatingOutline = kit.stroke(refs.floatingButton, nil, Theme.OUTLINE.ThicknessStrong, true)
     refs.floatingOutline.Transparency = 1
     buildScope.connect(refs.floatingButton:GetPropertyChangedSignal("BackgroundTransparency"), function()
       refs.floatingOutline.Transparency = refs.floatingButton.BackgroundTransparency
+    end)
+    local floatingScale = inst("UIScale", { Name = "FloatingScale", Scale = 1 }, refs.floatingButton)
+    kit.feedback(buildScope, refs.floatingButton, function(active, pressed)
+      motion.play(floatingScale, pressed and "press" or "feedback", {
+        Scale = pressed and Theme.EFFECTS.ButtonPressScale or active and Theme.EFFECTS.HoverScale or 1,
+      })
+    end, function()
+      return not closing
     end)
     local btnDragging = makeDrag(refs.floatingButton, refs.floatingButton, {
       onDragEnd = function()
@@ -422,16 +467,16 @@ function Window.create(declarations, api)
       Active = true,
       Size = UDim2.fromOffset(panelW, panelH),
       Position = panelPos(),
-      BackgroundColor3 = C.bg,
-      BackgroundTransparency = Spec.PANEL_TRANSPARENCY,
+      BackgroundColor3 = T.Panel,
+      BackgroundTransparency = Theme.TRANSPARENCY.Panel,
       GroupTransparency = 0,
       Visible = false,
       ZIndex = Spec.LAYERS.panel,
       ClipsDescendants = true,
     }, refs.screenGui)
-    kit.corner(refs.configPanel, 16)
+    kit.corner(refs.configPanel, Theme.RADIUS.Panel)
     kit.blur(refs.configPanel)
-    kit.stroke(refs.configPanel, nil, 1.5)
+    kit.stroke(refs.configPanel, nil, Theme.OUTLINE.ThicknessEmphasis)
     refs.particleLayer = inst("Frame", {
       Name = "ParticleLayer",
       Size = UDim2.new(1, 0, 1, 0),
@@ -475,8 +520,28 @@ function Window.create(declarations, api)
       table.clear(particles)
     end)
 
-    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Spec.TITLE_H), BackgroundColor3 = C.header, Active = true, ZIndex = 6 }, refs.configPanel)
-    kit.corner(refs.titleBar, 16)
+    refs.titleBar = inst("Frame", { Size = UDim2.new(1, 0, 0, Spec.TITLE_H), BackgroundColor3 = T.TitleBar, Active = true, ZIndex = 6 }, refs.configPanel)
+    kit.corner(refs.titleBar, Theme.RADIUS.TitleBar)
+    local titleLine = inst("Frame", {
+      Name = "TitleBarLine",
+      Size = UDim2.new(1, -28, 0, 1),
+      Position = UDim2.new(0, 14, 1, -1),
+      BackgroundColor3 = T.TitleBarLine,
+      BackgroundTransparency = Theme.TRANSPARENCY.Divider,
+      ZIndex = 7,
+    }, refs.titleBar)
+    inst("UIGradient", {
+      Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, T.Accent),
+        ColorSequenceKeypoint.new(0.5, T.TitleBarLine),
+        ColorSequenceKeypoint.new(1, T.AccentPink),
+      }),
+      Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.25),
+        NumberSequenceKeypoint.new(0.5, 0.65),
+        NumberSequenceKeypoint.new(1, 0.25),
+      }),
+    }, titleLine)
     local header = Header.create(kit, refs.titleBar, brand, buildScope)
     header.setWidth(panelW)
     instance.header = header
@@ -500,6 +565,7 @@ function Window.create(declarations, api)
     end
     makeDrag(dragHandles, refs.configPanel, {
       onDragEnd = function()
+        panelHome = refs.configPanel.Position
         state.setPatch({ PanelX = refs.configPanel.Position.X.Offset, PanelY = refs.configPanel.Position.Y.Offset })
       end,
       canDrag = function()
@@ -507,27 +573,43 @@ function Window.create(declarations, api)
       end,
     })
 
-    local headerActive = {}
+    local headerActive, headerIndicators = {}, {}
     local function headerButton(name, layoutOrder, icon, zIndex)
       local item = inst("TextButton", {
         Name = name,
         Size = UDim2.fromOffset(30, 30),
-        BackgroundColor3 = C.btnDark,
-        BackgroundTransparency = 0.3,
+        BackgroundColor3 = T.HeaderButton,
+        BackgroundTransparency = Theme.TRANSPARENCY.HeaderButton,
         Text = "",
         ZIndex = zIndex or 9,
         LayoutOrder = layoutOrder,
       }, header.buttons)
-      kit.corner(item, 8)
+      kit.corner(item, Theme.RADIUS.HeaderButton)
       kit.blur(item)
-      kit.stroke(item, nil, 1)
+      kit.stroke(item)
       if icon then
         kit.icon(item, icon)
       end
-      kit.feedback(buildScope, item, function(active)
-        motion.play(item, "feedback", {
-          BackgroundColor3 = headerActive[item] and C.accent or C.btnDark,
-          BackgroundTransparency = active and 0 or 0.3,
+      -- Active page indicator: an accent bar that grows under the
+      -- utility button owning the current page.
+      local indicator = inst("Frame", {
+        Name = "ActiveIndicator",
+        AnchorPoint = Vector2.new(0.5, 1),
+        Position = UDim2.new(0.5, 0, 1, -3),
+        Size = UDim2.fromOffset(0, 3),
+        BackgroundColor3 = T.ActiveIndicator,
+        BackgroundTransparency = 1,
+        ZIndex = 11,
+      }, item)
+      kit.corner(indicator, Theme.RADIUS.Pill)
+      headerIndicators[item] = indicator
+      kit.feedback(buildScope, item, function(active, pressed)
+        motion.play(item, "hover", {
+          BackgroundColor3 = headerActive[item] and T.HeaderButtonActive
+            or pressed and T.Pressed
+            or active and kit.interactionColor(T.HeaderButton, false)
+            or T.HeaderButton,
+          BackgroundTransparency = active and 0 or Theme.TRANSPARENCY.HeaderButton,
         })
       end)
       return item
@@ -556,21 +638,35 @@ function Window.create(declarations, api)
       pageButtons[#pageButtons + 1] = { button = item, page = definition.page }
     end
 
+    inst("Frame", {
+      Name = "FooterLine",
+      Size = UDim2.new(1, -28, 0, 1),
+      Position = UDim2.new(0, 14, 1, -Spec.PAD - 34),
+      BackgroundColor3 = T.Divider,
+      BackgroundTransparency = Theme.TRANSPARENCY.Divider,
+      ZIndex = 6,
+    }, refs.configPanel)
     local kill = inst("TextButton", {
       Name = "CloseWindow",
       Size = UDim2.new(0, 124, 0, 26),
       Position = UDim2.new(1, -Spec.PAD - 124, 1, -Spec.PAD - 26),
-      BackgroundColor3 = C.redDark,
-      BackgroundTransparency = 0.15,
+      BackgroundColor3 = T.CloseButton,
+      BackgroundTransparency = Theme.TRANSPARENCY.CloseButton,
       Text = Locale.translate(declarations.closeText or "Fechar"),
-      TextColor3 = Color3.fromRGB(255, 200, 200),
+      TextColor3 = T.CloseButtonText,
       TextSize = 11,
       Font = Enum.Font.GothamBold,
       ZIndex = 7,
     }, refs.configPanel)
-    kit.corner(kill, 6)
+    kit.corner(kill, Theme.RADIUS.CloseButton)
     kit.blur(kill)
-    kit.stroke(kill, nil, 1)
+    kit.stroke(kill)
+    kit.feedback(buildScope, kill, function(active, pressed)
+      motion.play(kill, "hover", {
+        BackgroundColor3 = active and kit.interactionColor(T.CloseButton, pressed) or T.CloseButton,
+        BackgroundTransparency = active and 0 or Theme.TRANSPARENCY.CloseButton,
+      })
+    end)
     buildScope.connect(kill.Activated, function()
       if api.onClose then
         api.onClose()
@@ -584,18 +680,24 @@ function Window.create(declarations, api)
       Name = "ReloadWindow",
       Size = UDim2.new(0, 124, 0, 26),
       Position = UDim2.new(1, -Spec.PAD - 256, 1, -Spec.PAD - 26),
-      BackgroundColor3 = C.btnBlue,
-      BackgroundTransparency = 0.1,
+      BackgroundColor3 = T.ReloadButton,
+      BackgroundTransparency = Theme.TRANSPARENCY.ReloadButton,
       Text = Locale.translate("Reiniciar"),
-      TextColor3 = C.text,
+      TextColor3 = T.Text,
       TextSize = 11,
       Font = Enum.Font.GothamBold,
       ZIndex = 7,
       Visible = type(api.onReload) == "function",
     }, refs.configPanel)
-    kit.corner(reload, 8)
+    kit.corner(reload, Theme.RADIUS.ReloadButton)
     kit.blur(reload)
-    kit.stroke(reload, nil, 1)
+    kit.stroke(reload)
+    kit.feedback(buildScope, reload, function(active, pressed)
+      motion.play(reload, "hover", {
+        BackgroundColor3 = active and kit.interactionColor(T.ReloadButton, pressed) or T.ReloadButton,
+        BackgroundTransparency = active and 0 or Theme.TRANSPARENCY.ReloadButton,
+      })
+    end)
     buildScope.connect(reload.Activated, function()
       if api.onReload then
         local ok, reason = api.onReload(function(message)
@@ -611,9 +713,10 @@ function Window.create(declarations, api)
       Name = "PreviousPage",
       Size = UDim2.new(0, 32, 0, 26),
       Position = UDim2.new(0, Spec.PAD, 1, -Spec.PAD - 26),
-      BackgroundColor3 = C.btnDark,
+      BackgroundColor3 = T.PageButton,
+      BackgroundTransparency = Theme.TRANSPARENCY.HeaderButton,
       Text = "",
-      TextColor3 = C.text,
+      TextColor3 = T.Text,
       TextSize = 20,
       Font = Enum.Font.GothamBold,
       ZIndex = 7,
@@ -624,7 +727,7 @@ function Window.create(declarations, api)
       Position = UDim2.new(0, Spec.PAD + 34, 1, -Spec.PAD - 26),
       BackgroundTransparency = 1,
       Text = "",
-      TextColor3 = C.text,
+      TextColor3 = T.Text,
       TextSize = 9,
       Font = Enum.Font.GothamBold,
       ZIndex = 7,
@@ -633,30 +736,80 @@ function Window.create(declarations, api)
       Name = "NextPage",
       Size = UDim2.new(0, 32, 0, 26),
       Position = UDim2.new(0, Spec.PAD + 118, 1, -Spec.PAD - 26),
-      BackgroundColor3 = C.btnDark,
+      BackgroundColor3 = T.PageButton,
+      BackgroundTransparency = Theme.TRANSPARENCY.HeaderButton,
       Text = "",
-      TextColor3 = C.text,
+      TextColor3 = T.Text,
       TextSize = 20,
       Font = Enum.Font.GothamBold,
       ZIndex = 7,
     }, refs.configPanel)
-    kit.corner(previous, 6)
-    kit.corner(nextPage, 6)
+    kit.corner(previous, Theme.RADIUS.PageButton)
+    kit.corner(nextPage, Theme.RADIUS.PageButton)
+    kit.blur(previous)
+    kit.blur(nextPage)
+    kit.stroke(previous)
+    kit.stroke(nextPage)
+    for _, item in ipairs({ previous, nextPage }) do
+      kit.feedback(buildScope, item, function(active, pressed)
+        motion.play(item, "hover", {
+          BackgroundColor3 = active and kit.interactionColor(T.PageButton, pressed) or T.PageButton,
+        })
+      end, function()
+        return item.Active
+      end)
+    end
     local previousIcon = kit.icon(previous, "chevron", { Rotation = 90 })
     local nextIcon = kit.icon(nextPage, "chevron", { Rotation = -90 })
+    local lastNavIndex
     local function updateNavigation(navState)
-      pageLabel.Text = navState.utility and navState.title or tostring(navState.index) .. "/" .. tostring(navState.count) .. " " .. navState.title
-      previous.Visible = not navState.utility
-      nextPage.Visible = not navState.utility
+      local label = navState.utility and navState.title or tostring(navState.index) .. "/" .. tostring(navState.count) .. " " .. navState.title
+      if pageLabel.Text ~= label then
+        -- Label slides in from the direction of travel.
+        local direction = navState.index and lastNavIndex and (navState.index < lastNavIndex and -1 or 1) or 0
+        pageLabel.Text = label
+        pageLabel.Position = UDim2.new(0, Spec.PAD + 34 + direction * 10, 1, -Spec.PAD - 26)
+        pageLabel.TextTransparency = 1
+        motion.play(pageLabel, "control", {
+          Position = UDim2.new(0, Spec.PAD + 34, 1, -Spec.PAD - 26),
+          TextTransparency = 0,
+        })
+      end
+      lastNavIndex = navState.index or lastNavIndex
+      for _, item in ipairs({ previous, nextPage }) do
+        if navState.utility then
+          motion.play(item, "exit", { BackgroundTransparency = 1 }, function()
+            if instance.pages and instance.pages.state().utility then
+              item.Visible = false
+            end
+          end)
+        else
+          item.Visible = true
+          motion.play(item, "feedback", { BackgroundTransparency = Theme.TRANSPARENCY.HeaderButton })
+        end
+      end
       previous.Active = navState.index ~= nil and navState.index > 1
       previous.Selectable = previous.Active
       nextPage.Active = navState.index ~= nil and navState.index < navState.count
       nextPage.Selectable = nextPage.Active
-      previousIcon.ImageTransparency = previous.Active and 0 or 0.7
-      nextIcon.ImageTransparency = nextPage.Active and 0 or 0.7
+      motion.play(previousIcon, "feedback", { ImageTransparency = previous.Active and 0 or Theme.TRANSPARENCY.DisabledIcon })
+      motion.play(nextIcon, "feedback", { ImageTransparency = nextPage.Active and 0 or Theme.TRANSPARENCY.DisabledIcon })
       for _, entry in ipairs(pageButtons) do
-        headerActive[entry.button] = navState.id == entry.page
-        entry.button.BackgroundColor3 = headerActive[entry.button] and C.accent or C.btnDark
+        local isActive = navState.id == entry.page
+        if headerActive[entry.button] ~= isActive then
+          headerActive[entry.button] = isActive
+          motion.play(entry.button, "feedback", {
+            BackgroundColor3 = isActive and T.HeaderButtonActive or T.HeaderButton,
+            BackgroundTransparency = isActive and 0 or Theme.TRANSPARENCY.HeaderButton,
+          })
+          local indicator = headerIndicators[entry.button]
+          if indicator then
+            motion.play(indicator, isActive and "pop" or "exit", {
+              Size = UDim2.fromOffset(isActive and 16 or 0, 3),
+              BackgroundTransparency = isActive and 0 or 1,
+            })
+          end
+        end
       end
     end
     buildScope.connect(previous.Activated, function()
@@ -671,7 +824,14 @@ function Window.create(declarations, api)
     if #pageDefs == 0 then
       pageDefs = { { id = "__empty", title = "", columns = 1, sections = {} } }
     end
+    local utilityOrder = {}
+    for _, definition in ipairs(declarations.headerButtons or {}) do
+      if definition.page then
+        utilityOrder[#utilityOrder + 1] = definition.page
+      end
+    end
     instance.pages = Pages.create(kit, refs.configPanel, pageDefs, {
+      utilityOrder = utilityOrder,
       api = api,
       desktop = desktop,
       touchEnabled = UIS.TouchEnabled == true,
@@ -738,9 +898,9 @@ function Window.create(declarations, api)
           Size = UDim2.fromOffset(1, 1),
           AnchorPoint = definition.anchor,
           Position = definition.position,
-          BackgroundColor3 = C.header,
+          BackgroundColor3 = T.Readout,
           Text = "",
-          TextColor3 = C.text,
+          TextColor3 = T.Text,
           TextSize = 14,
           Font = Spec.FONT.label,
           TextXAlignment = Enum.TextXAlignment.Left,
@@ -750,7 +910,7 @@ function Window.create(declarations, api)
           Visible = false,
           ZIndex = 100,
         }, gui)
-        kit.corner(label, 8)
+        kit.corner(label, Theme.RADIUS.Readout)
         kit.blur(label)
         inst("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, label)
         entries[#entries + 1] = { label = label, definition = definition, shown = false, revision = 0 }
@@ -782,7 +942,14 @@ function Window.create(declarations, api)
             if shown then
               label.Visible = true
             end
-            motion.play(label, "control", { TextTransparency = shown and 0 or 1, BackgroundTransparency = shown and 0.2 or 1 }, function()
+            if shown and definition.position then
+              label.Position = definition.position + UDim2.fromOffset(0, 8)
+            end
+            motion.play(label, shown and "control" or "exit", {
+              TextTransparency = shown and 0 or 1,
+              BackgroundTransparency = shown and Theme.TRANSPARENCY.Readout or 1,
+              Position = definition.position,
+            }, function()
               if revision == entry.revision and label.Parent then
                 label.Visible = shown
               end
@@ -1149,7 +1316,7 @@ function Window.create(declarations, api)
           return
         end
         ready, iconPending = true, false
-        apply(image, C.icon)
+        apply(image, T.Icon)
         if instance.initializing then
           header.icon.ImageTransparency = 0
           return
@@ -1224,9 +1391,12 @@ function Window.create(declarations, api)
       btnTween = motion.play(button, "panel", {
         Position = position,
         Size = UDim2.fromOffset(Spec.BTN_SIZE, Spec.BTN_SIZE),
-        BackgroundTransparency = 0.1,
+        BackgroundTransparency = Theme.TRANSPARENCY.FloatingButton,
         TextTransparency = 0,
       })
+      motion.play(floatingScale, motion.delayed("pop", 0.3), { Scale = 1.06 }, function()
+        motion.play(floatingScale, "feedback", { Scale = 1 })
+      end)
       if btnTween then
         btnTween.Completed:Wait()
       end

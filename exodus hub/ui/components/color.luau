@@ -8,7 +8,7 @@
 local Color = {}
 
 function Color.install(context)
-  local kit, components, C, inst = context.kit, context.components, context.C, context.inst
+  local kit, components, T, inst = context.kit, context.components, context.T, context.inst
   local normalized = context.colorValue
 
   function components.__openColorModal(initial, onCommit)
@@ -66,11 +66,11 @@ function Color.install(context)
         Name = "Cursor",
         AnchorPoint = Vector2.new(0.5, 0.5),
         Size = UDim2.fromOffset(12, 12),
-        BackgroundColor3 = C.text,
+        BackgroundColor3 = T.ColorCursor,
         ZIndex = 9,
       }, square)
-      kit.corner(cursor, 6)
-      kit.stroke(cursor, C.inputBg, 2)
+      kit.corner(cursor, T.Radius.ColorCursor)
+      kit.stroke(cursor, T.ColorCursorBorder, T.Outline.ThicknessStrong)
       local spectrum = {}
       for index = 0, 6 do
         spectrum[#spectrum + 1] = ColorSequenceKeypoint.new(index / 6, Color3.fromHSV(index / 6, 1, 1))
@@ -127,11 +127,11 @@ function Color.install(context)
         ClearTextOnFocus = false,
         Text = "",
         PlaceholderText = "#RRGGBB",
-        PlaceholderColor3 = C.text,
+        PlaceholderColor3 = T.InputPlaceholder,
         Font = context.FONT.strong,
         TextSize = context.TEXT.control,
-        TextColor3 = C.text,
-        BackgroundColor3 = C.inputBg,
+        TextColor3 = T.InputText,
+        BackgroundColor3 = T.Input,
         ZIndex = 7,
       }, row)
       kit.corner(hex)
@@ -160,7 +160,7 @@ function Color.install(context)
         local _, color = current()
         square.BackgroundColor3 = Color3.fromHSV(hue, 1, 1)
         cursor.Position = UDim2.new(saturation, (0.5 - saturation) * 12, 1 - brightness, (brightness - 0.5) * 12)
-        preview.BackgroundColor3, preview.BackgroundTransparency = color, 1 - alpha
+        kit.motion.play(preview, "feedback", { BackgroundColor3 = color, BackgroundTransparency = 1 - alpha })
         if game:GetService("UserInputService"):GetFocusedTextBox() ~= hex then
           hex.Text = "#" .. color:ToHex():upper()
         end
@@ -202,9 +202,11 @@ function Color.install(context)
     function handle.setValue(nextValue)
       value = normalized(nextValue)
       local color = Color3.new(value.r, value.g, value.b)
-      swatch.BackgroundColor3 = color
+      handle.motion.play(swatch, "feedback", {
+        BackgroundColor3 = color,
+        TextColor3 = color.R * 0.299 + color.G * 0.587 + color.B * 0.114 > 0.6 and Color3.new(0, 0, 0) or T.Text,
+      })
       swatch.Text = "#" .. color:ToHex():upper()
-      swatch.TextColor3 = color.R * 0.299 + color.G * 0.587 + color.B * 0.114 > 0.6 and Color3.new(0, 0, 0) or C.text
     end
     function handle.getValue()
       return table.clone(value)

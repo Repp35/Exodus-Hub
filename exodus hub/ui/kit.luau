@@ -45,7 +45,7 @@ local Locale = import("ui/localization")
 local UIS = game:GetService("UserInputService")
 
 local Kit = {}
-local C, FONT, TEXT = Theme.COLORS, Spec.FONT, Spec.TEXT
+local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
 
 local function finite(value)
   local number = tonumber(value)
@@ -282,7 +282,7 @@ function Kit.markers.label(name, parent)
   label.BackgroundTransparency = 1
   label.BorderSizePixel = 0
   Spec.applyFont(label, "strong")
-  label.TextColor3 = C.text
+  label.TextColor3 = T.Text
   label.TextTruncate = Enum.TextTruncate.None
   label.TextWrapped = false
   label.TextXAlignment = Enum.TextXAlignment.Center
@@ -659,19 +659,61 @@ function Kit.create(options)
         ancestor = ancestor.Parent
       end
     end
-    if class == "TextButton" and object.Name ~= "CardHitbox" and object.Name ~= "SpamButton" and object.Name ~= "ExodusFloatingButton" then
+    -- Every button answers the pointer the moment it lands: scale
+    -- down on press, spring back on release/leave, and grow a touch
+    -- under gamepad selection so focus is always visible. Hitboxes
+    -- that cover a whole card are excluded -- the card itself scales.
+    if
+      class == "TextButton"
+      and object.Name ~= "CardHitbox"
+      and object.Name ~= "SpamButton"
+      and object.Name ~= "ExodusFloatingButton"
+      and object.Name ~= "SliderHitbox"
+      and object.Name ~= "Disclosure"
+      and object.Name ~= "PageInputShield"
+      and object.Name ~= "ModalBlocker"
+    then
       local pressScale = Instance.new("UIScale")
       pressScale.Name, pressScale.Scale, pressScale.Parent = "PressScale", 1, object
-      local activeTween
-      scope.connect(object.Activated, function()
-        kit.motion.cancel(activeTween)
-        pressScale.Scale = 1
-        activeTween = kit.motion.play(pressScale, "press", { Scale = 0.94 }, function()
-          if object.Parent then
-            activeTween = kit.motion.play(pressScale, "feedback", { Scale = 1 })
+      local held, focused = false, false
+      local function paintScale()
+        local target = held and Theme.EFFECTS.ButtonPressScale or focused and Theme.EFFECTS.HoverScale or 1
+        kit.motion.play(pressScale, held and "press" or "feedback", { Scale = target })
+      end
+      scope.connect(object.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+          held = true
+          paintScale()
+        end
+      end)
+      scope.connect(object.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+          held = false
+          paintScale()
+        end
+      end)
+      if object.MouseLeave then
+        scope.connect(object.MouseLeave, function()
+          if held then
+            held = false
+            paintScale()
           end
         end)
-      end)
+      end
+      if object.SelectionGained then
+        scope.connect(object.SelectionGained, function()
+          focused = true
+          object:SetAttribute("ExodusBorderHover", 2)
+          paintScale()
+        end)
+        scope.connect(object.SelectionLost, function()
+          focused = false
+          if object:GetAttribute("ExodusBorderHover") == 2 then
+            object:SetAttribute("ExodusBorderHover", 0)
+          end
+          paintScale()
+        end)
+      end
     end
     return object
   end
@@ -716,12 +758,12 @@ function Kit.create(options)
     return Theme.interactionColor(background, pressed)
   end
   function kit.corner(root, radius)
-    return inst("UICorner", { CornerRadius = UDim.new(0, radius or Spec.RADIUS.control) }, root)
+    return inst("UICorner", { CornerRadius = UDim.new(0, radius or Theme.RADIUS.Control) }, root)
   end
   function kit.stroke(root, color, thickness, light)
     local surface = root
     if root:IsA("CanvasGroup") then
-      local inset = thickness or 1
+      local inset = thickness or Theme.OUTLINE.Thickness
       surface = inst("Frame", {
         Name = "Outline",
         BackgroundTransparency = 1,
@@ -731,12 +773,12 @@ function Kit.create(options)
         ZIndex = Spec.LAYERS.outline,
       }, root)
       local radius = root:FindFirstChildOfClass("UICorner")
-      kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Spec.RADIUS.control)
+      kit.corner(surface, radius and math.max(0, radius.CornerRadius.Offset - inset) or Theme.RADIUS.Control)
     end
-    local automatic = color == nil or color == C.border
+    local automatic = color == nil or color == T.ElementBorder
     local line = inst("UIStroke", {
       Color = automatic and Theme.borderColor(root.BackgroundColor3) or color,
-      Thickness = thickness or 1,
+      Thickness = thickness or Theme.OUTLINE.Thickness,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, surface)
     if root:IsA("CanvasGroup") then
@@ -750,7 +792,7 @@ function Kit.create(options)
     end
     if automatic then
       line.Color = Color3.new(1, 1, 1)
-      local gradient = inst("UIGradient", { Rotation = 20 }, line)
+      local gradient = inst("UIGradient", { Rotation = Theme.OUTLINE.GradientRotation }, line)
       local lifetime = scope.child()
       local animationMotion = kit.createMotion(lifetime)
       local animation
@@ -763,12 +805,12 @@ function Kit.create(options)
         playing = nextPlaying
         if playing then
           animation = animationMotion.play(gradient, {
-            duration = 8,
+            duration = Theme.OUTLINE.GradientDuration,
             style = Enum.EasingStyle.Sine,
             direction = Enum.EasingDirection.InOut,
             repeatCount = -1,
             reverses = true,
-          }, { Rotation = 40 })
+          }, { Rotation = Theme.OUTLINE.GradientRotationAnimated })
         elseif animation then
           animationMotion.cancel(animation)
           animation = nil
@@ -801,7 +843,7 @@ function Kit.create(options)
     local props = {
       BackgroundTransparency = 1,
       Text = tostring(value or ""),
-      TextColor3 = C.text,
+      TextColor3 = T.Text,
       TextSize = TEXT.body,
       Font = FONT.label,
       TextXAlignment = Enum.TextXAlignment.Left,
@@ -817,7 +859,8 @@ function Kit.create(options)
 
   function kit.typography(parent, value, role, properties)
     local style = assert(Spec.TYPOGRAPHY[role], "Unknown text role: " .. tostring(role))
-    local props = { TextColor3 = C.text, TextTransparency = style.transparency, TextSize = style.size, Font = style.font }
+    local transparency = Theme.TRANSPARENCY[role:sub(1, 1):upper() .. role:sub(2) .. "Text"]
+    local props = { TextColor3 = T.Text, TextTransparency = transparency, TextSize = style.size, Font = style.font }
     for key, property in pairs(properties or {}) do
       props[key] = property
     end
@@ -837,7 +880,11 @@ function Kit.create(options)
     for index, field in ipairs({ "title", "description" }) do
       local value = definition[field]
       if type(value) == "string" and value:match("%S") then
-        local label = kit.typography(root, Locale.translate(value, field == "description"), field == "title" and role or "description", {
+        local text = Locale.translate(value, field == "description")
+        if field == "title" and role == "section" then
+          text = text:upper()
+        end
+        local label = kit.typography(root, text, field == "title" and role or "description", {
           Name = field == "title" and "Title" or "Description",
           LayoutOrder = index,
           TextXAlignment = alignment or Enum.TextXAlignment.Left,
@@ -847,7 +894,32 @@ function Kit.create(options)
           TextTruncate = Enum.TextTruncate.None,
           TextYAlignment = Enum.TextYAlignment.Top,
         })
+        if field == "title" and role == "section" then
+          -- Accent bar riding the section title, Fluent-style.
+          local bar = inst("Frame", {
+            Name = "SectionAccent",
+            Size = UDim2.fromOffset(3, 12),
+            Position = UDim2.fromOffset(-9, 1),
+            BackgroundColor3 = T.SectionAccent,
+            ZIndex = 7,
+          }, label)
+          kit.corner(bar, Theme.RADIUS.Pill)
+        end
       end
+    end
+    if role == "page" and definition.title then
+      local layout = root:FindFirstChildOfClass("UIListLayout")
+      if layout then
+        layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+      end
+      local underline = inst("Frame", {
+        Name = "PageAccent",
+        Size = UDim2.fromOffset(36, 3),
+        BackgroundColor3 = T.SectionAccent,
+        LayoutOrder = 3,
+        ZIndex = 7,
+      }, root)
+      kit.corner(underline, Theme.RADIUS.Pill)
     end
     return root
   end
@@ -855,10 +927,10 @@ function Kit.create(options)
   local function button(parent, label, properties)
     local props = {
       Text = tostring(Locale.translate(label)),
-      TextColor3 = C.text,
+      TextColor3 = T.Text,
       TextSize = TEXT.control,
       Font = FONT.strong,
-      BackgroundColor3 = C.inputBg,
+      BackgroundColor3 = T.Input,
       ZIndex = 10,
       Selectable = true,
     }
@@ -872,6 +944,24 @@ function Kit.create(options)
       if type(props.BackgroundTransparency) == "number" and props.BackgroundTransparency > 0 then
         kit.blur(root)
       end
+      -- Hover/press fill for every real button, derived from its
+      -- resting color through the theme interaction logic. The
+      -- resting color is captured when the pointer arrives, so a
+      -- button repainted by its owner (swatch, primary action)
+      -- always returns to its current color.
+      local resting
+      kit.feedback(scope, root, function(active, pressed)
+        if active and not resting then
+          resting = root.BackgroundColor3
+        end
+        local target = active and kit.interactionColor(resting or root.BackgroundColor3, pressed) or resting
+        if target then
+          kit.motion.play(root, "hover", { BackgroundColor3 = target })
+        end
+        if not active then
+          resting = nil
+        end
+      end)
     end
     return root
   end
@@ -910,6 +1000,9 @@ function Kit.create(options)
     lifetime.add(function()
       feedback[release] = nil
     end)
+    lifetime.connect(target.Destroying, function()
+      feedback[release] = nil
+    end)
     lifetime.connect(target.MouseEnter, function()
       hovered = true
       refresh()
@@ -945,14 +1038,27 @@ function Kit.create(options)
 
   -- Focus transition for text inputs: original border hover strength.
   function kit.focusable(lifetime, input, motion)
+    local resting = input.BackgroundColor3
     lifetime.connect(input.Focused, function()
       if not kit.isLocked(input) then
         input:SetAttribute("ExodusBorderHover", 2)
+        motion.play(input, "feedback", { BackgroundColor3 = T.InputFocused })
       end
     end)
     lifetime.connect(input.FocusLost, function()
       input:SetAttribute("ExodusBorderHover", 0)
+      motion.play(input, "feedback", { BackgroundColor3 = resting })
     end)
+    if input.SelectionGained then
+      lifetime.connect(input.SelectionGained, function()
+        input:SetAttribute("ExodusBorderHover", 2)
+      end)
+      lifetime.connect(input.SelectionLost, function()
+        if not UIS:GetFocusedTextBox() then
+          input:SetAttribute("ExodusBorderHover", 0)
+        end
+      end)
+    end
   end
 
   -- Keybind capture ---------------------------------------------------------
@@ -1124,13 +1230,14 @@ function Kit.create(options)
     local root = inst(class or "Frame", {
       Name = definition.name or definition.key or definition.id or definition.kind or "Control",
       Size = definition.size or UDim2.new(1, -8, 0, height),
-      BackgroundColor3 = C.card,
-      BackgroundTransparency = 0.1,
+      BackgroundColor3 = T.Element,
+      BackgroundTransparency = Theme.TRANSPARENCY.Element,
       ZIndex = 6,
     }, parent)
-    kit.corner(root, Spec.RADIUS.card)
+    kit.corner(root, Theme.RADIUS.Card)
     kit.blur(root)
     local border = kit.stroke(root)
+    local cardScale = inst("UIScale", { Name = "CardScale", Scale = 1 }, root)
     local childScope = kit.childScope()
     local locked = definition.locked == true
     local handle = {
@@ -1145,17 +1252,31 @@ function Kit.create(options)
     childScope.add(root)
     childScope.connect(root.Destroying, childScope.destroy)
     local activeTargets = {}
+    local function paintCard()
+      if definition.kind == "label" or definition.kind == "divider" then
+        return
+      end
+      local strength = 0
+      for _, value in pairs(activeTargets) do
+        strength = math.max(strength, value)
+      end
+      root:SetAttribute("ExodusBorderHover", strength)
+      -- The whole card answers: fill lifts on hover, deepens and
+      -- sinks a touch on press, settles back on release.
+      handle.motion.play(root, "hover", {
+        BackgroundColor3 = strength == 2 and T.Pressed or strength == 1 and T.ElementHover or T.Element,
+      })
+      handle.motion.play(cardScale, strength == 2 and "press" or "feedback", {
+        Scale = strength == 2 and Theme.EFFECTS.PressScale or 1,
+      })
+    end
     function handle.attachFeedback(target)
       kit.feedback(childScope, target, function(active, pressed)
         if definition.kind == "label" or definition.kind == "divider" then
           return
         end
         activeTargets[target] = active and (pressed and 2 or 1) or nil
-        local strength = 0
-        for _, value in pairs(activeTargets) do
-          strength = math.max(strength, value)
-        end
-        root:SetAttribute("ExodusBorderHover", strength)
+        paintCard()
       end, function()
         return handle.enabled and not handle.locked
       end)
@@ -1206,6 +1327,12 @@ function Kit.create(options)
           descendant.TextEditable, descendant.Selectable = value, value
         end
       end
+      -- Disabled/locked reads as one treatment everywhere: the card
+      -- desaturates into transparency, animated, and comes back the
+      -- same way. Label/divider rows are text, not controls.
+      if definition.kind ~= "label" and definition.kind ~= "divider" then
+        handle.motion.fade(root, "feedback", effective and 0 or Theme.TRANSPARENCY.Disabled)
+      end
     end
     function handle.setVisible(visible)
       root.Visible = visible == true
@@ -1254,13 +1381,13 @@ function Kit.create(options)
       BackgroundTransparency = 1,
       ZIndex = 10,
     })
-    local scale = inst("UIScale", { Scale = 1 }, handle.Root)
+    local scale = handle.Root:FindFirstChild("CardScale") or inst("UIScale", { Scale = 1 }, handle.Root)
     handle.scope.connect(root.Activated, function()
       if not handle.enabled or handle.locked or kit.isLocked(handle) or kit.isBlocked(handle) then
         return
       end
-      handle.motion.play(scale, "press", { Scale = 0.97 }, function()
-        handle.motion.play(scale, "feedback", { Scale = 1 })
+      handle.motion.play(scale, "press", { Scale = Theme.EFFECTS.PressScale }, function()
+        handle.motion.play(scale, "pop", { Scale = 1 })
       end)
       callback()
     end)
@@ -1378,12 +1505,13 @@ function Kit.create(options)
       Name = "Shortcut_" .. key,
       Position = topAligned and UDim2.new(1, xOffset or -108, 0, 10) or UDim2.new(1, xOffset or -108, 0.5, -13),
       Size = UDim2.fromOffset(40, 26),
-      BackgroundColor3 = C.btnDark,
+      BackgroundColor3 = T.Keybind,
       TextSize = 11,
       ZIndex = 12,
     })
     local function paint(value)
       cap.Text = Kit.keyName(Kit.keyBinding(value))
+      handle.motion.play(cap, "feedback", { BackgroundColor3 = T.Keybind, TextColor3 = T.Text })
     end
     bind(handle, key, paint)
     handle.scope.connect(cap.Activated, function()
@@ -1392,6 +1520,7 @@ function Kit.create(options)
       end
       kit.cancelCapture()
       cap.Text = "..."
+      handle.motion.play(cap, "feedback", { BackgroundColor3 = T.Accent, TextColor3 = T.Text })
       if inputMode == "gamepad" then
         kit.notify("Pressione um botão do controle. B cancela a captura.", false, { category = "system" })
       end
@@ -1661,23 +1790,24 @@ function Kit.create(options)
       elseif part.kind == "toggle" or part.kind == "checkbox" then
         local checkbox = part.kind == "checkbox"
         local custom = part.color ~= nil
-        local tint = part.color or C.toggleOn
+        local tint = part.color or (checkbox and T.CheckboxOn or T.ToggleToggled)
         local track = inst("Frame", {
           Size = checkbox and UDim2.fromOffset(28, 28) or UDim2.fromOffset(40, 24),
           Position = UDim2.fromOffset(contentX, checkbox and 0 or 2),
-          BackgroundColor3 = C.toggleOff,
+          BackgroundColor3 = checkbox and T.CheckboxOff or T.ToggleSlider,
           Active = false,
           ZIndex = 21,
         }, slot)
-        kit.corner(track, checkbox and 8 or Spec.RADIUS.pill)
+        kit.corner(track, checkbox and Theme.RADIUS.Checkbox or Theme.RADIUS.Pill)
         local thumb
         if checkbox then
           thumb =
             inst("CanvasGroup", { Name = "Checkmark", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1, ZIndex = 22 }, track)
-          kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) })
+          kit.icon(thumb, "check", { Size = UDim2.fromOffset(18, 18) }).ImageColor3 = T.Checkmark
         else
-          thumb = inst("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = C.thumb, BackgroundTransparency = 0, Active = false, ZIndex = 22 }, track)
-          kit.corner(thumb, Spec.RADIUS.pill)
+          thumb =
+            inst("Frame", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = T.ToggleThumb, BackgroundTransparency = 0, Active = false, ZIndex = 22 }, track)
+          kit.corner(thumb, Theme.RADIUS.Pill)
         end
         local value
         local function thumbPosition(on)
@@ -1692,10 +1822,10 @@ function Kit.create(options)
           end
           local first = value == nil
           value = nextValue
-          local thumbColor, thumbTransparency = C.thumb, 0
+          local thumbColor, thumbTransparency = T.ToggleThumb, 0
           local trackTransparency = 0
           if first then
-            track.BackgroundColor3 = value and tint or C.toggleOff
+            track.BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider)
             track.BackgroundTransparency = trackTransparency
             if checkbox then
               thumb.GroupTransparency = value and 0 or 1
@@ -1706,7 +1836,7 @@ function Kit.create(options)
             return
           end
           handle.motion.play(track, "control", {
-            BackgroundColor3 = value and tint or C.toggleOff,
+            BackgroundColor3 = value and tint or (checkbox and T.CheckboxOff or T.ToggleSlider),
             BackgroundTransparency = trackTransparency,
           })
           if checkbox then
@@ -1794,16 +1924,17 @@ function Kit.create(options)
           Active = true,
           Size = UDim2.fromOffset(contentWidth, 28),
           Position = UDim2.fromOffset(contentX, 0),
-          BackgroundColor3 = C.inputBg,
-          TextColor3 = C.text,
+          BackgroundColor3 = T.Input,
+          TextColor3 = T.Text,
           TextSize = TEXT.control,
           Font = FONT.strong,
           ClearTextOnFocus = false,
           PlaceholderText = part.placeholder or "",
-          PlaceholderColor3 = C.text,
+          PlaceholderColor3 = T.InputPlaceholder,
           ZIndex = 21,
         }, slot)
         kit.corner(input)
+        kit.stroke(input)
         kit.focusable(partScope, input, handle.motion)
         local value
         local function display(nextValue)
@@ -1860,6 +1991,7 @@ function Kit.create(options)
           kit.cancelCapture()
         end
         slot.Active = effective
+        handle.motion.fade(slot, "feedback", effective and 0 or Theme.TRANSPARENCY.Disabled)
         for _, descendant in ipairs(slot:GetDescendants()) do
           if descendant:IsA("GuiButton") then
             descendant.Active, descendant.Selectable = effective, effective
@@ -1895,7 +2027,8 @@ function Kit.create(options)
     components = components,
     Theme = Theme,
     Spec = Spec,
-    C = C,
+    C = Theme.COLORS,
+    T = T,
     FONT = FONT,
     TEXT = TEXT,
     inst = inst,

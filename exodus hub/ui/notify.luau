@@ -43,7 +43,7 @@ local Spec = import("ui/spec")
 local Motion = import("ui/motion")
 local Blur = import("ui/blur")
 local State = import("ui/state")
-local C = Theme.COLORS
+local T = Theme.current
 local TextService = game:GetService("TextService")
 
 local Notify = {}
@@ -154,15 +154,15 @@ end
 -- background IS the severity color at 0.12 transparency.
 local function toastPalette(kind)
   if kind == "critical" then
-    return Color3.fromRGB(153, 27, 27)
+    return T.ToastError
   end
   if kind == "success" then
-    return Color3.fromRGB(20, 92, 58)
+    return T.ToastSuccess
   end
   if kind == "warning" then
-    return Color3.fromRGB(100, 67, 18)
+    return T.ToastWarning
   end
-  return Color3.fromRGB(45, 55, 130)
+  return T.ToastInfo
 end
 -- Original corner progress tint: explicit color wins, then
 -- warning/success, accent otherwise.
@@ -170,7 +170,7 @@ local function cornerTint(opts)
   if typeof(opts.color) == "Color3" then
     return opts.color
   end
-  return opts.kind == "warning" and C.red or opts.kind == "success" and C.green or C.accent
+  return opts.kind == "warning" and T.Error or opts.kind == "success" and T.Success or T.Accent
 end
 
 function Notify.create(options)
@@ -251,6 +251,9 @@ function Notify.create(options)
         local width, height = measure(card)
         card.width, card.height = width, height
         motion.group(card.Root, "panel", { Size = UDim2.fromOffset(width, height), Position = targetPosition(card, offset), GroupTransparency = 0 })
+        if card.scale then
+          motion.play(card.scale, "pop", { Scale = 1 })
+        end
         offset += height + 8
       end
     end
@@ -265,6 +268,9 @@ function Notify.create(options)
         if card.targetPosition ~= target or card.Root.GroupTransparency > 0 then
           card.targetPosition = target
           motion.group(card.Root, "control", { Position = target, GroupTransparency = 0 })
+          if card.scale then
+            motion.play(card.scale, "pop", { Scale = 1 })
+          end
         end
         offset += height + 8
       end
@@ -341,6 +347,9 @@ function Notify.create(options)
         card.scope.destroy()
       end
     end
+    if card.scale and not fadeOnly then
+      motion.play(card.scale, "exit", { Scale = 0.94 })
+    end
     motion.group(card.Root, preset, { Position = exitPosition, GroupTransparency = 1 }, complete)
     card.scope.delay((preset == "control" and Spec.MOTION.control.duration or Spec.MOTION.panel.duration) + 0.1, complete)
     if not fadeOnly then
@@ -357,16 +366,16 @@ function Notify.create(options)
   local function outline(root, radius)
     local frame = inst("Frame", {
       Name = "Outline",
-      Size = UDim2.new(1, -2, 1, -2),
-      Position = UDim2.fromOffset(1, 1),
+      Size = UDim2.new(1, -Theme.OUTLINE.NotificationInset * 2, 1, -Theme.OUTLINE.NotificationInset * 2),
+      Position = UDim2.fromOffset(Theme.OUTLINE.NotificationInset, Theme.OUTLINE.NotificationInset),
       BackgroundTransparency = 1,
       Active = false,
       ZIndex = 102,
     }, root)
-    corner(frame, math.max(0, radius - 1))
+    corner(frame, math.max(0, radius - Theme.OUTLINE.NotificationInset))
     local line = inst("UIStroke", {
-      Color = C.border,
-      Thickness = 1,
+      Color = T.NotificationBorder,
+      Thickness = Theme.OUTLINE.NotificationThickness,
       Transparency = root.GroupTransparency,
       ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, frame)
@@ -381,13 +390,13 @@ function Notify.create(options)
     end
     local owner = scope.child()
     local tint = cornerTint(opts)
-    local background = channel == "toast" and toastPalette(opts.kind) or C.card
-    local radius = channel == "toast" and 10 or 12
+    local background = channel == "toast" and toastPalette(opts.kind) or T.Notification
+    local radius = channel == "toast" and Theme.RADIUS.Toast or Theme.RADIUS.Notification
     local root = inst("CanvasGroup", {
       Name = "Notice",
       AnchorPoint = channel == "toast" and Vector2.new(0.5, 1) or Vector2.new(1, 1),
       BackgroundColor3 = background,
-      BackgroundTransparency = channel == "toast" and 0.12 or 0,
+      BackgroundTransparency = channel == "toast" and Theme.TRANSPARENCY.Toast or 0,
       GroupTransparency = 1,
       Visible = false,
       ClipsDescendants = true,
@@ -397,6 +406,7 @@ function Notify.create(options)
     if channel == "toast" then
       Blur.apply(root, owner)
     end
+    local cardScale = inst("UIScale", { Name = "NoticeScale", Scale = 0.94 }, root)
     corner(root, radius)
     local card = {
       Root = root,
@@ -409,6 +419,7 @@ function Notify.create(options)
       height = 0,
       kind = opts.kind,
       outline = outline(root, radius),
+      scale = cardScale,
     }
     if channel == "corner" then
       inst("TextLabel", {
@@ -417,7 +428,7 @@ function Notify.create(options)
         Size = UDim2.new(1, -48, 0, 20),
         BackgroundTransparency = 1,
         Text = tostring(title or ""),
-        TextColor3 = Color3.new(1, 1, 1),
+        TextColor3 = T.NotificationTitle,
         Font = Spec.FONT.strong,
         TextSize = 13,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -440,7 +451,7 @@ function Notify.create(options)
         BackgroundTransparency = 1,
         Text = bodyText,
         RichText = rich,
-        TextColor3 = C.text,
+        TextColor3 = T.NotificationText,
         Font = Spec.FONT.body,
         TextSize = 12,
         TextWrapped = true,
@@ -451,23 +462,31 @@ function Notify.create(options)
         Position = UDim2.new(0, 12, 1, -6),
         Size = UDim2.new(1, -24, 0, 2),
         BackgroundColor3 = tint,
-        BackgroundTransparency = 0.8,
+        BackgroundTransparency = Theme.TRANSPARENCY.NotificationProgressTrack,
         ZIndex = 111,
       }, root)
       card.line = inst("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = tint, ZIndex = 112 }, track)
       card.track = track
-      corner(track, 2)
-      corner(card.line, 2)
+      corner(track, Theme.RADIUS.NotificationProgress)
+      corner(card.line, Theme.RADIUS.NotificationProgress)
       card.close = inst("TextButton", {
         Position = UDim2.new(1, -30, 0, 4),
         Size = UDim2.fromOffset(26, 26),
         BackgroundTransparency = 1,
         Text = "×",
-        TextColor3 = C.text,
-        TextTransparency = Spec.SECONDARY_TEXT_TRANSPARENCY,
+        TextColor3 = T.NotificationText,
+        TextTransparency = Theme.TRANSPARENCY.SecondaryText,
         TextSize = 20,
         ZIndex = 113,
       }, root)
+      if card.close.MouseEnter then
+        owner.connect(card.close.MouseEnter, function()
+          motion.play(card.close, "hover", { TextTransparency = 0 })
+        end)
+        owner.connect(card.close.MouseLeave, function()
+          motion.play(card.close, "hover", { TextTransparency = Theme.TRANSPARENCY.SecondaryText })
+        end)
+      end
       owner.connect(card.close.Activated, function()
         if cards[card.id] == card then
           dismiss(card.id)
@@ -482,7 +501,7 @@ function Notify.create(options)
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollBarThickness = 0,
-        ScrollBarImageColor3 = Color3.new(1, 1, 1),
+        ScrollBarImageColor3 = T.NotificationScrollbar,
         ScrollingDirection = Enum.ScrollingDirection.Y,
         Active = true,
         ClipsDescendants = true,
@@ -494,7 +513,7 @@ function Notify.create(options)
         BackgroundTransparency = 1,
         Text = bodyText,
         RichText = rich,
-        TextColor3 = Color3.new(1, 1, 1),
+        TextColor3 = T.ToastText,
         Font = Spec.FONT.medium,
         TextSize = 11,
         TextWrapped = true,
@@ -517,7 +536,7 @@ function Notify.create(options)
     card.bodyLabel.RichText = rich
     local background = toastPalette(card.kind)
     card.Root.BackgroundColor3 = background
-    card.Root.BackgroundTransparency = 0.12
+    card.Root.BackgroundTransparency = Theme.TRANSPARENCY.Toast
     card.Root.Visible = true
     card.duration = durationOf(opts.duration, 2.5)
     card.manual = card.duration == false
@@ -626,6 +645,11 @@ function Notify.create(options)
               card.track.BackgroundColor3 = tint
             end
           end
+        end
+        if card.scale then
+          motion.play(card.scale, "press", { Scale = 0.97 }, function()
+            motion.play(card.scale, "pop", { Scale = 1 })
+          end)
         end
         reflow()
         return true

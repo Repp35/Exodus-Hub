@@ -99,7 +99,7 @@ function Icons.create(parent, name, properties)
       local line = Instance.new("Frame")
       line.AnchorPoint, line.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(data[1], data[2])
       line.Size, line.Rotation = UDim2.new(data[3], 0, 0, 2), data[4]
-      line.BackgroundColor3, line.BorderSizePixel = Theme.COLORS.icon, 0
+      line.BackgroundColor3, line.BorderSizePixel = Theme.current.Icon, 0
       line.Active, line.ZIndex = false, icon.ZIndex
       local corner = Instance.new("UICorner")
       corner.CornerRadius, corner.Parent = UDim.new(0, 1), line
@@ -125,15 +125,15 @@ function Icons.create(parent, name, properties)
     corner.CornerRadius = UDim.new(0.5, 0)
     corner.Parent = icon
     local outline = Instance.new("UIStroke")
-    outline.Color = Theme.COLORS.icon
-    outline.Thickness = 1.5
+    outline.Color = Theme.current.Icon
+    outline.Thickness = Theme.OUTLINE.ThicknessEmphasis
     outline.Parent = icon
     for _, shape in ipairs({ { 3, 3, 0.28 }, { 2, 6, 0.62 } }) do
       local mark = Instance.new("Frame")
       mark.AnchorPoint = Vector2.new(0.5, 0.5)
       mark.Position = UDim2.fromScale(0.5, shape[3])
       mark.Size = UDim2.fromOffset(shape[1], shape[2])
-      mark.BackgroundColor3 = Theme.COLORS.icon
+      mark.BackgroundColor3 = Theme.current.Icon
       mark.BorderSizePixel = 0
       mark.ZIndex = icon.ZIndex
       local radius = Instance.new("UICorner")
@@ -151,7 +151,7 @@ function Icons.create(parent, name, properties)
   icon.Selectable = false
   icon.BorderSizePixel = 0
   icon.Image = resolve(name)
-  icon.ImageColor3 = Theme.COLORS.icon
+  icon.ImageColor3 = Theme.current.Icon
   icon.ScaleType = Enum.ScaleType.Fit
   icon.AnchorPoint = Vector2.new(0.5, 0.5)
   icon.Position = UDim2.fromScale(0.5, 0.5)
@@ -160,7 +160,7 @@ function Icons.create(parent, name, properties)
   for key, value in pairs(properties or {}) do
     icon[key] = value
   end
-  icon.ImageColor3 = Theme.COLORS.icon
+  icon.ImageColor3 = Theme.current.Icon
   icon.Parent = parent
   return icon
 end

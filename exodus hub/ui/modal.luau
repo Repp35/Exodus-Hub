@@ -8,16 +8,18 @@
 -- drafted unless component.live), actions ({id, label, primary?, width?},
 -- 1-3), onAction(id, close, handle), onConfirm(values, handle),
 -- onClose(confirmed), blur, blurSize, overlayTransparency, dismissOnOutside.
--- Instant, as the original: black backdrop (0.35), card panel at
--- 0.02 transparency, primary action accent, accent scrollbar.
--- Close destroys the scope and fires onClose immediately.
+-- Animated like Fluent dialogs: the dark backdrop fades in WITH
+-- backdrop blur behind it (UIBlur synced to the fade, scene
+-- BlurEffect fallback), the panel scales/fades from the center,
+-- and closing reverses both before the scope is destroyed and
+-- onClose fires. Primary action accent, accent scrollbar.
 -- Returning false from onAction/onConfirm keeps the modal open.
 
 local Theme = import("ui/theme")
 local Spec = import("ui/spec")
 local State = import("ui/state")
 local Locale = import("ui/localization")
-local C, FONT, TEXT = Theme.COLORS, Spec.FONT, Spec.TEXT
+local T, FONT, TEXT = Theme.current, Spec.FONT, Spec.TEXT
 
 local Modal = {}
 
@@ -113,8 +115,8 @@ function Modal.open(kit, definition, renderBody)
   end
   local depth = previous and (previous.depth or 0) + 1 or 0
   local closed, presented, busy = false, false, false
-  local backdrop, panel, panelScale
-  local overlay = definition.overlayTransparency or 0.35
+  local backdrop, panel, panelScale, entrance, sceneBlur, modalMotion
+  local overlay = definition.overlayTransparency or Theme.TRANSPARENCY.DialogHolder
   local handle = { scope = owner, kit = kit, controls = {} }
 
   local function restorePrevious()
@@ -148,7 +150,30 @@ function Modal.open(kit, definition, renderBody)
       return
     end
     closed = true
-    finishClose(confirmed)
+    if not presented or not panel or not panel.Parent or not modalMotion then
+      finishClose(confirmed)
+      return
+    end
+    -- Reverse the entrance: panel shrinks/fades, backdrop (and its
+    -- blur, mirrored by ui/blur) fades out, then teardown runs.
+    backdrop.Active = false
+    panel.Active = false
+    local done = false
+    local function finish()
+      if not done then
+        done = true
+        finishClose(confirmed)
+      end
+    end
+    if entrance then
+      modalMotion.play(entrance, "exit", { Value = 0.94 })
+    end
+    if sceneBlur then
+      modalMotion.play(sceneBlur, "exit", { Size = 0 })
+    end
+    modalMotion.group(panel, "exit", { GroupTransparency = 1 })
+    modalMotion.play(backdrop, "exit", { BackgroundTransparency = 1 }, finish)
+    owner.delay(0.45, finish)
   end
   handle.close = closeModal
   kit.modal = { scope = owner, close = closeModal, root = nil, depth = depth, presented = false }
@@ -180,8 +205,8 @@ function Modal.open(kit, definition, renderBody)
     backdrop = inst("TextButton", {
       Name = "ModalBlocker",
       Size = UDim2.fromScale(1, 1),
-      BackgroundColor3 = Color3.new(0, 0, 0),
-      BackgroundTransparency = overlay,
+      BackgroundColor3 = T.DialogHolder,
+      BackgroundTransparency = 1,
       Text = "",
       Active = true,
       ZIndex = 1,
@@ -191,44 +216,36 @@ function Modal.open(kit, definition, renderBody)
       AnchorPoint = Vector2.new(0.5, 0.5),
       Position = UDim2.fromScale(0.5, 0.5),
       Size = UDim2.fromOffset(width, height),
-      BackgroundColor3 = C.card,
-      BackgroundTransparency = 0.02,
+      BackgroundColor3 = T.Dialog,
+      BackgroundTransparency = Theme.TRANSPARENCY.Dialog,
+      GroupTransparency = 1,
       ZIndex = 3,
     }, portal)
     handle.panel = panel
     kit.modal.root = panel
     panelScale = inst("UIScale", { Scale = math.min(1, math.max(0.1, (viewport.X - 24) / width), math.max(0.1, (viewport.Y - 24) / height)) }, panel)
-    if definition.blur ~= false then
-      -- Newer clients provide backdrop blur for 2D UI; keep a scene blur
-      -- fallback for executors/clients that do not expose the modifier.
-      local created, modifier = pcall(Instance.new, "UIBlur")
-      local supported = false
-      if created then
-        supported = pcall(function()
-          modifier.Strength = Enum.UIBlurStrength.Heavy
-          modifier.Color = Color3.new(1, 1, 1)
-          modifier.Transparency = 0
-          modifier.Parent = backdrop
-        end)
-        if supported then
-          owner.add(modifier)
-        else
-          modifier:Destroy()
-        end
-      end
-      if not supported then
-        local blur = Instance.new("BlurEffect")
-        blur.Name, blur.Size = "ExodusModalBlur", definition.blurSize or 18
-        blur.Parent = game:GetService("Lighting")
-        owner.add(blur)
+    modalMotion = kit.createMotion(owner)
+    entrance = inst("NumberValue", { Name = "ModalEntrance", Value = 0.94 }, panel)
+    if definition.blur ~= false and Theme.BLUR.Enabled ~= false then
+      -- The dark backdrop itself carries backdrop blur, synced to
+      -- its fade by ui/blur (modifier transparency mirrors the
+      -- backdrop), so the game behind the modal is blurred, not
+      -- just darkened. Clients without UIBlur get the scene
+      -- BlurEffect fallback, animated in/out with the modal.
+      if not kit.blur(backdrop) then
+        sceneBlur = Instance.new("BlurEffect")
+        sceneBlur.Name, sceneBlur.Size = "ExodusModalBlur", 0
+        sceneBlur.Parent = game:GetService("Lighting")
+        owner.add(sceneBlur)
       end
     end
+    kit.blur(panel)
     owner.connect(backdrop.Activated, function()
       if kit.modal and kit.modal.scope == owner and definition.dismissOnOutside == true then
         closeModal(false)
       end
     end)
-    kit.corner(panel, Spec.RADIUS.panel)
+    kit.corner(panel, Theme.RADIUS.Panel)
     kit.stroke(panel)
     kit.typography(panel, Locale.translate(definition.title or "Modal"), "page", {
       Name = "Title",
@@ -253,7 +270,7 @@ function Modal.open(kit, definition, renderBody)
       CanvasSize = UDim2.new(),
       AutomaticCanvasSize = Enum.AutomaticSize.Y,
       ScrollBarThickness = Spec.SCROLLBAR,
-      ScrollBarImageColor3 = C.accent,
+      ScrollBarImageColor3 = T.DialogScrollbar,
       ScrollingDirection = Enum.ScrollingDirection.Y,
       Name = "Content",
       Position = UDim2.fromOffset(18, 54),
@@ -304,6 +321,9 @@ function Modal.open(kit, definition, renderBody)
         local control = kit.Components[component.kind](content, draft)
         control.Root.LayoutOrder = index
         handle.controls[id] = control
+        if control.enabled == false or control.locked then
+          control.setEnabled(control.enabled)
+        end
         owner.add(control, control.destroy)
       end
     end
@@ -321,9 +341,12 @@ function Modal.open(kit, definition, renderBody)
         Name = "Action_" .. tostring(action.id),
         Position = UDim2.new(0, x, 1, -52),
         Size = UDim2.fromOffset(size, 34),
-        BackgroundColor3 = action.primary and C.accent or C.inputBg,
+        BackgroundColor3 = action.primary and T.DialogButtonPrimary or T.DialogButton,
         ZIndex = 6,
       })
+      local restY = item.Position.Y.Offset
+      item.Position = UDim2.new(0, x, 1, restY + 8)
+      modalMotion.play(item, modalMotion.delayed("pop", index * Spec.MOTION_STAGGER), { Position = UDim2.new(0, x, 1, restY) })
       owner.connect(item.Activated, function()
         if not kit.modal or kit.modal.scope ~= owner or busy or closed then
           return
@@ -370,8 +393,9 @@ function Modal.open(kit, definition, renderBody)
         )
         panel.Size = UDim2.fromOffset(width, height)
       end
-      panelScale.Scale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height))
+      panelScale.Scale = math.max(0.1, math.min(1, (view.X - 24) / width, (view.Y - 24) / height)) * entrance.Value
     end
+    owner.connect(entrance:GetPropertyChangedSignal("Value"), resize)
     if contentLayout then
       owner.connect(contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"), resize)
     end
@@ -380,6 +404,13 @@ function Modal.open(kit, definition, renderBody)
     end
     resize()
     owner.defer(resize)
+    -- Entrance: backdrop + blur fade in, panel pops from center.
+    modalMotion.play(backdrop, "control", { BackgroundTransparency = overlay })
+    if sceneBlur then
+      modalMotion.play(sceneBlur, "control", { Size = definition.blurSize or Theme.BLUR.ModalSceneSize })
+    end
+    modalMotion.group(panel, "pop", { GroupTransparency = 0 })
+    modalMotion.play(entrance, "pop", { Value = 1 })
     presented = true
     if kit.modal and kit.modal.scope == owner then
       kit.modal.presented = true
